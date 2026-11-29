@@ -438,12 +438,17 @@ export async function sendSingleLineMessage(options: SendMessageOptions): Promis
         return { success: false, error: tokenErr.message };
     }
 
-    // 5. Push API 呼び出し
+    // 5. Push API 呼び出し（テキスト＋追加Flexメッセージ等、最大5通まで）
+    const lineMessages = [
+        { type: 'text', text: rendered },
+        ...(Array.isArray(options.extraMessages) ? options.extraMessages : []),
+    ].slice(0, 5);
+
     const res = await fetchLineApiWithRetry(
         'https://api.line.me/v2/bot/message/push',
         {
             to: options.lineUserId,
-            messages: [{ type: 'text', text: rendered }],
+            messages: lineMessages,
         },
         token
     );

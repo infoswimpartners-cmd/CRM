@@ -106,6 +106,8 @@ export interface SendMessageOptions {
     stepId?: string;
     stepName?: string;
     isTestPreview?: boolean;
+    /** 追加で同時送信するLINEメッセージオブジェクト（Flex Message等・合計5件まで） */
+    extraMessages?: Record<string, any>[];
 }
 
 export interface SendMessageResult {

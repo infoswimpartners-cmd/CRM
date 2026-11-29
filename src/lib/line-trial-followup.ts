@@ -69,6 +69,180 @@ export interface SendTrialLessonFollowupResult {
     studentName?: string;
 }
 
+const DEFAULT_SURVEY_URL = 'https://forms.gle/nNJMpU9TwQ4hkmPR7';
+const DEFAULT_ENROLL_URL = 'https://liff.line.me/2009159689-Ugq1NLXe';
+
+/**
+ * テンプレート本文からアンケートURLと入会手続きURLを抽出する（管理画面での変更にも対応）
+ */
+function extractFollowupUrls(renderedMessage: string): { surveyUrl: string; enrollUrl: string } {
+    const urls = renderedMessage.match(/https?:\/\/[^\s\n]+/g) || [];
+    const surveyUrl =
+        urls.find((u) => u.includes('forms.gle') || u.includes('docs.google.com/forms')) ||
+        DEFAULT_SURVEY_URL;
+    const enrollUrl =
+        urls.find((u) => u.includes('liff.line.me') || u.includes('/enroll')) ||
+        DEFAULT_ENROLL_URL;
+    return { surveyUrl, enrollUrl };
+}
+
+/**
+ * 長文テンプレートから「1通目：お礼の導入文（＋ご質問案内）」を抽出する
+ * カード（Flex Message）と重複する①②のリンク欄を除いてスッキリ見せる
+ */
+function buildIntroTextForCarousel(renderedMessage: string): string {
+    const step1MarkerIdx = renderedMessage.search(/^[━─\-]{3,}\s*\n*①/m);
+    if (step1MarkerIdx === -1) {
+        return renderedMessage;
+    }
+
+    const introPart = renderedMessage.slice(0, step1MarkerIdx).trim();
+    const consultMatch = renderedMessage.match(/(?:[━─\-]{3,}\s*\n*)?💬[\s\S]*$/);
+    const consultPart = consultMatch ? consultMatch[0].replace(/^[━─\-]{3,}\s*\n*/, '').trim() : '';
+
+    return [introPart, consultPart].filter(Boolean).join('\n\n');
+}
+
+/**
+ * 体験後フォロー用 LINE Flex Message（横並び2枚カルーセルカード）を構築する
+ */
+export function buildTrialFollowupCarouselMessage(
+    surveyUrl: string = DEFAULT_SURVEY_URL,
+    enrollUrl: string = DEFAULT_ENROLL_URL
+): Record<string, any> {
+    return {
+        type: 'flex',
+        altText: '体験アンケート・ご入会手続きのご案内',
+        contents: {
+            type: 'carousel',
+            contents: [
+                {
+                    type: 'bubble',
+                    size: 'kilo',
+                    header: {
+                        type: 'box',
+                        layout: 'vertical',
+                        backgroundColor: '#0284C7',
+                        paddingAll: '16px',
+                        contents: [
+                            {
+                                type: 'text',
+                                text: 'STEP 1  |  回答目安：1分',
+                                color: '#E0F2FE',
+                                size: 'xs',
+                                weight: 'bold',
+                            },
+                            {
+                                type: 'text',
+                                text: '📝 体験アンケート',
+                                color: '#FFFFFF',
+                                size: 'lg',
+                                weight: 'bold',
+                                margin: 'xs',
+                            },
+                        ],
+                    },
+                    body: {
+                        type: 'box',
+                        layout: 'vertical',
+                        spacing: 'sm',
+                        paddingAll: '16px',
+                        contents: [
+                            {
+                                type: 'text',
+                                text: '今後のレッスン運営の参考とするため、今回のレッスンについてのご感想をお聞かせいただけますと幸いです。',
+                                wrap: true,
+                                size: 'sm',
+                                color: '#334155',
+                                lineSpacing: '4px',
+                            },
+                        ],
+                    },
+                    footer: {
+                        type: 'box',
+                        layout: 'vertical',
+                        paddingAll: '12px',
+                        contents: [
+                            {
+                                type: 'button',
+                                style: 'primary',
+                                color: '#0284C7',
+                                height: 'sm',
+                                action: {
+                                    type: 'uri',
+                                    label: 'アンケートに回答する',
+                                    uri: surveyUrl,
+                                },
+                            },
+                        ],
+                    },
+                },
+                {
+                    type: 'bubble',
+                    size: 'kilo',
+                    header: {
+                        type: 'box',
+                        layout: 'vertical',
+                        backgroundColor: '#059669',
+                        paddingAll: '16px',
+                        contents: [
+                            {
+                                type: 'text',
+                                text: 'STEP 2  |  クラス枠の確保',
+                                color: '#D1FAE5',
+                                size: 'xs',
+                                weight: 'bold',
+                            },
+                            {
+                                type: 'text',
+                                text: '🏊‍♂️ ご入会手続きのご案内',
+                                color: '#FFFFFF',
+                                size: 'lg',
+                                weight: 'bold',
+                                margin: 'xs',
+                            },
+                        ],
+                    },
+                    body: {
+                        type: 'box',
+                        layout: 'vertical',
+                        spacing: 'sm',
+                        paddingAll: '16px',
+                        contents: [
+                            {
+                                type: 'text',
+                                text: '継続してレッスンの受講をご希望される場合は、こちらからお手続きへお進みいただけます。',
+                                wrap: true,
+                                size: 'sm',
+                                color: '#334155',
+                                lineSpacing: '4px',
+                            },
+                        ],
+                    },
+                    footer: {
+                        type: 'box',
+                        layout: 'vertical',
+                        paddingAll: '12px',
+                        contents: [
+                            {
+                                type: 'button',
+                                style: 'primary',
+                                color: '#059669',
+                                height: 'sm',
+                                action: {
+                                    type: 'uri',
+                                    label: '入会手続きへ進む',
+                                    uri: enrollUrl,
+                                },
+                            },
+                        ],
+                    },
+                },
+            ],
+        },
+    };
+}
+
 /**
  * 体験レッスン終了後のフォロー設定（ON/OFFおよびテンプレート文面）を取得
  */
@@ -364,16 +538,20 @@ export async function sendTrialLessonFollowupLineMessage(
         }
     }
 
-    // 7. LINE Push送信実行
+    // 7. LINE Push送信実行（1通目：お礼テキスト ＋ 2通目：横並び2枚カルーセルカード）
+    const { surveyUrl, enrollUrl } = extractFollowupUrls(renderedMessage);
+    const introText = buildIntroTextForCarousel(renderedMessage);
+    const carouselFlexMessage = buildTrialFollowupCarouselMessage(surveyUrl, enrollUrl);
+
     const sendResult = await sendSingleLineMessage({
         studentId: student.id,
         studentNumber: student.student_number,
         studentName: student.full_name,
         lineUserId: student.line_user_id,
-        rawMessage: rawTemplate,
-        variables,
+        rawMessage: introText,
         deliveryType: 'direct_chat',
         stepName: '体験レッスン終了フォロー',
+        extraMessages: [carouselFlexMessage],
     });
 
     // 8. LINE送信失敗時（月間上限超過など）: Google Chatへ手動送信用通知を送信
