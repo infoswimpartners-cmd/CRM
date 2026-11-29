@@ -340,6 +340,7 @@ export async function submitLessonReport(values: FormValues) {
                         id,
                         is_overage,
                         billing_status,
+                        stripe_invoice_id,
                         lesson_master:lesson_masters (
                             is_trial
                         )
@@ -353,11 +354,12 @@ export async function submitLessonReport(values: FormValues) {
                     const isOverage = schedule.is_overage
                     const isTrial = (schedule.lesson_master as any)?.is_trial === true
                     const isAlreadyPaid = schedule.billing_status === 'paid'
+                    const hasPreIssuedInvoice = !!schedule.stripe_invoice_id || schedule.billing_status === 'awaiting_payment'
 
-                    console.log(`[Auto-Billing Check] Schedule ${data.schedule_id}: isOverage=${isOverage}, isTrial=${isTrial}, isAlreadyPaid=${isAlreadyPaid}`)
+                    console.log(`[Auto-Billing Check] Schedule ${data.schedule_id}: isOverage=${isOverage}, isTrial=${isTrial}, isAlreadyPaid=${isAlreadyPaid}, hasPreIssuedInvoice=${hasPreIssuedInvoice}`)
 
-                    // 二重請求防止: 既に事前決済済みのスケジュールや体験レッスンは自動請求から除外
-                    if (isOverage && !isTrial && !isAlreadyPaid) {
+                    // 二重請求防止: 既に事前決済済み・または個別請求書発行済みのスケジュールや体験レッスンは自動請求から除外
+                    if (isOverage && !isTrial && !isAlreadyPaid && !hasPreIssuedInvoice) {
                         console.log(`[Auto-Billing] Triggering createStripeInvoiceItemOnly for schedule ${data.schedule_id}`)
                         const { createStripeInvoiceItemOnly } = await import('@/actions/stripe')
                         const billingResult = await createStripeInvoiceItemOnly(data.schedule_id)
