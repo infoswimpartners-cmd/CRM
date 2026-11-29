@@ -1035,6 +1035,131 @@ export function calculateStepScheduledAt(baseDate: Date | string, delayDays: num
     return new Date(targetUtcTimestamp).toISOString();
 }
 
+export interface StepProgressRecord {
+    id: string;
+    student_id: string;
+    line_user_id: string | null;
+    trial_completed_at: string | null;
+    trigger_date: string;
+    current_step_order: number;
+    status: 'in_progress' | 'sending' | 'completed' | 'skipped' | 'stopped';
+    last_sent_at?: string | null;
+    next_scheduled_at: string | null;
+    stop_reason?: string | null;
+    skip_reason?: string | null;
+    created_at?: string;
+    updated_at?: string;
+    student?: any;
+}
+
+const STEP_RULES_FALLBACK_KEY = 'line_step_rules_data_v1';
+const STEP_PROGRESS_FALLBACK_KEY = 'line_step_student_progress_data_v1';
+
+/**
+ * 体験後フォロー（target_tag = 'trial_done'）の有効なステップルールを取得する
+ * DBテーブル未作成時は app_configs (line_step_rules_data_v1) にフォールバックする
+ */
+async function getActiveTrialStepRules(supabase: ReturnType<typeof createAdminClient>): Promise<LineStepRule[]> {
+    try {
+        const { data: tableRules, error } = await supabase
+            .from('line_step_rules')
+            .select('*')
+            .eq('is_active', true)
+            .order('step_order', { ascending: true });
+
+        if (!error && tableRules && tableRules.length > 0) {
+            return tableRules.filter((r: any) => !r.target_tag || r.target_tag === 'trial_done');
+        }
+    } catch {
+        // テーブル未作成時はフォールバックへ
+    }
+
+    const { data: config } = await supabase
+        .from('app_configs')
+        .select('value')
+        .eq('key', STEP_RULES_FALLBACK_KEY)
+        .maybeSingle();
+
+    if (!config?.value) return [];
+
+    try {
+        const parsed = JSON.parse(config.value);
+        if (!Array.isArray(parsed)) return [];
+        return parsed
+            .filter((r: any) => (!r.targetTag || r.targetTag === 'trial_done') && r.isActive !== false)
+            .map((r: any) => ({
+                id: r.id,
+                created_at: r.createdAt || new Date().toISOString(),
+                updated_at: r.updatedAt || new Date().toISOString(),
+                step_order: Number(r.stepOrder ?? r.step_order ?? 1),
+                title: r.title || '',
+                delay_days: Number(r.delayDays ?? r.delay_days ?? 1),
+                send_time: r.sendTime || r.send_time || '19:00',
+                message_text: r.messageText || r.message_text || '',
+                is_active: r.isActive !== false,
+                created_by: null,
+            }))
+            .sort((a: LineStepRule, b: LineStepRule) => a.step_order - b.step_order);
+    } catch (parseErr) {
+        console.warn('[getActiveTrialStepRules] Failed to parse fallback rules:', parseErr);
+        return [];
+    }
+}
+
+/**
+ * ステップ進行管理データを取得する（テーブル優先・不在時は app_configs フォールバック）
+ */
+async function loadStepProgressStore(supabase: ReturnType<typeof createAdminClient>): Promise<{
+    useFallback: boolean;
+    records: StepProgressRecord[];
+}> {
+    try {
+        const { data, error } = await supabase
+            .from('line_step_student_progress')
+            .select('*');
+
+        if (!error && data) {
+            return { useFallback: false, records: data as StepProgressRecord[] };
+        }
+    } catch {
+        // テーブル不在時はフォールバックへ
+    }
+
+    const { data: config } = await supabase
+        .from('app_configs')
+        .select('value')
+        .eq('key', STEP_PROGRESS_FALLBACK_KEY)
+        .maybeSingle();
+
+    let records: StepProgressRecord[] = [];
+    if (config?.value) {
+        try {
+            const parsed = JSON.parse(config.value);
+            if (Array.isArray(parsed)) records = parsed;
+        } catch {}
+    }
+    return { useFallback: true, records };
+}
+
+/**
+ * フォールバックストレージ（app_configs）へステップ進行データを保存する
+ */
+async function saveStepProgressFallback(
+    supabase: ReturnType<typeof createAdminClient>,
+    records: StepProgressRecord[]
+): Promise<void> {
+    await supabase
+        .from('app_configs')
+        .upsert(
+            {
+                key: STEP_PROGRESS_FALLBACK_KEY,
+                value: JSON.stringify(records),
+                updated_at: new Date().toISOString(),
+            },
+            { onConflict: 'key' }
+        );
+}
+
 /**
  * 体験受講完了（status: trial_done）生徒のステップ進行自動登録（エンロール同期）
  */
@@ -1045,15 +1170,9 @@ export async function syncTrialDoneStudentsToProgress(options: {
     const { dryRun = false, studentId } = options;
     const supabase = createAdminClient();
 
-    // 1. 既に登録済みの student_id を全件取得
-    const { data: existingProgress, error: fetchProgErr } = await supabase
-        .from('line_step_student_progress')
-        .select('student_id');
-
-    if (fetchProgErr) {
-        console.warn('[syncTrialDoneStudentsToProgress] Fetch progress warning:', fetchProgErr.message);
-    }
-    const existingStudentIdSet = new Set((existingProgress || []).map((p: any) => p.student_id));
+    // 1. 既に登録済みの student_id を全件取得（テーブルまたはフォールバック）
+    const { useFallback, records: existingProgress } = await loadStepProgressStore(supabase);
+    const existingStudentIdSet = new Set(existingProgress.map((p) => p.student_id));
 
     // 2. status = 'trial_done' かつ line_user_id を持つ生徒を取得
     let studentQuery = supabase
@@ -1094,20 +1213,15 @@ export async function syncTrialDoneStudentsToProgress(options: {
     }
 
     // 3. 有効なステップルールの先頭（step_order 最小）を取得
-    const { data: stepRules } = await supabase
-        .from('line_step_rules')
-        .select('*')
-        .eq('is_active', true)
-        .order('step_order', { ascending: true })
-        .limit(1);
-
-    const firstRule = stepRules && stepRules.length > 0 ? stepRules[0] : null;
+    const activeRules = await getActiveTrialStepRules(supabase);
+    const firstRule = activeRules.length > 0 ? activeRules[0] : null;
     const delayDays = firstRule ? firstRule.delay_days : 1;
-    const sendTime = firstRule ? firstRule.send_time : '18:00';
+    const sendTime = firstRule ? firstRule.send_time : '19:00';
 
     let newlyEnrolledCount = 0;
     let alreadyEnrolledCount = 0;
     const enrolledStudentIds: string[] = [];
+    const newFallbackRecords: StepProgressRecord[] = [];
 
     for (const student of trialDoneStudents) {
         if (existingStudentIdSet.has(student.id)) {
@@ -1134,28 +1248,52 @@ export async function syncTrialDoneStudentsToProgress(options: {
         // JST基準で Step 1 の next_scheduled_at を算出
         const nextScheduledAt = calculateStepScheduledAt(baseDate, delayDays, sendTime);
         const triggerDate = baseDate.toISOString().substring(0, 10);
+        const nowIso = new Date().toISOString();
 
         if (!dryRun) {
-            const { error: insertErr } = await supabase
-                .from('line_step_student_progress')
-                .insert({
+            if (!useFallback) {
+                const { error: insertErr } = await supabase
+                    .from('line_step_student_progress')
+                    .insert({
+                        student_id: student.id,
+                        line_user_id: student.line_user_id,
+                        trial_completed_at: baseDate.toISOString(),
+                        trigger_date: triggerDate,
+                        current_step_order: 0,
+                        status: 'in_progress',
+                        next_scheduled_at: nextScheduledAt,
+                    });
+
+                if (insertErr) {
+                    console.error(`[syncTrialDoneStudentsToProgress] Insert error for student ${student.id}:`, insertErr);
+                    continue;
+                }
+            } else {
+                newFallbackRecords.push({
+                    id: crypto.randomUUID(),
                     student_id: student.id,
                     line_user_id: student.line_user_id,
                     trial_completed_at: baseDate.toISOString(),
                     trigger_date: triggerDate,
                     current_step_order: 0,
                     status: 'in_progress',
+                    last_sent_at: null,
                     next_scheduled_at: nextScheduledAt,
+                    stop_reason: null,
+                    skip_reason: null,
+                    created_at: nowIso,
+                    updated_at: nowIso,
                 });
-
-            if (insertErr) {
-                console.error(`[syncTrialDoneStudentsToProgress] Insert error for student ${student.id}:`, insertErr);
-                continue;
             }
         }
 
+        existingStudentIdSet.add(student.id);
         newlyEnrolledCount++;
         enrolledStudentIds.push(student.id);
+    }
+
+    if (!dryRun && useFallback && newFallbackRecords.length > 0) {
+        await saveStepProgressFallback(supabase, [...existingProgress, ...newFallbackRecords]);
     }
 
     return {
@@ -1181,68 +1319,132 @@ export async function processStepDeliveries(options: { dryRun?: boolean } = {}):
     const { dryRun = false } = options;
     const supabase = createAdminClient();
     const nowIso = new Date().toISOString();
-
-    // ゾンビロック解除ガード (10分以上 sending のままスタックしたレコードを in_progress に復旧)
     const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000).toISOString();
-    await supabase
-        .from('line_step_student_progress')
-        .update({ status: 'in_progress', updated_at: nowIso })
-        .eq('status', 'sending')
-        .lt('updated_at', tenMinutesAgo);
 
-    // 1. 送信予定日時が到来している進行中レコードを取得
-    const { data: progressList, error } = await supabase
-        .from('line_step_student_progress')
-        .select(`
-            id,
-            student_id,
-            line_user_id,
-            trial_completed_at,
-            current_step_order,
-            status,
-            student:students!student_id (
+    const { useFallback, records: fallbackAllRecords } = await loadStepProgressStore(supabase);
+    let progressList: StepProgressRecord[] = [];
+
+    if (!useFallback) {
+        // ゾンビロック解除ガード (10分以上 sending のままスタックしたレコードを in_progress に復旧)
+        await supabase
+            .from('line_step_student_progress')
+            .update({ status: 'in_progress', updated_at: nowIso })
+            .eq('status', 'sending')
+            .lt('updated_at', tenMinutesAgo);
+
+        // 1. 送信予定日時が到来している進行中レコードを取得
+        const { data: tableProgress, error } = await supabase
+            .from('line_step_student_progress')
+            .select(`
+                id,
+                student_id,
+                line_user_id,
+                trial_completed_at,
+                current_step_order,
+                status,
+                next_scheduled_at,
+                student:students!student_id (
+                    id,
+                    student_number,
+                    full_name,
+                    status,
+                    coach:profiles!coach_id(full_name),
+                    membership_type:membership_types!membership_type_id(name)
+                )
+            `)
+            .eq('status', 'in_progress')
+            .lte('next_scheduled_at', nowIso);
+
+        if (error || !tableProgress || tableProgress.length === 0) {
+            return { processedCount: 0, successCount: 0, skippedCount: 0, failedCount: 0 };
+        }
+        progressList = tableProgress as any[];
+    } else {
+        // フォールバックストレージのゾンビロック解除
+        let fallbackModified = false;
+        for (const rec of fallbackAllRecords) {
+            if (rec.status === 'sending' && rec.updated_at && rec.updated_at < tenMinutesAgo) {
+                rec.status = 'in_progress';
+                rec.updated_at = nowIso;
+                fallbackModified = true;
+            }
+        }
+        if (fallbackModified && !dryRun) {
+            await saveStepProgressFallback(supabase, fallbackAllRecords);
+        }
+
+        const dueRecords = fallbackAllRecords.filter(
+            (r) => r.status === 'in_progress' && r.next_scheduled_at && r.next_scheduled_at <= nowIso
+        );
+        if (dueRecords.length === 0) {
+            return { processedCount: 0, successCount: 0, skippedCount: 0, failedCount: 0 };
+        }
+
+        const dueStudentIds = Array.from(new Set(dueRecords.map((r) => r.student_id)));
+        const { data: studentsData } = await supabase
+            .from('students')
+            .select(`
                 id,
                 student_number,
                 full_name,
                 status,
                 coach:profiles!coach_id(full_name),
                 membership_type:membership_types!membership_type_id(name)
-            )
-        `)
-        .eq('status', 'in_progress')
-        .lte('next_scheduled_at', nowIso);
+            `)
+            .in('id', dueStudentIds);
 
-    if (error || !progressList || progressList.length === 0) {
-        return { processedCount: 0, successCount: 0, skippedCount: 0, failedCount: 0 };
+        const studentMap = new Map((studentsData || []).map((s: any) => [s.id, s]));
+        progressList = dueRecords.map((r) => ({
+            ...r,
+            student: studentMap.get(r.student_id) || null,
+        }));
     }
 
     // 2. 有効なステップルールを全件取得
-    const { data: stepRules } = await supabase
-        .from('line_step_rules')
-        .select('*')
-        .eq('is_active', true)
-        .order('step_order', { ascending: true });
-
-    const activeRules = stepRules || [];
+    const activeRules = await getActiveTrialStepRules(supabase);
 
     let successCount = 0;
     let skippedCount = 0;
     let failedCount = 0;
 
+    const updateProgressRecord = async (progressId: string, patch: Partial<StepProgressRecord>) => {
+        if (!useFallback) {
+            await supabase
+                .from('line_step_student_progress')
+                .update(patch)
+                .eq('id', progressId);
+        } else {
+            const target = fallbackAllRecords.find((r) => r.id === progressId);
+            if (target) {
+                Object.assign(target, patch);
+                await saveStepProgressFallback(supabase, fallbackAllRecords);
+            }
+        }
+    };
+
     for (const progress of progressList) {
         // dryRun でない場合、処理直前にアトミックロックを獲得 (status: 'in_progress' -> 'sending')
         if (!dryRun) {
-            const { data: lockedProgress } = await supabase
-                .from('line_step_student_progress')
-                .update({ status: 'sending', updated_at: new Date().toISOString() })
-                .eq('id', progress.id)
-                .eq('status', 'in_progress')
-                .select('id')
-                .maybeSingle();
+            if (!useFallback) {
+                const { data: lockedProgress } = await supabase
+                    .from('line_step_student_progress')
+                    .update({ status: 'sending', updated_at: new Date().toISOString() })
+                    .eq('id', progress.id)
+                    .eq('status', 'in_progress')
+                    .select('id')
+                    .maybeSingle();
 
-            if (!lockedProgress) {
-                // 他の並行プロセスがロック獲得済みのためスキップ
-                continue;
+                if (!lockedProgress) {
+                    continue;
+                }
+            } else {
+                const target = fallbackAllRecords.find((r) => r.id === progress.id);
+                if (!target || target.status !== 'in_progress') {
+                    continue;
+                }
+                target.status = 'sending';
+                target.updated_at = new Date().toISOString();
+                await saveStepProgressFallback(supabase, fallbackAllRecords);
             }
         }
 
@@ -1263,15 +1465,12 @@ export async function processStepDeliveries(options: { dryRun?: boolean } = {}):
                 : `[自動スキップ: 生徒が退会(${student.status})したためステップ配信を停止]`;
 
             if (!dryRun) {
-                await supabase
-                    .from('line_step_student_progress')
-                    .update({
-                        status: 'stopped',
-                        stop_reason: stopReason,
-                        skip_reason: stopReason,
-                        updated_at: new Date().toISOString(),
-                    })
-                    .eq('id', progress.id);
+                await updateProgressRecord(progress.id, {
+                    status: 'stopped',
+                    stop_reason: stopReason,
+                    skip_reason: stopReason,
+                    updated_at: new Date().toISOString(),
+                });
 
                 await writeDeliveryLog({
                     studentId: student.id,
@@ -1295,15 +1494,12 @@ export async function processStepDeliveries(options: { dryRun?: boolean } = {}):
         if (!nextRule) {
             // 全ステップ完了
             if (!dryRun) {
-                await supabase
-                    .from('line_step_student_progress')
-                    .update({
-                        status: 'completed',
-                        stop_reason: 'all_steps_sent',
-                        skip_reason: 'all_steps_sent',
-                        updated_at: new Date().toISOString(),
-                    })
-                    .eq('id', progress.id);
+                await updateProgressRecord(progress.id, {
+                    status: 'completed',
+                    stop_reason: 'all_steps_sent',
+                    skip_reason: 'all_steps_sent',
+                    updated_at: new Date().toISOString(),
+                });
             }
             continue;
         }
@@ -1327,7 +1523,7 @@ export async function processStepDeliveries(options: { dryRun?: boolean } = {}):
             studentId: student.id,
             studentNumber: student.student_number,
             studentName: student.full_name,
-            lineUserId: progress.line_user_id,
+            lineUserId: progress.line_user_id || '',
             rawMessage: nextRule.message_text,
             variables,
             deliveryType: 'step_message',
@@ -1341,7 +1537,7 @@ export async function processStepDeliveries(options: { dryRun?: boolean } = {}):
             // 次回予定日時を算出
             const futureRule = activeRules.find((r: LineStepRule) => r.step_order > nextRule.step_order);
             let nextScheduledAt: string | null = null;
-            let nextStatus = 'in_progress';
+            let nextStatus: StepProgressRecord['status'] = 'in_progress';
             let stopReason: string | null = null;
 
             if (futureRule) {
@@ -1352,30 +1548,22 @@ export async function processStepDeliveries(options: { dryRun?: boolean } = {}):
                 stopReason = 'all_steps_sent';
             }
 
-            await supabase
-                .from('line_step_student_progress')
-                .update({
-                    current_step_order: nextRule.step_order,
-                    last_sent_at: new Date().toISOString(),
-                    next_scheduled_at: nextScheduledAt,
-                    status: nextStatus,
-                    stop_reason: stopReason,
-                    skip_reason: stopReason,
-                    updated_at: new Date().toISOString(),
-                })
-                .eq('id', progress.id);
+            await updateProgressRecord(progress.id, {
+                current_step_order: nextRule.step_order,
+                last_sent_at: new Date().toISOString(),
+                next_scheduled_at: nextScheduledAt,
+                status: nextStatus,
+                stop_reason: stopReason,
+                skip_reason: stopReason,
+                updated_at: new Date().toISOString(),
+            });
         } else {
             failedCount++;
-            if (!dryRun) {
-                // 送信失敗時は in_progress にロールバックして次回リトライ可能にする
-                await supabase
-                    .from('line_step_student_progress')
-                    .update({
-                        status: 'in_progress',
-                        updated_at: new Date().toISOString(),
-                    })
-                    .eq('id', progress.id);
-            }
+            // 送信失敗時は in_progress にロールバックして次回リトライ可能にする
+            await updateProgressRecord(progress.id, {
+                status: 'in_progress',
+                updated_at: new Date().toISOString(),
+            });
         }
 
         await new Promise(r => setTimeout(r, 50));

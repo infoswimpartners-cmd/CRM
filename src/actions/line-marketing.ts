@@ -1362,8 +1362,35 @@ export async function getMarketingKpiSummaryAction(): Promise<{
 
             if (!stepError && inProgressCount !== null) {
                 inProgressStudentsCount = inProgressCount;
+            } else {
+                // app_configs フォールバック
+                const { data: progConfig } = await supabaseAdmin
+                    .from('app_configs')
+                    .select('value')
+                    .eq('key', 'line_step_student_progress_data_v1')
+                    .maybeSingle();
+                if (progConfig?.value) {
+                    const parsed = JSON.parse(progConfig.value);
+                    if (Array.isArray(parsed)) {
+                        inProgressStudentsCount = parsed.filter((p: any) => p.status === 'in_progress').length;
+                    }
+                }
             }
-        } catch {}
+        } catch {
+            try {
+                const { data: progConfig } = await supabaseAdmin
+                    .from('app_configs')
+                    .select('value')
+                    .eq('key', 'line_step_student_progress_data_v1')
+                    .maybeSingle();
+                if (progConfig?.value) {
+                    const parsed = JSON.parse(progConfig.value);
+                    if (Array.isArray(parsed)) {
+                        inProgressStudentsCount = parsed.filter((p: any) => p.status === 'in_progress').length;
+                    }
+                }
+            } catch {}
+        }
 
         return {
             success: true,
