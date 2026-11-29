@@ -373,6 +373,16 @@ export async function updateStudentStatus(studentId: string, newStatus: string) 
 
         if (updateError) throw updateError
 
+        // 体験受講済（trial_done）に変更された場合、体験後ステップ配信へ自動同期
+        if (newStatus === 'trial_done') {
+            try {
+                const { syncTrialDoneStudentsToProgress } = await import('@/lib/line-marketing-service')
+                await syncTrialDoneStudentsToProgress({ studentId })
+            } catch (syncErr) {
+                console.error('[updateStudentStatus] Failed to sync student to step progress:', syncErr)
+            }
+        }
+
         revalidatePath(`/customers/${studentId}`)
         revalidatePath('/customers')
         return { success: true }

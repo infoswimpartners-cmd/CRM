@@ -498,6 +498,14 @@ export async function submitLessonReport(values: FormValues) {
                     });
                 }
 
+                // 5.4 体験後ステップ配信の進行テーブルへ自動同期（冪等・非ブロッキング）
+                try {
+                    const { syncTrialDoneStudentsToProgress } = await import('@/lib/line-marketing-service');
+                    await syncTrialDoneStudentsToProgress({ studentId: data.student_id });
+                } catch (syncErr) {
+                    console.error('[Lesson Report] Failed to sync student to step progress:', syncErr);
+                }
+
                 // 5.5 体験レッスン終了後フォローメッセージを生徒のLINEへ自動送信
                 try {
                     const { sendTrialLessonFollowupLineMessage } = await import('@/lib/line-trial-followup');
@@ -852,6 +860,14 @@ export async function submitPublicLessonReport(values: PublicFormValues) {
                     });
                 }
 
+                // 体験後ステップ配信の進行テーブルへ自動同期（冪等・非ブロッキング）
+                try {
+                    const { syncTrialDoneStudentsToProgress } = await import('@/lib/line-marketing-service');
+                    await syncTrialDoneStudentsToProgress({ studentId: data.student_id });
+                } catch (syncErr) {
+                    console.error('[Public Lesson Report] Failed to sync student to step progress:', syncErr);
+                }
+
                 // 体験レッスン終了後フォローメッセージを生徒のLINEへ自動送信
                 try {
                     const { sendTrialLessonFollowupLineMessage } = await import('@/lib/line-trial-followup');
@@ -1154,6 +1170,14 @@ export async function submitAdminProxyReport(values: AdminProxyValues) {
                     price: finalPrice,
                     description: data.menu_description || ''
                 });
+            }
+
+            // 体験後ステップ配信の進行テーブルへ自動同期（冪等・非ブロッキング）
+            try {
+                const { syncTrialDoneStudentsToProgress } = await import('@/lib/line-marketing-service');
+                await syncTrialDoneStudentsToProgress({ studentId: data.student_id });
+            } catch (syncErr) {
+                console.error('[Admin Proxy Report] Failed to sync student to step progress:', syncErr);
             }
 
             // 体験レッスン終了後フォローメッセージを生徒のLINEへ自動送信
