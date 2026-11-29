@@ -15,7 +15,8 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { CalendarIcon, Loader2, Trash2, ExternalLink as ExternalLinkIcon, MapPin } from 'lucide-react'
+import { CalendarIcon, Loader2, Trash2, ExternalLink as ExternalLinkIcon, MapPin, Download } from 'lucide-react'
+import { downloadSingleEventIcs } from '@/lib/ical'
 import { format } from 'date-fns'
 import { ja } from 'date-fns/locale'
 import { cn } from '@/lib/utils'
@@ -409,18 +410,46 @@ export function EditScheduleDialog({ schedule, open, onOpenChange, onSuccess }: 
                             </div>
                         )}
 
-                        {/* Google Calendar Link (Manual) */}
-                        <div className="flex items-center justify-between p-3 border rounded-lg bg-slate-50">
+                        {/* カレンダーアプリに追加（Google / Apple・Outlook） */}
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 border rounded-lg bg-slate-50">
                             <div className="flex items-center gap-2">
-                                <CalendarIcon className="w-4 h-4 text-blue-500" />
-                                <span className="text-xs font-bold text-slate-700">Googleカレンダーに追加</span>
+                                <CalendarIcon className="w-4 h-4 text-blue-500 shrink-0" />
+                                <span className="text-xs font-bold text-slate-700">カレンダーアプリに追加</span>
                             </div>
-                            <Button variant="outline" size="sm" asChild className="h-8 text-xs gap-1 bg-white">
-                                <a href={generateGoogleCalendarUrl()} target="_blank" rel="noopener noreferrer">
-                                    カレンダーを開く
-                                    <ExternalLinkIcon className="w-3 h-3 text-slate-400" />
-                                </a>
-                            </Button>
+                            <div className="flex items-center gap-2">
+                                <Button variant="outline" size="sm" asChild className="h-8 text-xs gap-1 bg-white">
+                                    <a href={generateGoogleCalendarUrl()} target="_blank" rel="noopener noreferrer">
+                                        Google
+                                        <ExternalLinkIcon className="w-3 h-3 text-slate-400" />
+                                    </a>
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-8 text-xs gap-1 bg-white"
+                                    onClick={() => {
+                                        if (!schedule || !date) return
+                                        const startDt = new Date(date)
+                                        const [sh, sm] = startTime.split(':').map(Number)
+                                        startDt.setHours(sh, sm, 0)
+                                        const endDt = new Date(date)
+                                        const [eh, em] = endTime.split(':').map(Number)
+                                        endDt.setHours(eh, em, 0)
+                                        downloadSingleEventIcs({
+                                            id: schedule.id,
+                                            summary: title,
+                                            location: location || '',
+                                            description: notes || '',
+                                            startTime: startDt,
+                                            endTime: endDt,
+                                        })
+                                    }}
+                                >
+                                    <Download className="w-3 h-3 text-sky-600" />
+                                    Apple / Outlook (.ics)
+                                </Button>
+                            </div>
                         </div>
 
                         <div className="grid gap-2">

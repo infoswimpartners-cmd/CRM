@@ -14,7 +14,7 @@ import {
     subMonths
 } from 'date-fns'
 import { ja } from 'date-fns/locale'
-import { ChevronLeft, ChevronRight, MapPin, Clock, Plus, CalendarPlus } from 'lucide-react'
+import { ChevronLeft, ChevronRight, MapPin, Clock, Plus, CalendarPlus, Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
@@ -22,7 +22,9 @@ import { Card, CardContent } from '@/components/ui/card'
 import { createClient } from '@/lib/supabase/client'
 import { AddScheduleDialog } from './AddScheduleDialog'
 import { EditScheduleDialog } from './EditScheduleDialog'
+import { CalendarSyncDialog } from './CalendarSyncDialog'
 import { formatStudentNames } from '@/lib/utils'
+import { downloadSingleEventIcs } from '@/lib/ical'
 
 
 import {
@@ -406,8 +408,8 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
                         )}
                     </div>
                 </div>
-                {/* Googleカレンダーに追加ボタン */}
-                <div className="flex items-center">
+                {/* カレンダーアプリに追加ボタン（Google / Apple・Outlook等） */}
+                <div className="flex flex-col sm:flex-row items-center gap-1">
                     <a
                         href={buildGoogleCalendarUrl(schedule)}
                         target="_blank"
@@ -418,6 +420,29 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
                     >
                         <CalendarPlus className="w-4 h-4" />
                     </a>
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            e.stopPropagation()
+                            const studentName = (schedule as any).students?.full_name as string | undefined
+                            const coachName = (schedule as any).profiles?.full_name as string | undefined
+                            let summary = studentName ? `${studentName}様` : schedule.title
+                            if (schedule.location) summary += `@${schedule.location}`
+                            if (coachName) summary += `　担当：${coachName}コーチ`
+                            downloadSingleEventIcs({
+                                id: schedule.id,
+                                summary,
+                                location: schedule.location || '',
+                                description: schedule.notes || '',
+                                startTime: schedule.start_time,
+                                endTime: schedule.end_time,
+                            })
+                        }}
+                        title="Appleカレンダー・Outlook等に追加 (.ics)"
+                        className="p-1.5 rounded-md text-gray-400 hover:text-sky-700 hover:bg-sky-50 transition-colors"
+                    >
+                        <Download className="w-4 h-4" />
+                    </button>
                 </div>
             </CardContent>
         </Card>
@@ -448,19 +473,22 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
                     </button>
                 </div>
 
-                {/* Prominent Google Link Button (Coach only, not linked) */}
-                {!adminView && !isGoogleLinked && (
-                    <div className="flex-1">
-                        <Button 
-                            variant="outline" 
-                            className="w-full h-11 rounded-xl bg-gradient-to-r from-amber-50 to-orange-50 border-amber-200 text-amber-700 font-bold hover:from-amber-100 hover:to-orange-100 shadow-sm animate-pulse"
-                            asChild
-                        >
-                            <a href={`/api/google/auth?state=${encodeURIComponent('/coach/schedule')}`}>
-                                <CalendarPlus className="mr-2 h-5 w-5" />
-                                Googleカレンダー自動同期を有効にする
-                            </a>
-                        </Button>
+                {/* カレンダーアプリ連携ボタン（コーチ向け：Apple / Google / Outlook対応） */}
+                {!adminView && (
+                    <div className="flex flex-wrap items-center gap-2">
+                        <CalendarSyncDialog isGoogleLinked={isGoogleLinked} />
+                        {!isGoogleLinked && (
+                            <Button
+                                variant="outline"
+                                className="h-10 sm:h-11 rounded-xl bg-gradient-to-r from-amber-50 to-orange-50 border-amber-200 text-amber-700 font-bold hover:from-amber-100 hover:to-orange-100 shadow-sm text-xs sm:text-sm"
+                                asChild
+                            >
+                                <a href={`/api/google/auth?state=${encodeURIComponent('/coach/schedule')}`}>
+                                    <CalendarPlus className="mr-1.5 h-4 w-4 shrink-0" />
+                                    Google自動同期を有効にする
+                                </a>
+                            </Button>
+                        )}
                     </div>
                 )}
 

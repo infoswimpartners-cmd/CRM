@@ -15,7 +15,8 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { CalendarIcon, Loader2, ExternalLink as ExternalLinkIcon, Ticket, Trash2, PlusCircle } from 'lucide-react'
+import { CalendarIcon, Loader2, ExternalLink as ExternalLinkIcon, Ticket, Trash2, PlusCircle, Download } from 'lucide-react'
+import { downloadSingleEventIcs } from '@/lib/ical'
 import { format } from 'date-fns'
 import { cn } from '@/lib/utils'
 import { Calendar } from '@/components/ui/calendar'
@@ -1005,17 +1006,45 @@ export function AddScheduleDialog({ onSuccess, open, onOpenChange, initialDate, 
                             </p>
                         </div>
 
-                        {/* Google Calendar Manual Add Button */}
+                        {/* カレンダーアプリ手動追加ボタン（Google / Apple・Outlook） */}
                         {createdEventUrl && createdEventUrl !== 'success' && (
-                            <div className="flex flex-col items-center gap-3 p-4 border rounded-xl bg-slate-50">
-                                <p className="text-xs text-slate-500 font-medium">自分のGoogleカレンダーに追加する</p>
-                                <Button asChild className="w-full bg-white text-slate-700 border hover:bg-slate-50 shadow-sm gap-2">
-                                    <a href={createdEventUrl} target="_blank" rel="noopener noreferrer">
-                                        <CalendarIcon className="w-4 h-4 text-blue-500" />
-                                        Googleカレンダーに追加
-                                        <ExternalLinkIcon className="w-3 h-3 text-slate-400" />
-                                    </a>
-                                </Button>
+                            <div className="flex flex-col items-center gap-2.5 p-4 border rounded-xl bg-slate-50">
+                                <p className="text-xs text-slate-500 font-medium">ご自身のカレンダーアプリに追加する</p>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 w-full">
+                                    <Button asChild className="w-full bg-white text-slate-700 border hover:bg-slate-50 shadow-sm gap-2 text-xs">
+                                        <a href={createdEventUrl} target="_blank" rel="noopener noreferrer">
+                                            <CalendarIcon className="w-4 h-4 text-blue-500 shrink-0" />
+                                            Googleカレンダー
+                                            <ExternalLinkIcon className="w-3 h-3 text-slate-400 shrink-0" />
+                                        </a>
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        className="w-full bg-white text-slate-700 border hover:bg-slate-50 shadow-sm gap-2 text-xs"
+                                        onClick={() => {
+                                            const firstSlot = slots[0]
+                                            if (!firstSlot || !firstSlot.date) return
+                                            const startDt = new Date(firstSlot.date)
+                                            const [sh, sm] = firstSlot.startTime.split(':').map(Number)
+                                            startDt.setHours(sh, sm, 0)
+                                            const endDt = new Date(firstSlot.date)
+                                            const [eh, em] = firstSlot.endTime.split(':').map(Number)
+                                            endDt.setHours(eh, em, 0)
+                                            downloadSingleEventIcs({
+                                                id: `new-${Date.now()}`,
+                                                summary: title,
+                                                location: location || '',
+                                                description: notes || '',
+                                                startTime: startDt,
+                                                endTime: endDt,
+                                            })
+                                        }}
+                                    >
+                                        <Download className="w-4 h-4 text-sky-600 shrink-0" />
+                                        Apple / Outlook (.ics)
+                                    </Button>
+                                </div>
                             </div>
                         )}
 
