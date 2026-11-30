@@ -567,19 +567,20 @@ async function createTrialScheduleForLead(params: {
 }
 
 /**
- * コーチ連絡用Google Chatスペースへアサイン詳細通知を送信する
+ * コーチ連絡用Google Chatスペース（Card v2対応）および担当コーチのメールへアサイン詳細通知を送信する
  */
 async function sendCoachDetailNotification(params: {
     supabaseAdmin: any
     coachId: string
     coachName: string
     lead: any
+    studentId?: string | null
     confirmedDate: string
     confirmedLocation: string
     amountStr: string
     paymentLink: string
 }) {
-    const { supabaseAdmin, coachId, coachName, lead, confirmedDate, confirmedLocation, amountStr, paymentLink } = params
+    const { supabaseAdmin, coachId, coachName, lead, studentId, confirmedDate, confirmedLocation, amountStr, paymentLink } = params
     try {
         let webhookUrl: string | null = null
         let targetSpaceName: string | null = null
@@ -619,11 +620,6 @@ async function sendCoachDetailNotification(params: {
             }
         }
 
-        if (!webhookUrl) {
-            console.log(`[Coach Detail Notification] No Google Chat webhook found for coach: ${coachName} (${coachId})`)
-            return
-        }
-
         // 年齢計算
         const studentAge = calculateAge(lead.birth_date)
         const ageStr = studentAge !== null ? `${studentAge}歳` : '未設定'
@@ -637,6 +633,10 @@ async function sendCoachDetailNotification(params: {
             const secondAgeStr = secondAge !== null ? `${secondAge}歳` : '未設定'
             secondStudentInfo = `\n・2人目のお名前： ${lead.second_student_name} 様（${lead.second_student_gender || '未設定'} / ${secondAgeStr}）`
         }
+
+        const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://manager.swim-partners.com'
+        const studentUrl = studentId ? `${siteUrl}/students/${studentId}` : `${siteUrl}/coach/schedule`
+        const scheduleUrl = `${siteUrl}/coach/schedule`
 
         const defaultCoachTemplate = `🏊‍♂️ *【体験レッスンアサイン確定・案件詳細】*
 担当コーチとして体験レッスンのアサインが確定いたしました。
@@ -690,8 +690,83 @@ async function sendCoachDetailNotification(params: {
             .replace(/\{\{payment_link\}\}/g, paymentLink || '')
             .replace(/\{\{payment_url\}\}/g, paymentLink || '')
 
-        console.log(`[Coach Detail Notification] Sending notification to coach space: ${targetSpaceName}`)
-        await sendGoogleChatMessage(webhookUrl, coachMessage)
+        // 3. Google Chat 個別スペースへカード形式で送信
+        if (webhookUrl) {
+            const cardsV2 = [
+                {
+                    cardId: `assigned_detail_${lead.id || Date.now()}`,
+                    card: {
+                        header: {
+                            title: '🏊‍♂️ 体験レッスン アサイン確定',
+                            subtitle: `${lead.name || 'お客様'} 様 ｜ ${confirmedDate || '日時未設定'}`,
+                        },
+                        sections: [
+                            {
+                                header: 'レッスン基本情報',
+                                widgets: [
+                                    { decoratedText: { topLabel: '確定体験日時', text: confirmedDate || '未設定' } },
+                                    { decoratedText: { topLabel: '確定レッスン場所', text: confirmedLocation || '未設定' } },
+                                    { decoratedText: { topLabel: '体験料金', text: `${amountStr || '6,000'}円` } },
+                                ],
+                            },
+                            {
+                                header: 'お客様・カルテ情報',
+                                widgets: [
+                                    { decoratedText: { topLabel: 'お名前 / 属性', text: `${lead.name || '未設定'} 様（${ageGender}）${secondStudentInfo ? `\n${secondStudentInfo.trim()}` : ''}`, wrapText: true } },
+                                    { decoratedText: { topLabel: '現在の泳力・目標', text: lead.skill_level || '未設定', wrapText: true } },
+                                    ...(lead.concern ? [{ decoratedText: { topLabel: 'お悩み・課題', text: lead.concern, wrapText: true } }] : []),
+                                    ...(lead.notes ? [{ decoratedText: { topLabel: 'ご要望・備考メモ', text: lead.notes, wrapText: true } }] : []),
+                                ],
+                            },
+                            {
+                                widgets: [
+                                    {
+                                        buttonList: {
+                                            buttons: [
+                                                {
+                                                    text: '生徒カルテを開く',
+                                                    onClick: { openLink: { url: studentUrl } },
+                                                },
+                                                {
+                                                    text: 'スケジュール確認',
+                                                    onClick: { openLink: { url: scheduleUrl } },
+                                                },
+                                            ],
+                                        },
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                },
+            ]
+
+            console.log(`[Coach Detail Notification] Sending card notification to coach space: ${targetSpaceName}`)
+            await sendGoogleChatMessage(webhookUrl, coachMessage, undefined, cardsV2)
+        } else {
+            console.log(`[Coach Detail Notification] No Google Chat webhook found for coach: ${coachName} (${coachId})`)
+        }
+
+        // 4. Google Chat未設定コーチ・移動中確認用として、担当コーチのメールアドレスにも同じ詳細を自動送信
+        try {
+            const { data: coachProfile } = await supabaseAdmin
+                .from('profiles')
+                .select('email')
+                .eq('id', coachId)
+                .maybeSingle()
+
+            if (coachProfile?.email) {
+                const emailText = `${coachMessage}\n\n▼ 生徒カルテを開く\n${studentUrl}\n\n▼ スケジュールを確認\n${scheduleUrl}`
+                await emailService.sendEmail({
+                    to: coachProfile.email,
+                    subject: `【Swim Partners】アサイン確定・案件詳細（${lead.name || 'お客様'}様 / ${confirmedDate || '日程確定'}）`,
+                    text: emailText,
+                })
+                console.log(`[Coach Detail Notification] Sent detail email to coach: ${coachProfile.email}`)
+            }
+        } catch (emailErr) {
+            console.error('[Coach Detail Notification] Error sending email to coach:', emailErr)
+        }
     } catch (err) {
         console.error('[Coach Detail Notification] Error sending notification to coach space:', err)
     }
@@ -1295,21 +1370,21 @@ Swim Partners`
                         .replace(/\{\{payment_link\}\}/g, paymentLink)
                         .replace(/\{\{payment_url\}\}/g, paymentLink)
 
-                    // 本文（*アサイン確定のお知らせ*）をトップにし、その下に元案件の引用を結合
-                    const gchatMessage = `${mainBody}\n\n${quoteLines}`
+                    // 全体スペースへは「どの案件が決まったかのみ（担当コーチ名非表示）」を通知
+                    const closedMessage = `✅ *【募集終了】アサイン確定のお知らせ*\n以下の案件は担当者が決定いたしました。ご確認ありがとうございました。\n\n${quoteLines}`
 
                     // 紐づくすべての通知先スペース（メインチャット）に送信
                     for (const wh of webhooks) {
                         if (wh.webhook_url) {
                             try {
-                                await sendGoogleChatMessage(wh.webhook_url, gchatMessage)
+                                await sendGoogleChatMessage(wh.webhook_url, closedMessage)
                             } catch (singleErr) {
                                 console.error('Failed to send assign notification to space:', singleErr)
                             }
                         }
                     }
 
-                    // 指定のWebhook（追加通知先）への新規送信
+                    // 指定のWebhook（追加通知先：管理者向け）への新規送信
                     try {
                         const { data: assignedWebhookConfig } = await supabase
                             .from('app_configs')
@@ -1325,7 +1400,8 @@ Swim Partners`
                                 .eq('key', 'lead_assigned_additional_webhook_template')
                                 .maybeSingle()
 
-                            let additionalMessage = (additionalTemplateConfig?.value || defaultTemplate)
+                            const defaultAdminTemplate = `*アサイン確定のお知らせ*`
+                            let additionalMessage = (additionalTemplateConfig?.value || defaultAdminTemplate)
                                 .replace(/\{\{name\}\}/g, lead.name || '未設定')
                                 .replace(/\{\{coach_name\}\}/g, profile.full_name || '未設定')
                                 .replace(/\{\{confirmed_datetime\}\}/g, confirmedDate || '未設定')
@@ -1346,12 +1422,13 @@ Swim Partners`
             }
         }
 
-        // 6. コーチ連絡用Google Chatスペースへアサイン詳細通知を送信
+        // 6. コーチ連絡用Google Chatスペース（カード）＋担当コーチメールへアサイン詳細通知を送信
         await sendCoachDetailNotification({
             supabaseAdmin,
             coachId: profile.id,
             coachName: profile.full_name || '',
             lead,
+            studentId,
             confirmedDate,
             confirmedLocation,
             amountStr,
@@ -1777,14 +1854,17 @@ export async function adminAssignLeadAction(
                         .replace(/\{\{payment_link\}\}/g, paymentLink)
                         .replace(/\{\{payment_url\}\}/g, paymentLink)
 
-                    const gchatMessage = `${mainBody}\n\n${quoteLines}`
+                    // 全体スペースへは「どの案件が決まったかのみ（担当コーチ名非表示）」を通知
+                    const closedMessage = isReassign
+                        ? `🔄 *【募集終了・担当変更】アサイン確定のお知らせ*\n以下の案件の担当者が変更・確定されました。\n\n${quoteLines}`
+                        : `✅ *【募集終了】アサイン確定のお知らせ*\n以下の案件は担当者が決定いたしました。ご確認ありがとうございました。\n\n${quoteLines}`
 
                     const gchatSubTasks: Promise<any>[] = []
                     // 各スペースへの送信を並列化
                     for (const wh of webhooks) {
                         if (wh.webhook_url) {
                             gchatSubTasks.push(
-                                sendGoogleChatMessage(wh.webhook_url, gchatMessage).catch(err => {
+                                sendGoogleChatMessage(wh.webhook_url, closedMessage).catch(err => {
                                     console.error('Failed to send admin assign notification to space:', err)
                                 })
                             )
@@ -1833,13 +1913,14 @@ export async function adminAssignLeadAction(
             })()
         )
 
-        // 4.4. コーチ連絡用Google Chatスペースへアサイン詳細通知タスク
+        // 4.4. コーチ連絡用Google Chatスペース（カード）＋担当コーチメールへアサイン詳細通知タスク
         notificationPromises.push(
             sendCoachDetailNotification({
                 supabaseAdmin,
                 coachId: targetCoach.id,
                 coachName: targetCoach.full_name || '',
                 lead,
+                studentId,
                 confirmedDate,
                 confirmedLocation,
                 amountStr,
