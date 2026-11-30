@@ -1056,6 +1056,59 @@ const STEP_RULES_FALLBACK_KEY = 'line_step_rules_data_v1';
 const STEP_PROGRESS_FALLBACK_KEY = 'line_step_student_progress_data_v1';
 
 /**
+ * 生年月日から満年齢を計算する（未設定・不正値時は null）
+ */
+function calculateAgeFromBirthDate(birthDate: string | null | undefined): number | null {
+    if (!birthDate) return null;
+    const dob = new Date(birthDate);
+    if (isNaN(dob.getTime())) return null;
+    const today = new Date();
+    let age = today.getFullYear() - dob.getFullYear();
+    const m = today.getMonth() - dob.getMonth();
+    if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) {
+        age--;
+    }
+    return age;
+}
+
+/**
+ * 生徒の年齢（生年月日）に応じてステップ配信文面を自動出し分けする
+ * - 18歳以上（大人）: 大人向け文面（adultMessageText優先、未設定時は子ども表現を大人向けに置換）
+ * - 18歳未満（子ども）: 子ども・保護者向け文面（message_text）
+ * - 生年月日未設定: 汎用文面（generalMessageText優先、未設定時は「お子様の」等を汎用表現に置換）
+ */
+export function resolveStepMessageForStudent(
+    rule: LineStepRule & { adult_message_text?: string; general_message_text?: string },
+    birthDate: string | null | undefined
+): string {
+    const age = calculateAgeFromBirthDate(birthDate);
+    const baseText = rule.message_text || '';
+
+    if (age !== null && age >= 18) {
+        if (rule.adult_message_text && rule.adult_message_text.trim()) {
+            return rule.adult_message_text;
+        }
+        return baseText
+            .replace(/体験レッスンでのお子様の/g, '体験レッスンでのご自身の')
+            .replace(/お子様の/g, 'ご自身の')
+            .replace(/お子様/g, 'ご自身');
+    }
+
+    if (age === null) {
+        if (rule.general_message_text && rule.general_message_text.trim()) {
+            return rule.general_message_text;
+        }
+        return baseText
+            .replace(/体験レッスンでのお子様の/g, '先日の体験レッスンでの')
+            .replace(/お子様の/g, '')
+            .replace(/お子様/g, 'お客様');
+    }
+
+    // 18歳未満は従来通り子ども・保護者向け文面
+    return baseText;
+}
+
+/**
  * 体験後フォロー（target_tag = 'trial_done'）の有効なステップルールを取得する
  * DBテーブル未作成時は app_configs (line_step_rules_data_v1) にフォールバックする
  */
@@ -1347,6 +1400,7 @@ export async function processStepDeliveries(options: { dryRun?: boolean } = {}):
                     id,
                     student_number,
                     full_name,
+                    birth_date,
                     status,
                     coach:profiles!coach_id(full_name),
                     membership_type:membership_types!membership_type_id(name)
@@ -1387,6 +1441,7 @@ export async function processStepDeliveries(options: { dryRun?: boolean } = {}):
                 id,
                 student_number,
                 full_name,
+                birth_date,
                 status,
                 coach:profiles!coach_id(full_name),
                 membership_type:membership_types!membership_type_id(name)
@@ -1518,13 +1573,16 @@ export async function processStepDeliveries(options: { dryRun?: boolean } = {}):
             trial_date: progress.trial_completed_at ? progress.trial_completed_at.substring(0, 10) : '',
         };
 
+        // 生年月日（年齢）に応じて大人用／子ども用／汎用文面を自動出し分け
+        const resolvedMessageText = resolveStepMessageForStudent(nextRule as any, student.birth_date);
+
         // LINE送信
         const result = await sendSingleLineMessage({
             studentId: student.id,
             studentNumber: student.student_number,
             studentName: student.full_name,
             lineUserId: progress.line_user_id || '',
-            rawMessage: nextRule.message_text,
+            rawMessage: resolvedMessageText,
             variables,
             deliveryType: 'step_message',
             stepId: nextRule.id,
