@@ -1,8 +1,14 @@
 import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { AddCoachDialog } from '@/components/admin/AddCoachDialog'
 import { CoachGenericInviteButton } from '@/components/admin/CoachGenericInviteButton'
 import { CoachTable } from '@/components/admin/CoachTable'
 import { CoachOnboardingGuideDialog } from '@/components/admin/CoachOnboardingGuideDialog'
+import {
+    COACH_ACTIVITY_STATUS_PREFIX,
+    CoachActivityStatus,
+    normalizeCoachActivityStatus,
+} from '@/lib/coach-activity-status'
 import { Button } from '@/components/ui/button'
 import Link from 'next/link'
 import { ChevronLeft, Bell, Sparkles, ListChecks } from 'lucide-react'
@@ -38,6 +44,28 @@ export default async function CoachListPage() {
         }
         return acc
     }, {} as Record<string, number>)
+
+    // app_configs から各コーチの稼働ステータスを取得
+    const supabaseAdmin = createAdminClient()
+    const { data: activityConfigs } = await supabaseAdmin
+        .from('app_configs')
+        .select('key, value')
+        .like('key', `${COACH_ACTIVITY_STATUS_PREFIX}%`)
+
+    const activityStatusMap = new Map<string, CoachActivityStatus>()
+    for (const cfg of activityConfigs || []) {
+        const coachId = cfg.key.slice(COACH_ACTIVITY_STATUS_PREFIX.length)
+        if (coachId) {
+            activityStatusMap.set(coachId, normalizeCoachActivityStatus(cfg.value))
+        }
+    }
+
+    const coachesWithActivityStatus = (coaches || []).map((coach: any) => ({
+        ...coach,
+        activity_status:
+            activityStatusMap.get(coach.id) ??
+            normalizeCoachActivityStatus(coach.activity_status),
+    }))
 
     return (
         <div className="space-y-6">
@@ -79,7 +107,7 @@ export default async function CoachListPage() {
             </div>
 
             {/* @ts-ignore */}
-            <CoachTable coaches={coaches || []} studentCounts={studentCounts} />
+            <CoachTable coaches={coachesWithActivityStatus} studentCounts={studentCounts} />
         </div>
     )
 }
