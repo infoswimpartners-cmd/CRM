@@ -12,6 +12,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useRouter } from 'next/navigation'
 import {
     CalendarPlus,
     Smartphone,
@@ -23,12 +24,19 @@ import {
     CheckCircle2,
     Sparkles,
     Info,
+    Radio,
+    ShieldCheck,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
     getOrCreateCoachCalendarTokenAction,
     regenerateCoachCalendarTokenAction,
 } from '@/actions/calendar-feed'
+import {
+    getMyCalendarSyncStatusAction,
+    enableMyCalendarWatchAction,
+    triggerMyCalendarSyncAction,
+} from '@/actions/google-calendar-sync'
 
 interface CalendarSyncDialogProps {
     isGoogleLinked?: boolean
@@ -39,14 +47,24 @@ interface CalendarSyncDialogProps {
  * （iPhone標準 / Apple / Google / Outlook）と連携するための設定ダイアログ
  */
 export function CalendarSyncDialog({ isGoogleLinked = false }: CalendarSyncDialogProps) {
+    const router = useRouter()
     const [open, setOpen] = useState(false)
     const [loading, setLoading] = useState(false)
     const [regenerating, setRegenerating] = useState(false)
     const [token, setToken] = useState<string | null>(null)
     const [copied, setCopied] = useState(false)
+    const [watchActive, setWatchActive] = useState(false)
+    const [enablingWatch, setEnablingWatch] = useState(false)
+    const [syncingNow, setSyncingNow] = useState(false)
 
     useEffect(() => {
-        if (!open || token) return
+        if (!open) return
+        if (isGoogleLinked) {
+            getMyCalendarSyncStatusAction().then(res => {
+                if (res.success) setWatchActive(res.watchActive)
+            }).catch(() => {})
+        }
+        if (token) return
         const loadToken = async () => {
             setLoading(true)
             try {
@@ -98,6 +116,45 @@ export function CalendarSyncDialog({ isGoogleLinked = false }: CalendarSyncDialo
             toast.error('再発行中にエラーが発生しました')
         } finally {
             setRegenerating(false)
+        }
+    }
+
+    const handleEnableWatch = async () => {
+        setEnablingWatch(true)
+        try {
+            const res = await enableMyCalendarWatchAction()
+            if (res.success) {
+                setWatchActive(true)
+                toast.success('Googleカレンダー双方向同期を有効化しました')
+            } else {
+                toast.error(res.error || '有効化に失敗しました')
+            }
+        } catch {
+            toast.error('エラーが発生しました')
+        } finally {
+            setEnablingWatch(false)
+        }
+    }
+
+    const handleSyncNow = async () => {
+        setSyncingNow(true)
+        try {
+            const res = await triggerMyCalendarSyncAction()
+            if (res.success) {
+                const total = res.updatedCount + res.createdCount
+                if (total > 0) {
+                    toast.success(`Googleカレンダーから同期しました（更新:${res.updatedCount}件 / 追加:${res.createdCount}件）`)
+                    router.refresh()
+                } else {
+                    toast.success('最新の状態です（変更はありません）')
+                }
+            } else {
+                toast.error(res.error || '同期に失敗しました')
+            }
+        } catch {
+            toast.error('同期中にエラーが発生しました')
+        } finally {
+            setSyncingNow(false)
         }
     }
 
@@ -213,6 +270,60 @@ export function CalendarSyncDialog({ isGoogleLinked = false }: CalendarSyncDialo
                                                 <span>{isGoogleLinked ? 'Googleアカウントを再連携する' : 'Googleカレンダーと連携する'}</span>
                                             </a>
                                         </Button>
+
+                                        {isGoogleLinked && (
+                                            <div className="pt-2 border-t border-emerald-200/60 space-y-2.5">
+                                                <div className="flex items-center justify-between">
+                                                    <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                                                        <Radio className={`h-3.5 w-3.5 ${watchActive ? 'text-emerald-600 animate-pulse' : 'text-slate-400'}`} />
+                                                        双方向同期（カレンダー側の変更をポータルへ反映）
+                                                    </span>
+                                                    {watchActive && (
+                                                        <Badge variant="outline" className="bg-white text-emerald-700 border-emerald-300 text-[10px]">
+                                                            稼働中
+                                                        </Badge>
+                                                    )}
+                                                </div>
+
+                                                <div className="flex flex-wrap gap-2">
+                                                    {!watchActive && (
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            onClick={handleEnableWatch}
+                                                            disabled={enablingWatch}
+                                                            className="flex-1 h-8 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
+                                                        >
+                                                            {enablingWatch ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Radio className="h-3.5 w-3.5" />}
+                                                            <span>双方向同期を有効化</span>
+                                                        </Button>
+                                                    )}
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="outline"
+                                                        onClick={handleSyncNow}
+                                                        disabled={syncingNow}
+                                                        className="flex-1 h-8 text-xs font-semibold bg-white gap-1.5"
+                                                    >
+                                                        <RefreshCw className={`h-3.5 w-3.5 ${syncingNow ? 'animate-spin' : ''}`} />
+                                                        <span>{syncingNow ? '同期中...' : '今すぐ同期'}</span>
+                                                    </Button>
+                                                </div>
+
+                                                <div className="p-2.5 rounded-lg bg-white/80 border border-emerald-100 text-[11px] text-slate-600 space-y-1">
+                                                    <div className="font-bold text-slate-800 flex items-center gap-1">
+                                                        <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                                                        <span>双方向同期の安全ルール</span>
+                                                    </div>
+                                                    <ul className="list-disc list-inside space-y-0.5 leading-relaxed">
+                                                        <li>Googleカレンダーでの<strong>日時・場所・メモの変更</strong>が自動でポータルに反映されます。</li>
+                                                        <li><strong>レッスンの削除（キャンセル）</strong>は誤操作防止のため、Googleカレンダーから消してもポータルは消えません。必ずポータルからキャンセルしてください。</li>
+                                                        <li>報告済み・決済済みの予定は保護され上書きされません。</li>
+                                                    </ul>
+                                                </div>
+                                            </div>
+                                        )}
                                     </div>
 
                                     {/* 方法2: 購読URLで追加 */}

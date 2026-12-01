@@ -44,6 +44,16 @@ export async function GET(req: NextRequest) {
                 console.error('Failed to update profile tokens:', updateError);
                 return NextResponse.redirect(new URL(`${state}?error=db_update_failed`, req.url));
             }
+
+            // 連携完了と同時にGoogleカレンダー双方向同期（Push通知Watch）を自動有効化
+            try {
+                const { createAdminClient } = await import('@/lib/supabase/admin');
+                const { registerUserCalendarWatch } = await import('@/lib/google-calendar-sync');
+                const supabaseAdmin = createAdminClient();
+                await registerUserCalendarWatch(supabaseAdmin, user.id);
+            } catch (watchErr) {
+                console.error('Auto-register calendar watch warning:', watchErr);
+            }
         } else {
              // If they already linked and clicked again without prompt=consent forcing a new one, 
              // we just consider it success as it's already linked.

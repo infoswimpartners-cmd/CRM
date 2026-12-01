@@ -2,15 +2,15 @@ import { NextResponse } from 'next/server'
 import { revalidatePath } from 'next/cache'
 import { createAdminClient } from '@/lib/supabase/admin'
 import {
-    syncAdminGoogleCalendarToPortal,
-    getAdminCalendarSyncStatus,
-    registerAdminCalendarWatch,
+    syncUserGoogleCalendarToPortal,
+    getUserCalendarSyncStatus,
+    registerUserCalendarWatch,
 } from '@/lib/google-calendar-sync'
 
 export const dynamic = 'force-dynamic'
 
 /**
- * 定期バッチによるGoogleカレンダー双方向同期 ＆ Watchチャンネル自動延長
+ * 定期バッチによるGoogleカレンダー双方向同期 ＆ Watchチャンネル自動延長（管理者＋全連携済みコーチ対象）
  */
 export async function GET(request: Request) {
     try {
@@ -22,28 +22,56 @@ export async function GET(request: Request) {
 
         const supabaseAdmin = createAdminClient()
 
-        // 1. Watchチャンネルの有効期限を確認し、未設定または48時間以内に切れる場合は自動更新
-        const status = await getAdminCalendarSyncStatus(supabaseAdmin)
-        const twoDaysMs = 48 * 60 * 60 * 1000
-        let watchRenewed = false
+        // Googleカレンダー連携済みの全ユーザー（管理者・コーチ）を取得
+        const { data: linkedUsers } = await supabaseAdmin
+            .from('profiles')
+            .select('id, full_name, role')
+            .not('google_refresh_token', 'is', null)
 
-        if (!status.watchActive || !status.watchExpiration || status.watchExpiration - Date.now() < twoDaysMs) {
-            const watchRes = await registerAdminCalendarWatch(supabaseAdmin)
-            watchRenewed = watchRes.success
+        const twoDaysMs = 48 * 60 * 60 * 1000
+        const results: any[] = []
+        let hasAnyChanges = false
+
+        for (const u of linkedUsers || []) {
+            try {
+                const status = await getUserCalendarSyncStatus(supabaseAdmin, u.id)
+                let watchRenewed = false
+
+                if (!status.watchActive || !status.watchExpiration || status.watchExpiration - Date.now() < twoDaysMs) {
+                    const watchRes = await registerUserCalendarWatch(supabaseAdmin, u.id)
+                    watchRenewed = watchRes.success
+                }
+
+                const syncResult = await syncUserGoogleCalendarToPortal(supabaseAdmin, u.id)
+                if (syncResult.updatedCount > 0 || syncResult.deletedCount > 0 || syncResult.createdCount > 0) {
+                    hasAnyChanges = true
+                }
+
+                results.push({
+                    userId: u.id,
+                    name: u.full_name,
+                    role: u.role,
+                    watchRenewed,
+                    syncResult,
+                })
+            } catch (err: any) {
+                results.push({
+                    userId: u.id,
+                    name: u.full_name,
+                    error: err.message,
+                })
+            }
         }
 
-        // 2. 差分同期を実行（Webhook取りこぼし対策）
-        const syncResult = await syncAdminGoogleCalendarToPortal(supabaseAdmin)
-
-        if (syncResult.updatedCount > 0 || syncResult.deletedCount > 0 || syncResult.createdCount > 0) {
+        if (hasAnyChanges) {
             revalidatePath('/admin/schedule')
             revalidatePath('/coach/schedule')
         }
 
         return NextResponse.json({
             success: true,
-            watchRenewed,
-            syncResult,
+            processedCount: results.length,
+            results,
         })
     } catch (error: any) {
         console.error('[Cron GCal Sync] Error:', error)
