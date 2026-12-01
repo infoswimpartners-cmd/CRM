@@ -68,41 +68,77 @@ export default async function CoachListPage() {
     }))
 
     return (
-        <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-center gap-4">
-                    <Button variant="ghost" size="icon" asChild>
-                        <Link href="/admin">
-                            <ChevronLeft className="h-4 w-4" />
+        <div className="space-y-5 md:space-y-6 pb-10 overflow-x-hidden">
+            {/* ヘッダー行（見出し ＋ コーチ登録・招待の主要アクション） */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
+                    <Button variant="ghost" size="icon" asChild className="shrink-0 mt-0.5 sm:mt-0 rounded-xl">
+                        <Link href="/admin" aria-label="ダッシュボードに戻る">
+                            <ChevronLeft className="h-4 w-4 shrink-0" />
                         </Link>
                     </Button>
-                    <div>
-                        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">コーチ管理</h1>
-                        <p className="text-gray-500 text-sm">コーチ一覧と担当生徒の確認・引き継ぎ</p>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 leading-tight">
+                                コーチ管理
+                            </h1>
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 ring-1 ring-indigo-100 whitespace-nowrap shrink-0 tabular-nums">
+                                全 {coachesWithActivityStatus.length.toLocaleString()} 名
+                            </span>
+                        </div>
+                        <p className="text-slate-500 text-xs sm:text-sm leading-relaxed">
+                            <span className="inline-block">コーチ一覧と担当生徒の確認・</span>
+                            <span className="inline-block">引き継ぎを行います</span>
+                        </p>
                     </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                    <Button variant="outline" asChild className="gap-1.5 border-amber-200 text-amber-800 bg-amber-50/70 hover:bg-amber-100 font-semibold shadow-sm">
+
+                {/* 主要アクション（招待リンク発行・コーチ追加）: スマホ幅では1列フル幅で整列 */}
+                <div className="grid grid-cols-1 sm:flex sm:flex-row sm:items-center gap-2 w-full lg:w-auto shrink-0 [&>button]:w-full sm:[&>button]:w-auto [&>button]:justify-center [&>button]:whitespace-nowrap">
+                    <CoachGenericInviteButton />
+                    <AddCoachDialog />
+                </div>
+            </div>
+
+            {/* 運用・オンボーディング・連携ツールバー（スマホ幅でも乱雑に折り返されないよう1列/折り返し整列） */}
+            <div className="bg-white rounded-2xl p-3 sm:p-4 border border-slate-200/70 shadow-[0_2px_12px_rgba(0,0,0,0.03)] space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                        オンボーディング・外部連携ツール
+                    </span>
+                </div>
+                <div className="grid grid-cols-1 sm:flex sm:flex-wrap sm:items-center gap-2 [&>a]:w-full sm:[&>a]:w-auto [&>button]:w-full sm:[&>button]:w-auto [&>a]:justify-center [&>button]:justify-center [&>a]:whitespace-nowrap [&>button]:whitespace-nowrap">
+                    <Button
+                        variant="outline"
+                        asChild
+                        className="gap-1.5 border-amber-200 text-amber-800 bg-amber-50/70 hover:bg-amber-100 font-semibold shadow-sm text-xs sm:text-sm"
+                    >
                         <Link href="/admin/coaches/onboarding">
-                            <ListChecks className="h-4 w-4 text-amber-700" />
+                            <ListChecks className="h-4 w-4 text-amber-700 shrink-0" />
                             オンボーディング進捗管理
                         </Link>
                     </Button>
                     <CoachOnboardingGuideDialog />
-                    <Button variant="outline" asChild className="gap-1.5 border-blue-200 text-blue-700 bg-blue-50/50 hover:bg-blue-100 font-semibold shadow-sm">
+                    <Button
+                        variant="outline"
+                        asChild
+                        className="gap-1.5 border-blue-200 text-blue-700 bg-blue-50/50 hover:bg-blue-100 font-semibold shadow-sm text-xs sm:text-sm"
+                    >
                         <Link href="/coach/onboarding?demo=true" target="_blank">
-                            <Sparkles className="h-4 w-4 text-blue-600" />
+                            <Sparkles className="h-4 w-4 text-blue-600 shrink-0" />
                             オンボーディング体験デモ
                         </Link>
                     </Button>
-                    <Button variant="outline" asChild className="gap-1.5 border-indigo-200 text-indigo-700 hover:bg-indigo-50">
+                    <Button
+                        variant="outline"
+                        asChild
+                        className="gap-1.5 border-indigo-200 text-indigo-700 hover:bg-indigo-50 font-semibold text-xs sm:text-sm"
+                    >
                         <Link href="/admin/webhooks">
-                            <Bell className="h-4 w-4 text-indigo-600" />
+                            <Bell className="h-4 w-4 text-indigo-600 shrink-0" />
                             Webhook設定
                         </Link>
                     </Button>
-                    <CoachGenericInviteButton />
-                    <AddCoachDialog />
                 </div>
             </div>
 
