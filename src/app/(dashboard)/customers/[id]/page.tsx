@@ -1,5 +1,7 @@
+import { Suspense } from 'react'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { getCachedProfile } from '@/lib/auth-cache'
 import { notFound } from 'next/navigation'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { StudentChart } from '@/components/customers/StudentChart'
@@ -12,8 +14,7 @@ import { StudentCoachAssigner } from '@/components/admin/StudentCoachAssigner'
 import { CoachChangeButton } from '@/components/admin/CoachChangeButton'
 import { StudentStatusSelect } from '@/components/admin/StudentStatusSelect'
 import { TrialConfirmButton } from '@/components/admin/TrialConfirmButton'
-import { StripeManager } from '@/components/admin/students/StripeManager'
-import { getStripeCustomerStatus } from '@/actions/stripe'
+import { StripeManagerSection, StripeManagerSkeleton } from '@/components/customers/StripeManagerSection'
 import { Badge } from '@/components/ui/badge'
 import { Landmark, Users, MessageCircle, Calendar, Ticket, Cake, User2 } from 'lucide-react'
 import { UnlinkLineButton } from '@/components/admin/UnlinkLineButton'
@@ -39,8 +40,8 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
     const { id } = await params
     const supabase = await createClient()
 
-    // 1. Fetch Student and User in parallel
-    const [studentRes, userRes] = await Promise.all([
+    // 1. 生徒情報とキャッシュ済みプロフィールを並列取得（DashboardLayoutとリクエスト内共有）
+    const [studentRes, profileRes] = await Promise.all([
         supabase
             .from('students')
             .select(`
@@ -51,11 +52,11 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
             `)
             .eq('id', id)
             .single(),
-        supabase.auth.getUser()
+        getCachedProfile()
     ])
 
     const student = studentRes.data
-    const user = userRes.data.user
+    const isAdmin = profileRes.profile?.role === 'admin'
 
     if (!student) {
         notFound()
@@ -63,14 +64,12 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
 
     const supabaseAdmin = createAdminClient()
 
-    // 2. Fetch all other data in parallel
+    // 2. 関連データを並列取得（外部Stripe API呼び出しはStripeManagerSectionへSuspense分離）
     const [
         lessonsRes,
         statusRes,
-        roleRes,
         coachesRes,
         trialMastersRes,
-        paymentMethodStatus,
         studentStatusMastersRes,
         assignedCoachesRes,
         schedulesRes,
@@ -84,14 +83,10 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
         }),
         // Fetch Usage Status for Current Month
         checkStudentLessonStatus(student.id, new Date().toISOString()),
-        // Fetch User Role
-        user ? supabase.from('profiles').select('role').eq('id', user.id).single() : Promise.resolve({ data: null }),
         // Fetch Coaches for Trial Confirm
         supabase.from('profiles').select('id, full_name, avatar_url').in('role', ['coach', 'admin', 'owner']).order('full_name'),
         // Fetch Trial Masters
         supabase.from('lesson_masters').select('id, name, unit_price, pair_unit_price, email_template_id').eq('is_trial', true).eq('active', true).order('display_order', { ascending: true }),
-        // Fetch Stripe Status
-        student.stripe_customer_id ? getStripeCustomerStatus(student.stripe_customer_id) : Promise.resolve(null),
         // Fetch Student Status Master
         supabase.from('student_statuses').select('id, name, color_class'),
         // Fetch All Assigned Coaches
@@ -141,7 +136,6 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
     }
 
     const usageData = statusRes.success ? statusRes : null
-    const isAdmin = roleRes.data?.role === 'admin'
     const coaches = coachesRes.data
     const trialMasters = trialMastersRes.data
     const studentStatusMasters = studentStatusMastersRes.data
@@ -508,11 +502,12 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
 
                             {isAdmin && (
                                 <div className="pt-2 border-t border-slate-100">
-                                    <StripeManager
-                                        studentId={student.id}
-                                        stripeCustomerId={student.stripe_customer_id}
-                                        paymentMethodStatus={paymentMethodStatus}
-                                    />
+                                    <Suspense fallback={<StripeManagerSkeleton />}>
+                                        <StripeManagerSection
+                                            studentId={student.id}
+                                            stripeCustomerId={student.stripe_customer_id}
+                                        />
+                                    </Suspense>
                                 </div>
                             )}
                         </CardContent>
