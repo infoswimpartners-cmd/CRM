@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import { ScheduleCalendar } from '@/components/dashboard/ScheduleCalendar'
+import { CoachCalendarNoticeBanner } from '@/components/coach/CoachCalendarNoticeBanner'
 
 export default async function CoachSchedulePage() {
     const supabase = await createClient()
@@ -18,6 +19,8 @@ export default async function CoachSchedulePage() {
                     <p className="text-muted-foreground">今後のレッスンの確認・追加</p>
                 </div>
             </div>
+
+            <CoachCalendarNoticeBanner />
 
             <ScheduleCalendar />
         </div>
