@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
@@ -21,9 +21,9 @@ import {
     Sparkles,
     Loader2,
     ShieldCheck,
-    Building2,
     Camera,
     ChevronRight,
+    ChevronLeft,
     MapPin,
     AlertCircle,
     MessageSquare,
@@ -31,21 +31,51 @@ import {
     ExternalLink,
     ShieldAlert,
     Mail,
-    Check
+    Check,
+    Clock,
+    Calendar,
+    Plus,
+    Trash2,
+    RefreshCw,
+    Lock,
+    ListChecks,
+    ArrowRight,
+    PartyPopper,
+    Building2,
 } from 'lucide-react'
 import {
     BASIC_AGREEMENT,
     COMPENSATION_MEMORANDUM,
-    COMPANY_INFO
+    NDA_AGREEMENT,
+    COMPANY_INFO,
 } from '@/lib/constants/agreements'
+import { agreeToCoachContracts } from '@/actions/coach-contract'
 import {
-    agreeToCoachContracts,
-    completeCoachOnboarding,
-    updateCoachGoogleChatEmail
-} from '@/actions/coach-contract'
+    saveOnboardingProfileStep,
+    saveOnboardingBankAndTaxStep,
+    confirmOnboardingLineAdminStep,
+    saveOnboardingGoogleChatStep,
+    completeOnboardingGuideStep6,
+} from '@/actions/coach-onboarding'
+import {
+    addCoachAvailability,
+    deleteCoachAvailability,
+} from '@/actions/coach-availability'
 import { AreaStationPicker } from '@/components/forms/AreaStationPicker'
+import {
+    COACH_ONBOARDING_STEPS,
+    type CoachAvailabilityItem,
+    type CoachBankInfoData,
+    type CoachTaxInfoData,
+    type ComputedOnboardingSummary,
+    type OnboardingStepNumber,
+    sanitizeHttpUrl,
+} from '@/lib/coach-onboarding'
 
-interface CoachOnboardingWizardProps {
+const DAYS_OF_WEEK = ['月', '火', '水', '木', '金', '土', '日']
+const TIMES_OF_DAY = ['午前', '午後', '夕方', '終日']
+
+export interface CoachOnboardingWizardProps {
     profile: {
         id: string
         full_name: string | null
@@ -58,107 +88,181 @@ interface CoachOnboardingWizardProps {
         line_admin_invite_url?: string | null
         google_chat_email?: string | null
     }
+    initialBankInfo?: CoachBankInfoData
+    initialTaxInfo?: CoachTaxInfoData
+    initialAvailabilities?: CoachAvailabilityItem[]
+    initialSummary?: ComputedOnboardingSummary
     isDemo?: boolean
 }
 
-export function CoachOnboardingWizard({ profile, isDemo = false }: CoachOnboardingWizardProps) {
+const STEP_ICONS: Record<OnboardingStepNumber, typeof User> = {
+    1: User,
+    2: FileText,
+    3: CreditCard,
+    4: Smartphone,
+    5: MessageSquare,
+    6: Calendar,
+}
+
+export function CoachOnboardingWizard({
+    profile,
+    initialBankInfo,
+    initialTaxInfo,
+    initialAvailabilities = [],
+    initialSummary,
+    isDemo = false,
+}: CoachOnboardingWizardProps) {
     const router = useRouter()
     const supabase = createClient()
+    const activePanelRef = useRef<HTMLDivElement | null>(null)
 
-    // ステップ管理: 1: 契約書同意, 2: プロフィール, 3: 口座情報, 4: 連絡ツール, 5: 完了
-    const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4 | 5>(1)
+    // 完了済みステップ集合（サーバー保存された進捗から初期化）
+    const [completedSteps, setCompletedSteps] = useState<OnboardingStepNumber[]>(() => {
+        if (!initialSummary) return []
+        return initialSummary.steps
+            .filter((s) => s.status === 'completed')
+            .map((s) => s.step)
+    })
+
+    const [activeStep, setActiveStep] = useState<OnboardingStepNumber | 'completed'>(() => {
+        if (initialSummary?.isCompleted) return 'completed'
+        return initialSummary?.currentStep ?? 1
+    })
+
+    const [showStepCards, setShowStepCards] = useState(true)
     const [loading, setLoading] = useState(false)
+    const [refreshing, setRefreshing] = useState(false)
 
-    // --- STEP 1: 契約同意フォーム ---
-    const [signerName, setSignerName] = useState(profile.full_name || '')
-    const [signerAddress, setSignerAddress] = useState(profile.address || '')
-    const [agreedBasic, setAgreedBasic] = useState(false)
-    const [agreedMemo, setAgreedMemo] = useState(false)
+    // デモモード用: 本部による ④LINE URL / ⑤Chat URL の登録状態をシミュレート可能にする
+    const [demoLineEnabled, setDemoLineEnabled] = useState(true)
+    const [demoChatEnabled, setDemoChatEnabled] = useState(true)
 
-    // --- STEP 2: プロフィールフォーム ---
+    // --- STEP 1: プロフィールフォーム ---
     const [profileData, setProfileData] = useState({
         full_name: profile.full_name || '',
         full_name_kana: profile.full_name_kana || '',
         phone_number: profile.phone_number || '',
         avatar_url: profile.avatar_url || '',
-        base_area: profile.base_area || ''
+        base_area: profile.base_area || '',
     })
     const [uploadingAvatar, setUploadingAvatar] = useState(false)
 
-    // --- STEP 3: 口座情報フォーム ---
-    const [bankData, setBankData] = useState({
-        bank_name: '',
-        branch_name: '',
-        account_type: '普通',
-        account_number: '',
-        account_holder_name: profile.full_name_kana || ''
-    })
+    // --- STEP 2: 契約書・覚書・NDA ---
+    const [signerName, setSignerName] = useState(profile.full_name || '')
+    const [signerAddress, setSignerAddress] = useState(profile.address || '')
+    const [agreedBasic, setAgreedBasic] = useState(completedSteps.includes(2))
+    const [agreedMemo, setAgreedMemo] = useState(completedSteps.includes(2))
+    const [agreedNda, setAgreedNda] = useState(completedSteps.includes(2))
 
-    // --- STEP 4: 連絡ツール (Googleチャット & LINE) ---
+    // --- STEP 3: 口座・源泉徴収 ---
+    const [bankData, setBankData] = useState<CoachBankInfoData>({
+        bank_name: initialBankInfo?.bank_name || '',
+        branch_name: initialBankInfo?.branch_name || '',
+        account_type: initialBankInfo?.account_type || '普通',
+        account_number: initialBankInfo?.account_number || '',
+        account_holder_name: initialBankInfo?.account_holder_name || profile.full_name_kana || '',
+    })
+    const [entityType, setEntityType] = useState<'individual' | 'corporation'>(
+        initialTaxInfo?.entity_type === 'corporation' || initialTaxInfo?.enabled === false
+            ? 'corporation'
+            : 'individual'
+    )
+    const [invoiceNumber, setInvoiceNumber] = useState(initialTaxInfo?.invoice_number || '')
+
+    // --- STEP 4: 公式LINE管理者承認 ---
+    const [lineAdminConfirmed, setLineAdminConfirmed] = useState(completedSteps.includes(4))
+    const serverLineUrl = sanitizeHttpUrl(
+        initialSummary?.effectiveLineAdminUrl ?? profile.line_admin_invite_url ?? null
+    )
+    const effectiveLineAdminUrl = isDemo
+        ? demoLineEnabled
+            ? 'https://manager.line.biz/invitation/demo-example-token'
+            : null
+        : serverLineUrl
+    const isLineUrlExpired = isDemo ? false : Boolean(initialSummary?.isLineUrlExpired)
+    const lineUrlUpdatedAt = initialSummary?.lineUrlUpdatedAt ?? null
+
+    // --- STEP 5: Google Chatスペース参加 ---
     const defaultIsGmail = (profile.email || '').toLowerCase().trim().endsWith('@gmail.com')
     const [useAccountEmail, setUseAccountEmail] = useState<boolean>(
-        !profile.google_chat_email ? defaultIsGmail : profile.google_chat_email.toLowerCase().trim() === profile.email.toLowerCase().trim()
-    )
-    const [googleChatEmail, setGoogleChatEmail] = useState<string>(
-        profile.google_chat_email || (defaultIsGmail ? profile.email : '')
+        !profile.google_chat_email
+            ? defaultIsGmail
+            : profile.google_chat_email.toLowerCase().trim() === profile.email.toLowerCase().trim()
     )
     const [customGmail, setCustomGmail] = useState<string>(
-        profile.google_chat_email && profile.google_chat_email.toLowerCase().trim() !== profile.email.toLowerCase().trim()
+        profile.google_chat_email &&
+            profile.google_chat_email.toLowerCase().trim() !== profile.email.toLowerCase().trim()
             ? profile.google_chat_email
-            : (!defaultIsGmail ? profile.email : '')
+            : !defaultIsGmail
+                ? ''
+                : ''
     )
-    const [googleChatAppConfirmed, setGoogleChatAppConfirmed] = useState(false)
-    const [lineAdminConfirmed, setLineAdminConfirmed] = useState(false)
-    const rawLineAdminUrl = profile.line_admin_invite_url || (isDemo ? 'https://line.me/R/ti/p/demo-invite-admin' : null)
-    // 安全なhttp/httpsスキームのみ許可（javascript: などの悪意あるURLスキームを遮断）
-    const effectiveLineAdminUrl = rawLineAdminUrl && /^https?:\/\//i.test(rawLineAdminUrl.trim()) ? rawLineAdminUrl.trim() : null
+    const [googleChatJoinedConfirmed, setGoogleChatJoinedConfirmed] = useState(completedSteps.includes(5))
+    const serverChatSpaceUrl = sanitizeHttpUrl(initialSummary?.effectiveGoogleChatSpaceUrl ?? null)
+    const effectiveGoogleChatSpaceUrl = isDemo
+        ? demoChatEnabled
+            ? 'https://chat.google.com/room/DEMO_SPACE_ID'
+            : null
+        : serverChatSpaceUrl
 
-    // STEP 1 の送信 (契約書同意)
-    const handleAgreeContracts = async () => {
-        if (!signerName.trim() || !signerAddress.trim()) {
-            toast.error('署名者のお名前と現住所を入力してください。')
-            return
-        }
-        if (!agreedBasic || !agreedMemo) {
-            toast.error('業務委託契約書および報酬に関する覚書の双方にご同意ください。')
-            return
-        }
+    // --- STEP 6: 稼働可能日時の登録 ---
+    const [availabilities, setAvailabilities] = useState<CoachAvailabilityItem[]>(initialAvailabilities)
+    const [selectedDays, setSelectedDays] = useState<string[]>([])
+    const [timeMode, setTimeMode] = useState<'preset' | 'range' | 'until'>('preset')
+    const [timeOfDayPreset, setTimeOfDayPreset] = useState('午前')
+    const [startTime, setStartTime] = useState('09:00')
+    const [endTime, setEndTime] = useState('17:00')
+    const [slotArea, setSlotArea] = useState(profile.base_area || '')
+    const [slotNotes, setSlotNotes] = useState('')
+    const [addingSlot, setAddingSlot] = useState(false)
+    const [deletingSlotId, setDeletingSlotId] = useState<string | null>(null)
 
-        if (isDemo) {
-            toast.success('【デモ】契約同意ログの記録をシミュレーションしました')
-            setProfileData(prev => ({ ...prev, full_name: signerName }))
-            setCurrentStep(2)
-            return
-        }
+    // 進捗計算
+    const totalSteps = COACH_ONBOARDING_STEPS.length
+    const completedCount = completedSteps.length
+    const remainingSteps = Math.max(0, totalSteps - completedCount)
+    const progressPercent = Math.round((completedCount / totalSteps) * 100)
+    const remainingMinutes = COACH_ONBOARDING_STEPS.filter(
+        (s) => !completedSteps.includes(s.step)
+    ).reduce((acc, s) => acc + s.estimatedMinutes, 0)
 
-        setLoading(true)
-        try {
-            const res = await agreeToCoachContracts({
-                signerName,
-                signerAddress
-            })
-
-            if (res.success) {
-                toast.success('契約内容への同意ログを正常に記録しました')
-                setProfileData(prev => ({
-                    ...prev,
-                    full_name: signerName
-                }))
-                setCurrentStep(2)
-            } else {
-                toast.error(res.error || '同意処理に失敗しました')
-            }
-        } catch (err: any) {
-            toast.error('エラーが発生しました: ' + err.message)
-        } finally {
-            setLoading(false)
+    const markStepCompleted = (step: OnboardingStepNumber, nextStep?: OnboardingStepNumber | 'completed') => {
+        setCompletedSteps((prev) => {
+            if (prev.includes(step)) return prev
+            return [...prev, step].sort((a, b) => a - b) as OnboardingStepNumber[]
+        })
+        if (nextStep) {
+            setActiveStep(nextStep)
+            setTimeout(() => {
+                activePanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            }, 80)
         }
     }
 
-    // STEP 2 の写真アップロード
+    const handleSelectStep = (step: OnboardingStepNumber) => {
+        setActiveStep(step)
+        setTimeout(() => {
+            activePanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        }, 80)
+    }
+
+    const handleRefreshStatus = async () => {
+        setRefreshing(true)
+        router.refresh()
+        setTimeout(() => {
+            setRefreshing(false)
+            toast.info('最新の状態を確認しました')
+        }, 600)
+    }
+
+    // --- STEP 1 ハンドラ ---
     const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
         try {
             if (!e.target.files || e.target.files.length === 0) return
+            if (isDemo) {
+                toast.success('【デモ】顔写真のアップロードをシミュレーションしました')
+                return
+            }
             setUploadingAvatar(true)
             const file = e.target.files[0]
             const fileExt = file.name.split('.').pop()
@@ -170,11 +274,11 @@ export function CoachOnboardingWizard({ profile, isDemo = false }: CoachOnboardi
 
             if (uploadError) throw uploadError
 
-            const { data: { publicUrl } } = supabase.storage
-                .from('avatars')
-                .getPublicUrl(filePath)
+            const {
+                data: { publicUrl },
+            } = supabase.storage.from('avatars').getPublicUrl(filePath)
 
-            setProfileData(prev => ({ ...prev, avatar_url: publicUrl }))
+            setProfileData((prev) => ({ ...prev, avatar_url: publicUrl }))
             toast.success('写真をアップロードしました')
         } catch (error: any) {
             toast.error('写真のアップロードに失敗しました: ' + error.message)
@@ -183,154 +287,212 @@ export function CoachOnboardingWizard({ profile, isDemo = false }: CoachOnboardi
         }
     }
 
-    // STEP 2 の送信 (プロフィール更新)
     const handleSaveProfile = async (e: React.FormEvent) => {
         e.preventDefault()
         if (!profileData.full_name.trim()) {
-            toast.error('お名前を入力してください')
+            toast.error('お名前（漢字）を入力してください')
             return
         }
 
         if (isDemo) {
-            toast.success('【デモ】プロフィール保存をシミュレーションしました')
-            setBankData(prev => ({
+            toast.success('【デモ】ステップ1（プロフィール登録）を保存しました')
+            setSignerName((prev) => prev || profileData.full_name)
+            setBankData((prev) => ({
                 ...prev,
-                account_holder_name: prev.account_holder_name || profileData.full_name_kana || ''
+                account_holder_name: prev.account_holder_name || profileData.full_name_kana || '',
             }))
-            setCurrentStep(3)
+            setSlotArea((prev) => prev || profileData.base_area)
+            markStepCompleted(1, 2)
             return
         }
 
         setLoading(true)
         try {
-            const { error } = await supabase
-                .from('profiles')
-                .update({
-                    full_name: profileData.full_name,
-                    full_name_kana: profileData.full_name_kana || null,
-                    phone_number: profileData.phone_number || null,
-                    avatar_url: profileData.avatar_url || null,
-                    base_area: profileData.base_area || null
-                })
-                .eq('id', profile.id)
+            const res = await saveOnboardingProfileStep({
+                full_name: profileData.full_name,
+                full_name_kana: profileData.full_name_kana,
+                phone_number: profileData.phone_number,
+                avatar_url: profileData.avatar_url,
+                base_area: profileData.base_area,
+            })
 
-            if (error) throw error
-
-            toast.success('プロフィール情報を保存しました')
-            setBankData(prev => ({
-                ...prev,
-                account_holder_name: prev.account_holder_name || profileData.full_name_kana || ''
-            }))
-            setCurrentStep(3)
-        } catch (err: any) {
-            toast.error('プロフィールの保存に失敗しました: ' + err.message)
-        } finally {
-            setLoading(false)
-        }
-    }
-
-    // STEP 3 の送信 (口座情報更新)
-    const handleSaveBankInfo = async (e: React.FormEvent) => {
-        e.preventDefault()
-
-        if (isDemo) {
-            toast.success('【デモ】口座情報保存をシミュレーションしました')
-            setCurrentStep(4)
-            return
-        }
-
-        setLoading(true)
-
-        try {
-            // 口座情報が入力されている場合は保存
-            if (bankData.bank_name && bankData.account_number) {
-                const res = await fetch('/api/settings/bank', {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(bankData)
-                })
-
-                if (!res.ok) {
-                    throw new Error('口座情報の保存に失敗しました')
-                }
+            if (!res.success) {
+                toast.error(res.error || 'プロフィールの保存に失敗しました')
+                return
             }
 
-            toast.success('口座情報を保存しました')
-            setCurrentStep(4)
+            toast.success('ステップ1: プロフィールを保存しました')
+            setSignerName((prev) => prev || profileData.full_name)
+            setBankData((prev) => ({
+                ...prev,
+                account_holder_name: prev.account_holder_name || profileData.full_name_kana || '',
+            }))
+            setSlotArea((prev) => prev || profileData.base_area)
+            markStepCompleted(1, 2)
         } catch (err: any) {
-            toast.error(err.message || 'エラーが発生しました')
+            toast.error('エラーが発生しました: ' + err.message)
         } finally {
             setLoading(false)
         }
     }
 
-    // 決定されたGoogleチャット用Gmailアドレスを取得
+    // --- STEP 2 ハンドラ ---
+    const handleAgreeContracts = async () => {
+        if (!signerName.trim() || !signerAddress.trim()) {
+            toast.error('署名者氏名と現住所を入力してください。')
+            return
+        }
+        if (!agreedBasic || !agreedMemo || !agreedNda) {
+            toast.error('業務委託基本契約書・報酬に関する覚書・秘密保持契約書（NDA）のすべてにご同意ください。')
+            return
+        }
+
+        if (isDemo) {
+            toast.success('【デモ】ステップ2（契約書・覚書・NDA）の電子同意を記録しました')
+            markStepCompleted(2, 3)
+            return
+        }
+
+        setLoading(true)
+        try {
+            const res = await agreeToCoachContracts({
+                signerName,
+                signerAddress,
+                includeNda: true,
+            })
+            if (!res.success) {
+                toast.error(res.error || '契約同意の記録に失敗しました')
+                return
+            }
+            toast.success('ステップ2: 契約書・覚書・NDAへの同意を記録しました')
+            markStepCompleted(2, 3)
+        } catch (err: any) {
+            toast.error('エラーが発生しました: ' + err.message)
+        } finally {
+            setLoading(false)
+        }
+    }
+
+    // --- STEP 3 ハンドラ ---
+    const handleSaveBankAndTax = async (e: React.FormEvent) => {
+        e.preventDefault()
+        if (
+            !bankData.bank_name.trim() ||
+            !bankData.branch_name.trim() ||
+            !bankData.account_number.trim() ||
+            !bankData.account_holder_name.trim()
+        ) {
+            toast.error('振込先口座の必須項目をすべて入力してください。')
+            return
+        }
+
+        if (isDemo) {
+            toast.success('【デモ】ステップ3（報酬振込先・源泉徴収）を保存しました')
+            markStepCompleted(3, 4)
+            return
+        }
+
+        setLoading(true)
+        try {
+            const res = await saveOnboardingBankAndTaxStep({
+                ...bankData,
+                entity_type: entityType,
+                invoice_number: invoiceNumber,
+            })
+            if (!res.success) {
+                toast.error(res.error || '口座・税務情報の保存に失敗しました')
+                return
+            }
+            toast.success('ステップ3: 振込先口座と源泉徴収設定を保存しました')
+            markStepCompleted(3, 4)
+        } catch (err: any) {
+            toast.error('エラーが発生しました: ' + err.message)
+        } finally {
+            setLoading(false)
+        }
+    }
+
+    // --- STEP 4 ハンドラ ---
+    const handleConfirmLineAdmin = async () => {
+        if (!effectiveLineAdminUrl) {
+            toast.error('本部から招待URLが登録されるまでお待ちください。')
+            return
+        }
+        if (!lineAdminConfirmed) {
+            toast.error('管理者承認を完了したチェックボックスにチェックを入れてください。')
+            return
+        }
+
+        if (isDemo) {
+            toast.success('【デモ】ステップ4（公式LINE管理者承認）を完了しました')
+            markStepCompleted(4, 5)
+            return
+        }
+
+        setLoading(true)
+        try {
+            const res = await confirmOnboardingLineAdminStep()
+            if (!res.success) {
+                toast.error(res.error || '更新に失敗しました')
+                return
+            }
+            toast.success('ステップ4: 公式LINE管理者承認を記録しました')
+            markStepCompleted(4, 5)
+        } catch (err: any) {
+            toast.error('エラーが発生しました: ' + err.message)
+        } finally {
+            setLoading(false)
+        }
+    }
+
+    // --- STEP 5 ハンドラ ---
     const getEffectiveGoogleChatEmail = () => {
         if (defaultIsGmail && useAccountEmail) {
             return profile.email.trim()
         }
-        return (customGmail || googleChatEmail).trim()
+        return customGmail.trim()
     }
 
-    // STEP 4 の送信（GoogleチャットGmail保存 & LINE確認）
-    const handleProceedFromStep4 = async () => {
+    const handleSaveGoogleChat = async (confirmJoined: boolean) => {
         const finalEmail = getEffectiveGoogleChatEmail()
-        if (!finalEmail) {
-            toast.error('Googleチャット用のアカウント（Gmail）を入力してください。')
+        if (!finalEmail || !finalEmail.includes('@')) {
+            toast.error('有効なGoogleアカウント（Gmail）を入力してください。')
             return
         }
-        if (!finalEmail.includes('@')) {
-            toast.error('有効なメールアドレス形式で入力してください。')
+        if (confirmJoined && !effectiveGoogleChatSpaceUrl) {
+            toast.error('本部からスペース参加リンクが登録されるまでお待ちください。')
             return
         }
-        if (!googleChatAppConfirmed) {
-            toast.error('「Google Chatアプリをインストール・ログインしました」の確認チェックをお願いいたします。')
+        if (confirmJoined && !googleChatJoinedConfirmed) {
+            toast.error('Google Chatスペースへの参加確認チェックを入れてください。')
             return
-        }
-        if (effectiveLineAdminUrl && !lineAdminConfirmed) {
-            toast.info('公式LINEへの管理者参加がまだの場合は、ボタンから参加をお願いいたします。')
         }
 
         if (isDemo) {
-            setGoogleChatEmail(finalEmail)
-            setCurrentStep(5)
+            if (confirmJoined) {
+                toast.success('【デモ】ステップ5（Google Chatスペース参加）を完了しました')
+                markStepCompleted(5, 6)
+            } else {
+                toast.success('【デモ】Google Chat用Gmailを保存しました')
+            }
             return
         }
 
         setLoading(true)
         try {
-            const res = await updateCoachGoogleChatEmail(finalEmail)
+            const res = await saveOnboardingGoogleChatStep({
+                googleChatEmail: finalEmail,
+                confirmJoined,
+            })
             if (!res.success) {
-                toast.error(res.error || 'Googleチャット用メールアドレスの保存に失敗しました')
+                toast.error(res.error || '保存に失敗しました')
                 return
             }
-            setGoogleChatEmail(finalEmail)
-            setCurrentStep(5)
-        } catch (err: any) {
-            toast.error('保存時にエラーが発生しました: ' + err.message)
-        } finally {
-            setLoading(false)
-        }
-    }
-
-    // STEP 5 の完了 (オンボーディング完了)
-    const handleFinishOnboarding = async () => {
-        if (isDemo) {
-            toast.success('【デモ完了】実際のフローではダッシュボードが開放されます！')
-            router.push('/admin/coaches')
-            return
-        }
-
-        setLoading(true)
-        try {
-            const finalChatEmail = getEffectiveGoogleChatEmail()
-            const res = await completeCoachOnboarding(finalChatEmail || undefined)
-            if (res.success) {
-                toast.success('初期設定が完了しました！Swim Partnersへようこそ。')
-                router.push('/coach')
-                router.refresh()
+            if (confirmJoined) {
+                toast.success('ステップ5: Google Chatスペース参加を記録しました')
+                markStepCompleted(5, 6)
             } else {
-                toast.error(res.error || '完了処理に失敗しました')
+                toast.success('Gmailアドレスを保存しました。本部からのリンク登録をお待ちください。')
             }
         } catch (err: any) {
             toast.error('エラーが発生しました: ' + err.message)
@@ -339,979 +501,1803 @@ export function CoachOnboardingWizard({ profile, isDemo = false }: CoachOnboardi
         }
     }
 
+    // --- STEP 6 ハンドラ ---
+    const toggleDay = (day: string) => {
+        setSelectedDays((prev) =>
+            prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]
+        )
+    }
+
+    const handleAddAvailabilitySlot = async () => {
+        if (selectedDays.length === 0) {
+            toast.error('稼働可能な曜日を1つ以上選択してください。')
+            return
+        }
+
+        let timeVal = ''
+        if (timeMode === 'preset') {
+            timeVal = timeOfDayPreset
+        } else if (timeMode === 'range') {
+            if (!startTime || !endTime) {
+                toast.error('開始時刻と終了時刻を入力してください。')
+                return
+            }
+            timeVal = `${startTime}〜${endTime}`
+        } else {
+            if (!endTime) {
+                toast.error('終了時刻を入力してください。')
+                return
+            }
+            timeVal = `〜${endTime}`
+        }
+
+        const trimmedArea = (slotArea || profileData.base_area).trim()
+        if (!trimmedArea) {
+            toast.error('稼働可能エリアを入力してください。')
+            return
+        }
+
+        if (isDemo) {
+            const demoItems: CoachAvailabilityItem[] = selectedDays.map((day, idx) => ({
+                id: `demo-${Date.now()}-${idx}`,
+                day_of_week: day,
+                time_of_day: timeVal,
+                area: trimmedArea,
+                notes: slotNotes.trim() || null,
+            }))
+            setAvailabilities((prev) => [...prev, ...demoItems])
+            setSelectedDays([])
+            setSlotNotes('')
+            toast.success('【デモ】稼働可能日時を追加しました')
+            return
+        }
+
+        setAddingSlot(true)
+        try {
+            const res = await addCoachAvailability(
+                profile.id,
+                selectedDays,
+                timeVal,
+                trimmedArea,
+                slotNotes.trim() || null
+            )
+            if (!res.success) {
+                toast.error(res.error || '稼働枠の追加に失敗しました')
+                return
+            }
+            // DBから最新一覧を再取得
+            const { data: latest } = await supabase
+                .from('coach_availabilities')
+                .select('id, day_of_week, time_of_day, area, notes')
+                .eq('coach_id', profile.id)
+                .order('created_at', { ascending: true })
+
+            if (latest) {
+                setAvailabilities(latest)
+            }
+            setSelectedDays([])
+            setSlotNotes('')
+            toast.success('稼働可能日時を追加しました')
+        } catch (err: any) {
+            toast.error('エラーが発生しました: ' + err.message)
+        } finally {
+            setAddingSlot(false)
+        }
+    }
+
+    const handleDeleteAvailabilitySlot = async (id: string) => {
+        if (isDemo) {
+            setAvailabilities((prev) => prev.filter((item) => item.id !== id))
+            toast.success('【デモ】稼働枠を削除しました')
+            return
+        }
+
+        setDeletingSlotId(id)
+        try {
+            const res = await deleteCoachAvailability(id, profile.id)
+            if (!res.success) {
+                toast.error(res.error || '削除に失敗しました')
+                return
+            }
+            setAvailabilities((prev) => prev.filter((item) => item.id !== id))
+            toast.success('稼働枠を削除しました')
+        } catch (err: any) {
+            toast.error('エラーが発生しました: ' + err.message)
+        } finally {
+            setDeletingSlotId(null)
+        }
+    }
+
+    const handleCompleteAll = async () => {
+        if (availabilities.length === 0) {
+            toast.error('稼働可能日時を1件以上登録してください。')
+            return
+        }
+
+        if (isDemo) {
+            toast.success('【デモ】全6ステップが完了しました！')
+            markStepCompleted(6, 'completed')
+            return
+        }
+
+        setLoading(true)
+        try {
+            const res = await completeOnboardingGuideStep6()
+            if (!res.success) {
+                toast.error(res.error || '完了処理に失敗しました')
+                return
+            }
+            toast.success('すべての手続きが完了しました！Swim Partnersへようこそ。')
+            markStepCompleted(6, 'completed')
+            router.refresh()
+        } catch (err: any) {
+            toast.error('エラーが発生しました: ' + err.message)
+        } finally {
+            setLoading(false)
+        }
+    }
+
+    const formatShortDateTime = (iso?: string | null) => {
+        if (!iso) return null
+        try {
+            return new Date(iso).toLocaleString('ja-JP', {
+                month: '2-digit',
+                day: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit',
+            })
+        } catch {
+            return null
+        }
+    }
+
+    const getStepCardStatus = (step: OnboardingStepNumber) => {
+        if (completedSteps.includes(step)) return 'completed' as const
+        if (step === 4 && !effectiveLineAdminUrl) return 'waiting_admin' as const
+        if (step === 5 && !effectiveGoogleChatSpaceUrl) return 'waiting_admin' as const
+        if (activeStep === step) return 'in_progress' as const
+        return 'not_started' as const
+    }
+
     return (
-        <div className="max-w-4xl mx-auto space-y-8 pb-16">
+        <div className="max-w-2xl mx-auto space-y-5 pb-16">
+            {/* デモモードバナー */}
             {isDemo && (
-                <div className="p-3.5 bg-amber-500 text-white rounded-xl shadow-sm text-center text-xs sm:text-sm font-bold flex items-center justify-center gap-2">
-                    <Sparkles className="h-4 w-4" />
-                    【デモ検証モード】管理者による操作確認用です。実際のDBデータは更新されません。
+                <div className="p-3.5 bg-amber-500 text-white rounded-2xl shadow-sm space-y-2.5">
+                    <div className="flex items-center justify-center gap-1.5 text-xs sm:text-sm font-bold text-center">
+                        <Sparkles className="h-4 w-4 shrink-0" />
+                        <span>【デモ検証モード】実際のDBは更新されません</span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-center gap-2 text-[11px]">
+                        <button
+                            type="button"
+                            onClick={() => setDemoLineEnabled((v) => !v)}
+                            className={`px-2.5 py-1 rounded-lg font-semibold border transition-colors ${
+                                demoLineEnabled
+                                    ? 'bg-white text-emerald-700 border-white'
+                                    : 'bg-amber-600/80 text-white border-amber-300'
+                            }`}
+                        >
+                            ④LINE URL: {demoLineEnabled ? '本部登録済（有効）' : '未登録（待機中）'}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setDemoChatEnabled((v) => !v)}
+                            className={`px-2.5 py-1 rounded-lg font-semibold border transition-colors ${
+                                demoChatEnabled
+                                    ? 'bg-white text-blue-700 border-white'
+                                    : 'bg-amber-600/80 text-white border-amber-300'
+                            }`}
+                        >
+                            ⑤Chatリンク: {demoChatEnabled ? '本部登録済（有効）' : '未登録（待機中）'}
+                        </button>
+                    </div>
                 </div>
             )}
 
             {/* ヘッダー */}
-            <div className="text-center space-y-2">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+            <div className="text-center space-y-1.5 pt-1">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
                     <Sparkles className="h-3.5 w-3.5 text-blue-600" />
-                    Coach Onboarding
+                    コーチ・オンボーディングガイド
                 </span>
-                <h1 className="text-xl sm:text-3xl font-extrabold text-slate-800 leading-tight">
-                    <span className="inline-block">コーチ初期セットアップ</span>
+                <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
+                    契約・稼働準備ガイド
                 </h1>
-                <p className="text-xs sm:text-base text-slate-600 max-w-xl mx-auto leading-relaxed">
-                    <span className="inline-block">Swim Partnersでの指導開始にあたり、</span>
-                    <span className="inline-block">契約内容のご確認と</span>
-                    <span className="inline-block">プロフィールの初期設定をお願いいたします。</span>
+                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed px-2">
+                    上から順番に6ステップを進めるだけで、契約から稼働準備までスマホで完結できます。途中で閉じても続きから再開できます。
                 </p>
             </div>
 
-            {/* ステップインジケーター */}
-            <div className="grid grid-cols-5 gap-1 sm:gap-3">
-                {[
-                    { step: 1, label: '契約・覚書', shortLabel: '契約', icon: FileText },
-                    { step: 2, label: '基本情報', shortLabel: '基本', icon: User },
-                    { step: 3, label: '振込口座', shortLabel: '口座', icon: CreditCard },
-                    { step: 4, label: '連絡ツール', shortLabel: '連絡', icon: Smartphone },
-                    { step: 5, label: '設定完了', shortLabel: '完了', icon: CheckCircle2 }
-                ].map(({ step, label, shortLabel, icon: Icon }) => {
-                    const isDone = currentStep > step
-                    const isCurrent = currentStep === step
-                    return (
-                        <div
-                            key={step}
-                            className={`flex flex-col items-center justify-center py-2 px-1 sm:p-3 rounded-xl border text-center transition-all ${
-                                isCurrent
-                                    ? 'bg-blue-600 text-white border-blue-600 shadow-md'
-                                    : isDone
-                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                    : 'bg-white text-slate-400 border-slate-200'
+            {/* 進捗バーカード（スマホでも常に進捗を把握） */}
+            <div className="sticky top-2 z-30 rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200 shadow-sm p-3.5 sm:p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                        <span className="text-sm sm:text-base font-extrabold text-slate-900">
+                            {remainingSteps === 0 ? '全ステップ完了！' : `あと ${remainingSteps} ステップ`}
+                        </span>
+                        <Badge
+                            variant="outline"
+                            className={`text-[11px] font-bold ${
+                                remainingSteps === 0
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    : 'bg-blue-50 text-blue-700 border-blue-200'
                             }`}
                         >
-                            <div className="flex items-center justify-center w-6 h-6 sm:w-8 sm:h-8 rounded-full mb-1 text-xs font-bold shrink-0">
-                                {isDone ? (
-                                    <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-600" />
-                                ) : (
-                                    <Icon className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${isCurrent ? 'text-white' : 'text-slate-400'}`} />
-                                )}
-                            </div>
-                            <span className="text-[10px] sm:text-xs font-semibold whitespace-nowrap leading-tight">
-                                <span className="sm:hidden">{step}.{shortLabel}</span>
-                                <span className="hidden sm:inline">{step}. {label}</span>
+                            {completedCount} / {totalSteps} 完了
+                        </Badge>
+                    </div>
+                    <div className="flex items-center gap-2">
+                        {remainingSteps > 0 && (
+                            <span className="text-[11px] text-slate-500 flex items-center gap-1">
+                                <Clock className="h-3 w-3" />
+                                残り約{remainingMinutes}分
                             </span>
-                        </div>
-                    )
-                })}
+                        )}
+                        <button
+                            type="button"
+                            onClick={() => setShowStepCards((v) => !v)}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg"
+                        >
+                            <ListChecks className="h-3.5 w-3.5" />
+                            <span>{showStepCards ? '一覧を隠す' : '一覧を見る'}</span>
+                        </button>
+                    </div>
+                </div>
+
+                {/* プログレスバー */}
+                <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                    <div
+                        className={`h-full rounded-full transition-all duration-500 ${
+                            remainingSteps === 0 ? 'bg-emerald-500' : 'bg-blue-600'
+                        }`}
+                        style={{ width: `${progressPercent}%` }}
+                    />
+                </div>
             </div>
 
-            {/* ================= STEP 1: 契約書・覚書の確認と同意 ================= */}
-            {currentStep === 1 && (
-                <Card className="border-slate-200 shadow-sm">
-                    <CardHeader className="bg-slate-50/60 border-b pb-4 px-4 sm:px-6">
-                        <div className="flex items-center gap-2 text-blue-600 font-semibold text-xs sm:text-sm">
-                            <ShieldCheck className="h-4 w-4 shrink-0" />
-                            STEP 1 / 5
-                        </div>
-                        <CardTitle className="text-base sm:text-xl text-slate-800 leading-snug">
-                            <span className="inline-block">業務委託契約書 ＆</span>{' '}
-                            <span className="inline-block">報酬に関する覚書の確認・同意</span>
-                        </CardTitle>
-                        <CardDescription className="text-xs sm:text-sm leading-relaxed text-slate-600">
-                            <span className="inline-block">以下の2つの書類の内容をご確認いただき、</span>
-                            <span className="inline-block">末尾の同意欄にチェックを入れてください。</span>
-                        </CardDescription>
-                    </CardHeader>
+            {/* ステップカード一覧（6ステップ） */}
+            {showStepCards && (
+                <div className="space-y-2.5" aria-label="オンボーディングステップ一覧">
+                    {COACH_ONBOARDING_STEPS.map((item) => {
+                        const status = getStepCardStatus(item.step)
+                        const isActive = activeStep === item.step
+                        const Icon = STEP_ICONS[item.step]
 
-                    <CardContent className="pt-5 sm:pt-6 px-4 sm:px-6 space-y-5 sm:space-y-6">
-                        <Tabs defaultValue="basic" className="w-full">
-                            <TabsList className="grid w-full grid-cols-2 h-10 sm:h-11 bg-slate-100 p-1">
-                                <TabsTrigger value="basic" className="font-semibold text-xs sm:text-sm data-[state=active]:bg-white data-[state=active]:shadow-sm whitespace-nowrap">
-                                    ① 契約書<span className="hidden sm:inline">（基本契約）</span>
-                                </TabsTrigger>
-                                <TabsTrigger value="memo" className="font-semibold text-xs sm:text-sm data-[state=active]:bg-white data-[state=active]:shadow-sm whitespace-nowrap">
-                                    ② 覚書<span className="hidden sm:inline">（2026年6月改定）</span>
-                                </TabsTrigger>
-                            </TabsList>
-
-                            {/* ① 業務委託契約書 */}
-                            <TabsContent value="basic" className="mt-4">
-                                <div className="border rounded-xl p-5 bg-white max-h-[380px] overflow-y-auto space-y-4 text-xs sm:text-sm leading-relaxed text-slate-700 shadow-inner">
-                                    <div className="text-center pb-2 border-b">
-                                        <h3 className="font-bold text-base sm:text-lg text-slate-900">{BASIC_AGREEMENT.title}</h3>
-                                    </div>
-                                    <p className="text-slate-600">{BASIC_AGREEMENT.preamble}</p>
-
-                                    {BASIC_AGREEMENT.articles.map((art, idx) => (
-                                        <div key={idx} className="space-y-1">
-                                            <h4 className="font-bold text-slate-900">{art.title}</h4>
-                                            {Array.isArray(art.content) ? (
-                                                <div className="space-y-0.5 pl-2">
-                                                    {art.content.map((c, i) => (
-                                                        <p key={i}>{c}</p>
-                                                    ))}
-                                                </div>
-                                            ) : (
-                                                <p className="pl-2">{art.content}</p>
-                                            )}
-                                        </div>
-                                    ))}
-
-                                    <div className="pt-4 border-t space-y-2 text-xs text-slate-600">
-                                        <div className="font-semibold">【契約締結元（甲）】</div>
-                                        <div>名称: {COMPANY_INFO.name}</div>
-                                        <div>代表者: {COMPANY_INFO.representative}</div>
-                                        <div>所在地: 〒{COMPANY_INFO.postalCode} {COMPANY_INFO.address}</div>
-                                    </div>
-                                </div>
-                            </TabsContent>
-
-                            {/* ② 報酬に関する覚書 */}
-                            <TabsContent value="memo" className="mt-4">
-                                <div className="border rounded-xl p-5 bg-white max-h-[380px] overflow-y-auto space-y-4 text-xs sm:text-sm leading-relaxed text-slate-700 shadow-inner">
-                                    <div className="text-center pb-2 border-b">
-                                        <h3 className="font-bold text-base sm:text-lg text-slate-900">{COMPENSATION_MEMORANDUM.title}</h3>
-                                    </div>
-                                    <p className="text-slate-600">{COMPENSATION_MEMORANDUM.preamble}</p>
-
-                                    {/* 第1条 */}
-                                    <div className="space-y-1">
-                                        <h4 className="font-bold text-slate-900">{COMPENSATION_MEMORANDUM.articles[0].title}</h4>
-                                        <div className="space-y-0.5 pl-2">
-                                            {(COMPENSATION_MEMORANDUM.articles[0].content as string[]).map((c, i) => (
-                                                <p key={i}>{c}</p>
-                                            ))}
-                                        </div>
-                                    </div>
-
-                                    {/* 第2条 スライド制 */}
-                                    <div className="space-y-2">
-                                        <h4 className="font-bold text-slate-900">{COMPENSATION_MEMORANDUM.articles[1].title}</h4>
-                                        <p className="pl-2">{COMPENSATION_MEMORANDUM.articles[1].content as string}</p>
-
-                                        <div className="overflow-x-auto my-2">
-                                            <table className="w-full border-collapse border border-slate-200 text-xs">
-                                                <thead>
-                                                    <tr className="bg-slate-100 text-slate-700">
-                                                        <th className="border border-slate-200 px-3 py-2 text-left">1ヶ月あたりの平均件数</th>
-                                                        <th className="border border-slate-200 px-3 py-2 text-left">報酬率（税込レッスン料に対して）</th>
-                                                        <th className="border border-slate-200 px-3 py-2 text-left">評価ランク</th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody>
-                                                    {COMPENSATION_MEMORANDUM.slideTiers.map((tier, i) => (
-                                                        <tr key={i} className="hover:bg-slate-50">
-                                                            <td className="border border-slate-200 px-3 py-1.5">{tier.monthlyAverage}</td>
-                                                            <td className="border border-slate-200 px-3 py-1.5 font-semibold text-blue-600">{tier.rewardRate}</td>
-                                                            <td className="border border-slate-200 px-3 py-1.5 font-medium">{tier.rank}</td>
-                                                        </tr>
-                                                    ))}
-                                                </tbody>
-                                            </table>
-                                        </div>
-                                    </div>
-
-                                    {/* 第3条 レッスン報酬額 */}
-                                    <div className="space-y-2">
-                                        <h4 className="font-bold text-slate-900">{COMPENSATION_MEMORANDUM.article3.title}</h4>
-                                        <p className="pl-2">{COMPENSATION_MEMORANDUM.article3.description}</p>
-
-                                        <div className="overflow-x-auto my-2">
-                                            <table className="w-full border-collapse border border-slate-200 text-xs">
-                                                <thead>
-                                                    <tr className="bg-slate-100 text-slate-700">
-                                                        <th className="border border-slate-200 px-3 py-2 text-left">プラン名</th>
-                                                        <th className="border border-slate-200 px-3 py-2 text-left">受講人数</th>
-                                                        <th className="border border-slate-200 px-3 py-2 text-left">計算単価</th>
-                                                        <th className="border border-slate-200 px-3 py-2 text-left">コーチ報酬（50%の場合）</th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody>
-                                                    {COMPENSATION_MEMORANDUM.article3.table.map((row, i) => (
-                                                        <tr key={i} className="hover:bg-slate-50">
-                                                            <td className="border border-slate-200 px-3 py-1.5 font-medium">{row.planName}</td>
-                                                            <td className="border border-slate-200 px-3 py-1.5">{row.attendees}</td>
-                                                            <td className="border border-slate-200 px-3 py-1.5">{row.basePrice}</td>
-                                                            <td className="border border-slate-200 px-3 py-1.5 font-bold text-slate-800">
-                                                                {row.coachReward50}
-                                                                {row.note && <div className="text-[10px] text-amber-600 font-normal">{row.note}</div>}
-                                                            </td>
-                                                        </tr>
-                                                    ))}
-                                                </tbody>
-                                            </table>
-                                        </div>
-                                    </div>
-
-                                    {/* 第4条 */}
-                                    <div className="space-y-1">
-                                        <h4 className="font-bold text-slate-900">{COMPENSATION_MEMORANDUM.article4.title}</h4>
-                                        <p className="pl-2">{COMPENSATION_MEMORANDUM.article4.content}</p>
-                                    </div>
-                                </div>
-                            </TabsContent>
-                        </Tabs>
-
-                        {/* 署名者情報入力（乙） */}
-                        <div className="bg-slate-50 p-4 sm:p-5 rounded-xl border border-slate-200 space-y-4">
-                            <h4 className="font-bold text-sm text-slate-800 flex items-center gap-1.5">
-                                <User className="h-4 w-4 text-blue-600" />
-                                署名者（受託者: 乙）情報の確認・入力
-                            </h4>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="signerName" className="text-xs font-semibold text-slate-700">
-                                        氏名（本名）<span className="text-red-500">*</span>
-                                    </Label>
-                                    <Input
-                                        id="signerName"
-                                        value={signerName}
-                                        onChange={(e) => setSignerName(e.target.value)}
-                                        placeholder="例: 山田 太郎"
-                                        className="bg-white"
-                                    />
-                                </div>
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="signerAddress" className="text-xs font-semibold text-slate-700">
-                                        現住所（番地・部屋番号まで）<span className="text-red-500">*</span>
-                                    </Label>
-                                    <Input
-                                        id="signerAddress"
-                                        value={signerAddress}
-                                        onChange={(e) => setSignerAddress(e.target.value)}
-                                        placeholder="例: 東京都渋谷区〇〇 1-2-3 メゾン101"
-                                        className="bg-white"
-                                    />
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* 同意チェックボックス */}
-                        <div className="p-3.5 sm:p-4 rounded-xl border border-blue-200 bg-blue-50/50 space-y-3">
-                            <div className="flex items-start space-x-2.5 sm:space-x-3">
-                                <Checkbox
-                                    id="agreeBasic"
-                                    checked={agreedBasic}
-                                    onCheckedChange={(c) => setAgreedBasic(!!c)}
-                                    className="mt-1 shrink-0"
-                                />
-                                <Label htmlFor="agreeBasic" className="text-xs sm:text-sm font-medium text-slate-800 leading-relaxed cursor-pointer select-none">
-                                    <span className="inline-block">「業務委託契約書」の全文を確認し、</span>
-                                    <span className="inline-block">内容を十分に理解した上で</span>
-                                    <span className="inline-block">これに同意します。</span>
-                                </Label>
-                            </div>
-                            <div className="flex items-start space-x-2.5 sm:space-x-3">
-                                <Checkbox
-                                    id="agreeMemo"
-                                    checked={agreedMemo}
-                                    onCheckedChange={(c) => setAgreedMemo(!!c)}
-                                    className="mt-1 shrink-0"
-                                />
-                                <Label htmlFor="agreeMemo" className="text-xs sm:text-sm font-medium text-slate-800 leading-relaxed cursor-pointer select-none">
-                                    <span className="inline-block">「報酬に関する覚書（2026年6月改定）」の</span>
-                                    <span className="inline-block">報酬体系および算定基準を確認し、</span>
-                                    <span className="inline-block">これに同意します。</span>
-                                </Label>
-                            </div>
-                            <div className="text-[11px] text-slate-500 flex items-start gap-1.5 pt-2 border-t border-blue-100 leading-relaxed">
-                                <AlertCircle className="h-3.5 w-3.5 text-blue-500 shrink-0 mt-0.5" />
-                                <span>同意ボタンを押した日時、IPアドレス、端末情報が電磁的記録（契約同意ログ）として安全に保存されます。</span>
-                            </div>
-                        </div>
-                    </CardContent>
-
-                    <CardFooter className="bg-slate-50/60 border-t py-4 px-4 sm:px-6 flex justify-end">
-                        <Button
-                            onClick={handleAgreeContracts}
-                            disabled={loading || !agreedBasic || !agreedMemo || !signerName.trim() || !signerAddress.trim()}
-                            className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-bold h-11 px-6 rounded-xl shadow-sm whitespace-nowrap text-sm"
-                        >
-                            {loading ? (
-                                <>
-                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                    記録中...
-                                </>
-                            ) : (
-                                <>
-                                    規約に同意して次へ進む
-                                    <ChevronRight className="ml-2 h-4 w-4" />
-                                </>
-                            )}
-                        </Button>
-                    </CardFooter>
-                </Card>
-            )}
-
-            {/* ================= STEP 2: プロフィール情報の入力 ================= */}
-            {currentStep === 2 && (
-                <Card className="border-slate-200 shadow-sm">
-                    <CardHeader className="bg-slate-50/60 border-b pb-4 px-4 sm:px-6">
-                        <div className="flex items-center gap-2 text-blue-600 font-semibold text-xs sm:text-sm">
-                            <User className="h-4 w-4 shrink-0" />
-                            STEP 2 / 5
-                        </div>
-                        <CardTitle className="text-base sm:text-xl text-slate-800 leading-snug">
-                            <span className="inline-block">コーチ基本プロフィールの登録</span>
-                        </CardTitle>
-                        <CardDescription className="text-xs sm:text-sm leading-relaxed text-slate-600">
-                            <span className="inline-block">生徒様との連絡やマッチングに使用する</span>
-                            <span className="inline-block">基本情報を登録してください。</span>
-                        </CardDescription>
-                    </CardHeader>
-
-                    <form onSubmit={handleSaveProfile}>
-                        <CardContent className="pt-5 sm:pt-6 px-4 sm:px-6 space-y-5 sm:space-y-6">
-                            {/* アイコン写真 */}
-                            <div className="flex flex-col sm:flex-row items-center gap-5 p-4 rounded-xl border bg-slate-50/60">
-                                <Avatar className="w-20 h-20 border-2 border-white shadow-md">
-                                    <AvatarImage src={profileData.avatar_url || ''} />
-                                    <AvatarFallback className="bg-blue-100 text-blue-700 text-lg font-bold">
-                                        {profileData.full_name?.slice(0, 2) || '写真'}
-                                    </AvatarFallback>
-                                </Avatar>
-                                <div className="space-y-1.5 text-center sm:text-left flex-1">
-                                    <Label className="text-xs font-semibold text-slate-700">プロフィール写真（顔写真）</Label>
-                                    <p className="text-xs text-slate-500">
-                                        生徒や保護者に安心感を与える明るい笑顔の写真を推奨します。
-                                    </p>
-                                    <div className="pt-1">
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            size="sm"
-                                            disabled={uploadingAvatar}
-                                            className="relative bg-white"
-                                        >
-                                            <input
-                                                type="file"
-                                                accept="image/*"
-                                                onChange={handleAvatarUpload}
-                                                className="absolute inset-0 opacity-0 cursor-pointer"
-                                            />
-                                            {uploadingAvatar ? (
-                                                <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
-                                            ) : (
-                                                <Camera className="mr-2 h-3.5 w-3.5" />
-                                            )}
-                                            {uploadingAvatar ? 'アップロード中...' : '写真を変更する'}
-                                        </Button>
-                                    </div>
-                                </div>
-                            </div>
-
-                            {/* 氏名・フリガナ */}
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="full_name" className="text-xs font-semibold text-slate-700">
-                                        お名前（漢字）<span className="text-red-500">*</span>
-                                    </Label>
-                                    <Input
-                                        id="full_name"
-                                        value={profileData.full_name}
-                                        onChange={(e) => setProfileData(p => ({ ...p, full_name: e.target.value }))}
-                                        placeholder="例: 山田 太郎"
-                                        required
-                                    />
-                                </div>
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="full_name_kana" className="text-xs font-semibold text-slate-700">
-                                        フリガナ（カタカナ）
-                                    </Label>
-                                    <Input
-                                        id="full_name_kana"
-                                        value={profileData.full_name_kana}
-                                        onChange={(e) => setProfileData(p => ({ ...p, full_name_kana: e.target.value }))}
-                                        placeholder="例: ヤマダ タロウ"
-                                    />
-                                </div>
-                            </div>
-
-                            {/* 電話番号 */}
-                            <div className="space-y-1.5">
-                                <Label htmlFor="phone_number" className="text-xs font-semibold text-slate-700">
-                                    電話番号（連絡先）
-                                </Label>
-                                <Input
-                                    id="phone_number"
-                                    type="tel"
-                                    value={profileData.phone_number}
-                                    onChange={(e) => setProfileData(p => ({ ...p, phone_number: e.target.value }))}
-                                    placeholder="例: 090-1234-5678"
-                                    className="max-w-md bg-white"
-                                />
-                            </div>
-
-                            {/* 基本活動エリア（都道府県・市区町村・路線・駅ピッカー） */}
-                            <div className="space-y-2 pt-2 border-t">
-                                <div>
-                                    <Label className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
-                                        <MapPin className="h-4 w-4 text-blue-600" />
-                                        基本活動エリア・最寄り駅の選択
-                                    </Label>
-                                    <p className="text-xs text-slate-500 mt-0.5">
-                                        指導可能な都道府県・市区町村や、アクセスしやすい路線・駅を選択してください。
-                                    </p>
-                                </div>
-
-                                <AreaStationPicker
-                                    value={profileData.base_area}
-                                    onChange={(newVal) => setProfileData(p => ({ ...p, base_area: newVal }))}
-                                />
-                            </div>
-                        </CardContent>
-
-                        <CardFooter className="bg-slate-50/60 border-t py-4 px-4 sm:px-6 flex flex-col-reverse sm:flex-row sm:justify-between gap-3">
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                onClick={() => setCurrentStep(1)}
-                                className="w-full sm:w-auto text-xs sm:text-sm"
+                        return (
+                            <div
+                                key={item.step}
+                                className={`rounded-2xl border p-3.5 sm:p-4 transition-all ${
+                                    isActive
+                                        ? 'bg-blue-50/60 border-blue-400 ring-2 ring-blue-500/15 shadow-sm'
+                                        : status === 'completed'
+                                            ? 'bg-emerald-50/40 border-emerald-200'
+                                            : status === 'waiting_admin'
+                                                ? 'bg-amber-50/40 border-amber-200'
+                                                : 'bg-white border-slate-200'
+                                }`}
                             >
-                                戻る
-                            </Button>
-                            <Button
-                                type="submit"
-                                disabled={loading || !profileData.full_name?.trim()}
-                                className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-bold h-11 px-6 rounded-xl shadow-sm whitespace-nowrap text-sm"
-                            >
-                                {loading ? (
-                                    <>
-                                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                        保存中...
-                                    </>
-                                ) : (
-                                    <>
-                                        次へ進む（振込先設定）
-                                        <ChevronRight className="ml-2 h-4 w-4" />
-                                    </>
-                                )}
-                            </Button>
-                        </CardFooter>
-                    </form>
-                </Card>
-            )}
-
-            {/* ================= STEP 3: 報酬振込口座の登録 ================= */}
-            {currentStep === 3 && (
-                <Card className="border-slate-200 shadow-sm">
-                    <CardHeader className="bg-slate-50/60 border-b pb-4 px-4 sm:px-6">
-                        <div className="flex items-center gap-2 text-blue-600 font-semibold text-xs sm:text-sm">
-                            <CreditCard className="h-4 w-4 shrink-0" />
-                            STEP 3 / 5
-                        </div>
-                        <CardTitle className="text-base sm:text-xl text-slate-800 leading-snug">
-                            <span className="inline-block">報酬振込口座（銀行口座）の登録</span>
-                        </CardTitle>
-                        <CardDescription className="text-xs sm:text-sm leading-relaxed text-slate-600">
-                            <span className="inline-block">毎月のレッスン報酬をお支払いする</span>
-                            <span className="inline-block">口座情報を入力してください。</span>
-                            <span className="inline-block text-[11px] text-slate-400">（後から変更可能）</span>
-                        </CardDescription>
-                    </CardHeader>
-
-                    <form onSubmit={handleSaveBankInfo}>
-                        <CardContent className="pt-5 sm:pt-6 px-4 sm:px-6 space-y-4">
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="bank_name" className="text-xs font-semibold text-slate-700">
-                                        金融機関名
-                                    </Label>
-                                    <Input
-                                        id="bank_name"
-                                        value={bankData.bank_name}
-                                        onChange={(e) => setBankData(b => ({ ...b, bank_name: e.target.value }))}
-                                        placeholder="例: 三菱UFJ銀行 / ゆうちょ銀行"
-                                    />
-                                </div>
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="branch_name" className="text-xs font-semibold text-slate-700">
-                                        支店名 / 支店番号
-                                    </Label>
-                                    <Input
-                                        id="branch_name"
-                                        value={bankData.branch_name}
-                                        onChange={(e) => setBankData(b => ({ ...b, branch_name: e.target.value }))}
-                                        placeholder="例: 渋谷支店 (123)"
-                                    />
-                                </div>
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                <div className="space-y-1.5">
-                                    <Label className="text-xs font-semibold text-slate-700">口座種別</Label>
-                                    <Select
-                                        value={bankData.account_type}
-                                        onValueChange={(val) => setBankData(b => ({ ...b, account_type: val }))}
+                                <div className="flex items-start gap-3">
+                                    {/* 番号 / 完了アイコン */}
+                                    <div
+                                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 font-bold text-sm ${
+                                            status === 'completed'
+                                                ? 'bg-emerald-500 text-white'
+                                                : isActive
+                                                    ? 'bg-blue-600 text-white'
+                                                    : status === 'waiting_admin'
+                                                        ? 'bg-amber-100 text-amber-700'
+                                                        : 'bg-slate-100 text-slate-600'
+                                        }`}
                                     >
-                                        <SelectTrigger className="bg-white">
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="普通">普通</SelectItem>
-                                            <SelectItem value="当座">当座</SelectItem>
-                                        </SelectContent>
-                                    </Select>
+                                        {status === 'completed' ? (
+                                            <Check className="h-5 w-5 stroke-[2.5]" />
+                                        ) : (
+                                            <Icon className="h-4 w-4" />
+                                        )}
+                                    </div>
+
+                                    <div className="flex-1 min-w-0 space-y-1">
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                            <span className="text-[11px] font-bold text-slate-500">
+                                                STEP {item.step}
+                                            </span>
+                                            {status === 'completed' && (
+                                                <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 border-0 text-[10px] px-1.5 py-0">
+                                                    完了
+                                                </Badge>
+                                            )}
+                                            {status === 'in_progress' && (
+                                                <Badge className="bg-blue-600 text-white hover:bg-blue-600 border-0 text-[10px] px-1.5 py-0">
+                                                    進行中
+                                                </Badge>
+                                            )}
+                                            {status === 'waiting_admin' && (
+                                                <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100 border-0 text-[10px] px-1.5 py-0">
+                                                    本部準備待ち
+                                                </Badge>
+                                            )}
+                                            {status === 'not_started' && (
+                                                <Badge variant="outline" className="text-slate-500 border-slate-200 text-[10px] px-1.5 py-0">
+                                                    未着手
+                                                </Badge>
+                                            )}
+                                            <span className="text-[11px] text-slate-400 flex items-center gap-0.5 ml-auto">
+                                                <Clock className="h-3 w-3" />
+                                                約{item.estimatedMinutes}分
+                                            </span>
+                                        </div>
+
+                                        <div className="font-bold text-sm text-slate-900 leading-snug">
+                                            {item.title}
+                                        </div>
+                                        <p className="text-xs text-slate-600 leading-relaxed">
+                                            {item.description}
+                                        </p>
+
+                                        <div className="pt-1.5 flex justify-end">
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant={isActive ? 'default' : status === 'completed' ? 'outline' : 'secondary'}
+                                                onClick={() => handleSelectStep(item.step)}
+                                                className={`h-8 text-xs font-bold rounded-lg px-3.5 ${
+                                                    isActive
+                                                        ? 'bg-blue-600 hover:bg-blue-700 text-white'
+                                                        : status === 'completed'
+                                                            ? 'border-emerald-300 text-emerald-700 bg-white hover:bg-emerald-50'
+                                                            : 'bg-slate-900 text-white hover:bg-slate-800'
+                                                }`}
+                                            >
+                                                {isActive
+                                                    ? '入力中'
+                                                    : status === 'completed'
+                                                        ? '確認・修正'
+                                                        : status === 'waiting_admin'
+                                                            ? '状況を見る'
+                                                            : 'はじめる'}
+                                                <ChevronRight className="ml-1 h-3.5 w-3.5" />
+                                            </Button>
+                                        </div>
+                                    </div>
                                 </div>
+                            </div>
+                        )
+                    })}
+                </div>
+            )}
+
+            {/* アクティブステップ作業エリア */}
+            <div ref={activePanelRef} className="scroll-mt-24">
+                {/* ================= STEP 1: プロフィール登録 ================= */}
+                {activeStep === 1 && (
+                    <Card className="border-slate-200 shadow-sm rounded-2xl overflow-hidden">
+                        <CardHeader className="bg-slate-50/80 border-b pb-4 px-4 sm:px-6">
+                            <div className="flex items-center justify-between">
+                                <span className="inline-flex items-center gap-1.5 text-blue-600 font-bold text-xs">
+                                    <User className="h-4 w-4" />
+                                    STEP 1 / 6（目安: 約2分）
+                                </span>
+                                {completedSteps.includes(1) && (
+                                    <Badge className="bg-emerald-100 text-emerald-700 border-0 text-[10px]">
+                                        保存済
+                                    </Badge>
+                                )}
+                            </div>
+                            <CardTitle className="text-base sm:text-lg text-slate-900">
+                                プロフィール登録
+                            </CardTitle>
+                            <CardDescription className="text-xs sm:text-sm text-slate-600">
+                                生徒様との連絡や案件マッチングに使用する基本情報を登録します。
+                            </CardDescription>
+                        </CardHeader>
+
+                        <form onSubmit={handleSaveProfile}>
+                            <CardContent className="pt-5 px-4 sm:px-6 space-y-5">
+                                {/* 顔写真 */}
+                                <div className="flex flex-col sm:flex-row items-center gap-4 p-4 rounded-xl border bg-slate-50/60">
+                                    <Avatar className="w-20 h-20 border-2 border-white shadow-md">
+                                        <AvatarImage src={profileData.avatar_url || ''} />
+                                        <AvatarFallback className="bg-blue-100 text-blue-700 text-lg font-bold">
+                                            {profileData.full_name?.slice(0, 2) || '写真'}
+                                        </AvatarFallback>
+                                    </Avatar>
+                                    <div className="space-y-1.5 text-center sm:text-left flex-1">
+                                        <Label className="text-xs font-semibold text-slate-700">
+                                            プロフィール写真（顔写真）
+                                        </Label>
+                                        <p className="text-xs text-slate-500">
+                                            生徒や保護者に安心感を与える明るい笑顔の写真を推奨します。
+                                        </p>
+                                        <div className="pt-1">
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                disabled={uploadingAvatar}
+                                                className="relative bg-white h-9"
+                                            >
+                                                <input
+                                                    type="file"
+                                                    accept="image/*"
+                                                    onChange={handleAvatarUpload}
+                                                    className="absolute inset-0 opacity-0 cursor-pointer"
+                                                />
+                                                {uploadingAvatar ? (
+                                                    <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                                                ) : (
+                                                    <Camera className="mr-2 h-3.5 w-3.5" />
+                                                )}
+                                                {uploadingAvatar ? 'アップロード中...' : '写真を選択する'}
+                                            </Button>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* 氏名・フリガナ */}
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="onb_full_name" className="text-xs font-semibold text-slate-700">
+                                            お名前（漢字）<span className="text-red-500">*</span>
+                                        </Label>
+                                        <Input
+                                            id="onb_full_name"
+                                            value={profileData.full_name}
+                                            onChange={(e) =>
+                                                setProfileData((p) => ({ ...p, full_name: e.target.value }))
+                                            }
+                                            placeholder="例: 山田 太郎"
+                                            required
+                                            className="h-11 bg-white"
+                                        />
+                                    </div>
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="onb_full_name_kana" className="text-xs font-semibold text-slate-700">
+                                            フリガナ（カタカナ）
+                                        </Label>
+                                        <Input
+                                            id="onb_full_name_kana"
+                                            value={profileData.full_name_kana}
+                                            onChange={(e) =>
+                                                setProfileData((p) => ({ ...p, full_name_kana: e.target.value }))
+                                            }
+                                            placeholder="例: ヤマダ タロウ"
+                                            className="h-11 bg-white"
+                                        />
+                                    </div>
+                                </div>
+
+                                {/* 電話番号 */}
                                 <div className="space-y-1.5">
-                                    <Label htmlFor="account_number" className="text-xs font-semibold text-slate-700">
-                                        口座番号（半角数字）
+                                    <Label htmlFor="onb_phone_number" className="text-xs font-semibold text-slate-700">
+                                        電話番号（緊急連絡先）
                                     </Label>
                                     <Input
-                                        id="account_number"
-                                        value={bankData.account_number}
-                                        onChange={(e) => setBankData(b => ({ ...b, account_number: e.target.value }))}
-                                        placeholder="例: 1234567"
-                                        maxLength={7}
+                                        id="onb_phone_number"
+                                        type="tel"
+                                        value={profileData.phone_number}
+                                        onChange={(e) =>
+                                            setProfileData((p) => ({ ...p, phone_number: e.target.value }))
+                                        }
+                                        placeholder="例: 090-1234-5678"
+                                        className="h-11 bg-white"
                                     />
+                                </div>
+
+                                {/* 基本活動エリア */}
+                                <div className="space-y-2 pt-2 border-t">
+                                    <div>
+                                        <Label className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                                            <MapPin className="h-4 w-4 text-blue-600" />
+                                            基本活動エリア・最寄り駅
+                                        </Label>
+                                        <p className="text-xs text-slate-500 mt-0.5">
+                                            指導可能な都道府県・市区町村やアクセスしやすい路線・駅を選択してください。
+                                        </p>
+                                    </div>
+                                    <AreaStationPicker
+                                        value={profileData.base_area}
+                                        onChange={(newVal) =>
+                                            setProfileData((p) => ({ ...p, base_area: newVal }))
+                                        }
+                                    />
+                                </div>
+                            </CardContent>
+
+                            <CardFooter className="bg-slate-50/80 border-t py-4 px-4 sm:px-6 flex justify-end">
+                                <Button
+                                    type="submit"
+                                    disabled={loading || !profileData.full_name.trim()}
+                                    className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-bold h-11 px-6 rounded-xl"
+                                >
+                                    {loading ? (
+                                        <>
+                                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                            保存中...
+                                        </>
+                                    ) : (
+                                        <>
+                                            保存してSTEP 2へ（契約書確認）
+                                            <ChevronRight className="ml-1.5 h-4 w-4" />
+                                        </>
+                                    )}
+                                </Button>
+                            </CardFooter>
+                        </form>
+                    </Card>
+                )}
+
+                {/* ================= STEP 2: 契約書の確認・電子署名 ================= */}
+                {activeStep === 2 && (
+                    <Card className="border-slate-200 shadow-sm rounded-2xl overflow-hidden">
+                        <CardHeader className="bg-slate-50/80 border-b pb-4 px-4 sm:px-6">
+                            <div className="flex items-center justify-between">
+                                <span className="inline-flex items-center gap-1.5 text-blue-600 font-bold text-xs">
+                                    <ShieldCheck className="h-4 w-4" />
+                                    STEP 2 / 6（目安: 約3分）
+                                </span>
+                                {completedSteps.includes(2) && (
+                                    <Badge className="bg-emerald-100 text-emerald-700 border-0 text-[10px]">
+                                        電子署名済
+                                    </Badge>
+                                )}
+                            </div>
+                            <CardTitle className="text-base sm:text-lg text-slate-900">
+                                契約書の確認・電子署名（3通）
+                            </CardTitle>
+                            <CardDescription className="text-xs sm:text-sm text-slate-600">
+                                「業務委託基本契約書」「報酬に関する覚書」「秘密保持契約書（NDA）」の3通をご確認の上、ご署名ください。
+                            </CardDescription>
+                        </CardHeader>
+
+                        <CardContent className="pt-5 px-4 sm:px-6 space-y-5">
+                            <Tabs defaultValue="basic" className="w-full">
+                                <TabsList className="grid w-full grid-cols-3 h-10 bg-slate-100 p-1">
+                                    <TabsTrigger value="basic" className="text-[11px] sm:text-xs font-semibold px-1">
+                                        ① 基本契約書
+                                    </TabsTrigger>
+                                    <TabsTrigger value="memo" className="text-[11px] sm:text-xs font-semibold px-1">
+                                        ② 報酬覚書
+                                    </TabsTrigger>
+                                    <TabsTrigger value="nda" className="text-[11px] sm:text-xs font-semibold px-1">
+                                        ③ NDA
+                                    </TabsTrigger>
+                                </TabsList>
+
+                                {/* ① 業務委託基本契約書 */}
+                                <TabsContent value="basic" className="mt-3">
+                                    <div className="border rounded-xl p-4 bg-white max-h-[320px] overflow-y-auto space-y-3 text-xs leading-relaxed text-slate-700 shadow-inner">
+                                        <h3 className="font-bold text-sm text-center text-slate-900 border-b pb-2">
+                                            {BASIC_AGREEMENT.title}
+                                        </h3>
+                                        <p className="text-slate-600">{BASIC_AGREEMENT.preamble}</p>
+                                        {BASIC_AGREEMENT.articles.map((art, idx) => (
+                                            <div key={idx} className="space-y-1">
+                                                <h4 className="font-bold text-slate-900">{art.title}</h4>
+                                                {Array.isArray(art.content) ? (
+                                                    <div className="space-y-0.5 pl-2">
+                                                        {art.content.map((c, i) => (
+                                                            <p key={i}>{c}</p>
+                                                        ))}
+                                                    </div>
+                                                ) : (
+                                                    <p className="pl-2">{art.content}</p>
+                                                )}
+                                            </div>
+                                        ))}
+                                        <div className="pt-3 border-t space-y-1 text-[11px] text-slate-500">
+                                            <div className="font-semibold text-slate-700">【契約締結元（甲）】</div>
+                                            <div>名称: {COMPANY_INFO.name} / 代表者: {COMPANY_INFO.representative}</div>
+                                            <div>所在地: 〒{COMPANY_INFO.postalCode} {COMPANY_INFO.address}</div>
+                                        </div>
+                                    </div>
+                                </TabsContent>
+
+                                {/* ② 報酬に関する覚書 */}
+                                <TabsContent value="memo" className="mt-3">
+                                    <div className="border rounded-xl p-4 bg-white max-h-[320px] overflow-y-auto space-y-3 text-xs leading-relaxed text-slate-700 shadow-inner">
+                                        <h3 className="font-bold text-sm text-center text-slate-900 border-b pb-2">
+                                            {COMPENSATION_MEMORANDUM.title}
+                                        </h3>
+                                        <p className="text-slate-600">{COMPENSATION_MEMORANDUM.preamble}</p>
+                                        <div className="space-y-1">
+                                            <h4 className="font-bold text-slate-900">
+                                                {COMPENSATION_MEMORANDUM.articles[0].title}
+                                            </h4>
+                                            <div className="space-y-0.5 pl-2">
+                                                {(COMPENSATION_MEMORANDUM.articles[0].content as string[]).map((c, i) => (
+                                                    <p key={i}>{c}</p>
+                                                ))}
+                                            </div>
+                                        </div>
+                                        <div className="space-y-2">
+                                            <h4 className="font-bold text-slate-900">
+                                                {COMPENSATION_MEMORANDUM.articles[1].title}
+                                            </h4>
+                                            <p className="pl-2">{COMPENSATION_MEMORANDUM.articles[1].content as string}</p>
+                                            <div className="overflow-x-auto">
+                                                <table className="w-full border-collapse border border-slate-200 text-[11px]">
+                                                    <thead>
+                                                        <tr className="bg-slate-100">
+                                                            <th className="border p-1.5 text-left">平均件数</th>
+                                                            <th className="border p-1.5 text-left">報酬率</th>
+                                                            <th className="border p-1.5 text-left">ランク</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        {COMPENSATION_MEMORANDUM.slideTiers.map((tier, i) => (
+                                                            <tr key={i}>
+                                                                <td className="border p-1.5">{tier.monthlyAverage}</td>
+                                                                <td className="border p-1.5 font-bold text-blue-600">{tier.rewardRate}</td>
+                                                                <td className="border p-1.5">{tier.rank}</td>
+                                                            </tr>
+                                                        ))}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </div>
+                                        <div className="space-y-2">
+                                            <h4 className="font-bold text-slate-900">
+                                                {COMPENSATION_MEMORANDUM.article3.title}
+                                            </h4>
+                                            <p className="pl-2">{COMPENSATION_MEMORANDUM.article3.description}</p>
+                                            <div className="overflow-x-auto">
+                                                <table className="w-full border-collapse border border-slate-200 text-[11px]">
+                                                    <thead>
+                                                        <tr className="bg-slate-100">
+                                                            <th className="border p-1.5 text-left">プラン</th>
+                                                            <th className="border p-1.5 text-left">人数</th>
+                                                            <th className="border p-1.5 text-left">報酬(50%)</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        {COMPENSATION_MEMORANDUM.article3.table.map((row, i) => (
+                                                            <tr key={i}>
+                                                                <td className="border p-1.5 font-medium">{row.planName}</td>
+                                                                <td className="border p-1.5">{row.attendees}</td>
+                                                                <td className="border p-1.5 font-bold">{row.coachReward50}</td>
+                                                            </tr>
+                                                        ))}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </div>
+                                        <div className="space-y-1">
+                                            <h4 className="font-bold text-slate-900">
+                                                {COMPENSATION_MEMORANDUM.article4.title}
+                                            </h4>
+                                            <p className="pl-2">{COMPENSATION_MEMORANDUM.article4.content}</p>
+                                        </div>
+                                    </div>
+                                </TabsContent>
+
+                                {/* ③ 秘密保持契約書（NDA） */}
+                                <TabsContent value="nda" className="mt-3">
+                                    <div className="border rounded-xl p-4 bg-white max-h-[320px] overflow-y-auto space-y-3 text-xs leading-relaxed text-slate-700 shadow-inner">
+                                        <h3 className="font-bold text-sm text-center text-slate-900 border-b pb-2">
+                                            {NDA_AGREEMENT.title}
+                                        </h3>
+                                        <p className="text-slate-600">{NDA_AGREEMENT.preamble}</p>
+                                        {NDA_AGREEMENT.articles.map((art, idx) => (
+                                            <div key={idx} className="space-y-1">
+                                                <h4 className="font-bold text-slate-900">{art.title}</h4>
+                                                {Array.isArray(art.content) ? (
+                                                    <div className="space-y-0.5 pl-2">
+                                                        {art.content.map((c, i) => (
+                                                            <p key={i}>{c}</p>
+                                                        ))}
+                                                    </div>
+                                                ) : (
+                                                    <p className="pl-2">{art.content}</p>
+                                                )}
+                                            </div>
+                                        ))}
+                                    </div>
+                                </TabsContent>
+                            </Tabs>
+
+                            {/* 署名者情報 */}
+                            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
+                                <div className="font-bold text-xs text-slate-800 flex items-center gap-1.5">
+                                    <User className="h-4 w-4 text-blue-600" />
+                                    署名者（受託者: 乙）情報
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div className="space-y-1">
+                                        <Label htmlFor="onb_signer_name" className="text-xs font-semibold text-slate-700">
+                                            氏名（本名）<span className="text-red-500">*</span>
+                                        </Label>
+                                        <Input
+                                            id="onb_signer_name"
+                                            value={signerName}
+                                            onChange={(e) => setSignerName(e.target.value)}
+                                            placeholder="例: 山田 太郎"
+                                            className="h-11 bg-white"
+                                        />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <Label htmlFor="onb_signer_address" className="text-xs font-semibold text-slate-700">
+                                            現住所（番地・部屋番号まで）<span className="text-red-500">*</span>
+                                        </Label>
+                                        <Input
+                                            id="onb_signer_address"
+                                            value={signerAddress}
+                                            onChange={(e) => setSignerAddress(e.target.value)}
+                                            placeholder="例: 東京都渋谷区〇〇 1-2-3"
+                                            className="h-11 bg-white"
+                                        />
+                                    </div>
                                 </div>
                             </div>
 
-                            <div className="space-y-1.5">
-                                <Label htmlFor="account_holder_name" className="text-xs font-semibold text-slate-700">
-                                    口座名義（カタカナ）
-                                </Label>
-                                <Input
-                                    id="account_holder_name"
-                                    value={bankData.account_holder_name}
-                                    onChange={(e) => setBankData(b => ({ ...b, account_holder_name: e.target.value }))}
-                                    placeholder="例: ヤマダ タロウ"
-                                />
+                            {/* 3通の同意チェック */}
+                            <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/50 space-y-3">
+                                <div className="flex items-start gap-2.5">
+                                    <Checkbox
+                                        id="onb_agree_basic"
+                                        checked={agreedBasic}
+                                        onCheckedChange={(c) => setAgreedBasic(!!c)}
+                                        className="mt-0.5 shrink-0"
+                                    />
+                                    <Label htmlFor="onb_agree_basic" className="text-xs font-medium text-slate-800 leading-relaxed cursor-pointer">
+                                        「業務委託基本契約書」の全文を確認し、同意します。
+                                    </Label>
+                                </div>
+                                <div className="flex items-start gap-2.5">
+                                    <Checkbox
+                                        id="onb_agree_memo"
+                                        checked={agreedMemo}
+                                        onCheckedChange={(c) => setAgreedMemo(!!c)}
+                                        className="mt-0.5 shrink-0"
+                                    />
+                                    <Label htmlFor="onb_agree_memo" className="text-xs font-medium text-slate-800 leading-relaxed cursor-pointer">
+                                        「報酬に関する覚書（2026年6月改定）」の内容を確認し、同意します。
+                                    </Label>
+                                </div>
+                                <div className="flex items-start gap-2.5">
+                                    <Checkbox
+                                        id="onb_agree_nda"
+                                        checked={agreedNda}
+                                        onCheckedChange={(c) => setAgreedNda(!!c)}
+                                        className="mt-0.5 shrink-0"
+                                    />
+                                    <Label htmlFor="onb_agree_nda" className="text-xs font-medium text-slate-800 leading-relaxed cursor-pointer">
+                                        「秘密保持契約書（NDA）」の内容を確認し、個人情報および秘密情報の厳格な管理に同意します。
+                                    </Label>
+                                </div>
+                                <div className="text-[11px] text-slate-500 flex items-start gap-1.5 pt-2 border-t border-blue-100">
+                                    <AlertCircle className="h-3.5 w-3.5 text-blue-500 shrink-0 mt-0.5" />
+                                    <span>同意日時・IPアドレス・端末情報が電磁的記録（電子署名ログ）として安全に保存されます。</span>
+                                </div>
                             </div>
                         </CardContent>
 
-                        <CardFooter className="bg-slate-50/60 border-t py-4 px-4 sm:px-6 flex flex-col-reverse sm:flex-row sm:justify-between gap-3">
+                        <CardFooter className="bg-slate-50/80 border-t py-4 px-4 sm:px-6 flex flex-col-reverse sm:flex-row sm:justify-between gap-2.5">
                             <Button
                                 type="button"
                                 variant="ghost"
-                                onClick={() => setCurrentStep(2)}
-                                className="w-full sm:w-auto text-xs sm:text-sm"
+                                onClick={() => setActiveStep(1)}
+                                className="w-full sm:w-auto h-10"
                             >
-                                戻る
+                                <ChevronLeft className="mr-1 h-4 w-4" />
+                                STEP 1へ戻る
                             </Button>
                             <Button
-                                type="submit"
-                                disabled={loading}
-                                className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-bold h-11 px-6 rounded-xl shadow-sm whitespace-nowrap text-sm"
+                                type="button"
+                                onClick={handleAgreeContracts}
+                                disabled={
+                                    loading ||
+                                    !agreedBasic ||
+                                    !agreedMemo ||
+                                    !agreedNda ||
+                                    !signerName.trim() ||
+                                    !signerAddress.trim()
+                                }
+                                className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-bold h-11 px-6 rounded-xl"
                             >
                                 {loading ? (
                                     <>
                                         <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                        保存中...
+                                        記録中...
                                     </>
                                 ) : (
                                     <>
-                                        次へ進む（連絡ツールの準備）
-                                        <ChevronRight className="ml-2 h-4 w-4" />
+                                        3通に同意してSTEP 3へ
+                                        <ChevronRight className="ml-1.5 h-4 w-4" />
                                     </>
                                 )}
                             </Button>
                         </CardFooter>
-                    </form>
-                </Card>
-            )}
+                    </Card>
+                )}
 
-            {/* ================= STEP 4: 業務連絡ツールの準備 ================= */}
-            {currentStep === 4 && (
-                <Card className="border-slate-200 shadow-sm">
-                    <CardHeader className="bg-slate-50/60 border-b pb-4 px-4 sm:px-6">
-                        <div className="flex items-center gap-2 text-blue-600 font-semibold text-xs sm:text-sm">
-                            <Smartphone className="h-4 w-4 shrink-0" />
-                            STEP 4 / 5
-                        </div>
-                        <CardTitle className="text-base sm:text-xl text-slate-800 leading-snug">
-                            <span className="inline-block">業務連絡ツールのセットアップ</span>{' '}
-                            <span className="inline-block">（Googleチャット＆公式LINE）</span>
-                        </CardTitle>
-                        <CardDescription className="text-xs sm:text-sm leading-relaxed text-slate-600">
-                            <span className="inline-block">円滑なレッスン運営のため、</span>
-                            <span className="inline-block">本部連絡用ツールと</span>
-                            <span className="inline-block">生徒連絡用アプリのご準備をお願いいたします。</span>
-                        </CardDescription>
-                    </CardHeader>
-
-                    <CardContent className="pt-5 sm:pt-6 px-4 sm:px-6 space-y-5 sm:space-y-6">
-                        {/* ① Googleチャット案内 ＆ Gmail確認 */}
-                        <div className="p-4 sm:p-5 rounded-xl border border-blue-200 bg-blue-50/40 space-y-4 shadow-sm">
-                            <div className="flex items-center gap-2.5">
-                                <div className="p-2 rounded-lg bg-blue-600 text-white shadow-sm shrink-0">
-                                    <MessageSquare className="h-5 w-5" />
-                                </div>
-                                <div>
-                                    <h3 className="font-bold text-slate-800 text-sm sm:text-base flex flex-wrap items-center gap-1.5 leading-snug">
-                                        <span>1. 【本部連絡用】Googleチャット</span>
-                                        <Badge className="bg-blue-600 hover:bg-blue-700 text-white text-[10px] whitespace-nowrap">
-                                            必須ステップ
-                                        </Badge>
-                                    </h3>
-                                    <p className="text-[11px] sm:text-xs text-slate-500 leading-tight">
-                                        レッスン依頼・スケジュール調整・本部緊急連絡に使用
-                                    </p>
-                                </div>
+                {/* ================= STEP 3: 報酬振込先・源泉徴収登録 ================= */}
+                {activeStep === 3 && (
+                    <Card className="border-slate-200 shadow-sm rounded-2xl overflow-hidden">
+                        <CardHeader className="bg-slate-50/80 border-b pb-4 px-4 sm:px-6">
+                            <div className="flex items-center justify-between">
+                                <span className="inline-flex items-center gap-1.5 text-blue-600 font-bold text-xs">
+                                    <CreditCard className="h-4 w-4" />
+                                    STEP 3 / 6（目安: 約2分）
+                                </span>
+                                {completedSteps.includes(3) && (
+                                    <Badge className="bg-emerald-100 text-emerald-700 border-0 text-[10px]">
+                                        登録済
+                                    </Badge>
+                                )}
                             </div>
+                            <CardTitle className="text-base sm:text-lg text-slate-900">
+                                報酬振込先口座・源泉徴収の登録
+                            </CardTitle>
+                            <CardDescription className="text-xs sm:text-sm text-slate-600">
+                                毎月のレッスン報酬をお支払いする銀行口座と、源泉徴収の適用区分をご入力ください。
+                            </CardDescription>
+                        </CardHeader>
 
-                            <div className="text-xs sm:text-sm text-slate-600 space-y-3 leading-relaxed">
-                                <p>
-                                    面談完了後、本部事務局よりGoogleチャットの専用スペースへご招待をお送りいたします。<br />
-                                    確実にスペースへご参加いただくため、<strong>Googleアカウント（Gmailアドレス）</strong>のご確認・ご入力をお願いいたします。
-                                </p>
-
-                                {/* Gmail入力・選択カード */}
-                                <div className="p-3.5 sm:p-4 bg-white rounded-xl border border-blue-200 shadow-sm space-y-3">
-                                    <div className="font-semibold text-slate-800 text-xs sm:text-sm flex items-center gap-1.5">
-                                        <Mail className="h-4 w-4 text-blue-600 shrink-0" />
-                                        <span>Googleチャット用Gmailアドレスの確認</span>
+                        <form onSubmit={handleSaveBankAndTax}>
+                            <CardContent className="pt-5 px-4 sm:px-6 space-y-5">
+                                {/* 銀行口座 */}
+                                <div className="space-y-4">
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                        <div className="space-y-1.5">
+                                            <Label htmlFor="onb_bank_name" className="text-xs font-semibold text-slate-700">
+                                                金融機関名 <span className="text-red-500">*</span>
+                                            </Label>
+                                            <Input
+                                                id="onb_bank_name"
+                                                value={bankData.bank_name}
+                                                onChange={(e) =>
+                                                    setBankData((b) => ({ ...b, bank_name: e.target.value }))
+                                                }
+                                                placeholder="例: 三菱UFJ銀行"
+                                                required
+                                                className="h-11 bg-white"
+                                            />
+                                        </div>
+                                        <div className="space-y-1.5">
+                                            <Label htmlFor="onb_branch_name" className="text-xs font-semibold text-slate-700">
+                                                支店名 / 支店番号 <span className="text-red-500">*</span>
+                                            </Label>
+                                            <Input
+                                                id="onb_branch_name"
+                                                value={bankData.branch_name}
+                                                onChange={(e) =>
+                                                    setBankData((b) => ({ ...b, branch_name: e.target.value }))
+                                                }
+                                                placeholder="例: 渋谷支店 (123)"
+                                                required
+                                                className="h-11 bg-white"
+                                            />
+                                        </div>
                                     </div>
 
-                                    {defaultIsGmail ? (
-                                        <div className="space-y-3">
-                                            <p className="text-[11px] sm:text-xs text-slate-600 leading-relaxed">
-                                                現在ログイン中のメールアドレス（Gmail）をそのままチャット連絡用として使用できます。
-                                            </p>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                        <div className="space-y-1.5">
+                                            <Label className="text-xs font-semibold text-slate-700">口座種別</Label>
+                                            <Select
+                                                value={bankData.account_type}
+                                                onValueChange={(val) =>
+                                                    setBankData((b) => ({ ...b, account_type: val }))
+                                                }
+                                            >
+                                                <SelectTrigger className="h-11 bg-white">
+                                                    <SelectValue />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    <SelectItem value="普通">普通</SelectItem>
+                                                    <SelectItem value="当座">当座</SelectItem>
+                                                    <SelectItem value="貯蓄">貯蓄</SelectItem>
+                                                </SelectContent>
+                                            </Select>
+                                        </div>
+                                        <div className="space-y-1.5">
+                                            <Label htmlFor="onb_account_number" className="text-xs font-semibold text-slate-700">
+                                                口座番号（半角数字） <span className="text-red-500">*</span>
+                                            </Label>
+                                            <Input
+                                                id="onb_account_number"
+                                                inputMode="numeric"
+                                                value={bankData.account_number}
+                                                onChange={(e) =>
+                                                    setBankData((b) => ({ ...b, account_number: e.target.value }))
+                                                }
+                                                placeholder="例: 1234567"
+                                                maxLength={8}
+                                                required
+                                                className="h-11 bg-white font-mono"
+                                            />
+                                        </div>
+                                    </div>
 
-                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setUseAccountEmail(true)}
-                                                    className={`p-3 rounded-xl border text-left flex items-start justify-between transition-all ${
-                                                        useAccountEmail
-                                                            ? 'border-blue-600 bg-blue-50/60 ring-2 ring-blue-500/20'
-                                                            : 'border-slate-200 hover:border-slate-300 bg-white'
-                                                    }`}
-                                                >
-                                                    <div className="space-y-1">
-                                                        <div className="flex items-center gap-1.5">
-                                                            <span className="text-xs font-bold text-slate-800">
-                                                                現在のGmailを使用
-                                                            </span>
-                                                            <Badge variant="secondary" className="bg-blue-100 text-blue-700 text-[10px] py-0 px-1.5">
-                                                                推奨
-                                                            </Badge>
-                                                        </div>
-                                                        <div className="text-xs font-mono text-slate-600 break-all">
-                                                            {profile.email}
-                                                        </div>
-                                                    </div>
-                                                    {useAccountEmail && (
-                                                        <div className="h-5 w-5 rounded-full bg-blue-600 text-white flex items-center justify-center shrink-0">
-                                                            <Check className="h-3 w-3 stroke-[3]" />
-                                                        </div>
-                                                    )}
-                                                </button>
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="onb_account_holder_name" className="text-xs font-semibold text-slate-700">
+                                            口座名義（全角カタカナ） <span className="text-red-500">*</span>
+                                        </Label>
+                                        <Input
+                                            id="onb_account_holder_name"
+                                            value={bankData.account_holder_name}
+                                            onChange={(e) =>
+                                                setBankData((b) => ({
+                                                    ...b,
+                                                    account_holder_name: e.target.value,
+                                                }))
+                                            }
+                                            placeholder="例: ヤマダ タロウ"
+                                            required
+                                            className="h-11 bg-white"
+                                        />
+                                    </div>
+                                </div>
 
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setUseAccountEmail(false)}
-                                                    className={`p-3 rounded-xl border text-left flex items-start justify-between transition-all ${
-                                                        !useAccountEmail
-                                                            ? 'border-blue-600 bg-blue-50/60 ring-2 ring-blue-500/20'
-                                                            : 'border-slate-200 hover:border-slate-300 bg-white'
-                                                    }`}
-                                                >
-                                                    <div className="space-y-1">
-                                                        <span className="text-xs font-bold text-slate-800">
-                                                            別のGmailを使用する
-                                                        </span>
-                                                        <p className="text-[11px] text-slate-500">
-                                                            別のアカウントで参加したい場合
-                                                        </p>
-                                                    </div>
-                                                    {!useAccountEmail && (
-                                                        <div className="h-5 w-5 rounded-full bg-blue-600 text-white flex items-center justify-center shrink-0">
-                                                            <Check className="h-3 w-3 stroke-[3]" />
-                                                        </div>
-                                                    )}
-                                                </button>
+                                {/* 源泉徴収区分 */}
+                                <div className="pt-4 border-t space-y-3">
+                                    <div className="flex items-center gap-1.5 font-bold text-sm text-slate-800">
+                                        <Building2 className="h-4 w-4 text-blue-600" />
+                                        源泉徴収（所得税 10.21%）の区分
+                                    </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                        <button
+                                            type="button"
+                                            onClick={() => setEntityType('individual')}
+                                            className={`p-3.5 rounded-xl border text-left transition-all ${
+                                                entityType === 'individual'
+                                                    ? 'border-blue-600 bg-blue-50/70 ring-2 ring-blue-500/20'
+                                                    : 'border-slate-200 bg-white hover:border-slate-300'
+                                            }`}
+                                        >
+                                            <div className="flex items-center justify-between">
+                                                <span className="text-xs font-bold text-slate-900">
+                                                    個人（個人事業主・副業）
+                                                </span>
+                                                {entityType === 'individual' && (
+                                                    <CheckCircle2 className="h-4 w-4 text-blue-600" />
+                                                )}
                                             </div>
+                                            <p className="text-[11px] text-slate-600 mt-1">
+                                                源泉徴収あり（10.21%控除して振込）
+                                            </p>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setEntityType('corporation')}
+                                            className={`p-3.5 rounded-xl border text-left transition-all ${
+                                                entityType === 'corporation'
+                                                    ? 'border-blue-600 bg-blue-50/70 ring-2 ring-blue-500/20'
+                                                    : 'border-slate-200 bg-white hover:border-slate-300'
+                                            }`}
+                                        >
+                                            <div className="flex items-center justify-between">
+                                                <span className="text-xs font-bold text-slate-900">
+                                                    法人契約
+                                                </span>
+                                                {entityType === 'corporation' && (
+                                                    <CheckCircle2 className="h-4 w-4 text-blue-600" />
+                                                )}
+                                            </div>
+                                            <p className="text-[11px] text-slate-600 mt-1">
+                                                源泉徴収なし（法人口座へ振込）
+                                            </p>
+                                        </button>
+                                    </div>
 
-                                            {!useAccountEmail && (
-                                                <div className="pt-1 space-y-1.5">
-                                                    <Label htmlFor="custom_gmail_input" className="text-xs font-semibold text-slate-700">
-                                                        Googleチャットで使用するGmailアドレス
-                                                    </Label>
-                                                    <Input
-                                                        id="custom_gmail_input"
-                                                        type="email"
-                                                        value={customGmail}
-                                                        onChange={(e) => setCustomGmail(e.target.value)}
-                                                        placeholder="例: yourname@gmail.com"
-                                                        className="text-xs sm:text-sm"
-                                                    />
-                                                </div>
+                                    <div className="space-y-1.5 pt-1">
+                                        <Label htmlFor="onb_invoice_number" className="text-xs font-semibold text-slate-700">
+                                            インボイス登録番号（お持ちの場合のみ・任意）
+                                        </Label>
+                                        <Input
+                                            id="onb_invoice_number"
+                                            value={invoiceNumber}
+                                            onChange={(e) => setInvoiceNumber(e.target.value)}
+                                            placeholder="例: T1234567890123（未登録の方は空欄）"
+                                            className="h-11 bg-white font-mono text-xs sm:text-sm"
+                                        />
+                                    </div>
+                                </div>
+                            </CardContent>
+
+                            <CardFooter className="bg-slate-50/80 border-t py-4 px-4 sm:px-6 flex flex-col-reverse sm:flex-row sm:justify-between gap-2.5">
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    onClick={() => setActiveStep(2)}
+                                    className="w-full sm:w-auto h-10"
+                                >
+                                    <ChevronLeft className="mr-1 h-4 w-4" />
+                                    STEP 2へ戻る
+                                </Button>
+                                <Button
+                                    type="submit"
+                                    disabled={loading}
+                                    className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-bold h-11 px-6 rounded-xl"
+                                >
+                                    {loading ? (
+                                        <>
+                                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                            保存中...
+                                        </>
+                                    ) : (
+                                        <>
+                                            保存してSTEP 4へ（公式LINE）
+                                            <ChevronRight className="ml-1.5 h-4 w-4" />
+                                        </>
+                                    )}
+                                </Button>
+                            </CardFooter>
+                        </form>
+                    </Card>
+                )}
+
+                {/* ================= STEP 4: 公式LINE管理者承認 ================= */}
+                {activeStep === 4 && (
+                    <Card className="border-slate-200 shadow-sm rounded-2xl overflow-hidden">
+                        <CardHeader className="bg-emerald-50/70 border-b pb-4 px-4 sm:px-6">
+                            <div className="flex items-center justify-between">
+                                <span className="inline-flex items-center gap-1.5 text-emerald-700 font-bold text-xs">
+                                    <Smartphone className="h-4 w-4" />
+                                    STEP 4 / 6（目安: 約2分）
+                                </span>
+                                {effectiveLineAdminUrl ? (
+                                    <Badge className="bg-emerald-600 text-white border-0 text-[10px]">
+                                        招待URL有効
+                                    </Badge>
+                                ) : (
+                                    <Badge className="bg-amber-100 text-amber-800 border-0 text-[10px]">
+                                        本部登録待ち
+                                    </Badge>
+                                )}
+                            </div>
+                            <CardTitle className="text-base sm:text-lg text-slate-900">
+                                公式LINE 管理者承認
+                            </CardTitle>
+                            <CardDescription className="text-xs sm:text-sm text-slate-600">
+                                生徒・保護者様との連絡に使用するコーチ専用公式LINEの管理者に参加します。
+                            </CardDescription>
+                        </CardHeader>
+
+                        <CardContent className="pt-5 px-4 sm:px-6 space-y-4">
+                            {effectiveLineAdminUrl ? (
+                                <div className="p-4 rounded-xl border-2 border-emerald-300 bg-emerald-50/40 space-y-3.5">
+                                    <div className="flex items-start justify-between gap-2">
+                                        <div className="space-y-1">
+                                            <div className="font-bold text-sm text-emerald-950 flex items-center gap-1.5">
+                                                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                                                招待URLが準備できました
+                                            </div>
+                                            <p className="text-xs text-slate-600 leading-relaxed">
+                                                下のボタンをタップし、LINE公式アカウントの管理者承認を完了してください。
+                                            </p>
+                                            {lineUrlUpdatedAt && (
+                                                <p className="text-[11px] text-slate-500">
+                                                    発行日時: {formatShortDateTime(lineUrlUpdatedAt)}（有効期限24時間）
+                                                </p>
                                             )}
                                         </div>
-                                    ) : (
-                                        <div className="space-y-2">
-                                            <p className="text-[11px] sm:text-xs text-slate-600 leading-relaxed">
-                                                現在の登録メールアドレス（<span className="font-mono">{profile.email}</span>）はGmail以外のため、Googleチャット用のアカウント（Gmail）をご指定ください。
-                                            </p>
-                                            <div className="space-y-1.5">
-                                                <Label htmlFor="custom_gmail_input" className="text-xs font-semibold text-slate-700">
-                                                    Googleチャット用Gmailアドレス <span className="text-red-500">*</span>
-                                                </Label>
-                                                <Input
-                                                    id="custom_gmail_input"
-                                                    type="email"
-                                                    value={customGmail}
-                                                    onChange={(e) => setCustomGmail(e.target.value)}
-                                                    placeholder="例: yourname@gmail.com"
-                                                    className="text-xs sm:text-sm"
-                                                />
-                                            </div>
-                                            <div className="pt-1">
-                                                <a
-                                                    href="https://accounts.google.com/signup"
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="inline-flex items-center gap-1 text-[11px] sm:text-xs text-blue-600 hover:text-blue-700 hover:underline"
-                                                >
-                                                    <ExternalLink className="h-3 w-3 shrink-0" />
-                                                    Googleアカウント（Gmail）をお持ちでない方はこちら（新規作成・無料）
-                                                </a>
-                                            </div>
+                                    </div>
+
+                                    {isLineUrlExpired && (
+                                        <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-start gap-2">
+                                            <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                                            <span>
+                                                登録から24時間以上経過しているため、招待URLが期限切れの可能性があります。開けない場合は本部へ再発行をご依頼ください。
+                                            </span>
                                         </div>
                                     )}
 
-                                    {/* Google Chatアプリダウンロード */}
-                                    <div className="pt-3 border-t border-slate-100 space-y-2">
-                                        <div className="font-semibold text-slate-800 text-xs sm:text-sm">
-                                            アプリのダウンロード（通知を「常に許可」にしてください）
-                                        </div>
-                                        <div className="flex flex-wrap gap-2">
-                                            <Button variant="outline" size="sm" asChild className="bg-white gap-1 text-xs border-blue-200 hover:bg-blue-50 whitespace-nowrap">
-                                                <a href="https://apps.apple.com/jp/app/google-chat/id1163852619" target="_blank" rel="noopener noreferrer">
-                                                    <ExternalLink className="h-3.5 w-3.5 text-blue-600 shrink-0" />
-                                                    iOS（App Store）
-                                                </a>
-                                            </Button>
-                                            <Button variant="outline" size="sm" asChild className="bg-white gap-1 text-xs border-blue-200 hover:bg-blue-50 whitespace-nowrap">
-                                                <a href="https://play.google.com/store/apps/details?id=com.google.android.apps.dynamite" target="_blank" rel="noopener noreferrer">
-                                                    <ExternalLink className="h-3.5 w-3.5 text-blue-600 shrink-0" />
-                                                    Android（Google Play）
-                                                </a>
-                                            </Button>
-                                        </div>
-                                    </div>
+                                    <Button
+                                        asChild
+                                        className="w-full bg-[#06C755] hover:bg-[#05b34c] text-white font-bold h-12 rounded-xl shadow-sm gap-2 text-sm"
+                                    >
+                                        <a href={effectiveLineAdminUrl} target="_blank" rel="noopener noreferrer">
+                                            <ExternalLink className="h-4 w-4 shrink-0" />
+                                            公式LINEの管理者に参加する
+                                        </a>
+                                    </Button>
 
-                                    {/* アプリログイン確認チェックボックス */}
-                                    <div className="flex items-start space-x-2 pt-2 border-t border-slate-100">
+                                    <div className="flex items-start gap-2.5 pt-2 border-t border-emerald-200/70">
                                         <Checkbox
-                                            id="google-chat-confirm"
-                                            checked={googleChatAppConfirmed}
-                                            onCheckedChange={(checked) => setGoogleChatAppConfirmed(checked === true)}
-                                            className="mt-0.5 shrink-0 data-[state=checked]:bg-blue-600 data-[state=checked]:border-blue-600"
+                                            id="onb_line_confirm"
+                                            checked={lineAdminConfirmed}
+                                            onCheckedChange={(c) => setLineAdminConfirmed(c === true)}
+                                            className="mt-0.5 shrink-0 data-[state=checked]:bg-emerald-600 data-[state=checked]:border-emerald-600"
                                         />
-                                        <label
-                                            htmlFor="google-chat-confirm"
-                                            className="text-xs font-semibold text-slate-800 cursor-pointer select-none leading-relaxed"
+                                        <Label
+                                            htmlFor="onb_line_confirm"
+                                            className="text-xs font-semibold text-slate-800 cursor-pointer leading-relaxed"
                                         >
-                                            <span className="inline-block">Google Chatアプリをインストールし、</span>
-                                            <span className="inline-block">上記のGmailアカウントでログインを完了しました</span>
-                                        </label>
+                                            公式LINEの管理者招待を開き、承認（管理者追加）を完了しました
+                                        </Label>
                                     </div>
                                 </div>
-                            </div>
-                        </div>
-
-                        {/* ② 公式LINEの管理者追加 ＆ アプリ案内 */}
-                        <div className="p-4 sm:p-5 rounded-xl border border-emerald-200 bg-emerald-50/40 space-y-4 shadow-sm">
-                            <div className="flex items-center gap-2.5">
-                                <div className="p-2 rounded-lg bg-emerald-600 text-white shadow-sm shrink-0">
-                                    <Smartphone className="h-5 w-5" />
-                                </div>
-                                <div>
-                                    <h3 className="font-bold text-slate-800 text-sm sm:text-base flex flex-wrap items-center gap-1.5 leading-snug">
-                                        <span>2. 【生徒連絡用】公式LINE</span>
-                                        <Badge className="bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] whitespace-nowrap">
-                                            重要ステップ
-                                        </Badge>
-                                    </h3>
-                                    <p className="text-[11px] sm:text-xs text-slate-500 leading-tight">
-                                        生徒・保護者様とのレッスン前のご挨拶・待ち合わせ連絡に使用
-                                    </p>
-                                </div>
-                            </div>
-
-                            <div className="text-xs sm:text-sm text-slate-600 space-y-3 leading-relaxed">
-                                {/* 管理者招待URLブロック */}
-                                {effectiveLineAdminUrl ? (
-                                    <div className="p-3.5 sm:p-4 bg-white rounded-xl border-2 border-emerald-300 shadow-sm space-y-3">
-                                        <div className="flex items-start justify-between gap-2">
-                                            <div>
-                                                <div className="font-bold text-emerald-950 text-xs sm:text-sm flex items-center gap-1.5 leading-snug">
-                                                    <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-                                                    <span className="inline-block">【STEP 4-1】</span>{' '}
-                                                    <span className="inline-block">公式LINEの管理者アカウントに追加</span>
-                                                </div>
-                                                <p className="text-[11px] sm:text-xs text-slate-600 mt-1 leading-relaxed">
-                                                    <span className="inline-block">あなた専用の公式LINEアカウントを用意いたしました。</span>
-                                                    <span className="inline-block">下のボタンから管理者に参加してください。</span>
-                                                </p>
+                            ) : (
+                                <div className="p-4 rounded-xl border border-amber-200 bg-amber-50/50 space-y-3">
+                                    <div className="flex items-start gap-2.5">
+                                        <Lock className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+                                        <div className="space-y-1">
+                                            <div className="font-bold text-sm text-amber-950">
+                                                本部による招待URL登録をお待ちください
                                             </div>
-                                            {isDemo && (
-                                                <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200 text-[10px] shrink-0 whitespace-nowrap">
-                                                    デモURL表示中
-                                                </Badge>
-                                            )}
+                                            <p className="text-xs text-slate-600 leading-relaxed">
+                                                公式LINEの管理者招待URLは<strong>24時間で失効</strong>するため、このステップに到達したタイミングで本部が発行・登録いたします。登録が完了すると下のボタンが有効になります。
+                                            </p>
                                         </div>
+                                    </div>
 
-                                        <div className="pt-1">
-                                            <Button
-                                                asChild
-                                                className="w-full sm:w-auto bg-[#06C755] hover:bg-[#05b34c] text-white font-bold h-11 px-4 sm:px-6 rounded-xl shadow-md gap-2 whitespace-nowrap text-xs sm:text-sm"
+                                    <Button
+                                        type="button"
+                                        disabled
+                                        className="w-full h-11 rounded-xl bg-slate-200 text-slate-500 font-bold"
+                                    >
+                                        <Lock className="mr-2 h-4 w-4" />
+                                        招待URL準備中（本部登録後に有効化）
+                                    </Button>
+
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={handleRefreshStatus}
+                                        disabled={refreshing}
+                                        className="w-full h-9 text-xs bg-white border-amber-300 text-amber-900 hover:bg-amber-50"
+                                    >
+                                        <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                                        最新の状態を確認する
+                                    </Button>
+                                </div>
+                            )}
+
+                            {/* LINE公式アカウント管理アプリ案内 */}
+                            <div className="p-3.5 rounded-xl border bg-slate-50/80 space-y-2">
+                                <div className="font-semibold text-xs text-slate-800">
+                                    スマホ管理アプリ「LINE Official Account」のダウンロード
+                                </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                    <Button variant="outline" size="sm" asChild className="bg-white text-xs h-9">
+                                        <a
+                                            href="https://apps.apple.com/jp/app/line-official-account/id1451478954"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                        >
+                                            <ExternalLink className="mr-1 h-3.5 w-3.5 text-emerald-600" />
+                                            iOS版
+                                        </a>
+                                    </Button>
+                                    <Button variant="outline" size="sm" asChild className="bg-white text-xs h-9">
+                                        <a
+                                            href="https://play.google.com/store/apps/details?id=com.linecorp.lineoa"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                        >
+                                            <ExternalLink className="mr-1 h-3.5 w-3.5 text-emerald-600" />
+                                            Android版
+                                        </a>
+                                    </Button>
+                                </div>
+                            </div>
+
+                            <div className="p-3 rounded-xl bg-amber-50/80 border border-amber-200 text-xs text-amber-800 flex items-start gap-2">
+                                <ShieldAlert className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                                <span>
+                                    <strong>重要:</strong> 個人LINEの交換は契約上禁止されています。生徒様との連絡は必ず専用公式LINEをご使用ください。
+                                </span>
+                            </div>
+                        </CardContent>
+
+                        <CardFooter className="bg-slate-50/80 border-t py-4 px-4 sm:px-6 flex flex-col-reverse sm:flex-row sm:justify-between gap-2.5">
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                onClick={() => setActiveStep(3)}
+                                className="w-full sm:w-auto h-10"
+                            >
+                                <ChevronLeft className="mr-1 h-4 w-4" />
+                                STEP 3へ戻る
+                            </Button>
+                            <Button
+                                type="button"
+                                onClick={handleConfirmLineAdmin}
+                                disabled={loading || !effectiveLineAdminUrl || !lineAdminConfirmed}
+                                className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-11 px-6 rounded-xl"
+                            >
+                                {loading ? (
+                                    <>
+                                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                        記録中...
+                                    </>
+                                ) : (
+                                    <>
+                                        承認完了してSTEP 5へ
+                                        <ChevronRight className="ml-1.5 h-4 w-4" />
+                                    </>
+                                )}
+                            </Button>
+                        </CardFooter>
+                    </Card>
+                )}
+
+                {/* ================= STEP 5: Google Chatスペース参加 ================= */}
+                {activeStep === 5 && (
+                    <Card className="border-slate-200 shadow-sm rounded-2xl overflow-hidden">
+                        <CardHeader className="bg-blue-50/70 border-b pb-4 px-4 sm:px-6">
+                            <div className="flex items-center justify-between">
+                                <span className="inline-flex items-center gap-1.5 text-blue-700 font-bold text-xs">
+                                    <MessageSquare className="h-4 w-4" />
+                                    STEP 5 / 6（目安: 約2分）
+                                </span>
+                                {effectiveGoogleChatSpaceUrl ? (
+                                    <Badge className="bg-blue-600 text-white border-0 text-[10px]">
+                                        参加リンク有効
+                                    </Badge>
+                                ) : (
+                                    <Badge className="bg-amber-100 text-amber-800 border-0 text-[10px]">
+                                        本部登録待ち
+                                    </Badge>
+                                )}
+                            </div>
+                            <CardTitle className="text-base sm:text-lg text-slate-900">
+                                Google Chatスペース参加
+                            </CardTitle>
+                            <CardDescription className="text-xs sm:text-sm text-slate-600">
+                                レッスン依頼・本部緊急連絡に使用するGoogle Chatスペースへ参加します。
+                            </CardDescription>
+                        </CardHeader>
+
+                        <CardContent className="pt-5 px-4 sm:px-6 space-y-4">
+                            {/* Gmailアドレス確認 */}
+                            <div className="p-4 rounded-xl border border-blue-200 bg-white space-y-3">
+                                <div className="font-bold text-xs sm:text-sm text-slate-800 flex items-center gap-1.5">
+                                    <Mail className="h-4 w-4 text-blue-600" />
+                                    Google Chatで使用するGmailアドレス
+                                </div>
+
+                                {defaultIsGmail ? (
+                                    <div className="space-y-2.5">
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => setUseAccountEmail(true)}
+                                                className={`p-3 rounded-xl border text-left transition-all ${
+                                                    useAccountEmail
+                                                        ? 'border-blue-600 bg-blue-50/60 ring-2 ring-blue-500/20'
+                                                        : 'border-slate-200 bg-white'
+                                                }`}
                                             >
-                                                <a href={effectiveLineAdminUrl} target="_blank" rel="noopener noreferrer">
-                                                    <ExternalLink className="h-4 w-4 shrink-0" />
-                                                    <span>公式LINEの管理者に参加する（別タブ）</span>
-                                                </a>
-                                            </Button>
+                                                <div className="text-xs font-bold text-slate-800">
+                                                    現在のGmailを使用
+                                                </div>
+                                                <div className="text-[11px] font-mono text-slate-600 break-all mt-0.5">
+                                                    {profile.email}
+                                                </div>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setUseAccountEmail(false)}
+                                                className={`p-3 rounded-xl border text-left transition-all ${
+                                                    !useAccountEmail
+                                                        ? 'border-blue-600 bg-blue-50/60 ring-2 ring-blue-500/20'
+                                                        : 'border-slate-200 bg-white'
+                                                }`}
+                                            >
+                                                <div className="text-xs font-bold text-slate-800">
+                                                    別のGmailを指定
+                                                </div>
+                                                <div className="text-[11px] text-slate-500 mt-0.5">
+                                                    別アカウントで参加する場合
+                                                </div>
+                                            </button>
                                         </div>
-
-                                        <div className="flex items-start space-x-2 pt-2 border-t border-slate-100">
-                                            <Checkbox
-                                                id="line-admin-confirm"
-                                                checked={lineAdminConfirmed}
-                                                onCheckedChange={(checked) => setLineAdminConfirmed(checked === true)}
-                                                className="mt-0.5 shrink-0 data-[state=checked]:bg-emerald-600 data-[state=checked]:border-emerald-600"
+                                        {!useAccountEmail && (
+                                            <Input
+                                                type="email"
+                                                value={customGmail}
+                                                onChange={(e) => setCustomGmail(e.target.value)}
+                                                placeholder="例: yourname@gmail.com"
+                                                className="h-11 bg-white"
                                             />
-                                            <label
-                                                htmlFor="line-admin-confirm"
-                                                className="text-xs font-semibold text-slate-800 cursor-pointer select-none leading-relaxed"
-                                            >
-                                                <span className="inline-block">公式LINEの管理者招待を開き、</span>
-                                                <span className="inline-block">参加承認（管理者追加）を完了しました</span>
-                                            </label>
-                                        </div>
+                                        )}
                                     </div>
                                 ) : (
-                                    <div className="p-3 bg-white rounded-lg border border-emerald-200/70 space-y-1">
-                                        <div className="font-semibold text-emerald-800 text-xs sm:text-sm">
-                                            📌 コーチ専用公式LINEアカウントの発行について
-                                        </div>
-                                        <p className="text-xs text-slate-600 leading-relaxed">
-                                            事務局にてコーチ専用の「LINE公式アカウント」を開設準備中です。開設後に管理者追加（参加用）のURLが届き次第、承認をお願いいたします。
+                                    <div className="space-y-2">
+                                        <Input
+                                            type="email"
+                                            value={customGmail}
+                                            onChange={(e) => setCustomGmail(e.target.value)}
+                                            placeholder="例: yourname@gmail.com"
+                                            className="h-11 bg-white"
+                                        />
+                                        <p className="text-[11px] text-slate-500">
+                                            ログイン用メール（{profile.email}）以外のGoogleアカウントをご入力ください。
                                         </p>
                                     </div>
                                 )}
 
-                                {/* スマホアプリのダウンロード */}
-                                <div className="p-3.5 bg-slate-50/80 rounded-xl border border-slate-200/80 space-y-2">
-                                    <div className="font-semibold text-slate-800 text-xs sm:text-sm leading-snug">
-                                        <span className="inline-block">【STEP 4-2】</span>{' '}
-                                        <span className="inline-block">スマホ管理アプリのダウンロード</span>
-                                    </div>
-                                    <p className="text-xs text-slate-600 leading-relaxed">
-                                        生徒様からのメッセージを受信・返信できるよう、スマートフォンへ管理用アプリのダウンロードをお願いいたします。
-                                    </p>
-                                    <div className="flex flex-wrap gap-2 pt-1">
-                                        <Button variant="outline" size="sm" asChild className="bg-white gap-1 text-xs border-emerald-300 hover:bg-emerald-50 whitespace-nowrap">
-                                            <a href="https://apps.apple.com/jp/app/line-official-account/id1451478954" target="_blank" rel="noopener noreferrer">
-                                                <ExternalLink className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                                                iOS（App Store）
-                                            </a>
-                                        </Button>
-                                        <Button variant="outline" size="sm" asChild className="bg-white gap-1 text-xs border-emerald-300 hover:bg-emerald-50 whitespace-nowrap">
-                                            <a href="https://play.google.com/store/apps/details?id=com.linecorp.lineoa" target="_blank" rel="noopener noreferrer">
-                                                <ExternalLink className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                                                Android（Google Play）
-                                            </a>
-                                        </Button>
-                                    </div>
-                                </div>
+                                {!effectiveGoogleChatSpaceUrl && (
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        disabled={loading}
+                                        onClick={() => handleSaveGoogleChat(false)}
+                                        className="w-full sm:w-auto h-9 text-xs border-blue-200 text-blue-700 hover:bg-blue-50"
+                                    >
+                                        Gmailアドレスを先に保存する
+                                    </Button>
+                                )}
                             </div>
 
-                            {/* コンプライアンス注意喚起 */}
-                            <div className="p-3 rounded-lg bg-amber-50/80 border border-amber-200 text-xs text-amber-800 flex items-start gap-2 leading-relaxed">
-                                <ShieldAlert className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-                                <div>
-                                    <span className="font-bold">重要（直接取引・私的連絡の禁止）: </span>
-                                    個人LINEの直接交換は契約条項に基づき禁止されています。生徒様との連絡は必ず専用の公式LINEをご使用ください。
-                                </div>
-                            </div>
-                        </div>
-                    </CardContent>
+                            {/* スペース参加ボタン（本部登録で有効化） */}
+                            {effectiveGoogleChatSpaceUrl ? (
+                                <div className="p-4 rounded-xl border-2 border-blue-300 bg-blue-50/40 space-y-3.5">
+                                    <div className="space-y-1">
+                                        <div className="font-bold text-sm text-blue-950 flex items-center gap-1.5">
+                                            <CheckCircle2 className="h-4 w-4 text-blue-600 shrink-0" />
+                                            Google Chatスペースリンクが準備できました
+                                        </div>
+                                        <p className="text-xs text-slate-600 leading-relaxed">
+                                            下のボタンから専用スペースを開き、参加を完了してください。
+                                        </p>
+                                    </div>
 
-                    <CardFooter className="bg-slate-50/60 border-t py-4 px-4 sm:px-6 flex flex-col-reverse sm:flex-row sm:justify-between gap-3">
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            onClick={() => setCurrentStep(3)}
-                            disabled={loading}
-                            className="w-full sm:w-auto text-xs sm:text-sm"
-                        >
-                            戻る
-                        </Button>
-                        <Button
-                            onClick={handleProceedFromStep4}
-                            disabled={loading}
-                            className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-bold h-11 px-6 rounded-xl shadow-sm whitespace-nowrap text-sm"
-                        >
-                            {loading ? (
-                                <>
-                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                    登録中...
-                                </>
+                                    <Button
+                                        asChild
+                                        className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold h-12 rounded-xl shadow-sm gap-2 text-sm"
+                                    >
+                                        <a href={effectiveGoogleChatSpaceUrl} target="_blank" rel="noopener noreferrer">
+                                            <ExternalLink className="h-4 w-4 shrink-0" />
+                                            Google Chatスペースに参加する
+                                        </a>
+                                    </Button>
+
+                                    <div className="flex items-start gap-2.5 pt-2 border-t border-blue-200/70">
+                                        <Checkbox
+                                            id="onb_gchat_confirm"
+                                            checked={googleChatJoinedConfirmed}
+                                            onCheckedChange={(c) => setGoogleChatJoinedConfirmed(c === true)}
+                                            className="mt-0.5 shrink-0 data-[state=checked]:bg-blue-600 data-[state=checked]:border-blue-600"
+                                        />
+                                        <Label
+                                            htmlFor="onb_gchat_confirm"
+                                            className="text-xs font-semibold text-slate-800 cursor-pointer leading-relaxed"
+                                        >
+                                            Google Chatアプリでログインし、専用スペースへの参加を完了しました
+                                        </Label>
+                                    </div>
+                                </div>
                             ) : (
-                                <>
-                                    確認・次へ（完了画面へ）
-                                    <ChevronRight className="ml-2 h-4 w-4" />
-                                </>
+                                <div className="p-4 rounded-xl border border-amber-200 bg-amber-50/50 space-y-3">
+                                    <div className="flex items-start gap-2.5">
+                                        <Lock className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+                                        <div className="space-y-1">
+                                            <div className="font-bold text-sm text-amber-950">
+                                                本部によるスペース参加リンク登録をお待ちください
+                                            </div>
+                                            <p className="text-xs text-slate-600 leading-relaxed">
+                                                本部がGoogle Chatスペースの参加リンクを管理画面から登録すると、下の参加ボタンが自動的に有効になります。
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    <Button
+                                        type="button"
+                                        disabled
+                                        className="w-full h-11 rounded-xl bg-slate-200 text-slate-500 font-bold"
+                                    >
+                                        <Lock className="mr-2 h-4 w-4" />
+                                        参加リンク準備中（本部登録後に有効化）
+                                    </Button>
+
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={handleRefreshStatus}
+                                        disabled={refreshing}
+                                        className="w-full h-9 text-xs bg-white border-amber-300 text-amber-900 hover:bg-amber-50"
+                                    >
+                                        <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                                        最新の状態を確認する
+                                    </Button>
+                                </div>
                             )}
-                        </Button>
-                    </CardFooter>
-                </Card>
-            )}
 
-            {/* ================= STEP 5: 完了画面 ================= */}
-            {currentStep === 5 && (
-                <Card className="border-emerald-200 bg-gradient-to-b from-white to-emerald-50/30 shadow-md">
-                    <CardContent className="pt-8 sm:pt-10 pb-8 px-4 sm:px-6 text-center space-y-6">
-                        <div className="w-14 h-14 sm:w-16 sm:h-16 bg-emerald-100 rounded-full flex items-center justify-center mx-auto text-emerald-600 shadow-inner">
-                            <CheckCircle2 className="h-8 w-8 sm:h-10 sm:w-10" />
-                        </div>
+                            {/* Google Chatアプリ案内 */}
+                            <div className="p-3.5 rounded-xl border bg-slate-50/80 space-y-2">
+                                <div className="font-semibold text-xs text-slate-800">
+                                    Google Chatアプリ（通知を「許可」に設定してください）
+                                </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                    <Button variant="outline" size="sm" asChild className="bg-white text-xs h-9">
+                                        <a
+                                            href="https://apps.apple.com/jp/app/google-chat/id1163852619"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                        >
+                                            <ExternalLink className="mr-1 h-3.5 w-3.5 text-blue-600" />
+                                            iOS版
+                                        </a>
+                                    </Button>
+                                    <Button variant="outline" size="sm" asChild className="bg-white text-xs h-9">
+                                        <a
+                                            href="https://play.google.com/store/apps/details?id=com.google.android.apps.dynamite"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                        >
+                                            <ExternalLink className="mr-1 h-3.5 w-3.5 text-blue-600" />
+                                            Android版
+                                        </a>
+                                    </Button>
+                                </div>
+                            </div>
+                        </CardContent>
 
-                        <div className="space-y-2 max-w-md mx-auto">
-                            <h2 className="text-xl sm:text-2xl font-bold text-slate-800 leading-snug">
-                                <span className="inline-block">初期セットアップが</span>
-                                <span className="inline-block">完了しました！</span>
-                            </h2>
-                            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                                <span className="inline-block">契約同意および基本プロフィールの</span>
-                                <span className="inline-block">登録が正常に完了しました。</span><br className="hidden sm:inline" />
-                                <span className="inline-block">ダッシュボードから稼働可能枠の登録や</span>
-                                <span className="inline-block">スケジュールの管理を行っていただけます。</span>
-                            </p>
-                        </div>
-
-                        <div className="max-w-md mx-auto p-4 rounded-xl bg-white border border-slate-200 text-left space-y-2 text-xs text-slate-600 leading-relaxed">
-                            <div className="font-bold text-slate-700 pb-1 border-b">登録概要</div>
-                            <div>・業務委託契約書: <span className="text-emerald-600 font-semibold">同意完了</span></div>
-                            <div>・報酬に関する覚書: <span className="text-emerald-600 font-semibold">同意完了</span></div>
-                            <div>・受託者氏名: <span className="font-medium text-slate-800">{signerName}</span></div>
-                            <div>・振込口座: <span className="font-medium text-slate-800">{bankData.bank_name ? `${bankData.bank_name} ${bankData.branch_name}` : '未登録（後からマイページで設定可能）'}</span></div>
-                            <div>・本部Googleチャット: <span className="font-medium text-slate-800">{googleChatEmail || '登録完了'}</span></div>
-                            <div>・業務連絡ツール: <span className="text-emerald-600 font-semibold">Googleチャット ＆ 公式LINE準備完了</span></div>
-                        </div>
-
-                        <div className="pt-2 sm:pt-4">
+                        <CardFooter className="bg-slate-50/80 border-t py-4 px-4 sm:px-6 flex flex-col-reverse sm:flex-row sm:justify-between gap-2.5">
                             <Button
-                                onClick={handleFinishOnboarding}
-                                disabled={loading}
-                                className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-12 px-8 rounded-xl shadow-md text-sm sm:text-base whitespace-nowrap"
+                                type="button"
+                                variant="ghost"
+                                onClick={() => setActiveStep(4)}
+                                className="w-full sm:w-auto h-10"
+                            >
+                                <ChevronLeft className="mr-1 h-4 w-4" />
+                                STEP 4へ戻る
+                            </Button>
+                            <Button
+                                type="button"
+                                onClick={() => handleSaveGoogleChat(true)}
+                                disabled={loading || !effectiveGoogleChatSpaceUrl || !googleChatJoinedConfirmed}
+                                className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-bold h-11 px-6 rounded-xl"
                             >
                                 {loading ? (
                                     <>
-                                        <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-                                        ダッシュボードを開いています...
+                                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                        記録中...
                                     </>
                                 ) : (
                                     <>
-                                        ダッシュボードをはじめる
-                                        <ChevronRight className="ml-2 h-5 w-5" />
+                                        参加完了してSTEP 6へ
+                                        <ChevronRight className="ml-1.5 h-4 w-4" />
                                     </>
                                 )}
                             </Button>
-                        </div>
-                    </CardContent>
-                </Card>
-            )}
+                        </CardFooter>
+                    </Card>
+                )}
+
+                {/* ================= STEP 6: 稼働可能日時の登録 ================= */}
+                {activeStep === 6 && (
+                    <Card className="border-slate-200 shadow-sm rounded-2xl overflow-hidden">
+                        <CardHeader className="bg-cyan-50/70 border-b pb-4 px-4 sm:px-6">
+                            <div className="flex items-center justify-between">
+                                <span className="inline-flex items-center gap-1.5 text-cyan-700 font-bold text-xs">
+                                    <Calendar className="h-4 w-4" />
+                                    STEP 6 / 6（最終ステップ・目安: 約2分）
+                                </span>
+                                <Badge variant="outline" className="bg-white text-cyan-700 border-cyan-200 text-[10px]">
+                                    登録済: {availabilities.length}件
+                                </Badge>
+                            </div>
+                            <CardTitle className="text-base sm:text-lg text-slate-900">
+                                稼働可能日時の登録
+                            </CardTitle>
+                            <CardDescription className="text-xs sm:text-sm text-slate-600">
+                                レッスンを担当できる曜日・時間帯・エリアを1件以上登録してください（後からいつでも変更できます）。
+                            </CardDescription>
+                        </CardHeader>
+
+                        <CardContent className="pt-5 px-4 sm:px-6 space-y-5">
+                            {/* スマホ向け 稼働枠追加フォーム */}
+                            <div className="p-4 rounded-xl border border-cyan-200 bg-slate-50/70 space-y-4">
+                                <div className="space-y-2">
+                                    <div className="flex items-center justify-between">
+                                        <Label className="text-xs font-bold text-slate-800">
+                                            1. 曜日を選択（複数選択可）
+                                        </Label>
+                                        <div className="flex gap-1.5">
+                                            <button
+                                                type="button"
+                                                onClick={() => setSelectedDays(['月', '火', '水', '木', '金'])}
+                                                className="text-[11px] font-semibold text-cyan-700 bg-cyan-50 border border-cyan-200 px-2 py-0.5 rounded-md"
+                                            >
+                                                平日
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setSelectedDays(['土', '日'])}
+                                                className="text-[11px] font-semibold text-cyan-700 bg-cyan-50 border border-cyan-200 px-2 py-0.5 rounded-md"
+                                            >
+                                                土日
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div className="grid grid-cols-7 gap-1.5">
+                                        {DAYS_OF_WEEK.map((day) => {
+                                            const active = selectedDays.includes(day)
+                                            return (
+                                                <button
+                                                    key={day}
+                                                    type="button"
+                                                    onClick={() => toggleDay(day)}
+                                                    className={`h-10 rounded-xl font-bold text-xs border transition-all ${
+                                                        active
+                                                            ? 'bg-cyan-600 text-white border-cyan-600 shadow-xs'
+                                                            : 'bg-white text-slate-700 border-slate-200 hover:border-cyan-300'
+                                                    }`}
+                                                >
+                                                    {day}
+                                                </button>
+                                            )
+                                        })}
+                                    </div>
+                                </div>
+
+                                <div className="space-y-2">
+                                    <Label className="text-xs font-bold text-slate-800">2. 時間帯</Label>
+                                    <Tabs value={timeMode} onValueChange={(v: any) => setTimeMode(v)}>
+                                        <TabsList className="grid grid-cols-3 w-full h-9 bg-slate-200/70 p-0.5">
+                                            <TabsTrigger value="preset" className="text-xs font-semibold">
+                                                時間帯
+                                            </TabsTrigger>
+                                            <TabsTrigger value="range" className="text-xs font-semibold">
+                                                時間指定
+                                            </TabsTrigger>
+                                            <TabsTrigger value="until" className="text-xs font-semibold">
+                                                〜何時まで
+                                            </TabsTrigger>
+                                        </TabsList>
+                                        <TabsContent value="preset" className="pt-2">
+                                            <div className="grid grid-cols-4 gap-1.5">
+                                                {TIMES_OF_DAY.map((t) => (
+                                                    <button
+                                                        key={t}
+                                                        type="button"
+                                                        onClick={() => setTimeOfDayPreset(t)}
+                                                        className={`h-9 rounded-lg text-xs font-semibold border transition-all ${
+                                                            timeOfDayPreset === t
+                                                                ? 'bg-cyan-600 text-white border-cyan-600'
+                                                                : 'bg-white text-slate-700 border-slate-200'
+                                                        }`}
+                                                    >
+                                                        {t}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </TabsContent>
+                                        <TabsContent value="range" className="pt-2">
+                                            <div className="flex items-center gap-2">
+                                                <Input
+                                                    type="time"
+                                                    value={startTime}
+                                                    onChange={(e) => setStartTime(e.target.value)}
+                                                    className="h-10 bg-white flex-1"
+                                                />
+                                                <span className="text-slate-400 text-xs">〜</span>
+                                                <Input
+                                                    type="time"
+                                                    value={endTime}
+                                                    onChange={(e) => setEndTime(e.target.value)}
+                                                    className="h-10 bg-white flex-1"
+                                                />
+                                            </div>
+                                        </TabsContent>
+                                        <TabsContent value="until" className="pt-2">
+                                            <div className="flex items-center gap-2">
+                                                <Input
+                                                    type="time"
+                                                    value={endTime}
+                                                    onChange={(e) => setEndTime(e.target.value)}
+                                                    className="h-10 bg-white flex-1"
+                                                />
+                                                <span className="text-xs font-semibold text-slate-600">まで</span>
+                                            </div>
+                                        </TabsContent>
+                                    </Tabs>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div className="space-y-1">
+                                        <Label htmlFor="onb_slot_area" className="text-xs font-bold text-slate-800">
+                                            3. 指導可能エリア <span className="text-red-500">*</span>
+                                        </Label>
+                                        <Input
+                                            id="onb_slot_area"
+                                            value={slotArea}
+                                            onChange={(e) => setSlotArea(e.target.value)}
+                                            placeholder="例: 渋谷・新宿・世田谷エリア"
+                                            className="h-10 bg-white text-xs sm:text-sm"
+                                        />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <Label htmlFor="onb_slot_notes" className="text-xs font-bold text-slate-800">
+                                            メモ（任意）
+                                        </Label>
+                                        <Input
+                                            id="onb_slot_notes"
+                                            value={slotNotes}
+                                            onChange={(e) => setSlotNotes(e.target.value)}
+                                            placeholder="例: 隔週のみ可、15時以降可"
+                                            className="h-10 bg-white text-xs sm:text-sm"
+                                        />
+                                    </div>
+                                </div>
+
+                                <Button
+                                    type="button"
+                                    onClick={handleAddAvailabilitySlot}
+                                    disabled={addingSlot}
+                                    className="w-full h-10 bg-cyan-600 hover:bg-cyan-700 text-white font-bold rounded-xl text-xs sm:text-sm"
+                                >
+                                    {addingSlot ? (
+                                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                    ) : (
+                                        <Plus className="mr-1.5 h-4 w-4" />
+                                    )}
+                                    この条件で稼働枠を追加する
+                                </Button>
+                            </div>
+
+                            {/* 登録済み稼働枠リスト */}
+                            <div className="space-y-2">
+                                <div className="text-xs font-bold text-slate-700">
+                                    登録済みの稼働可能枠（{availabilities.length}件）
+                                </div>
+                                {availabilities.length === 0 ? (
+                                    <div className="p-4 rounded-xl border border-dashed text-center text-xs text-slate-500 bg-slate-50/50">
+                                        まだ稼働可能枠が登録されていません。上のフォームから1件以上追加してください。
+                                    </div>
+                                ) : (
+                                    <div className="space-y-2">
+                                        {availabilities.map((slot) => (
+                                            <div
+                                                key={slot.id}
+                                                className="flex items-center justify-between gap-2 p-3 rounded-xl border bg-white"
+                                            >
+                                                <div className="min-w-0 space-y-0.5">
+                                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                                        <Badge className="bg-cyan-100 text-cyan-800 hover:bg-cyan-100 border-0 text-xs font-bold">
+                                                            {slot.day_of_week}曜日
+                                                        </Badge>
+                                                        <span className="text-xs font-bold text-slate-800">
+                                                            {slot.time_of_day}
+                                                        </span>
+                                                    </div>
+                                                    <div className="text-xs text-slate-600 truncate">
+                                                        エリア: {slot.area}
+                                                        {slot.notes ? `（${slot.notes}）` : ''}
+                                                    </div>
+                                                </div>
+                                                <Button
+                                                    type="button"
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    onClick={() => handleDeleteAvailabilitySlot(slot.id)}
+                                                    disabled={deletingSlotId === slot.id}
+                                                    className="text-red-500 hover:text-red-700 hover:bg-red-50 shrink-0 h-8 w-8"
+                                                    aria-label="削除"
+                                                >
+                                                    {deletingSlotId === slot.id ? (
+                                                        <Loader2 className="h-4 w-4 animate-spin" />
+                                                    ) : (
+                                                        <Trash2 className="h-4 w-4" />
+                                                    )}
+                                                </Button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        </CardContent>
+
+                        <CardFooter className="bg-slate-50/80 border-t py-4 px-4 sm:px-6 flex flex-col-reverse sm:flex-row sm:justify-between gap-2.5">
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                onClick={() => setActiveStep(5)}
+                                className="w-full sm:w-auto h-10"
+                            >
+                                <ChevronLeft className="mr-1 h-4 w-4" />
+                                STEP 5へ戻る
+                            </Button>
+                            <Button
+                                type="button"
+                                onClick={handleCompleteAll}
+                                disabled={loading || availabilities.length === 0}
+                                className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-11 px-6 rounded-xl shadow-sm"
+                            >
+                                {loading ? (
+                                    <>
+                                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                        完了処理中...
+                                    </>
+                                ) : (
+                                    <>
+                                        <CheckCircle2 className="mr-1.5 h-4 w-4" />
+                                        すべての手続きを完了する
+                                    </>
+                                )}
+                            </Button>
+                        </CardFooter>
+                    </Card>
+                )}
+
+                {/* ================= 完了画面（次の流れの案内） ================= */}
+                {activeStep === 'completed' && (
+                    <Card className="border-emerald-200 bg-gradient-to-b from-white to-emerald-50/40 shadow-md rounded-2xl overflow-hidden">
+                        <CardContent className="pt-8 pb-8 px-4 sm:px-6 text-center space-y-6">
+                            <div className="w-16 h-16 bg-emerald-100 rounded-full flex items-center justify-center mx-auto text-emerald-600 shadow-inner">
+                                <PartyPopper className="h-9 w-9" />
+                            </div>
+
+                            <div className="space-y-2 max-w-md mx-auto">
+                                <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900">
+                                    オンボーディングが完了しました！
+                                </h2>
+                                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                                    全6ステップの手続きが正常に完了しました。ご登録ありがとうございます！
+                                </p>
+                            </div>
+
+                            {/* 次の流れの案内 */}
+                            <div className="max-w-md mx-auto p-4 sm:p-5 rounded-2xl bg-white border border-emerald-200 text-left space-y-3.5 shadow-xs">
+                                <div className="font-bold text-sm text-slate-900 flex items-center gap-1.5 border-b pb-2">
+                                    <ArrowRight className="h-4 w-4 text-emerald-600" />
+                                    これからの流れ（Next Steps）
+                                </div>
+                                <ol className="space-y-3 text-xs text-slate-700">
+                                    <li className="flex items-start gap-2.5">
+                                        <span className="w-5 h-5 rounded-full bg-emerald-100 text-emerald-800 font-bold flex items-center justify-center shrink-0 text-[11px]">
+                                            1
+                                        </span>
+                                        <div>
+                                            <div className="font-bold text-slate-900">本部による最終確認（1〜2営業日以内）</div>
+                                            <p className="text-slate-600 mt-0.5">
+                                                ご登録いただいた口座情報・契約ログ・稼働可能日時を事務局にて確認します。
+                                            </p>
+                                        </div>
+                                    </li>
+                                    <li className="flex items-start gap-2.5">
+                                        <span className="w-5 h-5 rounded-full bg-emerald-100 text-emerald-800 font-bold flex items-center justify-center shrink-0 text-[11px]">
+                                            2
+                                        </span>
+                                        <div>
+                                            <div className="font-bold text-slate-900">Google Chatでの案件紹介・調整開始</div>
+                                            <p className="text-slate-600 mt-0.5">
+                                                ご希望エリア・稼働枠に合う体験レッスンのご案内をGoogle Chatにてお送りします。
+                                            </p>
+                                        </div>
+                                    </li>
+                                    <li className="flex items-start gap-2.5">
+                                        <span className="w-5 h-5 rounded-full bg-emerald-100 text-emerald-800 font-bold flex items-center justify-center shrink-0 text-[11px]">
+                                            3
+                                        </span>
+                                        <div>
+                                            <div className="font-bold text-slate-900">レッスン実施・SPポータルでの報告</div>
+                                            <p className="text-slate-600 mt-0.5">
+                                                レッスン終了後はポータルの「レッスン報告」から報告すると報酬が自動集計されます。
+                                            </p>
+                                        </div>
+                                    </li>
+                                </ol>
+                            </div>
+
+                            <div className="pt-2">
+                                <Button
+                                    onClick={() => {
+                                        if (isDemo) {
+                                            toast.success('【デモ完了】管理画面へ戻ります')
+                                            router.push('/admin/coaches/onboarding')
+                                        } else {
+                                            router.push('/coach')
+                                            router.refresh()
+                                        }
+                                    }}
+                                    className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-12 px-8 rounded-xl shadow-md text-sm sm:text-base"
+                                >
+                                    {isDemo ? '管理画面（進捗一覧）へ戻る' : 'コーチダッシュボードへ進む'}
+                                    <ChevronRight className="ml-2 h-5 w-5" />
+                                </Button>
+                            </div>
+                        </CardContent>
+                    </Card>
+                )}
+            </div>
         </div>
     )
 }
