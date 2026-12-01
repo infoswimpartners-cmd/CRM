@@ -1,6 +1,9 @@
 import MemberHeader from "@/components/layout/MemberHeader";
 import { createClient } from "@/lib/supabase/server";
 
+// 現行DBに public.notifications テーブルが未作成のため通常時はクエリを実行しない（将来テーブル作成時に true へ戻す）
+const ENABLE_NOTIFICATIONS_QUERY = false;
+
 interface MemberHeaderWithUnreadProps {
     studentId: string | null;
     studentName?: string;
@@ -23,7 +26,7 @@ export default async function MemberHeaderWithUnread({
 }: MemberHeaderWithUnreadProps) {
     let unreadCount = 0;
 
-    if (studentId) {
+    if (ENABLE_NOTIFICATIONS_QUERY && studentId) {
         const supabase = await createClient();
         // 未読件数のみを head: true で軽量取得（行データ本体は転送しない）
         const { count } = await supabase

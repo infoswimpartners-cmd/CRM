@@ -93,7 +93,7 @@ export default async function MemberDashboard({
     if (student) {
         const now = new Date().toISOString();
 
-        const [nextLessonRes, pastLessonsRes, notificationsRes, schedulesRes] = await Promise.all([
+        const [nextLessonRes, pastLessonsRes, schedulesRes] = await Promise.all([
             // 次回のレッスン（NextLessonCard で使用するカラムのみ取得）
             supabase
                 .from('lessons')
@@ -113,15 +113,6 @@ export default async function MemberDashboard({
                 .lt('lesson_date', now)
                 .order('lesson_date', { ascending: false })
                 .limit(1),
-
-            // 未読通知（MemberAnnouncementsCard で使用するカラムのみ取得）
-            supabase
-                .from('notifications')
-                .select('id, title, body, type, created_at, action_url, is_read')
-                .eq('student_id', student.id)
-                .eq('is_read', false)
-                .order('created_at', { ascending: false })
-                .limit(5),
 
             // 登録された予定 (lesson_schedules)
             supabaseAdmin
@@ -148,9 +139,10 @@ export default async function MemberDashboard({
         nextLesson = nextLessonRes.data;
         historyLessons = pastLessonsRes.data || [];
         lastReport = historyLessons.length > 0 ? historyLessons[0] : null;
-        notifications = notificationsRes.data || [];
+        // 現行DBに public.notifications テーブルが未作成のため空配列を維持（不要な空振りクエリを停止）
+        notifications = [];
         schedules = schedulesRes?.data || [];
-        unreadCount = notifications.length;
+        unreadCount = 0;
     }
 
     if (!student) {
