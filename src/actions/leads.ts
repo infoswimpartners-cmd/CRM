@@ -1079,13 +1079,24 @@ export async function assignLeadAction(leadId: string, confirmedDate: string, co
             }
         }
 
+        // 生徒側の LINE User ID をフォールバック参照できるように保持する
+        let resolvedStudentLineUserId: string | null = lead.line_user_id || null
+
         if (studentId) {
             // Stripe Customer ID の確認・自動作成
             const { data: currentStd } = await supabaseAdmin
                 .from('students')
-                .select('stripe_customer_id, full_name, contact_email, notes')
+                .select('stripe_customer_id, full_name, contact_email, line_user_id, notes')
                 .eq('id', studentId)
                 .single()
+
+            if (!resolvedStudentLineUserId && currentStd?.line_user_id) {
+                resolvedStudentLineUserId = currentStd.line_user_id
+                await supabaseAdmin
+                    .from('leads')
+                    .update({ line_user_id: resolvedStudentLineUserId })
+                    .eq('id', leadId)
+            }
 
             let stripeCustomerId = currentStd?.stripe_customer_id
             if (!stripeCustomerId) {
@@ -1193,7 +1204,8 @@ export async function assignLeadAction(leadId: string, confirmedDate: string, co
 
         // 4. 顧客への自動確定通知（LINEプッシュメッセージ：挨拶テキスト＋1枚完結Flexカード）
         // ※体験アサイン時点では担当コーチのLINEはまだ未追加のため、必ず「SWIM PARTNERS 公式LINE」から送信します
-        if (lead.line_user_id && lead.send_customer_notification !== false) {
+        const targetLineUserId = lead.line_user_id || resolvedStudentLineUserId
+        if (targetLineUserId && lead.send_customer_notification !== false) {
             // SWIM PARTNERS 公式LINEのアクセストークンを取得
             const { data: tokenConfig } = await supabaseAdmin
                 .from('app_configs')
@@ -1224,14 +1236,14 @@ export async function assignLeadAction(leadId: string, confirmedDate: string, co
             })
 
             const { lineService } = await import('@/lib/line')
-            const pushSuccess = await lineService.pushMessages(lead.line_user_id, lineMessages, token)
+            const pushSuccess = await lineService.pushMessages(targetLineUserId, lineMessages, token)
             if (!pushSuccess) {
                 console.error('Failed to send LINE assigned card message to client')
             } else {
                 try {
                     const { recordLineChatMessage } = await import('@/lib/line-chat-service')
                     await recordLineChatMessage({
-                        lineUserId: lead.line_user_id,
+                        lineUserId: targetLineUserId,
                         studentId: studentId || null,
                         displayName: lead.name || 'お客様',
                         direction: 'outbound',
@@ -1521,13 +1533,24 @@ export async function adminAssignLeadAction(
             }
         }
 
+        // 生徒側の LINE User ID をフォールバック参照できるように保持する
+        let resolvedStudentLineUserId: string | null = lead.line_user_id || null
+
         if (studentId) {
             // Stripe Customer ID の確認・自動作成
             const { data: currentStd } = await supabaseAdmin
                 .from('students')
-                .select('stripe_customer_id, full_name, contact_email, notes')
+                .select('stripe_customer_id, full_name, contact_email, line_user_id, notes')
                 .eq('id', studentId)
                 .single()
+
+            if (!resolvedStudentLineUserId && currentStd?.line_user_id) {
+                resolvedStudentLineUserId = currentStd.line_user_id
+                await supabaseAdmin
+                    .from('leads')
+                    .update({ line_user_id: resolvedStudentLineUserId })
+                    .eq('id', leadId)
+            }
 
             let stripeCustomerId = currentStd?.stripe_customer_id
             if (!stripeCustomerId) {
@@ -1650,7 +1673,8 @@ export async function adminAssignLeadAction(
         const notificationPromises: Promise<any>[] = []
 
         // 4.1. 顧客へのLINE通知タスク（挨拶テキスト＋1枚完結Flexカード）
-        if (lead.line_user_id && lead.send_customer_notification !== false) {
+        const targetLineUserId = lead.line_user_id || resolvedStudentLineUserId
+        if (targetLineUserId && lead.send_customer_notification !== false) {
             notificationPromises.push(
                 (async () => {
                     try {
@@ -1682,12 +1706,12 @@ export async function adminAssignLeadAction(
                         })
 
                         const { lineService } = await import('@/lib/line')
-                        const pushSuccess = await lineService.pushMessages(lead.line_user_id, lineMessages, token)
+                        const pushSuccess = await lineService.pushMessages(targetLineUserId, lineMessages, token)
                         if (pushSuccess) {
                             try {
                                 const { recordLineChatMessage } = await import('@/lib/line-chat-service')
                                 await recordLineChatMessage({
-                                    lineUserId: lead.line_user_id,
+                                    lineUserId: targetLineUserId,
                                     studentId: studentId || null,
                                     displayName: lead.name || 'お客様',
                                     direction: 'outbound',

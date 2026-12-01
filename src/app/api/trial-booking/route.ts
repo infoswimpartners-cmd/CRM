@@ -158,7 +158,7 @@ export async function POST(req: Request) {
       if (payload.userId) {
         const { data: studentsByLine } = await supabase
           .from('students')
-          .select('id, status, full_name, contact_email, contact_phone, notes')
+          .select('id, status, full_name, contact_email, contact_phone, line_user_id, notes')
           .eq('line_user_id', payload.userId)
           .order('created_at', { ascending: false });
 
@@ -171,7 +171,7 @@ export async function POST(req: Request) {
       if (!targetStudent && payload.email) {
         const { data: studentsByEmail } = await supabase
           .from('students')
-          .select('id, status, full_name, contact_email, contact_phone, notes')
+          .select('id, status, full_name, contact_email, contact_phone, line_user_id, notes')
           .ilike('contact_email', payload.email.trim())
           .order('created_at', { ascending: false });
 
@@ -185,7 +185,7 @@ export async function POST(req: Request) {
         const cleanPhone = payload.phone.replace(/[-]/g, '').trim();
         const { data: studentsByPhone } = await supabase
           .from('students')
-          .select('id, status, full_name, contact_phone, notes')
+          .select('id, status, full_name, contact_email, contact_phone, line_user_id, notes')
           .order('created_at', { ascending: false });
 
         if (studentsByPhone && studentsByPhone.length > 0) {
@@ -193,6 +193,30 @@ export async function POST(req: Request) {
             const sp = (s.contact_phone || '').replace(/[-]/g, '').trim();
             return sp && (sp === cleanPhone || sp.endsWith(cleanPhone) || cleanPhone.endsWith(sp));
           });
+        }
+      }
+
+      // 2.4. 名前（スペース除去一致）での未申込LINE友だち/問い合わせ顧客照合（Webブラウザ経由申込時のLINE ID引き継ぎ用）
+      const applicantNameRaw = (payload.name || '').trim();
+      if (!targetStudent && applicantNameRaw) {
+        const cleanApplicantName = applicantNameRaw.replace(/[\s　]+/g, '').trim();
+        const cleanApplicantEmail = (payload.email || '').trim().toLowerCase();
+        if (cleanApplicantName) {
+          const { data: lineLeadStudents } = await supabase
+            .from('students')
+            .select('id, status, full_name, contact_email, contact_phone, line_user_id, notes')
+            .in('status', ['friend_only', 'inquired'])
+            .not('line_user_id', 'is', null)
+            .order('created_at', { ascending: false })
+            .limit(500);
+
+          if (lineLeadStudents && lineLeadStudents.length > 0) {
+            targetStudent = lineLeadStudents.find(s => {
+              const cleanStdName = (s.full_name || '').replace(/[\s　]+/g, '').trim();
+              const emailMatchesOrEmpty = !s.contact_email || !cleanApplicantEmail || s.contact_email.trim().toLowerCase() === cleanApplicantEmail;
+              return cleanStdName && cleanStdName === cleanApplicantName && emailMatchesOrEmpty;
+            });
+          }
         }
       }
 
@@ -239,6 +263,13 @@ export async function POST(req: Request) {
           console.error('[Trial Booking] Failed to update existing student:', updateErr);
         } else {
           console.log(`[Trial Booking] Successfully updated student (${targetStudent.id}) name to "${applicantName || targetStudent.full_name}"`);
+          // Webブラウザ経由等で payload.userId が空の場合、既存生徒側の line_user_id をリードへも補完する
+          if (!payload.userId && targetStudent.line_user_id && savedLeadId) {
+            await supabase
+              .from('leads')
+              .update({ line_user_id: targetStudent.line_user_id })
+              .eq('id', savedLeadId);
+          }
         }
       } else {
         // 新規作成
