@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import { ScheduleCalendar } from '@/components/dashboard/ScheduleCalendar'
+import { AdminGoogleCalendarSyncBar } from '@/components/admin/AdminGoogleCalendarSyncBar'
 
 export default async function AdminSchedulePage() {
     const supabase = await createClient()
@@ -23,6 +24,8 @@ export default async function AdminSchedulePage() {
                     <p className="text-muted-foreground">全コーチのレッスン予定の確認・変更</p>
                 </div>
             </div>
+
+            <AdminGoogleCalendarSyncBar />
 
             <ScheduleCalendar adminView={true} />
         </div>
