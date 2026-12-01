@@ -1,0 +1,565 @@
+'use client'
+
+import { useState } from 'react'
+import { useRouter } from 'next/navigation'
+import Link from 'next/link'
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Card, CardContent } from '@/components/ui/card'
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog'
+import {
+    AlertCircle,
+    Check,
+    CheckCircle2,
+    ChevronRight,
+    Clock,
+    Copy,
+    ExternalLink,
+    Link2,
+    Loader2,
+    MessageSquare,
+    Search,
+    Smartphone,
+    User,
+    Users,
+} from 'lucide-react'
+import { toast } from 'sonner'
+import {
+    COACH_ONBOARDING_STEPS,
+    type AdminCoachOnboardingRow,
+} from '@/lib/coach-onboarding'
+import { updateCoachOnboardingLinksByAdmin } from '@/actions/coach-onboarding'
+
+interface CoachOnboardingAdminTableProps {
+    rows: AdminCoachOnboardingRow[]
+}
+
+type FilterMode = 'all' | 'in_progress' | 'waiting_admin' | 'completed'
+
+export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTableProps) {
+    const router = useRouter()
+    const [filter, setFilter] = useState<FilterMode>('all')
+    const [query, setQuery] = useState('')
+
+    // リンク設定モーダル用
+    const [editingRow, setEditingRow] = useState<AdminCoachOnboardingRow | null>(null)
+    const [lineUrlInput, setLineUrlInput] = useState('')
+    const [chatUrlInput, setChatUrlInput] = useState('')
+    const [saving, setSaving] = useState(false)
+    const [copiedGmail, setCopiedGmail] = useState(false)
+
+    // KPI集計
+    const inProgressRows = rows.filter((r) => !r.summary.isCompleted)
+    const waitingAdminRows = rows.filter((r) => r.summary.waitingAdminStep !== null)
+    const stagnantRows = inProgressRows.filter((r) => r.summary.stagnantDays >= 3)
+    const completedRows = rows.filter((r) => r.summary.isCompleted)
+
+    // フィルタリング
+    const filteredRows = rows.filter((row) => {
+        if (filter === 'in_progress' && row.summary.isCompleted) return false
+        if (filter === 'waiting_admin' && row.summary.waitingAdminStep === null) return false
+        if (filter === 'completed' && !row.summary.isCompleted) return false
+
+        if (query.trim()) {
+            const q = query.toLowerCase()
+            const matchName = row.fullName.toLowerCase().includes(q)
+            const matchEmail = row.email.toLowerCase().includes(q)
+            if (!matchName && !matchEmail) return false
+        }
+        return true
+    })
+
+    const openEditDialog = (row: AdminCoachOnboardingRow) => {
+        setEditingRow(row)
+        setLineUrlInput(row.summary.effectiveLineAdminUrl || '')
+        setChatUrlInput(row.summary.effectiveGoogleChatSpaceUrl || '')
+        setCopiedGmail(false)
+    }
+
+    const handleSaveLinks = async () => {
+        if (!editingRow) return
+        setSaving(true)
+        try {
+            const res = await updateCoachOnboardingLinksByAdmin(editingRow.coachId, {
+                lineAdminInviteUrl: lineUrlInput,
+                googleChatSpaceUrl: chatUrlInput,
+            })
+            if (!res.success) {
+                toast.error(res.error || 'リンクの保存に失敗しました')
+                return
+            }
+            toast.success(`${editingRow.fullName} コーチの招待URL・Chatリンクを更新しました`)
+            setEditingRow(null)
+            router.refresh()
+        } catch (err: any) {
+            toast.error('エラーが発生しました: ' + err.message)
+        } finally {
+            setSaving(false)
+        }
+    }
+
+    const handleCopyGmail = async (email: string) => {
+        try {
+            await navigator.clipboard.writeText(email)
+            setCopiedGmail(true)
+            toast.success(`Gmail（${email}）をコピーしました`)
+            setTimeout(() => setCopiedGmail(false), 2000)
+        } catch {
+            toast.error('コピーに失敗しました')
+        }
+    }
+
+    const formatDateTime = (iso?: string | null) => {
+        if (!iso) return null
+        try {
+            return new Date(iso).toLocaleString('ja-JP', {
+                month: '2-digit',
+                day: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit',
+            })
+        } catch {
+            return null
+        }
+    }
+
+    return (
+        <div className="space-y-6">
+            {/* サマリーKPIカード */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                <Card className="border-slate-200">
+                    <CardContent className="p-4 flex items-center justify-between">
+                        <div>
+                            <p className="text-xs font-medium text-slate-500">進行中</p>
+                            <p className="text-2xl font-extrabold text-blue-600 mt-0.5">
+                                {inProgressRows.length}
+                                <span className="text-xs font-normal text-slate-500 ml-1">名</span>
+                            </p>
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-blue-50 text-blue-600">
+                            <Users className="h-5 w-5" />
+                        </div>
+                    </CardContent>
+                </Card>
+
+                <Card className="border-amber-200 bg-amber-50/30">
+                    <CardContent className="p-4 flex items-center justify-between">
+                        <div>
+                            <p className="text-xs font-medium text-amber-800">④⑤URL登録待ち</p>
+                            <p className="text-2xl font-extrabold text-amber-600 mt-0.5">
+                                {waitingAdminRows.length}
+                                <span className="text-xs font-normal text-amber-700 ml-1">名</span>
+                            </p>
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-amber-100 text-amber-700">
+                            <Link2 className="h-5 w-5" />
+                        </div>
+                    </CardContent>
+                </Card>
+
+                <Card className="border-red-200 bg-red-50/20">
+                    <CardContent className="p-4 flex items-center justify-between">
+                        <div>
+                            <p className="text-xs font-medium text-red-700">3日以上滞留</p>
+                            <p className="text-2xl font-extrabold text-red-600 mt-0.5">
+                                {stagnantRows.length}
+                                <span className="text-xs font-normal text-red-600 ml-1">名</span>
+                            </p>
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-red-100 text-red-600">
+                            <Clock className="h-5 w-5" />
+                        </div>
+                    </CardContent>
+                </Card>
+
+                <Card className="border-emerald-200 bg-emerald-50/20">
+                    <CardContent className="p-4 flex items-center justify-between">
+                        <div>
+                            <p className="text-xs font-medium text-emerald-800">完了済</p>
+                            <p className="text-2xl font-extrabold text-emerald-600 mt-0.5">
+                                {completedRows.length}
+                                <span className="text-xs font-normal text-emerald-700 ml-1">名</span>
+                            </p>
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-emerald-100 text-emerald-600">
+                            <CheckCircle2 className="h-5 w-5" />
+                        </div>
+                    </CardContent>
+                </Card>
+            </div>
+
+            {/* フィルタ＆検索バー */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex flex-wrap gap-1.5">
+                    {(
+                        [
+                            { id: 'all', label: `すべて (${rows.length})` },
+                            { id: 'in_progress', label: `進行中 (${inProgressRows.length})` },
+                            { id: 'waiting_admin', label: `URL登録待ち (${waitingAdminRows.length})` },
+                            { id: 'completed', label: `完了済 (${completedRows.length})` },
+                        ] as const
+                    ).map((tab) => (
+                        <Button
+                            key={tab.id}
+                            type="button"
+                            size="sm"
+                            variant={filter === tab.id ? 'default' : 'outline'}
+                            onClick={() => setFilter(tab.id)}
+                            className="h-8 text-xs font-semibold rounded-lg"
+                        >
+                            {tab.label}
+                        </Button>
+                    ))}
+                </div>
+
+                <div className="relative w-full sm:w-64">
+                    <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Input
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                        placeholder="コーチ名・メールで検索"
+                        className="pl-9 h-9 text-xs bg-white"
+                    />
+                </div>
+            </div>
+
+            {/* 進捗一覧テーブル */}
+            <div className="border rounded-xl bg-white overflow-x-auto shadow-xs">
+                <Table>
+                    <TableHeader>
+                        <TableRow className="bg-slate-50/80">
+                            <TableHead className="min-w-[180px]">コーチ</TableHead>
+                            <TableHead className="min-w-[210px]">現在ステップ・進捗</TableHead>
+                            <TableHead className="w-[100px]">滞留日数</TableHead>
+                            <TableHead className="min-w-[130px]">④ LINE招待URL</TableHead>
+                            <TableHead className="min-w-[130px]">⑤ Google Chat</TableHead>
+                            <TableHead className="text-right min-w-[180px]">操作</TableHead>
+                        </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                        {filteredRows.map((row) => {
+                            const { summary } = row
+                            const currentStepDef = COACH_ONBOARDING_STEPS.find(
+                                (s) => s.step === summary.currentStep
+                            )
+
+                            return (
+                                <TableRow key={row.coachId} className="hover:bg-slate-50/60">
+                                    {/* コーチ */}
+                                    <TableCell>
+                                        <div className="flex items-center gap-2.5">
+                                            <Avatar className="h-9 w-9 shrink-0">
+                                                <AvatarImage src={row.avatarUrl || undefined} />
+                                                <AvatarFallback>
+                                                    <User className="h-4 w-4" />
+                                                </AvatarFallback>
+                                            </Avatar>
+                                            <div className="min-w-0">
+                                                <Link
+                                                    href={`/admin/coaches/${row.coachId}`}
+                                                    className="font-bold text-sm text-slate-900 hover:text-blue-600 hover:underline block truncate"
+                                                >
+                                                    {row.fullName}
+                                                </Link>
+                                                <span className="text-[11px] text-slate-500 font-mono block truncate">
+                                                    {row.email}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </TableCell>
+
+                                    {/* 現在ステップ・進捗 */}
+                                    <TableCell>
+                                        <div className="space-y-1.5">
+                                            <div className="flex items-center gap-1.5 flex-wrap">
+                                                {summary.isCompleted ? (
+                                                    <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 border-0 text-[11px]">
+                                                        全6ステップ完了
+                                                    </Badge>
+                                                ) : (
+                                                    <>
+                                                        <Badge
+                                                            variant="outline"
+                                                            className={`text-[11px] font-bold ${
+                                                                summary.waitingAdminStep
+                                                                    ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                                                    : 'bg-blue-50 text-blue-700 border-blue-200'
+                                                            }`}
+                                                        >
+                                                            STEP {summary.currentStep} / 6
+                                                        </Badge>
+                                                        <span className="text-xs font-semibold text-slate-800">
+                                                            {currentStepDef?.shortTitle}
+                                                        </span>
+                                                    </>
+                                                )}
+                                            </div>
+
+                                            {/* 6ステップ ミニ進捗ドット */}
+                                            <div className="flex items-center gap-1">
+                                                {summary.steps.map((s) => (
+                                                    <div
+                                                        key={s.step}
+                                                        title={`STEP ${s.step}: ${s.title} (${s.status})`}
+                                                        className={`h-2 flex-1 rounded-full ${
+                                                            s.status === 'completed'
+                                                                ? 'bg-emerald-500'
+                                                                : s.status === 'waiting_admin'
+                                                                    ? 'bg-amber-400'
+                                                                    : s.status === 'in_progress'
+                                                                        ? 'bg-blue-500'
+                                                                        : 'bg-slate-200'
+                                                        }`}
+                                                    />
+                                                ))}
+                                                <span className="text-[10px] font-mono text-slate-500 ml-1">
+                                                    {summary.completedCount}/6
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </TableCell>
+
+                                    {/* 滞留日数 */}
+                                    <TableCell>
+                                        {summary.isCompleted ? (
+                                            <span className="text-xs text-slate-400">-</span>
+                                        ) : summary.stagnantDays >= 3 ? (
+                                            <Badge className="bg-red-100 text-red-700 hover:bg-red-100 border-0 text-xs font-bold gap-1">
+                                                <AlertCircle className="h-3 w-3" />
+                                                {summary.stagnantDays}日
+                                            </Badge>
+                                        ) : (
+                                            <span className="text-xs font-semibold text-slate-700">
+                                                {summary.stagnantDays}日
+                                            </span>
+                                        )}
+                                    </TableCell>
+
+                                    {/* ④ LINE招待URL */}
+                                    <TableCell>
+                                        {summary.effectiveLineAdminUrl ? (
+                                            <div className="space-y-0.5">
+                                                {summary.isLineUrlExpired ? (
+                                                    <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100 border-0 text-[10px]">
+                                                        24h経過・要再発行
+                                                    </Badge>
+                                                ) : (
+                                                    <Badge className="bg-emerald-100 text-emerald-700 hover:bg-emerald-100 border-0 text-[10px]">
+                                                        有効化済
+                                                    </Badge>
+                                                )}
+                                                {summary.lineUrlUpdatedAt && (
+                                                    <div className="text-[10px] text-slate-400">
+                                                        {formatDateTime(summary.lineUrlUpdatedAt)}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        ) : (
+                                            <Badge variant="outline" className="text-slate-500 border-slate-200 text-[10px]">
+                                                未登録
+                                            </Badge>
+                                        )}
+                                    </TableCell>
+
+                                    {/* ⑤ Google Chatリンク */}
+                                    <TableCell>
+                                        {summary.effectiveGoogleChatSpaceUrl ? (
+                                            <div className="space-y-0.5">
+                                                <Badge className="bg-blue-100 text-blue-700 hover:bg-blue-100 border-0 text-[10px]">
+                                                    有効化済
+                                                </Badge>
+                                                {summary.googleChatUrlUpdatedAt && (
+                                                    <div className="text-[10px] text-slate-400">
+                                                        {formatDateTime(summary.googleChatUrlUpdatedAt)}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        ) : (
+                                            <Badge variant="outline" className="text-slate-500 border-slate-200 text-[10px]">
+                                                未登録
+                                            </Badge>
+                                        )}
+                                    </TableCell>
+
+                                    {/* 操作 */}
+                                    <TableCell className="text-right">
+                                        <div className="flex items-center justify-end gap-1.5">
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant={summary.waitingAdminStep ? 'default' : 'outline'}
+                                                onClick={() => openEditDialog(row)}
+                                                className={`h-8 text-xs font-semibold gap-1 ${
+                                                    summary.waitingAdminStep
+                                                        ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                                                        : ''
+                                                }`}
+                                            >
+                                                <Link2 className="h-3.5 w-3.5" />
+                                                URL・リンク設定
+                                            </Button>
+                                            <Button variant="ghost" size="icon" asChild className="h-8 w-8">
+                                                <Link href={`/admin/coaches/${row.coachId}`} title="コーチ詳細">
+                                                    <ChevronRight className="h-4 w-4" />
+                                                </Link>
+                                            </Button>
+                                        </div>
+                                    </TableCell>
+                                </TableRow>
+                            )
+                        })}
+
+                        {filteredRows.length === 0 && (
+                            <TableRow>
+                                <TableCell colSpan={6} className="text-center py-10 text-sm text-slate-500">
+                                    該当するコーチが見つかりません。
+                                </TableCell>
+                            </TableRow>
+                        )}
+                    </TableBody>
+                </Table>
+            </div>
+
+            {/* ④ LINE招待URL & ⑤ Google Chatリンク登録ダイアログ */}
+            <Dialog open={!!editingRow} onOpenChange={(open) => !open && setEditingRow(null)}>
+                <DialogContent className="sm:max-w-lg">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2 text-base sm:text-lg">
+                            <Link2 className="h-5 w-5 text-blue-600" />
+                            招待URL・Chatリンク設定
+                        </DialogTitle>
+                        <DialogDescription className="text-xs sm:text-sm">
+                            {editingRow?.fullName} コーチのオンボーディング画面（STEP 4・STEP 5）のボタンを有効化します。
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    {editingRow && (
+                        <div className="space-y-4 py-2">
+                            {/* ④ 公式LINE管理者招待URL */}
+                            <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/40 space-y-2">
+                                <Label
+                                    htmlFor="admin_line_invite_url"
+                                    className="text-xs font-bold text-emerald-950 flex items-center gap-1.5"
+                                >
+                                    <Smartphone className="h-4 w-4 text-emerald-600" />
+                                    STEP 4: 公式LINE 管理者招待URL
+                                </Label>
+                                <Input
+                                    id="admin_line_invite_url"
+                                    value={lineUrlInput}
+                                    onChange={(e) => setLineUrlInput(e.target.value)}
+                                    placeholder="https://manager.line.biz/invitation/..."
+                                    className="bg-white font-mono text-xs h-10"
+                                />
+                                <p className="text-[11px] text-emerald-800 leading-relaxed">
+                                    ※LINE Official Account Manager の「権限管理 &gt; メンバーを追加」で発行したURLを貼り付けてください（有効期限24時間）。登録するとコーチ画面のSTEP 4ボタンが即座に有効になります。
+                                </p>
+                            </div>
+
+                            {/* ⑤ Google Chatスペースリンク */}
+                            <div className="p-3.5 rounded-xl border border-blue-200 bg-blue-50/40 space-y-2.5">
+                                <Label
+                                    htmlFor="admin_gchat_space_url"
+                                    className="text-xs font-bold text-blue-950 flex items-center gap-1.5"
+                                >
+                                    <MessageSquare className="h-4 w-4 text-blue-600" />
+                                    STEP 5: Google Chat スペース参加リンク
+                                </Label>
+
+                                <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white border border-blue-100 text-xs">
+                                    <div className="min-w-0">
+                                        <span className="text-[10px] text-slate-500 block">
+                                            コーチのGoogle Chat用Gmail:
+                                        </span>
+                                        <span className="font-mono font-semibold text-slate-800 break-all">
+                                            {editingRow.googleChatEmail || editingRow.email}
+                                        </span>
+                                    </div>
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() =>
+                                            handleCopyGmail(editingRow.googleChatEmail || editingRow.email)
+                                        }
+                                        className="h-7 text-[11px] shrink-0 gap-1"
+                                    >
+                                        {copiedGmail ? (
+                                            <>
+                                                <Check className="h-3 w-3 text-emerald-600" />
+                                                コピー済
+                                            </>
+                                        ) : (
+                                            <>
+                                                <Copy className="h-3 w-3" />
+                                                コピー
+                                            </>
+                                        )}
+                                    </Button>
+                                </div>
+
+                                <Input
+                                    id="admin_gchat_space_url"
+                                    value={chatUrlInput}
+                                    onChange={(e) => setChatUrlInput(e.target.value)}
+                                    placeholder="https://chat.google.com/room/..."
+                                    className="bg-white font-mono text-xs h-10"
+                                />
+                                <div className="flex items-center justify-between text-[11px] text-blue-800">
+                                    <span>登録するとコーチ画面のSTEP 5参加ボタンが有効になります。</span>
+                                    <a
+                                        href="https://mail.google.com/chat/u/0/"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 underline shrink-0 ml-2"
+                                    >
+                                        Chatを開く
+                                        <ExternalLink className="h-3 w-3" />
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    <DialogFooter className="gap-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => setEditingRow(null)}
+                            disabled={saving}
+                        >
+                            キャンセル
+                        </Button>
+                        <Button
+                            type="button"
+                            onClick={handleSaveLinks}
+                            disabled={saving}
+                            className="bg-blue-600 hover:bg-blue-700 text-white font-bold"
+                        >
+                            {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                            保存してボタンを有効化
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+        </div>
+    )
+}

@@ -9,6 +9,7 @@ import { sanitizeEmail } from '@/lib/utils/emailValidation'
 export interface AgreeContractsInput {
     signerName: string
     signerAddress: string
+    includeNda?: boolean
 }
 
 export interface ContractAgreementRecord {
@@ -23,7 +24,7 @@ export interface ContractAgreementRecord {
 }
 
 /**
- * 業務委託基本契約書および報酬に関する覚書への同意ログを安全に記録する
+ * 業務委託基本契約書・報酬に関する覚書・秘密保持契約書（NDA）への同意ログを安全に記録する
  * 改ざん防止のため、サーバー側でService Roleを用いて正確なタイムスタンプ・IP・UAとともに挿入する
  */
 export async function agreeToCoachContracts(input: AgreeContractsInput) {
@@ -58,8 +59,9 @@ export async function agreeToCoachContracts(input: AgreeContractsInput) {
         const userAgent = headersList.get('user-agent') || 'unknown'
         const agreedAt = new Date().toISOString()
         const version = '2026-06'
+        const includeNda = input.includeNda !== false
 
-        // 契約同意レコード（基本契約・覚書の2通）を作成
+        // 契約同意レコード（基本契約・覚書・NDA）を作成
         const contractsToInsert = [
             {
                 coach_id: user.id,
@@ -80,7 +82,21 @@ export async function agreeToCoachContracts(input: AgreeContractsInput) {
                 ip_address: ipAddress,
                 user_agent: userAgent,
                 agreed_at: agreedAt
-            }
+            },
+            ...(includeNda
+                ? [
+                    {
+                        coach_id: user.id,
+                        contract_type: 'nda',
+                        version: version,
+                        signer_name: trimmedName,
+                        signer_address: trimmedAddress,
+                        ip_address: ipAddress,
+                        user_agent: userAgent,
+                        agreed_at: agreedAt
+                    }
+                ]
+                : [])
         ]
 
         // 改ざん防止のため、Service Role経由で coach_contracts テーブルに挿入
@@ -107,8 +123,47 @@ export async function agreeToCoachContracts(input: AgreeContractsInput) {
             console.warn('Failed to update profiles address:', profileError)
         }
 
+        // オンボーディング進捗（ステップ2完了）を app_configs に同期保存
+        try {
+            const { parseOnboardingProgress, createEmptyOnboardingProgress } = await import('@/lib/coach-onboarding')
+            const configKey = `coach_onboarding:${user.id}`
+            const { data: existingCfg } = await adminClient
+                .from('app_configs')
+                .select('value')
+                .eq('key', configKey)
+                .maybeSingle()
+
+            const base = parseOnboardingProgress(existingCfg?.value) ?? createEmptyOnboardingProgress(agreedAt)
+            const completedSet = new Set(base.completed_steps)
+            completedSet.add(2)
+            const sortedCompleted = Array.from(completedSet).sort((a, b) => a - b)
+            const nextStep = ([1, 2, 3, 4, 5, 6] as const).find((s) => !completedSet.has(s)) ?? 6
+
+            await adminClient.from('app_configs').upsert(
+                {
+                    key: configKey,
+                    value: JSON.stringify({
+                        ...base,
+                        updated_at: agreedAt,
+                        current_step: nextStep,
+                        completed_steps: sortedCompleted,
+                        step_completed_at: {
+                            ...base.step_completed_at,
+                            '2': agreedAt,
+                        },
+                    }),
+                    description: `Onboarding progress & activation links for coach ${user.id}`,
+                    updated_at: agreedAt,
+                },
+                { onConflict: 'key' }
+            )
+        } catch (progressErr) {
+            console.warn('Failed to sync step 2 onboarding progress:', progressErr)
+        }
+
         revalidatePath('/coach')
         revalidatePath('/coach/onboarding')
+        revalidatePath('/admin/coaches/onboarding')
         return { success: true, agreedAt }
     } catch (err: any) {
         console.error('agreeToCoachContracts error:', err)

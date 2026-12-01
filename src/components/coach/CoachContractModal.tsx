@@ -15,6 +15,7 @@ import { FileText, ShieldCheck } from 'lucide-react'
 import {
     BASIC_AGREEMENT,
     COMPENSATION_MEMORANDUM,
+    NDA_AGREEMENT,
     COMPANY_INFO
 } from '@/lib/constants/agreements'
 
@@ -45,7 +46,7 @@ export function CoachContractModal({ agreedAt, buttonVariant = 'outline', classN
             <DialogTrigger asChild>
                 <Button variant={buttonVariant} size="sm" className={`gap-1.5 ${className}`}>
                     <FileText className="h-4 w-4 text-blue-600" />
-                    <span>業務委託契約書・覚書を確認</span>
+                    <span>業務委託契約書・覚書・NDAを確認</span>
                 </Button>
             </DialogTrigger>
             <DialogContent className="max-w-3xl max-h-[90vh] overflow-hidden flex flex-col p-6">
@@ -62,17 +63,20 @@ export function CoachContractModal({ agreedAt, buttonVariant = 'outline', classN
                         )}
                     </div>
                     <DialogDescription className="text-xs text-slate-500">
-                        Swim Partnersとの間で電磁的に合意された業務委託基本契約および報酬覚書の内容です。
+                        Swim Partnersとの間で電磁的に合意された業務委託基本契約・報酬覚書・秘密保持契約（NDA）の内容です。
                     </DialogDescription>
                 </DialogHeader>
 
                 <Tabs defaultValue="basic" className="flex-1 overflow-hidden flex flex-col mt-2">
-                    <TabsList className="grid grid-cols-2 bg-slate-100 h-10">
+                    <TabsList className="grid grid-cols-3 bg-slate-100 h-10">
                         <TabsTrigger value="basic" className="text-xs font-semibold">
                             業務委託契約書
                         </TabsTrigger>
                         <TabsTrigger value="memo" className="text-xs font-semibold">
                             報酬に関する覚書
+                        </TabsTrigger>
+                        <TabsTrigger value="nda" className="text-xs font-semibold">
+                            秘密保持契約(NDA)
                         </TabsTrigger>
                     </TabsList>
 
@@ -172,6 +176,29 @@ export function CoachContractModal({ agreedAt, buttonVariant = 'outline', classN
                             <h4 className="font-bold text-slate-900">{COMPENSATION_MEMORANDUM.article4.title}</h4>
                             <p className="pl-2 text-slate-700">{COMPENSATION_MEMORANDUM.article4.content}</p>
                         </div>
+                    </TabsContent>
+
+                    {/* NDA */}
+                    <TabsContent value="nda" className="flex-1 overflow-y-auto mt-3 p-4 border rounded-xl bg-slate-50/40 text-xs sm:text-sm space-y-4">
+                        <div className="text-center font-bold text-base text-slate-900 border-b pb-2">
+                            {NDA_AGREEMENT.title}
+                        </div>
+                        <p className="text-slate-600 leading-relaxed">{NDA_AGREEMENT.preamble}</p>
+
+                        {NDA_AGREEMENT.articles.map((art, idx) => (
+                            <div key={idx} className="space-y-1">
+                                <h4 className="font-bold text-slate-900">{art.title}</h4>
+                                {Array.isArray(art.content) ? (
+                                    <div className="space-y-0.5 pl-2 text-slate-700">
+                                        {art.content.map((c, i) => (
+                                            <p key={i}>{c}</p>
+                                        ))}
+                                    </div>
+                                ) : (
+                                    <p className="pl-2 text-slate-700">{art.content}</p>
+                                )}
+                            </div>
+                        ))}
                     </TabsContent>
                 </Tabs>
             </DialogContent>
