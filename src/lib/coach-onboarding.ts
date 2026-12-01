@@ -160,10 +160,25 @@ export interface AdminCoachOnboardingRow {
 }
 
 /**
+ * 任意の値を安全に文字列へ変換する（本番DBに数値やnullが混在してもクラッシュさせない）
+ */
+export function toSafeString(value: unknown, fallback = ''): string {
+    if (typeof value === 'string') return value
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+    return fallback
+}
+
+export function toNullableString(value: unknown): string | null {
+    if (typeof value === 'string') return value.length > 0 ? value : null
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+    return null
+}
+
+/**
  * 安全な http / https URL のみ許可（javascript: 等の悪意あるスキームを遮断）
  */
-export function sanitizeHttpUrl(url?: string | null): string | null {
-    if (!url) return null
+export function sanitizeHttpUrl(url?: unknown): string | null {
+    if (typeof url !== 'string') return null
     const trimmed = url.trim()
     if (!trimmed) return null
     if (!/^https?:\/\//i.test(trimmed)) return null
@@ -218,33 +233,117 @@ export function createEmptyOnboardingProgress(
     }
 }
 
-export function parseOnboardingProgress(raw: string | null | undefined): CoachOnboardingProgressRecord | null {
-    if (!raw) return null
+export function parseOnboardingProgress(raw: unknown): CoachOnboardingProgressRecord | null {
+    if (raw === null || raw === undefined || raw === '') return null
     try {
-        const parsed = JSON.parse(raw)
-        if (!parsed || typeof parsed !== 'object') return null
+        const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+        const record = parsed as Record<string, unknown>
+        const rawStepCompletedAt = record.step_completed_at
+        const stepCompletedAt: Record<string, string> = {}
+        if (
+            rawStepCompletedAt &&
+            typeof rawStepCompletedAt === 'object' &&
+            !Array.isArray(rawStepCompletedAt)
+        ) {
+            for (const [k, v] of Object.entries(rawStepCompletedAt as Record<string, unknown>)) {
+                if (typeof v === 'string') {
+                    stepCompletedAt[k] = v
+                }
+            }
+        }
         return {
-            started_at: typeof parsed.started_at === 'string' ? parsed.started_at : new Date().toISOString(),
-            updated_at: typeof parsed.updated_at === 'string' ? parsed.updated_at : new Date().toISOString(),
-            current_step: ([1, 2, 3, 4, 5, 6].includes(parsed.current_step) ? parsed.current_step : 1) as OnboardingStepNumber,
-            completed_steps: Array.isArray(parsed.completed_steps)
-                ? parsed.completed_steps.filter((s: unknown): s is OnboardingStepNumber =>
+            started_at: typeof record.started_at === 'string' ? record.started_at : new Date().toISOString(),
+            updated_at: typeof record.updated_at === 'string' ? record.updated_at : new Date().toISOString(),
+            current_step: ([1, 2, 3, 4, 5, 6].includes(record.current_step as number) ? record.current_step : 1) as OnboardingStepNumber,
+            completed_steps: Array.isArray(record.completed_steps)
+                ? record.completed_steps.filter((s: unknown): s is OnboardingStepNumber =>
                     typeof s === 'number' && s >= 1 && s <= 6
                 )
                 : [],
-            step_completed_at: parsed.step_completed_at && typeof parsed.step_completed_at === 'object'
-                ? parsed.step_completed_at
-                : {},
-            line_admin_invite_url: typeof parsed.line_admin_invite_url === 'string' ? parsed.line_admin_invite_url : null,
-            line_admin_invite_updated_at: typeof parsed.line_admin_invite_updated_at === 'string' ? parsed.line_admin_invite_updated_at : null,
-            google_chat_space_url: typeof parsed.google_chat_space_url === 'string' ? parsed.google_chat_space_url : null,
-            google_chat_space_updated_at: typeof parsed.google_chat_space_updated_at === 'string' ? parsed.google_chat_space_updated_at : null,
-            line_admin_confirmed_at: typeof parsed.line_admin_confirmed_at === 'string' ? parsed.line_admin_confirmed_at : null,
-            google_chat_joined_at: typeof parsed.google_chat_joined_at === 'string' ? parsed.google_chat_joined_at : null,
-            availability_confirmed_at: typeof parsed.availability_confirmed_at === 'string' ? parsed.availability_confirmed_at : null,
+            step_completed_at: stepCompletedAt,
+            line_admin_invite_url: typeof record.line_admin_invite_url === 'string' ? record.line_admin_invite_url : null,
+            line_admin_invite_updated_at: typeof record.line_admin_invite_updated_at === 'string' ? record.line_admin_invite_updated_at : null,
+            google_chat_space_url: typeof record.google_chat_space_url === 'string' ? record.google_chat_space_url : null,
+            google_chat_space_updated_at: typeof record.google_chat_space_updated_at === 'string' ? record.google_chat_space_updated_at : null,
+            line_admin_confirmed_at: typeof record.line_admin_confirmed_at === 'string' ? record.line_admin_confirmed_at : null,
+            google_chat_joined_at: typeof record.google_chat_joined_at === 'string' ? record.google_chat_joined_at : null,
+            availability_confirmed_at: typeof record.availability_confirmed_at === 'string' ? record.availability_confirmed_at : null,
         }
     } catch {
         return null
+    }
+}
+
+/**
+ * app_configs (`coach_bank:{coachId}`) または既存 profiles カラムから口座情報を安全に復元する
+ */
+export function parseCoachBankInfo(
+    raw: unknown,
+    fallback?: {
+        bank_name?: unknown
+        branch_name?: unknown
+        account_type?: unknown
+        account_number?: unknown
+        account_holder_name?: unknown
+    }
+): CoachBankInfoData {
+    const base: CoachBankInfoData = {
+        bank_name: toSafeString(fallback?.bank_name),
+        branch_name: toSafeString(fallback?.branch_name),
+        account_type: toSafeString(fallback?.account_type, '普通') || '普通',
+        account_number: toSafeString(fallback?.account_number),
+        account_holder_name: toSafeString(fallback?.account_holder_name),
+    }
+
+    if (raw === null || raw === undefined || raw === '') return base
+    try {
+        const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return base
+        const rec = parsed as Record<string, unknown>
+        return {
+            bank_name: toSafeString(rec.bank_name) || base.bank_name,
+            branch_name: toSafeString(rec.branch_name) || base.branch_name,
+            account_type: toSafeString(rec.account_type) || base.account_type || '普通',
+            account_number: toSafeString(rec.account_number) || base.account_number,
+            account_holder_name: toSafeString(rec.account_holder_name) || base.account_holder_name,
+        }
+    } catch {
+        return base
+    }
+}
+
+export function hasCompleteBankInfo(bankInfo: CoachBankInfoData): boolean {
+    return Boolean(
+        toSafeString(bankInfo.bank_name).trim() &&
+        toSafeString(bankInfo.account_number).trim()
+    )
+}
+
+/**
+ * app_configs (`coach_tax:{coachId}`) から源泉徴収設定を安全に復元する
+ */
+export function parseCoachTaxInfo(raw: unknown): CoachTaxInfoData {
+    const base: CoachTaxInfoData = {
+        enabled: true,
+        rate: 10.21,
+        entity_type: 'individual',
+        invoice_number: '',
+    }
+    if (raw === null || raw === undefined || raw === '') return base
+    try {
+        const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return base
+        const rec = parsed as Record<string, unknown>
+        const enabled = rec.enabled !== false
+        return {
+            enabled,
+            rate: typeof rec.rate === 'number' && Number.isFinite(rec.rate) ? rec.rate : 10.21,
+            entity_type: rec.entity_type === 'corporation' || !enabled ? 'corporation' : 'individual',
+            invoice_number: toSafeString(rec.invoice_number),
+        }
+    } catch {
+        return base
     }
 }
 
@@ -398,3 +497,193 @@ export function computeOnboardingSummary(input: ComputeOnboardingInput): Compute
         lastActivityAt,
     }
 }
+
+export const ONBOARDING_CONFIG_PREFIX = 'coach_onboarding:'
+
+export function isAdminOnboardingRole(role?: unknown): boolean {
+    return role === 'admin' || role === 'owner'
+}
+
+export function formatOnboardingDateTime(iso?: string | null): string | null {
+    if (!iso) return null
+    try {
+        const d = new Date(iso)
+        if (Number.isNaN(d.getTime())) return null
+        return d.toLocaleString('ja-JP', {
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+        })
+    } catch {
+        return null
+    }
+}
+
+export interface RawCoachProfileRow {
+    id: string
+    full_name?: unknown
+    full_name_kana?: unknown
+    email?: unknown
+    avatar_url?: unknown
+    status?: unknown
+    role?: unknown
+    created_at?: unknown
+    updated_at?: unknown
+    onboarding_completed_at?: unknown
+    phone_number?: unknown
+    base_area?: unknown
+    line_admin_invite_url?: unknown
+    google_chat_email?: unknown
+    bank_name?: unknown
+    branch_name?: unknown
+    account_type?: unknown
+    account_number?: unknown
+    account_holder_name?: unknown
+}
+
+export interface BuildAdminCoachOnboardingRowsInput {
+    coaches: RawCoachProfileRow[]
+    onboardingConfigs?: Array<{ key?: unknown; value?: unknown }> | null
+    bankConfigs?: Array<{ key?: unknown; value?: unknown }> | null
+    contracts?: Array<{ coach_id?: unknown; contract_type?: unknown }> | null
+    availabilities?: Array<{ coach_id?: unknown }> | null
+    authCreatedAtByCoachId?: ReadonlyMap<string, string> | Record<string, string | null | undefined>
+    now?: Date
+}
+
+/**
+ * DB取得結果から管理画面オンボーディング進捗一覧行を構築・優先順ソートする純粋関数。
+ * profiles テーブルに created_at カラムが存在しない本番スキーマや、
+ * NULL・不正JSON・型ゆらぎのある既存コーチデータでも例外を投げずに安全に集計する。
+ */
+export function buildAdminCoachOnboardingRows(
+    input: BuildAdminCoachOnboardingRowsInput
+): AdminCoachOnboardingRow[] {
+    const progressMap = new Map<string, CoachOnboardingProgressRecord>()
+    for (const cfg of input.onboardingConfigs ?? []) {
+        if (typeof cfg?.key !== 'string' || !cfg.key.startsWith(ONBOARDING_CONFIG_PREFIX)) continue
+        const coachId = cfg.key.slice(ONBOARDING_CONFIG_PREFIX.length)
+        if (!coachId) continue
+        const parsed = parseOnboardingProgress(cfg.value)
+        if (parsed) progressMap.set(coachId, parsed)
+    }
+
+    const bankSet = new Set<string>()
+    for (const cfg of input.bankConfigs ?? []) {
+        if (typeof cfg?.key !== 'string' || !cfg.key.startsWith('coach_bank:')) continue
+        const coachId = cfg.key.slice('coach_bank:'.length)
+        if (!coachId) continue
+        const parsedBank = parseCoachBankInfo(cfg.value)
+        if (hasCompleteBankInfo(parsedBank)) {
+            bankSet.add(coachId)
+        }
+    }
+
+    const contractsMap = new Map<string, string[]>()
+    for (const c of input.contracts ?? []) {
+        if (typeof c?.coach_id !== 'string' || typeof c?.contract_type !== 'string' || !c.contract_type) {
+            continue
+        }
+        const list = contractsMap.get(c.coach_id) ?? []
+        list.push(c.contract_type)
+        contractsMap.set(c.coach_id, list)
+    }
+
+    const availabilityCountMap = new Map<string, number>()
+    for (const a of input.availabilities ?? []) {
+        if (typeof a?.coach_id !== 'string' || !a.coach_id) continue
+        availabilityCountMap.set(a.coach_id, (availabilityCountMap.get(a.coach_id) ?? 0) + 1)
+    }
+
+    const getAuthCreatedAt = (coachId: string): string | null => {
+        const source = input.authCreatedAtByCoachId
+        if (!source) return null
+        if (source instanceof Map) {
+            return toNullableString(source.get(coachId))
+        }
+        return toNullableString((source as Record<string, string | null | undefined>)[coachId])
+    }
+
+    const now = input.now ?? new Date()
+    const rows: AdminCoachOnboardingRow[] = (input.coaches ?? [])
+        .filter((coach): coach is RawCoachProfileRow => Boolean(coach && typeof coach.id === 'string' && coach.id))
+        .map((coach) => {
+            const fullName = toNullableString(coach.full_name)
+            const fullNameKana = toNullableString(coach.full_name_kana)
+            const email = toSafeString(coach.email)
+            const avatarUrl = toNullableString(coach.avatar_url)
+            const status = toNullableString(coach.status)
+            const onboardingCompletedAt = toNullableString(coach.onboarding_completed_at)
+            const phoneNumber = toNullableString(coach.phone_number)
+            const baseArea = toNullableString(coach.base_area)
+            const lineAdminInviteUrl = toNullableString(coach.line_admin_invite_url)
+            const googleChatEmail = toNullableString(coach.google_chat_email)
+
+            // profiles には created_at がないため auth.users.created_at → profiles.updated_at の順でフォールバック
+            const createdAt =
+                toNullableString(coach.created_at) ??
+                getAuthCreatedAt(coach.id) ??
+                toNullableString(coach.updated_at) ??
+                null
+
+            const hasLegacyProfileBank = hasCompleteBankInfo(
+                parseCoachBankInfo(null, {
+                    bank_name: coach.bank_name,
+                    branch_name: coach.branch_name,
+                    account_type: coach.account_type,
+                    account_number: coach.account_number,
+                    account_holder_name: coach.account_holder_name,
+                })
+            )
+
+            const summary = computeOnboardingSummary({
+                progress: progressMap.get(coach.id) ?? null,
+                profile: {
+                    full_name: fullName,
+                    full_name_kana: fullNameKana,
+                    phone_number: phoneNumber,
+                    base_area: baseArea,
+                    line_admin_invite_url: lineAdminInviteUrl,
+                    google_chat_email: googleChatEmail,
+                    onboarding_completed_at: onboardingCompletedAt,
+                    created_at: createdAt,
+                },
+                contractTypes: contractsMap.get(coach.id) ?? [],
+                hasBankInfo: bankSet.has(coach.id) || hasLegacyProfileBank,
+                availabilityCount: availabilityCountMap.get(coach.id) ?? 0,
+                now,
+            })
+
+            return {
+                coachId: coach.id,
+                fullName: fullName || '名称未設定',
+                email,
+                avatarUrl,
+                status,
+                createdAt,
+                onboardingCompletedAt,
+                googleChatEmail,
+                summary,
+            }
+        })
+
+    // 未完了＆本部対応待ち＆滞留日数が長い順に優先表示
+    rows.sort((a, b) => {
+        if (a.summary.isCompleted !== b.summary.isCompleted) {
+            return a.summary.isCompleted ? 1 : -1
+        }
+        const aWaiting = a.summary.waitingAdminStep ? 1 : 0
+        const bWaiting = b.summary.waitingAdminStep ? 1 : 0
+        if (aWaiting !== bWaiting) {
+            return bWaiting - aWaiting
+        }
+        if (b.summary.stagnantDays !== a.summary.stagnantDays) {
+            return b.summary.stagnantDays - a.summary.stagnantDays
+        }
+        return a.fullName.localeCompare(b.fullName, 'ja')
+    })
+
+    return rows
+}
+
