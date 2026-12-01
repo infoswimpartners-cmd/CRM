@@ -69,11 +69,11 @@ export default async function CoachSchedulePage() {
         }
 
     return (
-        <div className="space-y-6">
-            <div className="flex items-center justify-between">
-                <div>
-                    <h1 className="text-2xl font-bold tracking-tight">スケジュール</h1>
-                    <p className="text-muted-foreground">今後のレッスンの確認・追加</p>
+        <div className="space-y-4 sm:space-y-6 min-w-0">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0">
+                <div className="min-w-0">
+                    <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">スケジュール</h1>
+                    <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">今後のレッスンの確認・追加</p>
                 </div>
             </div>
 

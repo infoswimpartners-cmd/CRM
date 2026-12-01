@@ -18,7 +18,12 @@ export default async function MembersLayout({ children }: { children: ReactNode 
 
     return (
         <div className="min-h-screen flex w-full bg-blue-50/20 text-slate-900 selection:bg-sky-100 selection:text-sky-900">
-            <MemberDesktopSidebar studentName={studentName} isTrioMember={showTrio} isMember={isMember} />
+            <MemberDesktopSidebar
+                studentName={studentName}
+                planName={planName}
+                isTrioMember={showTrio}
+                isMember={isMember}
+            />
             <div className="flex-1 flex flex-col min-w-0">
                 {/* 未読通知数の取得を Suspense で分離し、フォールバック時は unreadCount=0 のヘッダーを即座に表示 */}
                 <Suspense
@@ -40,7 +45,8 @@ export default async function MembersLayout({ children }: { children: ReactNode 
                         isMember={isMember}
                     />
                 </Suspense>
-                <main className="flex-1 container mx-auto px-4 py-8 max-w-5xl">
+                {/* モバイルでは下部固定ナビ（MemberBottomNav）と重ならないよう十分な下部パディングを確保 */}
+                <main className="flex-1 w-full container mx-auto px-4 py-5 pb-24 md:py-8 md:pb-8 max-w-5xl min-w-0">
                     {children}
                 </main>
                 <MemberBottomNav isTrioMember={showTrio} isMember={isMember} />

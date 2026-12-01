@@ -52,18 +52,41 @@ export default async function CoachDashboard() {
 
 function TodayScheduleSkeleton() {
     return (
-        <div className="bg-white h-48 rounded-2xl border border-slate-100 p-6 animate-pulse" />
+        <div className="bg-white rounded-2xl border border-slate-200/70 p-5 md:p-6 animate-pulse space-y-4">
+            <div className="flex items-center justify-between gap-3">
+                <div className="h-5 w-36 rounded-lg bg-slate-200/80" />
+                <div className="h-6 w-16 rounded-full bg-sky-100/80" />
+            </div>
+            <div className="space-y-2.5">
+                <div className="h-14 w-full rounded-xl bg-slate-100/80" />
+                <div className="h-14 w-full rounded-xl bg-slate-100/60" />
+            </div>
+        </div>
     )
 }
 
 function CoachDashboardSkeleton() {
     return (
-        <div className="space-y-8 animate-pulse mt-8">
-            <div className="bg-white h-64 rounded-2xl border border-slate-100 p-6"></div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="bg-white h-32 rounded-2xl border border-slate-100 p-6"></div>
-                <div className="bg-white h-32 rounded-2xl border border-slate-100 p-6"></div>
-                <div className="bg-white h-32 rounded-2xl border border-slate-100 p-6"></div>
+        <div className="space-y-5 md:space-y-8 animate-pulse">
+            <div className="bg-white rounded-2xl border border-slate-200/70 p-5 md:p-6 space-y-4">
+                <div className="h-5 w-44 rounded-lg bg-slate-200/80" />
+                <div className="space-y-2.5">
+                    <div className="h-12 w-full rounded-xl bg-slate-100/80" />
+                    <div className="h-12 w-full rounded-xl bg-slate-100/60" />
+                    <div className="h-12 w-full rounded-xl bg-slate-100/50" />
+                </div>
+            </div>
+            <div className="space-y-3.5">
+                <div className="h-5 w-28 rounded-lg bg-slate-200/80" />
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 md:gap-4">
+                    {[0, 1, 2].map((idx) => (
+                        <div key={idx} className="bg-white rounded-2xl border border-slate-200/70 p-5 sm:p-6 space-y-3">
+                            <div className="h-4 w-28 rounded bg-slate-200/70" />
+                            <div className="h-8 w-32 rounded-lg bg-slate-200/90" />
+                            <div className="h-3.5 w-40 rounded bg-slate-100" />
+                        </div>
+                    ))}
+                </div>
             </div>
         </div>
     )
@@ -234,7 +257,7 @@ async function CoachDashboardContent({ userId, profile }: { userId: string, prof
     const recentLessons = allLessons?.slice(0, 5) || []
 
     return (
-        <div className="space-y-8 animate-fade-in-up">
+        <div className="space-y-5 md:space-y-8 animate-fade-in-up min-w-0">
             {/* Activity Timeline / Upcoming Schedule */}
             <CoachActivityWidget
                 // @ts-ignore
@@ -250,37 +273,39 @@ async function CoachDashboardContent({ userId, profile }: { userId: string, prof
             </Suspense>
 
             {/* KPI Cards (Performance Info - Lower Priority) */}
-            <div>
-                <h3 className="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2">
-                    <DollarSign className="h-5 w-5 text-slate-400" />
-                    今月の実績
+            <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-bold text-slate-800 mb-3 sm:mb-4 flex items-center gap-2">
+                    <DollarSign className="h-5 w-5 text-slate-400 shrink-0" />
+                    <span>今月の実績</span>
                 </h3>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    {/* Reward Card (SchoolHub スカイ調グラデーション) */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 md:gap-4">
+                    {/* 報酬合計カード (SchoolHub スカイ調グラデーション) */}
                     <Card className="border-0 shadow-sm bg-gradient-to-br from-sky-500 via-sky-600 to-blue-600 text-white relative overflow-hidden group rounded-2xl">
                         <div className="absolute right-0 top-0 h-full w-24 bg-white/10 -skew-x-12 transform translate-x-12 transition-transform group-hover:translate-x-6" />
-                        <CardContent className="p-6 relative z-10">
-                            <p className="text-sky-100 text-sm font-medium">報酬合計 (振込予定額)</p>
-                            <h3 className="text-2xl md:text-3xl font-extrabold tracking-tight mt-2">¥{netReward.toLocaleString()}</h3>
-                            <p className="text-xs text-sky-100/90 mt-4 font-normal">確定までお待ちください (源泉徴収税引き後)</p>
+                        <CardContent className="p-5 sm:p-6 relative z-10 min-w-0">
+                            <p className="text-sky-100 text-xs sm:text-sm font-medium">報酬合計（振込予定額）</p>
+                            <h3 className="text-2xl md:text-3xl font-extrabold tracking-tight mt-2 tabular-nums">¥{netReward.toLocaleString()}</h3>
+                            <p className="text-xs text-sky-100/90 mt-3.5 sm:mt-4 font-normal leading-relaxed">
+                                確定までお待ちください<br className="sm:hidden" />（源泉徴収税引き後）
+                            </p>
                         </CardContent>
-                        <DollarSign className="absolute right-4 bottom-4 text-white/15 w-24 h-24 -mb-8 -mr-8" />
+                        <DollarSign className="absolute right-4 bottom-4 text-white/15 w-24 h-24 -mb-8 -mr-8 pointer-events-none" />
                     </Card>
 
-                    {/* Lessons Card (SchoolHub ペリウィンクル/パープルアクセント) */}
-                    <Card className="group hover:shadow-md transition-all duration-200 border border-slate-200/80 bg-white rounded-2xl shadow-xs">
-                        <CardContent className="p-6">
-                            <div className="flex justify-between items-start">
-                                <div>
-                                    <p className="text-sm font-medium text-slate-500">実施レッスン</p>
-                                    <h3 className="text-2xl md:text-3xl font-extrabold text-slate-900 tracking-tight mt-2">{thisMonthStats.lessonCount}</h3>
+                    {/* 実施レッスンカード (SchoolHub ペリウィンクル/パープルアクセント) */}
+                    <Card className="group hover:shadow-md transition-all duration-200 border border-slate-200/80 bg-white rounded-2xl shadow-xs overflow-hidden">
+                        <CardContent className="p-5 sm:p-6">
+                            <div className="flex justify-between items-start gap-3">
+                                <div className="min-w-0 flex-1">
+                                    <p className="text-xs sm:text-sm font-medium text-slate-500">実施レッスン</p>
+                                    <h3 className="text-2xl md:text-3xl font-extrabold text-slate-900 tracking-tight mt-2 tabular-nums">{thisMonthStats.lessonCount}</h3>
                                 </div>
-                                <div className="p-2.5 bg-indigo-50 rounded-xl text-indigo-600 group-hover:bg-indigo-100 transition-colors shadow-2xs">
+                                <div className="p-2.5 bg-indigo-50 rounded-xl text-indigo-600 group-hover:bg-indigo-100 transition-colors shadow-2xs shrink-0">
                                     <CalendarIcon className="w-5 h-5" />
                                 </div>
                             </div>
-                            <div className="mt-4 flex items-center gap-2 text-sm">
-                                <span className={`${lessonDiff >= 0 ? 'text-emerald-600 font-bold' : 'text-rose-500 font-bold'} text-xs px-2 py-0.5 rounded-md ${lessonDiff >= 0 ? 'bg-emerald-50 border border-emerald-200/80' : 'bg-rose-50 border border-rose-200/80'}`}>
+                            <div className="mt-3.5 sm:mt-4 flex flex-wrap items-center gap-2 text-sm">
+                                <span className={`${lessonDiff >= 0 ? 'text-emerald-600 font-bold' : 'text-rose-500 font-bold'} text-xs px-2 py-0.5 rounded-md tabular-nums whitespace-nowrap shrink-0 ${lessonDiff >= 0 ? 'bg-emerald-50 border border-emerald-200/80' : 'bg-rose-50 border border-rose-200/80'}`}>
                                     {lessonDiff >= 0 ? '+' : ''}{lessonDiff}
                                 </span>
                                 <span className="text-slate-400 text-xs">前月比</span>
@@ -288,27 +313,27 @@ async function CoachDashboardContent({ userId, profile }: { userId: string, prof
                         </CardContent>
                     </Card>
 
-                    {/* Students Card (SchoolHub スカイアクセント) */}
-                    <Link href="/students" className="block group">
+                    {/* 生徒数カード (SchoolHub スカイアクセント) */}
+                    <Link href="/students" className="block group min-w-0">
                         <Card className="h-full hover:shadow-md transition-all duration-200 border border-slate-200/80 bg-white rounded-2xl shadow-xs cursor-pointer relative overflow-hidden">
                             <div className="absolute top-0 right-0 p-3 opacity-0 group-hover:opacity-100 transition-opacity">
                                 <div className="bg-slate-100 rounded-full p-1 text-slate-400">
                                     <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
                                 </div>
                             </div>
-                            <CardContent className="p-6">
-                                <div className="flex justify-between items-start">
-                                    <div>
-                                        <p className="text-sm font-medium text-slate-500">生徒数</p>
-                                        <h3 className="text-2xl md:text-3xl font-extrabold text-slate-900 tracking-tight mt-2">{studentCount || 0}</h3>
+                            <CardContent className="p-5 sm:p-6">
+                                <div className="flex justify-between items-start gap-3">
+                                    <div className="min-w-0 flex-1">
+                                        <p className="text-xs sm:text-sm font-medium text-slate-500">生徒数</p>
+                                        <h3 className="text-2xl md:text-3xl font-extrabold text-slate-900 tracking-tight mt-2 tabular-nums">{studentCount || 0}</h3>
                                     </div>
-                                    <div className="p-2.5 bg-sky-50 rounded-xl text-sky-600 group-hover:bg-sky-100 transition-colors shadow-2xs">
+                                    <div className="p-2.5 bg-sky-50 rounded-xl text-sky-600 group-hover:bg-sky-100 transition-colors shadow-2xs shrink-0">
                                         <Users className="w-5 h-5" />
                                     </div>
                                 </div>
-                                <div className="mt-4 flex items-center gap-2 text-sm">
+                                <div className="mt-3.5 sm:mt-4 flex flex-wrap items-center gap-2 text-sm">
                                     {newStudentsCount > 0 && (
-                                        <span className="text-emerald-700 font-bold bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 rounded-md text-xs shadow-2xs">
+                                        <span className="text-emerald-700 font-bold bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 rounded-md text-xs shadow-2xs tabular-nums whitespace-nowrap shrink-0">
                                             +{newStudentsCount} 新規
                                         </span>
                                     )}

@@ -13,7 +13,7 @@ import {
     TableRow,
 } from '@/components/ui/table'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { ChevronLeft } from 'lucide-react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import Link from 'next/link'
 import { Badge } from '@/components/ui/badge'
 import { LessonHistoryRow } from '@/components/coach/LessonHistoryRow'
@@ -115,51 +115,64 @@ export default async function CoachHistoryPage({
     const twoMonthsAgo = format(subMonths(today, 2), 'yyyy-MM')
 
     return (
-        <div className="space-y-6">
-            <div className="flex items-center gap-4">
-                <Button variant="ghost" size="icon" asChild>
-                    <Link href="/coach">
-                        <ChevronLeft className="h-4 w-4" />
+        <div className="space-y-5 sm:space-y-6 min-w-0">
+            <div className="flex items-start sm:items-center gap-3 sm:gap-4 min-w-0">
+                <Button variant="ghost" size="icon" className="shrink-0 rounded-xl" asChild>
+                    <Link href="/coach" aria-label="ダッシュボードに戻る">
+                        <ChevronLeft className="h-4 w-4 shrink-0" />
                     </Link>
                 </Button>
-                <div>
-                    <h1 className="text-2xl font-bold tracking-tight">レッスン報告一覧</h1>
-                    <p className="text-slate-500 text-sm mt-1">自分もしくは担当生徒のレッスン報告が全て閲覧できます。</p>
+                <div className="min-w-0 flex-1">
+                    <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">レッスン報告一覧</h1>
+                    <p className="text-slate-500 text-xs sm:text-sm mt-1 leading-relaxed">
+                        自分もしくは担当生徒のレッスン報告が<br className="sm:hidden" />全て閲覧できます。
+                    </p>
                 </div>
             </div>
 
-            <div className="flex gap-2 overflow-x-auto pb-2">
+            {/* 月フィルタピル（スマホ幅でも崩れない1行横スクロール） */}
+            <div className="flex items-center gap-2 overflow-x-auto pb-1.5 -mx-1 px-1">
                 <Button
                     variant={!monthParam ? "default" : "outline"}
+                    size="sm"
+                    className="whitespace-nowrap shrink-0 rounded-full h-9 px-4 text-xs sm:text-sm font-semibold"
                     asChild
                 >
                     <Link href="/coach/history">全期間</Link>
                 </Button>
                 <Button
                     variant={monthParam === thisMonth ? "default" : "outline"}
+                    size="sm"
+                    className="whitespace-nowrap shrink-0 rounded-full h-9 px-4 text-xs sm:text-sm font-semibold"
                     asChild
                 >
                     <Link href={`/coach/history?month=${thisMonth}`}>今月</Link>
                 </Button>
                 <Button
                     variant={monthParam === lastMonth ? "default" : "outline"}
+                    size="sm"
+                    className="whitespace-nowrap shrink-0 rounded-full h-9 px-4 text-xs sm:text-sm font-semibold"
                     asChild
                 >
                     <Link href={`/coach/history?month=${lastMonth}`}>先月</Link>
                 </Button>
                 <Button
                     variant={monthParam === twoMonthsAgo ? "default" : "outline"}
+                    size="sm"
+                    className="whitespace-nowrap shrink-0 rounded-full h-9 px-4 text-xs sm:text-sm font-semibold"
                     asChild
                 >
                     <Link href={`/coach/history?month=${twoMonthsAgo}`}>先々月</Link>
                 </Button>
             </div>
 
-            <Card>
-                <CardHeader>
-                    <CardTitle className="text-base">
-                        {monthParam ? `${format(new Date(monthParam), 'yyyy年M月', { locale: ja })}のレッスン` : '全期間のレッスン'}
-                        <span className="ml-2 text-sm font-normal text-muted-foreground">
+            <Card className="rounded-2xl border-slate-200/80 shadow-xs overflow-hidden">
+                <CardHeader className="p-4 sm:p-6 pb-3 sm:pb-4">
+                    <CardTitle className="text-sm sm:text-base flex flex-wrap items-center justify-between gap-2">
+                        <span className="tabular-nums">
+                            {monthParam ? `${format(new Date(monthParam), 'yyyy年M月', { locale: ja })}のレッスン` : '全期間のレッスン'}
+                        </span>
+                        <span className="text-xs sm:text-sm font-medium text-slate-500 tabular-nums whitespace-nowrap">
                             {displayTotalCount}件
                             {isAllPeriod && totalPages > 1 && lessons && lessons.length > 0 && (
                                 <>（{rangeFrom + 1}〜{rangeFrom + lessons.length}件目を表示）</>
@@ -167,22 +180,23 @@ export default async function CoachHistoryPage({
                         </span>
                     </CardTitle>
                 </CardHeader>
-                <CardContent>
+                <CardContent className="p-4 sm:p-6 pt-0">
                     {lessons && lessons.length > 0 ? (
                         <div className="space-y-4">
-                            <div className="rounded-md border">
+                            <div className="rounded-xl border border-slate-200/80 overflow-x-auto">
                                 <Table>
                                     <TableHeader>
-                                        <TableRow>
-                                            <TableHead className="w-[120px]">日時</TableHead>
-                                            <TableHead>生徒名</TableHead>
-                                            <TableHead className="hidden md:table-cell">場所</TableHead>
-                                            <TableHead className="hidden md:table-cell">内容</TableHead>
-                                            <TableHead className="text-right">金額</TableHead>
-                                            <TableHead className="w-[50px]"></TableHead>
+                                        <TableRow className="bg-slate-50/70">
+                                            <TableHead className="w-[92px] sm:w-[120px] whitespace-nowrap">日時</TableHead>
+                                            <TableHead className="whitespace-nowrap">生徒名</TableHead>
+                                            <TableHead className="hidden md:table-cell whitespace-nowrap">場所</TableHead>
+                                            <TableHead className="hidden md:table-cell whitespace-nowrap">内容</TableHead>
+                                            <TableHead className="text-right whitespace-nowrap">金額</TableHead>
+                                            <TableHead className="w-[48px]"></TableHead>
                                         </TableRow>
                                     </TableHeader>
-                                    <TableBody>
+                                    {/* 日時・金額カラムに等幅数字を適用 */}
+                                    <TableBody className="[&_td:first-child]:tabular-nums [&_td:nth-child(5)]:tabular-nums">
                                         {lessons.map((lesson) => (
                                             <LessonHistoryRow
                                                 key={lesson.id}
@@ -197,31 +211,36 @@ export default async function CoachHistoryPage({
 
                             {/* 全期間表示で上限件数を超える場合のみページネーションを表示 */}
                             {isAllPeriod && totalPages > 1 && (
-                                <div className="flex items-center justify-between pt-2">
-                                    <span className="text-xs text-muted-foreground">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-100">
+                                    <span className="text-xs sm:text-sm font-medium text-slate-600 tabular-nums text-center sm:text-left">
                                         {currentPage} / {totalPages} ページ
+                                        <span className="text-slate-400 ml-1.5">（全{displayTotalCount}件）</span>
                                     </span>
-                                    <div className="flex items-center gap-2">
+                                    <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto">
                                         {currentPage > 1 ? (
-                                            <Button variant="outline" size="sm" asChild>
+                                            <Button variant="outline" size="sm" className="h-9 px-4 rounded-xl font-semibold text-xs sm:text-sm whitespace-nowrap inline-flex items-center justify-center gap-1" asChild>
                                                 <Link href={currentPage === 2 ? '/coach/history' : `/coach/history?page=${currentPage - 1}`}>
-                                                    前へ
+                                                    <ChevronLeft className="h-4 w-4 shrink-0" />
+                                                    <span>前へ</span>
                                                 </Link>
                                             </Button>
                                         ) : (
-                                            <Button variant="outline" size="sm" disabled>
-                                                前へ
+                                            <Button variant="outline" size="sm" className="h-9 px-4 rounded-xl font-semibold text-xs sm:text-sm whitespace-nowrap inline-flex items-center justify-center gap-1" disabled>
+                                                <ChevronLeft className="h-4 w-4 shrink-0" />
+                                                <span>前へ</span>
                                             </Button>
                                         )}
                                         {currentPage < totalPages ? (
-                                            <Button variant="outline" size="sm" asChild>
+                                            <Button variant="outline" size="sm" className="h-9 px-4 rounded-xl font-semibold text-xs sm:text-sm whitespace-nowrap inline-flex items-center justify-center gap-1" asChild>
                                                 <Link href={`/coach/history?page=${currentPage + 1}`}>
-                                                    次へ
+                                                    <span>次へ</span>
+                                                    <ChevronRight className="h-4 w-4 shrink-0" />
                                                 </Link>
                                             </Button>
                                         ) : (
-                                            <Button variant="outline" size="sm" disabled>
-                                                次へ
+                                            <Button variant="outline" size="sm" className="h-9 px-4 rounded-xl font-semibold text-xs sm:text-sm whitespace-nowrap inline-flex items-center justify-center gap-1" disabled>
+                                                <span>次へ</span>
+                                                <ChevronRight className="h-4 w-4 shrink-0" />
                                             </Button>
                                         )}
                                     </div>
@@ -229,7 +248,7 @@ export default async function CoachHistoryPage({
                             )}
                         </div>
                     ) : (
-                        <div className="text-center py-10 text-muted-foreground">
+                        <div className="text-center py-10 text-sm text-muted-foreground">
                             該当するレッスン履歴はありません。
                         </div>
                     )}

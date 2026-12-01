@@ -50,11 +50,12 @@ export default function MemberHeader({ unreadCount = 0, studentName, planName, i
 
     return (
         <>
-            <header className="sticky top-0 z-50 w-full bg-white/80 backdrop-blur-xl border-b border-sky-100/60 shadow-[0_4px_30px_rgba(56,189,248,0.03)]">
-                <div className="container mx-auto px-6 h-16 md:h-20 flex items-center justify-between max-w-5xl">
-                    <div className="flex items-center gap-4">
-                        <Link href="/member/dashboard" className="flex items-center gap-3 group">
-                            <div className="relative w-28 h-8 md:w-32 md:h-9 lg:hidden">
+            <header className="sticky top-0 z-50 w-full bg-white/85 backdrop-blur-xl border-b border-sky-100/70 shadow-[0_4px_30px_rgba(56,189,248,0.04)]">
+                <div className="container mx-auto px-4 md:px-6 h-16 md:h-20 flex items-center justify-between gap-2 sm:gap-3 max-w-5xl min-w-0">
+                    {/* 左側：ロゴ／ページタイトル＋プラン名バッジ（360px幅でも省略表示で折り返し崩れを防止） */}
+                    <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0 flex-1">
+                        <Link href="/member/dashboard" className="flex items-center gap-3 group shrink-0">
+                            <div className="relative w-24 h-7 sm:w-28 sm:h-8 md:w-32 md:h-9 lg:hidden shrink-0">
                                 <Image
                                     src="/logo.png"
                                     alt="Swim Partners"
@@ -63,17 +64,34 @@ export default function MemberHeader({ unreadCount = 0, studentName, planName, i
                                     priority
                                 />
                             </div>
-                            <span className="hidden lg:inline-block text-xs text-sky-500 font-black uppercase tracking-[0.2em] group-hover:translate-x-0.5 transition-transform">
+                            <span className="hidden lg:inline-block text-xs text-sky-600 font-black uppercase tracking-[0.2em] group-hover:translate-x-0.5 transition-transform whitespace-nowrap">
                                 {getPageTitle()}
                             </span>
                         </Link>
+
+                        {planName && (
+                            <div
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-50 border border-sky-200/80 text-sky-700 min-w-0 max-w-[140px] sm:max-w-[220px] lg:max-w-[260px]"
+                                title={planName}
+                            >
+                                <Crown className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                                <span className="text-[11px] sm:text-xs font-bold truncate">
+                                    {planName}
+                                </span>
+                            </div>
+                        )}
                     </div>
 
-                    <div className="flex items-center gap-3">
+                    {/* 右側：通知・メニュー・デスクトップ会員名 */}
+                    <div className="flex items-center gap-2 sm:gap-3 shrink-0">
                         {unreadCount > 0 && (
-                            <Link href="/member/notifications" className="relative p-3 bg-sky-50/50 hover:bg-white border border-sky-100 rounded-2xl transition-all shadow-sm group">
-                                <Bell className="w-5 h-5 text-slate-600 group-hover:rotate-12 transition-transform" />
-                                <span className="absolute top-2 right-2 w-2 h-2 bg-rose-500 rounded-full border-2 border-white shadow-sm" />
+                            <Link
+                                href="/member/notifications"
+                                aria-label={`未読のお知らせ ${unreadCount}件`}
+                                className="relative inline-flex items-center justify-center w-11 h-11 bg-sky-50/70 hover:bg-white border border-sky-200/70 rounded-2xl transition-all shadow-2xs group shrink-0"
+                            >
+                                <Bell className="w-5 h-5 text-slate-700 group-hover:rotate-12 transition-transform shrink-0" />
+                                <span className="absolute top-2 right-2 w-2.5 h-2.5 bg-rose-500 rounded-full border-2 border-white shadow-sm" />
                             </Link>
                         )}
 
@@ -81,15 +99,24 @@ export default function MemberHeader({ unreadCount = 0, studentName, planName, i
                             variant="ghost"
                             size="icon"
                             onClick={() => setIsSidebarOpen(true)}
-                            className="lg:hidden w-12 h-12 bg-sky-50/50 hover:bg-white border border-sky-100 rounded-2xl text-slate-700 transition-all"
+                            aria-label="メニューを開く"
+                            className="lg:hidden w-11 h-11 bg-sky-50/70 hover:bg-white border border-sky-200/70 rounded-2xl text-slate-700 transition-all shrink-0"
                         >
-                            <Menu className="h-6 w-6 text-slate-700" />
+                            <Menu className="h-5 w-5 text-slate-700 shrink-0" />
                         </Button>
-                        
-                        <div className="hidden lg:flex items-center gap-2 p-1.5 bg-sky-50/50 border border-sky-100 rounded-2xl">
-                             <div className="w-10 h-10 rounded-xl bg-white border border-sky-100 flex items-center justify-center shadow-sm">
-                                <Sparkles className="w-5 h-5 text-sky-400" />
-                             </div>
+
+                        <div
+                            className="hidden lg:flex items-center gap-2.5 pl-1.5 pr-3.5 py-1.5 bg-sky-50/60 border border-sky-100 rounded-2xl max-w-[240px] min-w-0"
+                            title={studentName ? `${studentName} 様` : undefined}
+                        >
+                            <div className="w-9 h-9 rounded-xl bg-white border border-sky-100 flex items-center justify-center shadow-2xs shrink-0">
+                                <Sparkles className="w-4 h-4 text-sky-500 shrink-0" />
+                            </div>
+                            {studentName && (
+                                <span className="text-xs font-bold text-slate-700 truncate">
+                                    {studentName} 様
+                                </span>
+                            )}
                         </div>
                     </div>
                 </div>

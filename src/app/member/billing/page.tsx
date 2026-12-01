@@ -85,14 +85,14 @@ export default async function MemberBillingPage() {
     const termsOfServiceText = termsOfService || '利用規約が設定されていません。'
 
     return (
-        <div className="container mx-auto px-4 py-8 pb-32 max-w-4xl min-h-screen">
-            <div className="flex items-center gap-4 mb-8">
-                <div className="w-14 h-14 rounded-2xl bg-sky-500 shadow-md shadow-sky-100 flex items-center justify-center text-white transform rotate-3">
-                    <CreditCard className="w-7 h-7" />
+        <div className="mx-auto max-w-4xl space-y-6 md:space-y-8 pb-6 min-w-0">
+            <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-sky-500 shadow-md shadow-sky-100 flex items-center justify-center text-white sm:transform sm:rotate-3 shrink-0">
+                    <CreditCard className="w-6 h-6 sm:w-7 sm:h-7 shrink-0" />
                 </div>
-                <div>
-                    <h1 className="text-3xl font-black text-slate-900 tracking-tight">ご契約・お支払い</h1>
-                    <p className="text-sm font-bold text-sky-500 mt-1 uppercase tracking-widest">Billing & Payments</p>
+                <div className="min-w-0 flex-1">
+                    <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">ご契約・お支払い</h1>
+                    <p className="text-xs sm:text-sm font-bold text-sky-600 mt-0.5 uppercase tracking-widest">Billing & Payments</p>
                 </div>
             </div>
 
@@ -107,17 +107,17 @@ export default async function MemberBillingPage() {
                 termsOfServiceText={termsOfServiceText}
             />
 
-            <Card className="rounded-[2.5rem] border border-sky-100 shadow-sm bg-white overflow-hidden mt-8">
-                <CardHeader className="bg-gradient-to-br from-sky-50/50 to-white border-b border-sky-50 p-8">
-                    <div className="flex items-center gap-3">
-                        <CreditCard className="w-5 h-5 text-sky-500" />
-                        <CardTitle className="text-xl font-black text-slate-800">クレジットカード情報</CardTitle>
+            <Card className="rounded-3xl md:rounded-[2.5rem] border border-sky-100 shadow-sm bg-white overflow-hidden">
+                <CardHeader className="bg-gradient-to-br from-sky-50/50 to-white border-b border-sky-50 p-5 sm:p-6 md:p-8 space-y-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                        <CreditCard className="w-5 h-5 text-sky-500 shrink-0" />
+                        <CardTitle className="text-lg sm:text-xl font-black text-slate-800 tracking-tight">クレジットカード情報</CardTitle>
                     </div>
-                    <CardDescription className="text-slate-500 font-medium">
-                        お支払い用のクレジットカードの登録・変更・確認を安全に行えます。
+                    <CardDescription className="text-xs sm:text-sm text-slate-600 font-medium leading-relaxed">
+                        お支払い用のクレジットカードの登録・変更・確認を<br className="sm:hidden" />安全に行えます。
                     </CardDescription>
                 </CardHeader>
-                <CardContent className="p-8 md:p-10 flex justify-center">
+                <CardContent className="p-5 sm:p-6 md:p-8 flex justify-center">
                     <StripePortalButton />
                 </CardContent>
             </Card>
