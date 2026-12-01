@@ -132,14 +132,16 @@ export async function updateCoachActivityStatusAction(
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return { success: false, error: 'Unauthorized' }
 
-    // 管理者権限の確認
-    const { data: adminCheck } = await supabase
+    const supabaseAdmin = createAdminClient()
+
+    // 管理者権限の確認（RLS の影響を避けるため Admin Client で取得）
+    const { data: adminCheck } = await supabaseAdmin
         .from('profiles')
         .select('role')
         .eq('id', user.id)
         .single()
 
-    if (adminCheck?.role !== 'admin') {
+    if (adminCheck?.role !== 'admin' && adminCheck?.role !== 'owner') {
         return { success: false, error: 'Unauthorized: Admins only' }
     }
 
@@ -148,8 +150,6 @@ export async function updateCoachActivityStatusAction(
     }
 
     try {
-        const supabaseAdmin = createAdminClient()
-
         // app_configs テーブルへ永続化（DBマイグレーション未適用環境でも即座に反映するため）
         const { error: configError } = await supabaseAdmin
             .from('app_configs')
