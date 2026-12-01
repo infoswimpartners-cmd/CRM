@@ -79,13 +79,13 @@ export async function syncAdminGoogleCalendarToPortal(
 
         const fetchEventsPage = async (useSyncToken: string | null, pToken: string | null) => {
             const url = new URL('https://www.googleapis.com/calendar/v3/calendars/primary/events')
-            url.searchParams.set('singleEvents', 'true')
-            url.searchParams.set('maxResults', '250')
+            // singleEvents=true を指定すると繰り返し予定が将来何年分も展開されてタイムアウトの原因になるため指定しない
+            url.searchParams.set('maxResults', '2500')
 
             if (useSyncToken) {
                 url.searchParams.set('syncToken', useSyncToken)
             } else {
-                // 初回・フル再同期時は過去30日〜今後のイベントを対象
+                // 初回・フル再同期時は過去30日以降のイベントを対象（ベースラインsyncToken確立）
                 const thirtyDaysAgo = new Date()
                 thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30)
                 url.searchParams.set('timeMin', thirtyDaysAgo.toISOString())
@@ -151,16 +151,25 @@ export async function syncAdminGoogleCalendarToPortal(
             }
         }
 
+        // 既存スケジュールを1クエリで一括取得してMap化（N+1クエリを排除して高速化）
+        const { data: existingSchedulesList } = await supabaseAdmin
+            .from('lesson_schedules')
+            .select('id, google_event_id, title, start_time, end_time, location, notes, billing_status, is_reported, stripe_invoice_item_id')
+            .not('google_event_id', 'is', null)
+
+        const scheduleByEventId = new Map<string, any>()
+        for (const row of existingSchedulesList || []) {
+            if (row.google_event_id) {
+                scheduleByEventId.set(row.google_event_id, row)
+            }
+        }
+
         // 取得したイベントを1件ずつポータルへ反映
         for (const ev of events) {
             if (!ev.id) continue
 
-            // 既存の lesson_schedules を検索
-            const { data: existingSched } = await supabaseAdmin
-                .from('lesson_schedules')
-                .select('id, title, start_time, end_time, location, notes, billing_status, is_reported, stripe_invoice_item_id')
-                .eq('google_event_id', ev.id)
-                .maybeSingle()
+            // メモリ上のMapから既存スケジュールを即時参照
+            const existingSched = scheduleByEventId.get(ev.id)
 
             if (ev.status === 'cancelled') {
                 // Googleカレンダー側で削除された場合
@@ -231,7 +240,7 @@ export async function syncAdminGoogleCalendarToPortal(
                 } else {
                     result.skippedCount++
                 }
-            } else if (syncToken !== null || evSummary.includes('様') || evSummary.includes('担当') || evSummary.includes('[レッスン]')) {
+            } else if (syncToken !== null) {
                 // Googleカレンダーで新規作成されたイベント
                 // ※管理者の個人用予定（昼食や会議など）を誤って取り込まないよう、
                 //   タイトル/説明に「担当：」または登録済み生徒名（「〇〇様」）、または「[レッスン]」を含む場合のみ自動取り込み
