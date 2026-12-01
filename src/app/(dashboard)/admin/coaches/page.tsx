@@ -5,7 +5,7 @@ import { CoachTable } from '@/components/admin/CoachTable'
 import { CoachOnboardingGuideDialog } from '@/components/admin/CoachOnboardingGuideDialog'
 import { Button } from '@/components/ui/button'
 import Link from 'next/link'
-import { ChevronLeft, Bell, Sparkles } from 'lucide-react'
+import { ChevronLeft, Bell, Sparkles, ListChecks } from 'lucide-react'
 
 export const dynamic = 'force-dynamic'
 
@@ -49,6 +49,12 @@ export default async function CoachListPage() {
                     </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                    <Button variant="outline" asChild className="gap-1.5 border-amber-200 text-amber-800 bg-amber-50/70 hover:bg-amber-100 font-semibold shadow-sm">
+                        <Link href="/admin/coaches/onboarding">
+                            <ListChecks className="h-4 w-4 text-amber-700" />
+                            オンボーディング進捗管理
+                        </Link>
+                    </Button>
                     <CoachOnboardingGuideDialog />
                     <Button variant="outline" asChild className="gap-1.5 border-blue-200 text-blue-700 bg-blue-50/50 hover:bg-blue-100 font-semibold shadow-sm">
                         <Link href="/coach/onboarding?demo=true" target="_blank">

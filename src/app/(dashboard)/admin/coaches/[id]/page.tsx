@@ -75,6 +75,25 @@ export default async function CoachDetailPage({ params }: PageProps) {
         .eq('coach_id', id)
         .order('agreed_at', { ascending: false })
 
+    // Fetch coach onboarding config for Google Chat space URL
+    const { data: onboardingCfg } = await supabase
+        .from('app_configs')
+        .select('value')
+        .eq('key', `coach_onboarding:${id}`)
+        .maybeSingle()
+
+    let onboardingGoogleChatSpaceUrl: string | null = null
+    let onboardingLineUrl: string | null = null
+    if (onboardingCfg?.value) {
+        try {
+            const parsed = JSON.parse(onboardingCfg.value)
+            onboardingGoogleChatSpaceUrl = parsed?.google_chat_space_url || null
+            onboardingLineUrl = parsed?.line_admin_invite_url || null
+        } catch {
+            // ignore
+        }
+    }
+
     return (
         <div className="space-y-8">
             <div className="flex items-center justify-between">
@@ -136,9 +155,11 @@ export default async function CoachDetailPage({ params }: PageProps) {
             </div>
 
             <CoachContactToolsCard
+                coachId={coach.id}
                 googleChatEmail={coach.google_chat_email}
+                googleChatSpaceUrl={onboardingGoogleChatSpaceUrl}
                 loginEmail={coach.email}
-                lineAdminInviteUrl={coach.line_admin_invite_url}
+                lineAdminInviteUrl={onboardingLineUrl || coach.line_admin_invite_url}
                 coachName={coach.full_name || ''}
             />
 

@@ -29,6 +29,7 @@ export function CoachContractCard({ contracts, onboardingCompletedAt, coachId }:
     const [loading, setLoading] = useState(false)
     const basicContract = contracts.find(c => c.contract_type === 'basic_agreement')
     const memoContract = contracts.find(c => c.contract_type === 'compensation_memorandum')
+    const ndaContract = contracts.find(c => c.contract_type === 'nda')
 
     const formatDate = (isoString?: string | null) => {
         if (!isoString) return '-'
@@ -118,19 +119,19 @@ export function CoachContractCard({ contracts, onboardingCompletedAt, coachId }:
                 </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     {/* ① 業務委託基本契約 */}
                     <div className="p-4 rounded-xl border bg-slate-50/50 space-y-2">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2">
                             <span className="font-bold text-xs text-slate-800">
                                 業務委託基本契約書
                             </span>
                             {basicContract ? (
-                                <span className="inline-flex items-center text-[11px] font-semibold text-emerald-600 bg-emerald-100/60 px-2 py-0.5 rounded-full">
+                                <span className="inline-flex items-center text-[11px] font-semibold text-emerald-600 bg-emerald-100/60 px-2 py-0.5 rounded-full shrink-0">
                                     同意済 (v{basicContract.version})
                                 </span>
                             ) : (
-                                <span className="inline-flex items-center text-[11px] font-semibold text-amber-600 bg-amber-100/60 px-2 py-0.5 rounded-full">
+                                <span className="inline-flex items-center text-[11px] font-semibold text-amber-600 bg-amber-100/60 px-2 py-0.5 rounded-full shrink-0">
                                     未同意
                                 </span>
                             )}
@@ -156,16 +157,16 @@ export function CoachContractCard({ contracts, onboardingCompletedAt, coachId }:
 
                     {/* ② 報酬に関する覚書 */}
                     <div className="p-4 rounded-xl border bg-slate-50/50 space-y-2">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2">
                             <span className="font-bold text-xs text-slate-800">
-                                報酬に関する覚書（2026年6月改定）
+                                報酬に関する覚書
                             </span>
                             {memoContract ? (
-                                <span className="inline-flex items-center text-[11px] font-semibold text-emerald-600 bg-emerald-100/60 px-2 py-0.5 rounded-full">
+                                <span className="inline-flex items-center text-[11px] font-semibold text-emerald-600 bg-emerald-100/60 px-2 py-0.5 rounded-full shrink-0">
                                     同意済 (v{memoContract.version})
                                 </span>
                             ) : (
-                                <span className="inline-flex items-center text-[11px] font-semibold text-amber-600 bg-amber-100/60 px-2 py-0.5 rounded-full">
+                                <span className="inline-flex items-center text-[11px] font-semibold text-amber-600 bg-amber-100/60 px-2 py-0.5 rounded-full shrink-0">
                                     未同意
                                 </span>
                             )}
@@ -186,6 +187,47 @@ export function CoachContractCard({ contracts, onboardingCompletedAt, coachId }:
                             </div>
                         ) : (
                             <p className="text-xs text-slate-400">まだ同意されていません</p>
+                        )}
+                    </div>
+
+                    {/* ③ 秘密保持契約書（NDA） */}
+                    <div className="p-4 rounded-xl border bg-slate-50/50 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-xs text-slate-800">
+                                秘密保持契約書（NDA）
+                            </span>
+                            {ndaContract ? (
+                                <span className="inline-flex items-center text-[11px] font-semibold text-emerald-600 bg-emerald-100/60 px-2 py-0.5 rounded-full shrink-0">
+                                    同意済 (v{ndaContract.version})
+                                </span>
+                            ) : basicContract ? (
+                                <span className="inline-flex items-center text-[11px] font-semibold text-slate-600 bg-slate-200/70 px-2 py-0.5 rounded-full shrink-0">
+                                    基本契約第9条にて同意済
+                                </span>
+                            ) : (
+                                <span className="inline-flex items-center text-[11px] font-semibold text-amber-600 bg-amber-100/60 px-2 py-0.5 rounded-full shrink-0">
+                                    未同意
+                                </span>
+                            )}
+                        </div>
+                        {ndaContract ? (
+                            <div className="text-xs text-slate-600 space-y-1 pt-1">
+                                <div className="flex items-center gap-1 text-[11px]">
+                                    <Clock className="h-3.5 w-3.5 text-slate-400" />
+                                    <span>同意日時: {formatDate(ndaContract.agreed_at)}</span>
+                                </div>
+                                <div className="flex items-center gap-1 text-[11px]">
+                                    <Globe className="h-3.5 w-3.5 text-slate-400" />
+                                    <span>IP: {ndaContract.ip_address}</span>
+                                </div>
+                                <div className="text-[11px] text-slate-500 truncate">
+                                    署名者: {ndaContract.signer_name}
+                                </div>
+                            </div>
+                        ) : (
+                            <p className="text-xs text-slate-400">
+                                {basicContract ? '旧オンボーディング（2通構成）で締結済み' : 'まだ同意されていません'}
+                            </p>
                         )}
                     </div>
                 </div>
