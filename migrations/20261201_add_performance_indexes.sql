@@ -83,10 +83,16 @@ CREATE INDEX IF NOT EXISTS idx_students_status
 
 -- -----------------------------------------------------------------------------
 -- 5. notifications（会員ヘッダー未読件数・お知らせ一覧）
+-- ※ 対象環境に public.notifications テーブルが存在する場合のみ作成（未作成環境でのエラー防止）
 -- -----------------------------------------------------------------------------
 -- 未読カウント（student_id + is_read = false）および作成日時降順一覧
-CREATE INDEX IF NOT EXISTS idx_notifications_student_read_created_desc
-    ON public.notifications (student_id, is_read, created_at DESC);
+DO $$
+BEGIN
+    IF to_regclass('public.notifications') IS NOT NULL THEN
+        CREATE INDEX IF NOT EXISTS idx_notifications_student_read_created_desc
+            ON public.notifications (student_id, is_read, created_at DESC);
+    END IF;
+END $$;
 
 -- -----------------------------------------------------------------------------
 -- 6. membership_change_requests（プラン変更申請・承認画面）
@@ -124,10 +130,12 @@ CREATE INDEX IF NOT EXISTS idx_ticket_transactions_student_created_desc
 -- CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS students_auth_user_id_idx ON public.students (auth_user_id);
 -- CREATE INDEX CONCURRENTLY IF NOT EXISTS students_line_user_id_idx ON public.students (line_user_id);
 -- CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_students_status ON public.students (status);
--- CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_notifications_student_read_created_desc ON public.notifications (student_id, is_read, created_at DESC);
 -- CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_membership_change_requests_status_created_desc ON public.membership_change_requests (status, created_at DESC);
 -- CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_membership_change_requests_student_status ON public.membership_change_requests (student_id, status);
 -- CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_ticket_transactions_student_created_desc ON public.ticket_transactions (student_id, created_at DESC);
+--
+-- 【オプション（public.notifications テーブルを作成済みの場合のみ実行）】
+-- CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_notifications_student_read_created_desc ON public.notifications (student_id, is_read, created_at DESC);
 
 
 -- =============================================================================
@@ -136,14 +144,15 @@ CREATE INDEX IF NOT EXISTS idx_ticket_transactions_student_created_desc
 -- Index Scan / Index Only Scan が選択されることを確認してください。
 -- ※ テスト顧客で検証する場合は、必ず会員番号 0035（テスト太郎）の student_id を使用してください。
 -- =============================================================================
--- -- 1. 統計情報の更新
+-- -- 1. 統計情報の更新（実在6テーブル）
 -- ANALYZE public.lessons;
 -- ANALYZE public.lesson_schedules;
 -- ANALYZE public.student_coaches;
 -- ANALYZE public.students;
--- ANALYZE public.notifications;
 -- ANALYZE public.membership_change_requests;
 -- ANALYZE public.ticket_transactions;
+-- -- （オプション：public.notifications テーブルを作成済みの場合のみ）
+-- -- ANALYZE public.notifications;
 --
 -- -- 2. 作成済みインデックス一覧の確認
 -- SELECT tablename, indexname, indexdef
