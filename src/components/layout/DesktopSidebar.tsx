@@ -8,6 +8,16 @@ import { navigationConfig, type NavItem as NavItemType } from '@/config/navigati
 // ナビゲーション集約リンク参照: /customers, /admin/masters (マスタ管理)
 
 
+// 重量級ページは画面表示時の不要な動的プリフェッチを無効化する
+const HEAVY_PREFETCH_DISABLED_PATHS = new Set([
+    '/admin',
+    '/admin/approvals',
+    '/admin/analytics',
+    '/admin/quest',
+    '/admin/geo-seo',
+    '/admin/reports',
+])
+
 interface DesktopSidebarProps {
     role: string
 }
@@ -29,11 +39,12 @@ export function DesktopSidebar({ role }: DesktopSidebarProps) {
     const NavItem = ({ item }: { item: NavItemType }) => {
         const Icon = item.icon
         const isActive = checkIsActive(item)
+        const shouldDisablePrefetch = HEAVY_PREFETCH_DISABLED_PATHS.has(item.href)
 
         return (
             <Link
                 href={item.href}
-                prefetch={true}
+                prefetch={shouldDisablePrefetch ? false : undefined}
                 className={`flex items-center gap-2.5 px-3 py-1.5 rounded-lg transition-all duration-150 group ${isActive
                     ? 'bg-blue-50 text-blue-700 font-semibold shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70'

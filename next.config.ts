@@ -27,7 +27,16 @@ const nextConfig: NextConfig = {
       'recharts',
       '@radix-ui/react-icons',
       'clsx',
-      'tailwind-merge'
+      'tailwind-merge',
+      'framer-motion',
+      'cmdk',
+      '@radix-ui/react-dialog',
+      '@radix-ui/react-select',
+      '@radix-ui/react-popover',
+      '@radix-ui/react-dropdown-menu',
+      '@radix-ui/react-tabs',
+      '@radix-ui/react-alert-dialog',
+      '@radix-ui/react-checkbox',
     ],
   },
   // 本番環境での不要なログ削除とコード圧縮の最適化

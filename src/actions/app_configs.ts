@@ -1,29 +1,17 @@
 'use server';
 
 import { createAdminClient } from '@/lib/supabase/admin';
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
+import { getCachedAppConfig, MASTER_CACHE_TAGS } from '@/lib/master-cache';
 
 /**
- * 設定値を取得する
+ * 設定値を取得する（共通キャッシュ経由）
  */
 export async function getAppConfig(key: string): Promise<string | null> {
   try {
-    const supabaseAdmin = createAdminClient();
-    const { data, error } = await supabaseAdmin
-      .from('app_configs')
-      .select('value')
-      .eq('key', key)
-      .single();
-
-    if (error) {
-      if (error.code === 'PGRST116') return null; // 存在しない場合
-      console.error(`getAppConfig error (${key}):`, error);
-      return null;
-    }
-
-    return data?.value || null;
+    return await getCachedAppConfig(key);
   } catch (err) {
     console.error(`getAppConfig catch error (${key}):`, err);
     return null;
@@ -66,7 +54,25 @@ export async function updateAppConfig(key: string, value: string, description?: 
       return { success: false, error: '設定の更新に失敗しました。' };
     }
 
-    revalidatePath('/', 'layout'); // 広範囲にキャッシュをクリア
+    // app_configs タグのキャッシュを即時失効させる（Next.js 16 の2引数シグネチャ準拠）
+    revalidateTag(MASTER_CACHE_TAGS.APP_CONFIGS, { expire: 0 });
+
+    // 全体レイアウトへの過剰な revalidatePath('/', 'layout') をやめ、影響するルートのみ再検証する
+    if (key.startsWith('enroll_')) {
+      revalidatePath('/enroll');
+      revalidatePath('/member/billing');
+      revalidatePath('/admin/masters/membership-types');
+    } else if (key.startsWith('trio_')) {
+      revalidatePath('/trio');
+      revalidatePath('/admin/trio');
+    } else if (key.startsWith('sales_targets')) {
+      revalidatePath('/admin/analytics');
+    } else if (key.startsWith('terms_')) {
+      revalidatePath('/member/billing');
+      revalidatePath('/enroll');
+    } else {
+      revalidatePath('/admin/settings');
+    }
     return { success: true };
   } catch (err) {
     console.error(`updateAppConfig catch error (${key}):`, err);

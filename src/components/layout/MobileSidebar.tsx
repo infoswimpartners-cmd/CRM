@@ -8,6 +8,16 @@ import { usePathname } from 'next/navigation'
 import Image from 'next/image'
 import { navigationConfig, type NavItem as NavItemType } from '@/config/navigation'
 
+// 重量級ページは画面表示時の不要な動的プリフェッチを無効化する
+const HEAVY_PREFETCH_DISABLED_PATHS = new Set([
+    '/admin',
+    '/admin/approvals',
+    '/admin/analytics',
+    '/admin/quest',
+    '/admin/geo-seo',
+    '/admin/reports',
+])
+
 export function MobileSidebar({ userProfile }: { userProfile: any }) {
     const [isOpen, setIsOpen] = useState(false)
     const pathname = usePathname()
@@ -27,11 +37,12 @@ export function MobileSidebar({ userProfile }: { userProfile: any }) {
     const NavItem = ({ item }: { item: NavItemType }) => {
         const Icon = item.icon
         const isActive = checkIsActive(item)
+        const shouldDisablePrefetch = HEAVY_PREFETCH_DISABLED_PATHS.has(item.href)
 
         return (
             <Link
                 href={item.href}
-                prefetch={true}
+                prefetch={shouldDisablePrefetch ? false : undefined}
                 onClick={() => setIsOpen(false)}
                 className={`flex items-center gap-3 min-h-[44px] px-3.5 py-2.5 rounded-xl transition-all duration-150 group ${isActive
                     ? 'bg-blue-50 text-blue-700 border-l-4 border-blue-600 font-bold shadow-2xs'

@@ -3,7 +3,6 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { LayoutDashboard, FileText, Calendar, Users } from 'lucide-react'
-import { motion } from 'framer-motion'
 
 // ナビゲーションアイテムの定義
 const NAV_ITEMS = [
@@ -51,21 +50,19 @@ export function CoachBottomNav() {
                         <Link
                             key={item.href}
                             href={item.href}
-                            className="relative flex flex-col items-center justify-center flex-1 h-full py-1 text-slate-500 transition-colors"
+                            className="group relative flex flex-col items-center justify-center flex-1 h-full py-1 text-slate-500 transition-colors"
                         >
-                            {/* アクティブ時の端正な上部インジケーターライン */}
-                            {isActive && (
-                                <motion.div
-                                    layoutId="coach-bottom-nav-active-indicator"
-                                    className="absolute top-0 h-[2px] w-8 bg-cyan-600 rounded-full"
-                                    transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-                                />
-                            )}
+                            {/* アクティブ時の端正な上部インジケーターライン（軽量CSS transition） */}
+                            <span
+                                aria-hidden="true"
+                                className={`absolute top-0 h-[2px] w-8 bg-cyan-600 rounded-full transition-all duration-200 ease-out ${
+                                    isActive ? 'opacity-100 scale-x-100' : 'opacity-0 scale-x-0'
+                                }`}
+                            />
 
-                            {/* アイコン部分のスケールアニメーション */}
-                            <motion.div
-                                whileTap={{ scale: 0.9 }}
-                                className={`flex flex-col items-center gap-0.5 ${
+                            {/* アイコン部分のタップ時スケールアニメーション（軽量CSS transition） */}
+                            <div
+                                className={`flex flex-col items-center gap-0.5 transition-transform duration-150 ease-out active:scale-90 group-active:scale-90 ${
                                     isActive ? 'text-cyan-600' : 'text-slate-400'
                                 }`}
                             >
@@ -73,7 +70,7 @@ export function CoachBottomNav() {
                                 <span className="text-[10px] font-bold tracking-wider">
                                     {item.label}
                                 </span>
-                            </motion.div>
+                            </div>
                         </Link>
                     )
                 })}

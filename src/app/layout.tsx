@@ -18,8 +18,6 @@ export const viewport: Viewport = {
   interactiveWidget: "resizes-content", // ソフトキーボード展開時のレイアウトシフト防止
 };
 
-import AuthProvider from "@/components/providers/AuthProvider";
-
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -31,9 +29,7 @@ export default function RootLayout({
         className="antialiased font-sans relative min-h-screen bg-background text-foreground selection:bg-sky-100"
         suppressHydrationWarning
       >
-        <AuthProvider>
-          {children}
-        </AuthProvider>
+        {children}
         <Toaster />
       </body>
     </html>
