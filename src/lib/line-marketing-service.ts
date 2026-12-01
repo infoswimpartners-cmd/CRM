@@ -1240,6 +1240,7 @@ export async function syncTrialDoneStudentsToProgress(options: {
             lessons:lessons (
                 id,
                 lesson_date,
+                status,
                 lesson_masters:lesson_masters (
                     is_trial,
                     name
@@ -1286,20 +1287,41 @@ export async function syncTrialDoneStudentsToProgress(options: {
         let trialDateStr: string | null = null;
         const trialLessons = (student.lessons || []).filter((l: any) => {
             const m = l.lesson_masters;
-            return m?.is_trial === true || m?.name?.includes('体験');
+            const isTrial = m?.is_trial === true || m?.name?.includes('体験');
+            const isNotCancelled = l.status !== 'cancelled' && l.status !== 'canceled';
+            return isTrial && isNotCancelled;
         });
 
-        if (trialLessons.length > 0) {
-            // 最も新しい受講日を採用
-            trialLessons.sort((a: any, b: any) => (b.lesson_date || '').localeCompare(a.lesson_date || ''));
-            trialDateStr = trialLessons[0].lesson_date;
+        // 体験レッスン実績が存在しない場合は、誤配信防止のためステップ登録しない（created_at フォールバック廃止）
+        if (trialLessons.length === 0) {
+            continue;
         }
 
-        // レッスン日がない場合は created_at または現在日をフォールバック
-        const baseDate = trialDateStr ? new Date(trialDateStr) : new Date(student.created_at || Date.now());
-        
+        // 最も新しい受講日を採用
+        trialLessons.sort((a: any, b: any) => (b.lesson_date || '').localeCompare(a.lesson_date || ''));
+        trialDateStr = trialLessons[0].lesson_date;
+        if (!trialDateStr) {
+            continue;
+        }
+
+        const baseDate = new Date(trialDateStr);
+        if (isNaN(baseDate.getTime())) {
+            continue;
+        }
+
+        // 過去分の遡及一斉送信を防ぐため、受講日から3日（72時間）以上経過した生徒は新規エンロール対象外
+        const nowMs = Date.now();
+        const maxPastMs = 3 * 24 * 60 * 60 * 1000;
+        if (nowMs - baseDate.getTime() > maxPastMs) {
+            continue;
+        }
+
         // JST基準で Step 1 の next_scheduled_at を算出
         const nextScheduledAt = calculateStepScheduledAt(baseDate, delayDays, sendTime);
+        // 予定日時がすでに24時間以上過去になっている場合も安全のためスキップ
+        if (new Date(nextScheduledAt).getTime() < nowMs - 24 * 60 * 60 * 1000) {
+            continue;
+        }
         const triggerDate = baseDate.toISOString().substring(0, 10);
         const nowIso = new Date().toISOString();
 
@@ -1537,6 +1559,42 @@ export async function processStepDeliveries(options: { dryRun?: boolean } = {}):
                     renderedMessage: skipMessage,
                     status: 'skipped',
                     errorMessage: `${stopReason}: Student current status is '${student.status}'`,
+                });
+            }
+
+            skippedCount++;
+            continue;
+        }
+
+        // -------------------------------------------------------------
+        // ★安全ガード: 極端に古いスケジュール・古い体験日の遡及送信防止★
+        // -------------------------------------------------------------
+        const nowMs = Date.now();
+        const nextScheduledMs = progress.next_scheduled_at ? new Date(progress.next_scheduled_at).getTime() : 0;
+        const trialCompletedMs = progress.trial_completed_at ? new Date(progress.trial_completed_at).getTime() : 0;
+        const isStaleNextScheduled = !nextScheduledMs || nowMs - nextScheduledMs > 48 * 60 * 60 * 1000;
+        const isStaleTrialCompleted = !trialCompletedMs || nowMs - trialCompletedMs > 30 * 24 * 60 * 60 * 1000;
+
+        if (isStaleNextScheduled || isStaleTrialCompleted) {
+            const staleReason = 'stopped_by_stale_schedule';
+            if (!dryRun) {
+                await updateProgressRecord(progress.id, {
+                    status: 'stopped',
+                    stop_reason: staleReason,
+                    skip_reason: staleReason,
+                    updated_at: new Date().toISOString(),
+                });
+
+                await writeDeliveryLog({
+                    studentId: student.id,
+                    studentNumber: student.student_number,
+                    studentName: student.full_name,
+                    lineUserId: progress.line_user_id || '',
+                    deliveryType: 'step_message',
+                    stepName: `Step ${progress.current_step_order + 1} (Stale-Skipped)`,
+                    renderedMessage: `[自動スキップ: 期限超過または過去体験日のためステップ配信を停止]`,
+                    status: 'skipped',
+                    errorMessage: `${staleReason}: trial_completed_at=${progress.trial_completed_at || 'none'}, next_scheduled_at=${progress.next_scheduled_at || 'none'}`,
                 });
             }
 
