@@ -10,7 +10,7 @@ import { format, startOfMonth, endOfMonth, subMonths } from 'date-fns'
 import { calculateCoachRate, calculateLessonReward, LessonData } from '@/lib/reward-system'
 import { TargetSettingsCard } from '@/components/admin/analytics/TargetSettingsCard'
 import { LessonCountChart } from '@/components/admin/analytics/LessonCountChart'
-import { getAppConfig } from '@/actions/app_configs'
+import { getCachedAppConfigs, getCachedCoaches } from '@/lib/master-cache'
 import { CustomerSalesSummary } from '@/components/admin/analytics/CustomerSalesSummary'
 
 export const dynamic = 'force-dynamic'
@@ -65,22 +65,17 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
 
     const targetsConfigKey = `analytics_targets_${selectedYear}`
 
-    // 独立した全データ取得クエリを統合・並列化（9本直列 → 7本並列）
+    // 独立した全データ取得クエリを統合・並列化（設定・コーチ一覧はサーバーキャッシュを利用）
     const [
-        { data: rewardConfig },
+        appConfigsMap,
         { data: allLessonsRaw },
         { data: oldestLessonRows },
-        { data: coaches },
-        rawTargets,
+        cachedCoaches,
         { data: students },
         { data: schedules },
     ] = await Promise.all([
-        // 報酬設定の取得
-        supabase
-            .from('app_configs')
-            .select('value')
-            .eq('key', 'reward_settings')
-            .single(),
+        // 報酬設定・目標値設定を一括キャッシュ取得
+        getCachedAppConfigs(['reward_settings', targetsConfigKey]),
         // 対象期間・対象コーチのレッスンデータ取得
         lessonsQuery,
         // 利用可能な年度一覧算出のため最古の1件のみ取得（全件スキャンを排除）
@@ -89,14 +84,8 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
             .select('lesson_date')
             .order('lesson_date', { ascending: true })
             .limit(1),
-        // コーチ一覧（レート計算用とフィルター用を1クエリに統合）
-        supabase
-            .from('profiles')
-            .select('id, full_name, override_coach_rank')
-            .in('role', ['coach', 'admin', 'owner'])
-            .order('full_name'),
-        // 目標値設定の取得
-        getAppConfig(targetsConfigKey),
+        // コーチ一覧（サーバーキャッシュを利用し、レート計算用とフィルター用を統合）
+        getCachedCoaches(),
         // 顧客一覧（Stripe照合テーブル用）
         supabase
             .from('students')
@@ -120,7 +109,14 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
             .lte('start_time', yearEnd.toISOString()),
     ])
 
-    const rewardSettings = rewardConfig ? JSON.parse(rewardConfig.value) : undefined
+    const coaches = cachedCoaches.map((c) => ({
+        id: c.id,
+        full_name: c.full_name || '名称未設定',
+        override_coach_rank: c.override_coach_rank ?? null,
+    }))
+    const rawRewardSettings = appConfigsMap['reward_settings']
+    const rewardSettings = rawRewardSettings ? JSON.parse(rawRewardSettings) : undefined
+    const rawTargets = appConfigsMap[targetsConfigKey]
     
     // Supabaseの結合データをLessonData型に変換
     const allLessons: LessonData[] = (allLessonsRaw || []).map((rawL: any) => ({

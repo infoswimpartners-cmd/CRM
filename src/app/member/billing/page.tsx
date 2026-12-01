@@ -1,5 +1,4 @@
 import { createClient } from '@/lib/supabase/server'
-import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { CreditCard } from 'lucide-react'
@@ -7,6 +6,7 @@ import StripePortalButton from '@/app/member/profile/StripePortalButton'
 import MembershipBillingCard from '@/components/member/MembershipBillingCard'
 
 import { getCachedMemberData } from '@/lib/member-data'
+import { getCachedActiveMembershipTypes, getCachedAppConfigs } from '@/lib/master-cache'
 
 export default async function MemberBillingPage() {
     const { user, student } = await getCachedMemberData();
@@ -26,10 +26,9 @@ export default async function MemberBillingPage() {
     }
 
     const supabase = await createClient()
-    const supabaseAdmin = createAdminClient()
 
-    // データの並列取得（app_configs 3件を .in() で1クエリに統合し、Trioプラン情報も含めて並列化）
-    const [pendingSchedulesRes, activePlansRes, pendingRequestRes, appConfigsRes, trioPlanRes] = await Promise.all([
+    // データの並列取得（会員区分・共通設定はサーバーキャッシュ経由で取得し、DB往復を最小化）
+    const [pendingSchedulesRes, pendingRequestRes, cachedMembershipTypes, appConfigsMap] = await Promise.all([
         supabase
             .from('lesson_schedules')
             .select('id, start_time, title, price')
@@ -37,44 +36,33 @@ export default async function MemberBillingPage() {
             .in('billing_status', ['future_billing', 'pending'])
             .order('start_time', { ascending: true }),
         supabase
-            .from('membership_types')
-            .select('id, name, fee, active, is_package, description, rules')
-            .eq('active', true)
-            .eq('is_package', false)
-            .not('name', 'ilike', '%trio%') // Trioプランは除外
-            .order('display_order', { ascending: true }),
-        supabase
             .from('membership_change_requests')
             .select('*, requested:membership_types!requested_membership_type_id(name)')
             .eq('student_id', student.id)
             .eq('status', 'pending')
             .limit(1),
-        // app_configs はRLSで管理者のみ参照可能なため Admin クライアントで3キーを一括取得
-        supabaseAdmin
-            .from('app_configs')
-            .select('key, value')
-            .in('key', ['enroll_consent_terms', 'enroll_rules_terms', 'terms_of_service_trial']),
-        // Trio（月2回）プランの情報（Trio追加申請時にIDが必要になるため並列取得）
-        supabase
-            .from('membership_types')
-            .select('id, name, fee')
-            .eq('active', true)
-            .ilike('name', '%trio%')
-            .limit(1)
-            .maybeSingle()
+        getCachedActiveMembershipTypes(),
+        getCachedAppConfigs(['enroll_consent_terms', 'enroll_rules_terms', 'terms_of_service_trial']),
     ])
 
     const pendingSchedules = pendingSchedulesRes.data || []
-    const activePlans = activePlansRes.data || []
+    const activePlans = cachedMembershipTypes
+        .filter((m) => !m.is_package && !m.name.toLowerCase().includes('trio'))
+        .map((m) => ({
+            id: m.id,
+            name: m.name,
+            fee: m.fee,
+            active: m.active,
+            is_package: Boolean(m.is_package),
+            description: m.description ?? null,
+            rules: m.rules ?? null,
+        }))
     const pendingRequest = pendingRequestRes.data && pendingRequestRes.data.length > 0 ? pendingRequestRes.data[0] : null
-    const trioPlan = trioPlanRes.data
+    const trioPlan = cachedMembershipTypes.find((m) => m.name.toLowerCase().includes('trio')) || null
 
-    const configMap = new Map<string, string | null>(
-        (appConfigsRes.data || []).map((row: { key: string; value: string | null }) => [row.key, row.value])
-    )
-    const consentTerms = configMap.get('enroll_consent_terms') || null
-    const consentRules = configMap.get('enroll_rules_terms') || null
-    const termsOfService = configMap.get('terms_of_service_trial') || null
+    const consentTerms = appConfigsMap['enroll_consent_terms'] || null
+    const consentRules = appConfigsMap['enroll_rules_terms'] || null
+    const termsOfService = appConfigsMap['terms_of_service_trial'] || null
 
     // デフォルトの同意事項 (フォールバック用)
     const defaultTerms = [

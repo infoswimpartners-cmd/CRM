@@ -1,10 +1,10 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { Menu, X, LogOut } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import Image from 'next/image'
 import { navigationConfig, type NavItem as NavItemType } from '@/config/navigation'
 
@@ -21,11 +21,28 @@ const HEAVY_PREFETCH_DISABLED_PATHS = new Set([
 export function MobileSidebar({ userProfile }: { userProfile: any }) {
     const [isOpen, setIsOpen] = useState(false)
     const pathname = usePathname()
+    const router = useRouter()
+    const prefetchedRef = useRef<Set<string>>(new Set())
+    const [pendingHref, setPendingHref] = useState<string | null>(null)
+
+    useEffect(() => {
+        setPendingHref(null)
+    }, [pathname])
+
+    const handlePrefetch = (href: string) => {
+        if (prefetchedRef.current.has(href)) return
+        prefetchedRef.current.add(href)
+        router.prefetch(href)
+    }
 
     const roleKey = userProfile?.role === 'admin' ? 'admin' : 'coach'
     const config = navigationConfig[roleKey] || navigationConfig.coach
 
     const checkIsActive = (item: NavItemType) => {
+        // タップ直後は遷移先の項目を楽観的にアクティブ表示する
+        if (pendingHref) {
+            return pendingHref === item.href
+        }
         if (!pathname) return false
         if (item.exact) {
             return pathname === item.href
@@ -43,7 +60,15 @@ export function MobileSidebar({ userProfile }: { userProfile: any }) {
             <Link
                 href={item.href}
                 prefetch={shouldDisablePrefetch ? false : undefined}
-                onClick={() => setIsOpen(false)}
+                onMouseEnter={() => handlePrefetch(item.href)}
+                onFocus={() => handlePrefetch(item.href)}
+                onTouchStart={() => handlePrefetch(item.href)}
+                onClick={() => {
+                    if (pathname !== item.href) {
+                        setPendingHref(item.href)
+                    }
+                    setIsOpen(false)
+                }}
                 className={`flex items-center gap-3 min-h-[44px] px-3.5 py-2.5 rounded-xl transition-all duration-150 group ${isActive
                     ? 'bg-blue-50 text-blue-700 border-l-4 border-blue-600 font-bold shadow-2xs'
                     : 'text-slate-600 hover:text-blue-600 hover:bg-blue-50/50 active:bg-blue-100'

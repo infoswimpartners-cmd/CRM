@@ -61,6 +61,7 @@ export interface CachedCoach {
     role: string | null
     coach_number?: string | null
     distant_reward_fee?: number | null
+    override_coach_rank?: number | null
 }
 
 /**
@@ -240,7 +241,7 @@ export const getCachedCoaches = unstable_cache(
         const supabaseAdmin = createAdminClient()
         const { data, error } = await supabaseAdmin
             .from('profiles')
-            .select('id, full_name, email, avatar_url, role, coach_number, distant_reward_fee')
+            .select('id, full_name, email, avatar_url, role, coach_number, distant_reward_fee, override_coach_rank')
             .in('role', ['coach', 'admin', 'owner'])
             .order('full_name', { ascending: true })
 

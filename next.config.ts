@@ -20,6 +20,11 @@ const nextConfig: NextConfig = {
     ];
   },
   experimental: {
+    // 動的ルートのクライアントルーターキャッシュを有効化し、画面往復時の体感速度を大幅向上
+    staleTimes: {
+      dynamic: 30,
+      static: 180,
+    },
     // パッケージの分割読み込みを最適化し、バンドルサイズを削減
     optimizePackageImports: [
       'lucide-react',

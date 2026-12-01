@@ -3,6 +3,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
+import { MASTER_CACHE_TAGS, revalidateMasterCache } from '@/lib/master-cache'
 import { startOfMonth, subMonths, endOfMonth } from 'date-fns'
 import { calculateCoachRate, LessonData } from '@/lib/reward-system'
 
@@ -33,6 +34,7 @@ export async function updateCoachRewardAction(coachId: string, distantRewardFee:
         if (error) throw error
 
         revalidatePath(`/admin/coaches/${coachId}`)
+        revalidateMasterCache(MASTER_CACHE_TAGS.COACHES)
         return { success: true }
     } catch (error: any) {
         console.error('Update Coach Reward Error:', error)
@@ -67,6 +69,7 @@ export async function updateCoachLineFriendUrlAction(coachId: string, lineFriend
         if (error) throw error
 
         revalidatePath(`/admin/coaches/${coachId}`)
+        revalidateMasterCache(MASTER_CACHE_TAGS.COACHES)
         return { success: true }
     } catch (error: any) {
         console.error('Update Coach Line Friend URL Error:', error)

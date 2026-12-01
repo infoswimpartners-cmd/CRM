@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
+import { Suspense } from "react";
 import { Toaster } from "@/components/ui/sonner";
+import { NavigationProgressBar } from "@/components/layout/NavigationProgressBar";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -29,6 +31,9 @@ export default function RootLayout({
         className="antialiased font-sans relative min-h-screen bg-background text-foreground selection:bg-sky-100"
         suppressHydrationWarning
       >
+        <Suspense fallback={null}>
+          <NavigationProgressBar />
+        </Suspense>
         {children}
         <Toaster />
       </body>

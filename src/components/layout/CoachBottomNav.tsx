@@ -1,7 +1,8 @@
 'use client'
 
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { LayoutDashboard, FileText, Calendar, Users } from 'lucide-react'
 
 // ナビゲーションアイテムの定義
@@ -34,15 +35,30 @@ const NAV_ITEMS = [
 
 export function CoachBottomNav() {
     const pathname = usePathname()
+    const router = useRouter()
+    const prefetchedRef = useRef<Set<string>>(new Set())
+    const [pendingHref, setPendingHref] = useState<string | null>(null)
+
+    useEffect(() => {
+        setPendingHref(null)
+    }, [pathname])
+
+    const handlePrefetch = (href: string) => {
+        if (prefetchedRef.current.has(href)) return
+        prefetchedRef.current.add(href)
+        router.prefetch(href)
+    }
 
     return (
         <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-white/80 backdrop-blur-xl border-t border-slate-200/80 shadow-xs pb-[env(safe-area-inset-bottom)]">
             <div className="h-16 flex items-center justify-around px-2 max-w-lg mx-auto">
                 {NAV_ITEMS.map((item) => {
-                    // 現在のパスがアクティブかどうかを判定
-                    const isActive = item.exact
-                        ? pathname === item.href
-                        : pathname.startsWith(item.href)
+                    // クリック直後は楽観的に遷移先をアクティブ表示する
+                    const isActive = pendingHref
+                        ? pendingHref === item.href
+                        : item.exact
+                            ? pathname === item.href
+                            : pathname.startsWith(item.href)
 
                     const Icon = item.icon
 
@@ -50,6 +66,14 @@ export function CoachBottomNav() {
                         <Link
                             key={item.href}
                             href={item.href}
+                            onMouseEnter={() => handlePrefetch(item.href)}
+                            onFocus={() => handlePrefetch(item.href)}
+                            onTouchStart={() => handlePrefetch(item.href)}
+                            onClick={() => {
+                                if (pathname !== item.href) {
+                                    setPendingHref(item.href)
+                                }
+                            }}
                             className="group relative flex flex-col items-center justify-center flex-1 h-full py-1 text-slate-500 transition-colors"
                         >
                             {/* アクティブ時の端正な上部インジケーターライン（軽量CSS transition） */}

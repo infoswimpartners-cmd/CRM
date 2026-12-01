@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
     Calendar,
@@ -15,7 +16,7 @@ import {
     CreditCard
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { signOut as nextAuthSignOut } from 'next-auth/react'
 import { cn } from '@/lib/utils'
@@ -32,6 +33,19 @@ export default function MemberDesktopSidebar({
     isMember = false,
 }: MemberDesktopSidebarProps) {
     const pathname = usePathname()
+    const router = useRouter()
+    const prefetchedRef = useRef<Set<string>>(new Set())
+    const [pendingHref, setPendingHref] = useState<string | null>(null)
+
+    useEffect(() => {
+        setPendingHref(null)
+    }, [pathname])
+
+    const handlePrefetch = (href: string) => {
+        if (prefetchedRef.current.has(href)) return
+        prefetchedRef.current.add(href)
+        router.prefetch(href)
+    }
 
     const handleLogout = async () => {
         try {
@@ -86,7 +100,9 @@ export default function MemberDesktopSidebar({
             {/* Nav Items */}
             <nav className="p-4 space-y-3 flex-1 overflow-y-auto">
                 {navItems.map((item) => {
-                    const isActive = pathname === item.href || pathname.startsWith(item.href + '/')
+                    const isActive = pendingHref
+                        ? pendingHref === item.href
+                        : pathname === item.href || pathname.startsWith(item.href + '/')
                     const ItemContent = (
                         <div className={cn(
                             "flex items-center justify-between w-full p-4 rounded-2xl transition-all duration-300 group",
@@ -131,7 +147,19 @@ export default function MemberDesktopSidebar({
                     }
 
                     return (
-                        <Link key={item.href} href={item.href} className="block">
+                        <Link
+                            key={item.href}
+                            href={item.href}
+                            onMouseEnter={() => handlePrefetch(item.href)}
+                            onFocus={() => handlePrefetch(item.href)}
+                            onTouchStart={() => handlePrefetch(item.href)}
+                            onClick={() => {
+                                if (pathname !== item.href) {
+                                    setPendingHref(item.href)
+                                }
+                            }}
+                            className="block"
+                        >
                             {ItemContent}
                         </Link>
                     )

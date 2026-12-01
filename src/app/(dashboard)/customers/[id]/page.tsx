@@ -2,6 +2,11 @@ import { Suspense } from 'react'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getCachedProfile } from '@/lib/auth-cache'
+import {
+    getCachedCoaches,
+    getCachedLessonMasters,
+    getCachedStudentStatuses,
+} from '@/lib/master-cache'
 import { notFound } from 'next/navigation'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { StudentChart } from '@/components/customers/StudentChart'
@@ -64,13 +69,13 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
 
     const supabaseAdmin = createAdminClient()
 
-    // 2. 関連データを並列取得（外部Stripe API呼び出しはStripeManagerSectionへSuspense分離）
+    // 2. 関連データを並列取得（外部Stripe API呼び出しはStripeManagerSectionへSuspense分離、マスタ類はサーバーキャッシュ利用）
     const [
         lessonsRes,
         statusRes,
-        coachesRes,
-        trialMastersRes,
-        studentStatusMastersRes,
+        cachedCoaches,
+        cachedLessonMasters,
+        cachedStudentStatuses,
         assignedCoachesRes,
         schedulesRes,
         changeRequestRes,
@@ -83,12 +88,12 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
         }),
         // Fetch Usage Status for Current Month
         checkStudentLessonStatus(student.id, new Date().toISOString()),
-        // Fetch Coaches for Trial Confirm
-        supabase.from('profiles').select('id, full_name, avatar_url').in('role', ['coach', 'admin', 'owner']).order('full_name'),
-        // Fetch Trial Masters
-        supabase.from('lesson_masters').select('id, name, unit_price, pair_unit_price, email_template_id').eq('is_trial', true).eq('active', true).order('display_order', { ascending: true }),
-        // Fetch Student Status Master
-        supabase.from('student_statuses').select('id, name, color_class'),
+        // コーチ一覧をサーバーキャッシュから取得
+        getCachedCoaches(),
+        // レッスンマスタをサーバーキャッシュから取得
+        getCachedLessonMasters(),
+        // 顧客ステータスマスタをサーバーキャッシュから取得
+        getCachedStudentStatuses(),
         // Fetch All Assigned Coaches
         supabase.from('student_coaches').select(`
             role,
@@ -136,9 +141,21 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
     }
 
     const usageData = statusRes.success ? statusRes : null
-    const coaches = coachesRes.data
-    const trialMasters = trialMastersRes.data
-    const studentStatusMasters = studentStatusMastersRes.data
+    const coaches = cachedCoaches.map((c) => ({
+        id: c.id,
+        full_name: c.full_name || '名称未設定',
+        avatar_url: c.avatar_url,
+    }))
+    const trialMasters = cachedLessonMasters
+        .filter((m) => m.is_trial && m.active)
+        .map((m) => ({
+            id: m.id,
+            name: m.name,
+            unit_price: m.unit_price,
+            pair_unit_price: m.pair_unit_price ?? null,
+            email_template_id: m.email_template_id ?? null,
+        }))
+    const studentStatusMasters = cachedStudentStatuses
     const assignedCoaches = assignedCoachesRes.data
     const schedules = schedulesRes.data
     const rawChangeRequest = changeRequestRes.data && changeRequestRes.data.length > 0 ? changeRequestRes.data[0] : null

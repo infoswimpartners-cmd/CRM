@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { getCachedProfile } from '@/lib/auth-cache'
+import { getCachedStudentStatuses } from '@/lib/master-cache'
 import {
     StudentListClient,
     type StudentListItem,
@@ -43,17 +44,14 @@ export default async function StudentsPage() {
     const isCoach = profile?.role === 'coach'
     const supabase = await createClient()
 
-    const statusesPromise = supabase
-        .from('student_statuses')
-        .select('id, name, color_class')
-        .order('display_order', { ascending: true })
+    const statusesPromise = getCachedStudentStatuses()
 
     let statuses: StudentStatusItem[] = []
     let initialStudents: StudentListItem[] = []
 
     if (isCoach) {
-        // コーチ権限時はステータスマスタと担当student_coachesを並列取得してから対象生徒を取得
-        const [statusesRes, assignedRes] = await Promise.all([
+        // コーチ権限時はステータスマスタ(キャッシュ)と担当student_coachesを並列取得してから対象生徒を取得
+        const [cachedStatuses, assignedRes] = await Promise.all([
             statusesPromise,
             supabase
                 .from('student_coaches')
@@ -61,7 +59,11 @@ export default async function StudentsPage() {
                 .eq('coach_id', user.id),
         ])
 
-        statuses = (statusesRes.data || []) as StudentStatusItem[]
+        statuses = cachedStatuses.map((s) => ({
+            id: s.id,
+            name: s.name,
+            color_class: s.color_class ?? null,
+        }))
         const studentIds = (assignedRes.data || []).map((a) => a.student_id)
 
         let query = supabase
@@ -81,8 +83,8 @@ export default async function StudentsPage() {
         }
         initialStudents = (data || []) as StudentListItem[]
     } else {
-        // 管理者等はステータスマスタと生徒一覧を完全並列取得
-        const [statusesRes, studentsRes] = await Promise.all([
+        // 管理者等はステータスマスタ(キャッシュ)と生徒一覧を完全並列取得
+        const [cachedStatuses, studentsRes] = await Promise.all([
             statusesPromise,
             supabase
                 .from('students')
@@ -91,7 +93,11 @@ export default async function StudentsPage() {
                 .order('created_at', { ascending: false }),
         ])
 
-        statuses = (statusesRes.data || []) as StudentStatusItem[]
+        statuses = cachedStatuses.map((s) => ({
+            id: s.id,
+            name: s.name,
+            color_class: s.color_class ?? null,
+        }))
         if (studentsRes.error) {
             console.error('[StudentsPage] Fetch Error:', studentsRes.error)
         }

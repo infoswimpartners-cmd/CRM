@@ -1,5 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { getCachedProfile } from '@/lib/auth-cache'
+import { getCachedLessonMasters } from '@/lib/master-cache'
 import { AllReportsTableClient } from './AllReportsTableClient'
 
 export async function AllReportsTable() {
@@ -10,11 +11,8 @@ export async function AllReportsTable() {
     ])
     const isCoach = profile?.role === 'coach'
 
-    // レッスンマスタはロールに依存しないため早期に並列取得を開始
-    const lessonMastersPromise = supabase
-        .from('lesson_masters')
-        .select('*')
-        .order('name')
+    // レッスンマスタはサーバーキャッシュから並列取得を開始
+    const lessonMastersPromise = getCachedLessonMasters()
 
     // コーチの場合は担当生徒IDも取得して対象報告を表示
     let assignedStudentIds: string[] = []
@@ -65,10 +63,10 @@ export async function AllReportsTable() {
         }
     }
 
-    // レッスン報告一覧とレッスンマスタを並列取得
+    // レッスン報告一覧とレッスンマスタ（サーバーキャッシュ）を並列取得
     const [
         { data: reports },
-        { data: lessonMasters },
+        cachedLessonMasters,
     ] = await Promise.all([
         query
             .order('lesson_date', { ascending: false })
@@ -76,12 +74,16 @@ export async function AllReportsTable() {
         lessonMastersPromise,
     ])
 
+    const lessonMasters = cachedLessonMasters
+        .slice()
+        .sort((a, b) => a.name.localeCompare(b.name, 'ja'))
+
     if (!reports) return <div>データがありません</div>
 
     return (
         <AllReportsTableClient 
             initialReports={reports} 
-            lessonMasters={lessonMasters || []} 
+            lessonMasters={lessonMasters} 
         />
     )
 }

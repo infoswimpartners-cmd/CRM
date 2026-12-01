@@ -1,9 +1,10 @@
 'use client'
 
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { LogOut } from 'lucide-react'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { navigationConfig, type NavItem as NavItemType } from '@/config/navigation'
 // ナビゲーション集約リンク参照: /customers, /admin/masters (マスタ管理)
 
@@ -24,11 +25,28 @@ interface DesktopSidebarProps {
 
 export function DesktopSidebar({ role }: DesktopSidebarProps) {
     const pathname = usePathname()
+    const router = useRouter()
+    const prefetchedRef = useRef<Set<string>>(new Set())
+    const [pendingHref, setPendingHref] = useState<string | null>(null)
+
+    useEffect(() => {
+        setPendingHref(null)
+    }, [pathname])
+
+    const handlePrefetch = (href: string) => {
+        if (prefetchedRef.current.has(href)) return
+        prefetchedRef.current.add(href)
+        router.prefetch(href)
+    }
 
     const roleKey = role === 'admin' ? 'admin' : 'coach'
     const config = navigationConfig[roleKey] || navigationConfig.coach
 
     const checkIsActive = (item: NavItemType) => {
+        // クリック直後は遷移先の項目を楽観的にアクティブ表示する
+        if (pendingHref) {
+            return pendingHref === item.href
+        }
         if (!pathname) return false
         if (item.exact) {
             return pathname === item.href
@@ -45,6 +63,14 @@ export function DesktopSidebar({ role }: DesktopSidebarProps) {
             <Link
                 href={item.href}
                 prefetch={shouldDisablePrefetch ? false : undefined}
+                onMouseEnter={() => handlePrefetch(item.href)}
+                onFocus={() => handlePrefetch(item.href)}
+                onTouchStart={() => handlePrefetch(item.href)}
+                onClick={() => {
+                    if (pathname !== item.href) {
+                        setPendingHref(item.href)
+                    }
+                }}
                 className={`flex items-center gap-2.5 px-3 py-1.5 rounded-lg transition-all duration-150 group ${isActive
                     ? 'bg-blue-50 text-blue-700 font-semibold shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70'
