@@ -352,40 +352,51 @@ export async function POST(req: Request) {
         console.error('[Trial Booking] Failed to mark tracking conversion:', convErr);
       }
 
-      // 3.3. 公式LINEへ申し込み受付完了メッセージを直接送信（Makeから完全移行）
+      // 3.3. 公式LINEへ申し込み受付完了メッセージを直接送信（導入テキスト＋Flexカード）
       try {
         const applicantName = (payload.name || 'お客様').trim();
-        const lineMessage = `${applicantName}様
+        const { data: tokenConfig } = await supabase
+          .from('app_configs')
+          .select('value')
+          .eq('key', 'line_channel_access_token')
+          .maybeSingle();
+        const token = tokenConfig?.value || process.env.LINE_CHANNEL_ACCESS_TOKEN || undefined;
 
-この度は、スイムパートナーズの体験レッスンにお申し込みいただき、誠にありがとうございます。
+        const { buildTrialReceptionLineMessages } = await import('@/lib/line-trial-reception-card');
+        const { messages: lineMessages, historyText } = buildTrialReceptionLineMessages({
+          customerName: applicantName,
+          datetime1: payload.datetime1 || null,
+          datetime2: payload.datetime2 || null,
+          datetime3: payload.datetime3 || null,
+          station: payload.station || null,
+          secondStudentName: payload.name2 || null,
+        });
 
-お客様のお申し込み内容と、ご希望の日程を確認いたしました。
-────────────────
-
-【ご希望日程として承った日程】
- ・第1希望: ${payload.datetime1 || '未指定'}
- ・第2希望: ${payload.datetime2 || '未指定'}
- ・第3希望: ${payload.datetime3 || '未指定'}
-
-お送りいただいたご希望日をもとに、専任コーチの調整と正式な日程調整を進めさせていただきます。なお、コーチの調整には最大3日程度お時間をいただいております。あらかじめご了承ください。
-
-【今後の流れ】
- ・事務局よりLINEにてご連絡（コーチ調整状況のご報告と日程調整）
- ・担当コーチの決定
- ・お客様へ担当コーチのLINEアカウントをご案内
- ・お客様とコーチ間で直接連絡開始（体験レッスン詳細確認）
- ・体験レッスン実施！
-
-ご不明な点がございましたら、お気軽にお問い合わせください。
-あなたと一緒にプールでお会いできることを心より楽しみにしております！
-────────────────
-SWIM PARTNERS/スイムパートナーズ事務局`;
-
-        const lineSent = await lineService.pushMessage(effectiveLineUserId, lineMessage);
+        const lineSent = await lineService.pushMessages(effectiveLineUserId, lineMessages, token);
         if (lineSent) {
-          console.log(`[Trial Booking] Successfully sent reception LINE message to user: ${effectiveLineUserId}`);
+          console.log(`[Trial Booking] Successfully sent reception LINE card messages to user: ${effectiveLineUserId}`);
+          try {
+            const { recordLineChatMessage } = await import('@/lib/line-chat-service');
+            await recordLineChatMessage({
+              lineUserId: effectiveLineUserId,
+              studentId: targetStudent?.id || null,
+              displayName: applicantName,
+              direction: 'outbound',
+              senderType: 'system_auto',
+              messageType: 'direct_chat',
+              messageText: historyText,
+              senderLabel: '体験申込受付',
+              status: 'sent',
+              metadata: {
+                lead_id: savedLeadId,
+                source: 'trial_reception_card',
+              },
+            });
+          } catch (chatLogErr) {
+            console.error('[Trial Booking] Failed to record reception LINE message to chat history:', chatLogErr);
+          }
         } else {
-          console.error(`[Trial Booking] Failed to send reception LINE message to user: ${effectiveLineUserId}`);
+          console.error(`[Trial Booking] Failed to send reception LINE card messages to user: ${effectiveLineUserId}`);
         }
       } catch (lineErr) {
         console.error('[Trial Booking] Exception sending reception LINE message:', lineErr);
