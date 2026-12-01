@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { Plus, Search, ChevronLeft, ChevronRight, ArrowUpDown } from 'lucide-react'
+import { Plus, Search, ChevronLeft, ChevronRight, ArrowUpDown, X, RotateCcw } from 'lucide-react'
 import Link from 'next/link'
 import {
     Table,
@@ -164,6 +164,14 @@ export function CustomerListClient({
         setCurrentPage(1)
     }
 
+    // 検索語・ステータス絞り込みをすべて解除する
+    const hasActiveFilter = search.trim() !== '' || statusFilter !== 'all'
+    const handleResetFilters = () => {
+        setSearch('')
+        setStatusFilter('all')
+        setCurrentPage(1)
+    }
+
     const filteredStudents = useMemo(() => {
         return initialStudents
             .filter((s) => {
@@ -216,27 +224,27 @@ export function CustomerListClient({
     const rangeEnd = showAll ? totalCount : Math.min(safePage * DEFAULT_PAGE_SIZE, totalCount)
 
     return (
-        <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-                <div className="flex items-center gap-4 min-w-0">
+        <div className="space-y-5 sm:space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+                <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
                     <Button variant="ghost" size="icon" asChild className="shrink-0">
-                        <Link href="/admin">
-                            <ChevronLeft className="h-4 w-4" />
+                        <Link href="/admin" aria-label="管理画面へ戻る">
+                            <ChevronLeft className="h-4 w-4 shrink-0" />
                         </Link>
                     </Button>
-                    <div className="flex flex-col gap-1 min-w-0">
-                        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">顧客管理</h1>
-                        <p className="text-gray-500 text-sm">生徒情報の検索・管理</p>
+                    <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+                        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight truncate">顧客管理</h1>
+                        <p className="text-slate-500 text-xs sm:text-sm truncate">生徒情報の検索・管理</p>
                     </div>
                 </div>
                 {isAdmin && (
-                    <div className="sm:ml-auto grid grid-cols-2 sm:flex sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
-                        <Button variant="outline" asChild className="whitespace-nowrap">
+                    <div className="sm:ml-auto grid grid-cols-2 sm:flex sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto shrink-0">
+                        <Button variant="outline" asChild className="px-3 sm:px-4 text-xs sm:text-sm whitespace-nowrap">
                             <Link href="/customers/withdrawn">
                                 退会者リスト
                             </Link>
                         </Button>
-                        <Button asChild className="whitespace-nowrap">
+                        <Button asChild className="px-3 sm:px-4 text-xs sm:text-sm whitespace-nowrap">
                             <Link href="/customers/new">
                                 <Plus className="mr-1.5 h-4 w-4 shrink-0" /> 新規生徒登録
                             </Link>
@@ -245,20 +253,30 @@ export function CustomerListClient({
                 )}
             </div>
 
-            <div className="flex flex-col gap-3 py-4">
-                <div className="flex items-center gap-4">
+            <div className="flex flex-col gap-3 py-2 sm:py-3">
+                <div className="flex items-center gap-3">
                     <div className="relative w-full max-w-sm">
-                        <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-500" />
+                        <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
                         <Input
-                            placeholder="名前で検索..."
-                            className="pl-8"
+                            placeholder="名前・カナで検索..."
+                            className="pl-8 pr-8 bg-white"
                             value={search}
                             onChange={(e) => handleSearchChange(e.target.value)}
                         />
+                        {search && (
+                            <button
+                                type="button"
+                                onClick={() => handleSearchChange('')}
+                                aria-label="検索条件をクリア"
+                                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
+                            >
+                                <X className="h-3.5 w-3.5" />
+                            </button>
+                        )}
                     </div>
                 </div>
-                {/* ステータスごとのフィルタリングボタン */}
-                <div className="flex flex-wrap items-center gap-1.5">
+                {/* ステータスごとのフィルタリングボタン（スマホ幅では横1行スクロール） */}
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
                     {visibleStatuses.map((s) => {
                         const count = statusCounts[s.id] || 0
                         const isSelected = statusFilter === s.id
@@ -271,7 +289,7 @@ export function CustomerListClient({
                                 variant={isSelected ? 'default' : 'outline'}
                                 onClick={() => handleStatusFilterChange(s.id)}
                                 className={cn(
-                                    'h-8 px-3 text-xs rounded-full transition-all whitespace-nowrap',
+                                    'h-8 px-3 text-xs rounded-full transition-all whitespace-nowrap shrink-0',
                                     isSelected
                                         ? 'bg-slate-900 text-white hover:bg-slate-800 shadow-xs'
                                         : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
@@ -280,7 +298,7 @@ export function CustomerListClient({
                                 <span>{displayLabel}</span>
                                 <span
                                     className={cn(
-                                        'ml-1.5 px-1.5 py-0.2 rounded-full text-[10px] font-semibold',
+                                        'ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold tabular-nums',
                                         isSelected ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
                                     )}
                                 >
@@ -295,7 +313,7 @@ export function CustomerListClient({
                         variant={statusFilter === 'all' ? 'default' : 'outline'}
                         onClick={() => handleStatusFilterChange('all')}
                         className={cn(
-                            'h-8 px-3 text-xs rounded-full transition-all whitespace-nowrap',
+                            'h-8 px-3 text-xs rounded-full transition-all whitespace-nowrap shrink-0',
                             statusFilter === 'all'
                                 ? 'bg-slate-900 text-white hover:bg-slate-800 shadow-xs'
                                 : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
@@ -304,7 +322,7 @@ export function CustomerListClient({
                         <span>全て表示</span>
                         <span
                             className={cn(
-                                'ml-1.5 px-1.5 py-0.2 rounded-full text-[10px] font-semibold',
+                                'ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold tabular-nums',
                                 statusFilter === 'all' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
                             )}
                         >
@@ -351,7 +369,25 @@ export function CustomerListClient({
                         <TableBody className="divide-y divide-slate-100">
                             {displayedStudents.length === 0 ? (
                                 <TableRow>
-                                    <TableCell colSpan={6} className="h-28 text-center text-slate-400 text-xs">生徒が見つかりません</TableCell>
+                                    <TableCell colSpan={6} className="py-10 text-center">
+                                        <div className="flex flex-col items-center justify-center gap-2.5 text-slate-400">
+                                            <p className="text-xs font-medium text-slate-500">
+                                                該当する生徒が見つかりません
+                                            </p>
+                                            {hasActiveFilter && initialStudents.length > 0 && (
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={handleResetFilters}
+                                                    className="h-8 px-3 text-xs text-slate-600 hover:text-slate-900 whitespace-nowrap"
+                                                >
+                                                    <RotateCcw className="h-3.5 w-3.5 mr-1.5 shrink-0" />
+                                                    検索条件をリセット
+                                                </Button>
+                                            )}
+                                        </div>
+                                    </TableCell>
                                 </TableRow>
                             ) : (
                                 displayedStudents.map((student) => (
@@ -472,14 +508,28 @@ export function CustomerListClient({
             {viewport === 'mobile' && (
                 <div className="md:hidden space-y-3">
                     {displayedStudents.length === 0 ? (
-                        <div className="p-8 text-center text-slate-400 bg-white border border-slate-200/80 rounded-2xl shadow-xs text-xs">
-                            生徒が見つかりません
+                        <div className="p-8 text-center bg-white border border-slate-200/80 rounded-2xl shadow-xs flex flex-col items-center justify-center gap-3">
+                            <p className="text-xs font-medium text-slate-500">
+                                該当する生徒が見つかりません
+                            </p>
+                            {hasActiveFilter && initialStudents.length > 0 && (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={handleResetFilters}
+                                    className="h-8 px-3.5 text-xs text-slate-600 hover:text-slate-900 whitespace-nowrap"
+                                >
+                                    <RotateCcw className="h-3.5 w-3.5 mr-1.5 shrink-0" />
+                                    検索条件をリセット
+                                </Button>
+                            )}
                         </div>
                     ) : (
                         displayedStudents.map((student) => (
                             <div
                                 key={`mobile-${student.id}`}
-                                className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs space-y-3 min-w-0"
+                                className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs space-y-3 min-w-0 overflow-hidden"
                             >
                                 {/* 上段: アバター、氏名、カナ、会員番号、ステータス */}
                                 <div className="flex items-start justify-between gap-2 min-w-0">
@@ -580,11 +630,11 @@ export function CustomerListClient({
             {/* ページネーション・表示件数切替バー */}
             {totalCount > 0 && (
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 bg-white border border-slate-200/80 rounded-2xl shadow-xs">
-                    <div className="text-xs text-slate-500">
+                    <div className="text-xs text-slate-500 tabular-nums">
                         全 <span className="font-semibold text-slate-800">{totalCount}</span> 件中{' '}
                         <span className="font-semibold text-slate-800">{rangeStart}〜{rangeEnd}</span> 件を表示
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
                         {totalCount > DEFAULT_PAGE_SIZE && (
                             <Button
                                 type="button"
@@ -594,25 +644,25 @@ export function CustomerListClient({
                                     setShowAll((prev) => !prev)
                                     setCurrentPage(1)
                                 }}
-                                className="h-8 text-xs px-3 whitespace-nowrap"
+                                className="h-9 sm:h-8 text-xs px-3 whitespace-nowrap shrink-0 w-full sm:w-auto tabular-nums"
                             >
                                 {showAll ? `${DEFAULT_PAGE_SIZE}件ずつ表示` : `全${totalCount}件を表示`}
                             </Button>
                         )}
                         {!showAll && totalPages > 1 && (
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex items-center justify-between sm:justify-end gap-1.5 w-full sm:w-auto">
                                 <Button
                                     type="button"
                                     variant="outline"
                                     size="sm"
                                     disabled={safePage <= 1}
                                     onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                                    className="h-8 px-2.5 text-xs whitespace-nowrap"
+                                    className="h-9 sm:h-8 px-3 text-xs whitespace-nowrap shrink-0 flex-1 sm:flex-initial"
                                 >
-                                    <ChevronLeft className="h-3.5 w-3.5 mr-0.5 shrink-0" />
+                                    <ChevronLeft className="h-3.5 w-3.5 mr-1 shrink-0" />
                                     前へ
                                 </Button>
-                                <span className="text-xs font-medium text-slate-600 px-2 whitespace-nowrap">
+                                <span className="text-xs font-semibold text-slate-600 px-2.5 whitespace-nowrap tabular-nums">
                                     {safePage} / {totalPages}
                                 </span>
                                 <Button
@@ -621,10 +671,10 @@ export function CustomerListClient({
                                     size="sm"
                                     disabled={safePage >= totalPages}
                                     onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                                    className="h-8 px-2.5 text-xs whitespace-nowrap"
+                                    className="h-9 sm:h-8 px-3 text-xs whitespace-nowrap shrink-0 flex-1 sm:flex-initial"
                                 >
                                     次へ
-                                    <ChevronRight className="h-3.5 w-3.5 ml-0.5 shrink-0" />
+                                    <ChevronRight className="h-3.5 w-3.5 ml-1 shrink-0" />
                                 </Button>
                             </div>
                         )}

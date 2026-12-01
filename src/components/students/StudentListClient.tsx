@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { MoreHorizontal, Filter, Search, Check } from 'lucide-react'
+import { MoreHorizontal, Filter, Search, Check, X, RotateCcw, ChevronLeft, ChevronRight } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import {
     DropdownMenu,
@@ -142,6 +142,17 @@ export function StudentListClient({
         return { statusLabels: labels, statusColors: colors }
     }, [statuses])
 
+    // ステータス別の生徒件数を1パスで集計
+    const statusCounts = useMemo(() => {
+        const counts: Record<string, number> = {}
+        for (const student of initialStudents) {
+            if (student.status) {
+                counts[student.status] = (counts[student.status] || 0) + 1
+            }
+        }
+        return counts
+    }, [initialStudents])
+
     const handleRowClick = (student: StudentListItem) => {
         setSelectedStudent(student)
         setIsModalOpen(true)
@@ -154,6 +165,14 @@ export function StudentListClient({
 
     const handleStatusChange = (status: string) => {
         setSelectedStatus(status)
+        setCurrentPage(1)
+    }
+
+    // 検索語・ステータス絞り込みを初期状態にリセット
+    const hasActiveFilter = searchQuery.trim() !== '' || selectedStatus !== 'all'
+    const handleResetFilters = () => {
+        setSearchQuery('')
+        setSelectedStatus('all')
         setCurrentPage(1)
     }
 
@@ -187,28 +206,30 @@ export function StudentListClient({
 
     return (
         <div className="space-y-3 animate-fade-in-up">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                    <h1 className="text-lg md:text-xl font-bold text-slate-900 tracking-wide">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="min-w-0 flex-1">
+                    <h1 className="text-lg md:text-xl font-bold text-slate-900 tracking-wide truncate">
                         生徒一覧
                     </h1>
-                    <p className="text-slate-400 text-xs mt-0.5">
+                    <p className="text-slate-400 text-xs mt-0.5 truncate">
                         生徒情報の確認・編集
                     </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 shrink-0">
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                             <Button
                                 variant="outline"
                                 size="sm"
                                 className={cn(
-                                    "h-7 bg-white border-slate-200 text-slate-600 hover:bg-slate-50 shadow-sm text-xs py-1 cursor-pointer whitespace-nowrap",
+                                    "h-8 bg-white border-slate-200 text-slate-600 hover:bg-slate-50 shadow-xs text-xs px-2.5 cursor-pointer whitespace-nowrap max-w-full",
                                     selectedStatus !== 'all' && "bg-sky-50 border-sky-300 text-sky-700 hover:bg-sky-100/70"
                                 )}
                             >
                                 <Filter className="w-3.5 h-3.5 mr-1 shrink-0" />
-                                {selectedStatus === 'all' ? '絞り込み' : `絞り込み: ${statusLabels[selectedStatus] || selectedStatus}`}
+                                <span className="truncate">
+                                    {selectedStatus === 'all' ? '絞り込み' : `絞り込み: ${statusLabels[selectedStatus] || selectedStatus}`}
+                                </span>
                             </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-48 bg-white border border-slate-200 shadow-lg rounded-lg p-1">
@@ -219,7 +240,7 @@ export function StudentListClient({
                                 className="flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-50 rounded cursor-pointer"
                             >
                                 <span>すべて</span>
-                                {selectedStatus === 'all' && <Check className="w-3.5 h-3.5 text-sky-600" />}
+                                {selectedStatus === 'all' && <Check className="w-3.5 h-3.5 text-sky-600 shrink-0" />}
                             </DropdownMenuItem>
                             {statuses.map((s) => (
                                 <DropdownMenuItem
@@ -227,8 +248,8 @@ export function StudentListClient({
                                     onClick={() => handleStatusChange(s.id)}
                                     className="flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-50 rounded cursor-pointer"
                                 >
-                                    <span>{s.name}</span>
-                                    {selectedStatus === s.id && <Check className="w-3.5 h-3.5 text-sky-600" />}
+                                    <span className="truncate">{s.name}</span>
+                                    {selectedStatus === s.id && <Check className="w-3.5 h-3.5 text-sky-600 shrink-0" />}
                                 </DropdownMenuItem>
                             ))}
                         </DropdownMenuContent>
@@ -236,16 +257,83 @@ export function StudentListClient({
                 </div>
             </div>
 
+            {/* ステータスフィルタボタン群（スマホ幅では横1行スクロール） */}
+            {statuses.length > 0 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant={selectedStatus === 'all' ? 'default' : 'outline'}
+                        onClick={() => handleStatusChange('all')}
+                        className={cn(
+                            'h-7 px-2.5 text-xs rounded-full transition-all whitespace-nowrap shrink-0',
+                            selectedStatus === 'all'
+                                ? 'bg-slate-900 text-white hover:bg-slate-800 shadow-xs'
+                                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
+                        )}
+                    >
+                        <span>すべて</span>
+                        <span
+                            className={cn(
+                                'ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold tabular-nums',
+                                selectedStatus === 'all' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
+                            )}
+                        >
+                            {initialStudents.length}
+                        </span>
+                    </Button>
+                    {statuses.map((s) => {
+                        const count = statusCounts[s.id] || 0
+                        const isSelected = selectedStatus === s.id
+                        return (
+                            <Button
+                                key={s.id}
+                                type="button"
+                                size="sm"
+                                variant={isSelected ? 'default' : 'outline'}
+                                onClick={() => handleStatusChange(s.id)}
+                                className={cn(
+                                    'h-7 px-2.5 text-xs rounded-full transition-all whitespace-nowrap shrink-0',
+                                    isSelected
+                                        ? 'bg-slate-900 text-white hover:bg-slate-800 shadow-xs'
+                                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
+                                )}
+                            >
+                                <span>{s.name}</span>
+                                <span
+                                    className={cn(
+                                        'ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold tabular-nums',
+                                        isSelected ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
+                                    )}
+                                >
+                                    {count}
+                                </span>
+                            </Button>
+                        )
+                    })}
+                </div>
+            )}
+
             {/* Table Container */}
             <div className="bg-white border border-slate-200/80 rounded-xl shadow-sm overflow-hidden">
-                <div className="p-2 px-3 border-b border-slate-100 flex items-center gap-2.5 bg-slate-50/50">
+                <div className="p-2 px-3 border-b border-slate-100 flex items-center gap-2 bg-slate-50/50">
                     <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                     <Input
-                        placeholder="名前で検索..."
+                        placeholder="名前・カナで検索..."
                         value={searchQuery}
                         onChange={(e) => handleSearchChange(e.target.value)}
-                        className="bg-transparent border-none text-slate-900 placeholder:text-slate-400 focus-visible:ring-0 focus-visible:ring-offset-0 h-7 p-0 text-xs"
+                        className="bg-transparent border-none text-slate-900 placeholder:text-slate-400 focus-visible:ring-0 focus-visible:ring-offset-0 h-7 p-0 text-xs flex-1 min-w-0"
                     />
+                    {searchQuery && (
+                        <button
+                            type="button"
+                            onClick={() => handleSearchChange('')}
+                            aria-label="検索条件をクリア"
+                            className="p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-200/70 transition-colors shrink-0"
+                        >
+                            <X className="w-3.5 h-3.5" />
+                        </button>
+                    )}
                 </div>
 
                 <div className="overflow-x-auto">
@@ -332,8 +420,24 @@ export function StudentListClient({
                                     })
                                 ) : (
                                     <tr>
-                                        <td colSpan={6} className="px-4 py-6 text-center text-slate-400 text-xs">
-                                            生徒が見つかりませんでした。
+                                        <td colSpan={6} className="px-4 py-8 text-center">
+                                            <div className="flex flex-col items-center justify-center gap-2.5">
+                                                <p className="text-slate-500 text-xs font-medium">
+                                                    該当する生徒が見つかりませんでした。
+                                                </p>
+                                                {hasActiveFilter && initialStudents.length > 0 && (
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={handleResetFilters}
+                                                        className="h-8 px-3 text-xs text-slate-600 hover:text-slate-900 whitespace-nowrap"
+                                                    >
+                                                        <RotateCcw className="w-3.5 h-3.5 mr-1.5 shrink-0" />
+                                                        検索条件をリセット
+                                                    </Button>
+                                                )}
+                                            </div>
                                         </td>
                                     </tr>
                                 )}
@@ -417,40 +521,67 @@ export function StudentListClient({
                                     )
                                 })
                             ) : (
-                                <div className="p-6 text-center text-slate-400 text-xs">
-                                    生徒が見つかりませんでした。
+                                <div className="p-8 text-center flex flex-col items-center justify-center gap-3">
+                                    <p className="text-slate-500 text-xs font-medium">
+                                        該当する生徒が見つかりませんでした。
+                                    </p>
+                                    {hasActiveFilter && initialStudents.length > 0 && (
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={handleResetFilters}
+                                            className="h-8 px-3.5 text-xs text-slate-600 hover:text-slate-900 whitespace-nowrap"
+                                        >
+                                            <RotateCcw className="w-3.5 h-3.5 mr-1.5 shrink-0" />
+                                            検索条件をリセット
+                                        </Button>
+                                    )}
                                 </div>
                             )}
                         </div>
                     )}
                 </div>
 
-                <div className="p-2 px-3 border-t border-slate-100 bg-slate-50/50 flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[10px] md:text-xs text-slate-400">
-                        {totalCount === 0
-                            ? '0 名を表示中'
-                            : totalPages > 1
-                                ? `${totalCount} 名中 ${rangeStart}〜${rangeEnd} 名を表示中 (${safePage}/${totalPages})`
-                                : `${totalCount} 名を表示中`}
+                {/* ページネーションバー */}
+                <div className="p-3 border-t border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <span className="text-xs text-slate-500 tabular-nums">
+                        {totalCount === 0 ? (
+                            <>
+                                全 <span className="font-semibold text-slate-800">0</span> 件
+                            </>
+                        ) : (
+                            <>
+                                全 <span className="font-semibold text-slate-800">{totalCount}</span> 件中{' '}
+                                <span className="font-semibold text-slate-800">{rangeStart}〜{rangeEnd}</span> 件を表示
+                            </>
+                        )}
                     </span>
-                    <div className="flex gap-1.5">
+                    <div className="flex items-center justify-between sm:justify-end gap-1.5 w-full sm:w-auto">
                         <Button
+                            type="button"
                             variant="outline"
                             size="sm"
-                            className="h-6.5 bg-white border-slate-200 text-slate-500 hover:text-slate-700 hover:bg-slate-50 text-xs px-2.5 py-0.5 whitespace-nowrap"
+                            className="h-9 sm:h-8 bg-white border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 text-xs px-3 whitespace-nowrap shrink-0 flex-1 sm:flex-initial"
                             disabled={safePage <= 1}
                             onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                         >
+                            <ChevronLeft className="h-3.5 w-3.5 mr-1 shrink-0" />
                             前へ
                         </Button>
+                        <span className="text-xs font-semibold text-slate-600 px-2.5 whitespace-nowrap tabular-nums">
+                            {safePage} / {totalPages}
+                        </span>
                         <Button
+                            type="button"
                             variant="outline"
                             size="sm"
-                            className="h-6.5 bg-white border-slate-200 text-slate-500 hover:text-slate-700 hover:bg-slate-50 text-xs px-2.5 py-0.5 whitespace-nowrap"
+                            className="h-9 sm:h-8 bg-white border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 text-xs px-3 whitespace-nowrap shrink-0 flex-1 sm:flex-initial"
                             disabled={safePage >= totalPages}
                             onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                         >
                             次へ
+                            <ChevronRight className="h-3.5 w-3.5 ml-1 shrink-0" />
                         </Button>
                     </div>
                 </div>
