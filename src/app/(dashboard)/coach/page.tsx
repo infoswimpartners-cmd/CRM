@@ -9,7 +9,6 @@ import { redirect } from 'next/navigation'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 
-import { RevenueChart } from '@/components/dashboard/RevenueChart'
 import { startOfMonth, subMonths, endOfMonth, format } from 'date-fns'
 import { CoachActivityWidget } from '@/components/dashboard/CoachActivityWidget'
 import { calculateCoachRate, calculateMonthlyStats } from '@/lib/reward-system'
@@ -34,8 +33,15 @@ export default async function CoachDashboard() {
             {/* Manual Banner (Highest Priority) */}
             <ManualBanner />
 
-            {/* Bank Info Alert Banner */}
-            <BankAlertBanner userId={user.id} />
+            {/* Bank Info Alert Banner（メイン描画をブロックしないよう Suspense 化） */}
+            <Suspense fallback={null}>
+                <BankAlertBanner userId={user.id} />
+            </Suspense>
+
+            {/* 本日のスケジュール（独立した Suspense で並列ストリーミング描画） */}
+            <Suspense fallback={<TodayScheduleSkeleton />}>
+                <TodayScheduleWidget coachId={user.id} />
+            </Suspense>
 
             <Suspense fallback={<CoachDashboardSkeleton />}>
                 <CoachDashboardContent userId={user.id} profile={profile} />
@@ -44,10 +50,15 @@ export default async function CoachDashboard() {
     )
 }
 
+function TodayScheduleSkeleton() {
+    return (
+        <div className="bg-white h-48 rounded-2xl border border-slate-100 p-6 animate-pulse" />
+    )
+}
+
 function CoachDashboardSkeleton() {
     return (
         <div className="space-y-8 animate-pulse mt-8">
-            <div className="bg-white h-48 rounded-2xl border border-slate-100 p-6"></div>
             <div className="bg-white h-64 rounded-2xl border border-slate-100 p-6"></div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="bg-white h-32 rounded-2xl border border-slate-100 p-6"></div>
@@ -60,19 +71,45 @@ function CoachDashboardSkeleton() {
 
 async function CoachDashboardContent({ userId, profile }: { userId: string, profile: any }) {
     const supabase = await createClient()
+    const today = new Date()
+    const now = today.toISOString()
 
-    // 2. Fetch Assigned Students for this coach
-    const { data: assignedStudents } = await supabase
-        .from('student_coaches')
-        .select('student_id')
-        .eq('coach_id', userId)
+    // 1. 依存関係のないクエリ（担当生徒一覧＋件数・今後の予定・源泉徴収設定）を最初から並列取得
+    const [
+        { data: assignedStudents, count: studentCount },
+        { data: upcomingSchedulesRaw },
+        { data: taxConfig }
+    ] = await Promise.all([
+        supabase
+            .from('student_coaches')
+            .select('student_id', { count: 'exact' })
+            .eq('coach_id', userId),
+        supabase
+            .from('lesson_schedules')
+            .select(`
+                id, title, start_time, end_time, location,
+                students ( full_name )
+            `)
+            .eq('coach_id', userId)
+            .gte('start_time', now)
+            .order('start_time', { ascending: true })
+            .limit(5),
+        supabase
+            .from('app_configs')
+            .select('value')
+            .eq('key', `coach_tax:${userId}`)
+            .single()
+    ])
+
     const assignedIds = assignedStudents?.map(a => a.student_id) || []
 
-    // 3. Fetch Lessons Data (Broad range)
+    // 2. レッスンデータ取得（今月・先月のランク計算[各過去3ヶ月]と実績集計に必要な4ヶ月前〜に限定）
+    const fourMonthsStart = startOfMonth(subMonths(today, 4))
     let lessonsQuery = supabase
         .from('lessons')
         .select(`
-            *,
+            id, coach_id, student_id, student_name, lesson_date, menu_description,
+            price, base_price, base_reward, final_reward_amount, attendance_type,
             lesson_masters ( id, name, unit_price, is_trial ),
             profiles ( full_name, avatar_url, distant_reward_fee ),
             students (
@@ -83,6 +120,7 @@ async function CoachDashboardContent({ userId, profile }: { userId: string, prof
                 )
             )
         `)
+        .gte('lesson_date', fourMonthsStart.toISOString())
 
     if (assignedIds.length > 0) {
         lessonsQuery = lessonsQuery.or(`coach_id.eq.${userId},student_id.in.(${assignedIds.join(',')})`)
@@ -90,40 +128,10 @@ async function CoachDashboardContent({ userId, profile }: { userId: string, prof
         lessonsQuery = lessonsQuery.eq('coach_id', userId)
     }
 
-    const allLessonsPromise = lessonsQuery
+    const { data: allLessons } = await lessonsQuery
         .order('lesson_date', { ascending: false })
 
-    // 3. Fetch Upcoming Schedules
-    const now = new Date().toISOString()
-    const upcomingSchedulesPromise = supabase
-        .from('lesson_schedules')
-        .select(`
-            id, title, start_time, end_time, location,
-            students ( full_name )
-        `)
-        .eq('coach_id', userId)
-        .gte('start_time', now)
-        .order('start_time', { ascending: true })
-        .limit(5)
-
-    // 4. Fetch Registered Student Count
-    const studentCountPromise = supabase
-        .from('student_coaches')
-        .select('*', { count: 'exact', head: true })
-        .eq('coach_id', userId)
-
-    const [
-        { data: allLessons },
-        { data: upcomingSchedulesRaw },
-        { count: studentCount }
-    ] = await Promise.all([
-        allLessonsPromise,
-        upcomingSchedulesPromise,
-        studentCountPromise
-    ])
-
     // DATA PROCESSING AFTER FETCH
-    const today = new Date()
 
     // 2. Calculate Stats for this month and past months
     const isAdmin = profile?.role === 'admin'
@@ -171,11 +179,36 @@ async function CoachDashboardContent({ userId, profile }: { userId: string, prof
     //         .map(l => l.student_id)
     // ).size
 
+    // 直近4ヶ月分のデータから今月以前の実施生徒を抽出
     const previousStudents = new Set(
         allLessons?.filter(l => new Date(l.lesson_date) < thisMonthStart)
             .map(l => l.student_id)
     )
     const thisMonthStudentIds = new Set(thisMonthLessons.map(l => l.student_id))
+
+    // 4ヶ月前より前にのみ受講履歴がある復帰生徒を新規と誤判定しないよう、候補生徒のみ軽量クエリで確認
+    const candidateNewStudentIds = Array.from(thisMonthStudentIds).filter(
+        (id): id is string => Boolean(id) && !previousStudents.has(id)
+    )
+    if (candidateNewStudentIds.length > 0) {
+        let olderLessonsQuery = supabase
+            .from('lessons')
+            .select('student_id')
+            .in('student_id', candidateNewStudentIds)
+            .lt('lesson_date', fourMonthsStart.toISOString())
+
+        if (assignedIds.length > 0) {
+            olderLessonsQuery = olderLessonsQuery.or(`coach_id.eq.${userId},student_id.in.(${assignedIds.join(',')})`)
+        } else {
+            olderLessonsQuery = olderLessonsQuery.eq('coach_id', userId)
+        }
+
+        const { data: olderLessons } = await olderLessonsQuery
+        olderLessons?.forEach(l => {
+            if (l.student_id) previousStudents.add(l.student_id)
+        })
+    }
+
     let newStudentsCount = 0
     thisMonthStudentIds.forEach(id => {
         if (!previousStudents.has(id)) newStudentsCount++
@@ -184,13 +217,7 @@ async function CoachDashboardContent({ userId, profile }: { userId: string, prof
     // Calculate Lesson Diff
     const lessonDiff = thisMonthStats.lessonCount - lastMonthStats.lessonCount
 
-    // 6. Fetch Tax Settings for this coach
-    const { data: taxConfig } = await supabase
-        .from('app_configs')
-        .select('value')
-        .eq('key', `coach_tax:${userId}`)
-        .single()
-
+    // 源泉徴収設定の反映（並列取得済み）
     let taxEnabled = true
     if (taxConfig) {
         try {
@@ -208,9 +235,6 @@ async function CoachDashboardContent({ userId, profile }: { userId: string, prof
 
     return (
         <div className="space-y-8 animate-fade-in-up">
-            {/* Today's Schedule (Operational Priority) */}
-            <TodayScheduleWidget coachId={userId} />
-
             {/* Activity Timeline / Upcoming Schedule */}
             <CoachActivityWidget
                 // @ts-ignore
@@ -220,8 +244,10 @@ async function CoachDashboardContent({ userId, profile }: { userId: string, prof
                 coachId={userId}
             />
 
-            {/* News (Informational Priority) */}
-            <AnnouncementsWidget />
+            {/* News（独立した Suspense でコンテンツ描画をブロックしない） */}
+            <Suspense fallback={null}>
+                <AnnouncementsWidget />
+            </Suspense>
 
             {/* KPI Cards (Performance Info - Lower Priority) */}
             <div>

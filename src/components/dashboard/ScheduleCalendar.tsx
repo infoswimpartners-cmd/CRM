@@ -35,7 +35,7 @@ import {
     SelectValue,
 } from "@/components/ui/select"
 
-interface Schedule {
+export interface Schedule {
     id: string
     title: string
     start_time: string
@@ -58,8 +58,20 @@ interface Schedule {
     lesson_master?: { id: string, name: string, is_trial: boolean } | null
 }
 
+export interface InitialScheduleProfile {
+    id: string
+    full_name?: string | null
+    avatar_url?: string | null
+    role?: string | null
+    is_google_linked?: boolean
+    google_refresh_token?: string | null
+}
+
 interface ScheduleCalendarProps {
     adminView?: boolean
+    initialProfile?: InitialScheduleProfile | null
+    initialSchedules?: Schedule[]
+    initialMonthKey?: string
 }
 
 const getStatusColor = (schedule: Schedule) => {
@@ -121,17 +133,27 @@ function buildGoogleCalendarUrl(schedule: Schedule) {
     return `https://calendar.google.com/calendar/render?${params.toString()}`
 }
 
-export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
-    const [currentMonth, setCurrentMonth] = React.useState(new Date())
-    const [selectedDate, setSelectedDate] = React.useState<Date>(new Date())
-    const [schedules, setSchedules] = React.useState<Schedule[]>([])
+export function ScheduleCalendar({
+    adminView = false,
+    initialProfile,
+    initialSchedules,
+    initialMonthKey,
+}: ScheduleCalendarProps) {
+    const [currentMonth, setCurrentMonth] = React.useState(() => new Date())
+    const initialMonthRef = React.useRef(currentMonth)
+    const [refreshKey, setRefreshKey] = React.useState(0)
+    const [selectedDate, setSelectedDate] = React.useState<Date>(() => new Date())
+    const [schedules, setSchedules] = React.useState<Schedule[]>(() => initialSchedules ?? [])
     const [loading, setLoading] = React.useState(false)
 
     // Admin Filter State
     const [selectedCoachFilter, setSelectedCoachFilter] = React.useState<string>('all')
     const [coaches, setCoaches] = React.useState<{ id: string, full_name: string, role?: string }[]>([])
-    const [isGoogleLinked, setIsGoogleLinked] = React.useState(false)
-    const [currentUserProfile, setCurrentUserProfile] = React.useState<any>(null)
+    const [isGoogleLinked, setIsGoogleLinked] = React.useState(
+        Boolean(initialProfile?.is_google_linked ?? initialProfile?.google_refresh_token)
+    )
+    const [currentUserProfile, setCurrentUserProfile] = React.useState<any>(initialProfile ?? null)
+    const userIdRef = React.useRef<string | undefined>(initialProfile?.id)
 
     // View Mode State
     const [viewMode, setViewMode] = React.useState<'calendar' | 'list'>('calendar')
@@ -148,6 +170,9 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
 
     // Fetch Current User Profile & Link Status
     React.useEffect(() => {
+        // サーバー側から初期プロフィールが渡されている場合は初回クライアントフェッチをスキップ
+        if (initialProfile) return
+
         const fetchProfile = async () => {
             const supabase = createClient()
             const { data: { user } } = await supabase.auth.getUser()
@@ -159,13 +184,14 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
                     .single()
                 
                 if (profile) {
+                    userIdRef.current = profile.id
                     setCurrentUserProfile(profile)
                     setIsGoogleLinked(!!profile.google_refresh_token)
                 }
             }
         }
         fetchProfile()
-    }, [])
+    }, [initialProfile])
 
     // Fetch Coaches (Admin Only)
     React.useEffect(() => {
@@ -186,12 +212,29 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
     React.useEffect(() => {
         if (viewMode !== 'calendar') return
 
+        // サーバー側から当月の初期スケジュールが渡されている場合、初回マウント時のフェッチをスキップ
+        const isInitialMountWithServerData =
+            initialSchedules !== undefined &&
+            refreshKey === 0 &&
+            selectedCoachFilter === 'all' &&
+            currentMonth === initialMonthRef.current &&
+            (!initialMonthKey || format(currentMonth, 'yyyy-MM') === initialMonthKey)
+
+        if (isInitialMountWithServerData) return
+
         const fetchSchedules = async () => {
             setLoading(true)
             const supabase = createClient()
-            const { data: { user } } = await supabase.auth.getUser()
-
-            if (!user) return
+            let userId = userIdRef.current
+            if (!userId) {
+                const { data: { user } } = await supabase.auth.getUser()
+                if (!user) {
+                    setLoading(false)
+                    return
+                }
+                userId = user.id
+                userIdRef.current = user.id
+            }
 
             const start = startOfWeek(startOfMonth(currentMonth)).toISOString()
             const end = endOfWeek(endOfMonth(currentMonth)).toISOString()
@@ -230,7 +273,7 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
                 }
             } else {
                 // Coach Mode (Restrict to self)
-                query = query.eq('coach_id', user.id)
+                query = query.eq('coach_id', userId)
             }
 
             const { data } = await query
@@ -241,7 +284,7 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
             setLoading(false)
         }
         fetchSchedules()
-    }, [currentMonth, viewMode, adminView, selectedCoachFilter])
+    }, [currentMonth, viewMode, adminView, selectedCoachFilter, refreshKey, initialSchedules, initialMonthKey])
 
     // Fetch ALL upcoming schedules (List Mode)
     React.useEffect(() => {
@@ -250,9 +293,16 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
         const fetchListSchedules = async () => {
             setLoading(true)
             const supabase = createClient()
-            const { data: { user } } = await supabase.auth.getUser()
-
-            if (!user) return
+            let userId = userIdRef.current
+            if (!userId) {
+                const { data: { user } } = await supabase.auth.getUser()
+                if (!user) {
+                    setLoading(false)
+                    return
+                }
+                userId = user.id
+                userIdRef.current = user.id
+            }
 
             const now = new Date().toISOString()
 
@@ -291,7 +341,7 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
                 }
             } else {
                 // Coach Mode (Restrict to self)
-                query = query.eq('coach_id', user.id)
+                query = query.eq('coach_id', userId)
             }
 
             const { data } = await query
@@ -302,7 +352,7 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
             setLoading(false)
         }
         fetchListSchedules()
-    }, [viewMode, adminView, selectedCoachFilter])
+    }, [viewMode, adminView, selectedCoachFilter, refreshKey])
 
     const nextMonth = () => setCurrentMonth(addMonths(currentMonth, 1))
     const prevMonth = () => setCurrentMonth(subMonths(currentMonth, 1))
@@ -333,17 +383,11 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
         setIsAddOpen(true)
     }
 
-    // Success handler for Add Dialog (refresh data)
+    // Success handler for Add / Edit Dialog (refresh data)
     const handleSuccess = () => {
         setIsAddOpen(false)
-        if (viewMode === 'calendar') {
-            // Force refresh by toggling something or just re-running effect?
-            // Simplest is to just re-set current Month date object to trigger effect
-            setCurrentMonth(new Date(currentMonth))
-        } else {
-            setViewMode('calendar')
-            setTimeout(() => setViewMode('list'), 10)
-        }
+        // 追加・更新・削除後は初期SSRデータであっても必ず最新スケジュールを再取得する
+        setRefreshKey(prev => prev + 1)
     }
 
     const ScheduleCard = ({ schedule }: { schedule: Schedule }) => (

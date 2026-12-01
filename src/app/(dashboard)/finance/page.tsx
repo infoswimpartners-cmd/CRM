@@ -2,55 +2,60 @@ import { EarningsSummary } from "@/components/finance/EarningsSummary"
 import { PaymentHistory } from "@/components/finance/PaymentHistory"
 import { DollarSign } from "lucide-react"
 import { createClient } from '@/lib/supabase/server'
+import { getCachedProfile } from '@/lib/auth-cache'
 import { redirect } from 'next/navigation'
 import { startOfMonth, subMonths, endOfMonth, format } from 'date-fns'
 import { calculateCoachRate, calculateMonthlyStats } from '@/lib/reward-system'
 import { MonthlyFinancialsWidget } from '@/components/coach/MonthlyFinancialsWidget'
 
 export default async function FinancePage() {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    // 認証ユーザーとプロフィールをリクエスト内キャッシュ経由で取得
+    const { user, profile } = await getCachedProfile()
 
     if (!user) redirect('/login')
 
-    const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single()
+    const supabase = await createClient()
     const isAdmin = profile?.role === 'admin'
 
-    // Fetch Data
+    // レッスン履歴・支払い履歴・源泉徴収設定を並列取得
     const today = new Date()
     const nineMonthsAgo = startOfMonth(subMonths(today, 9))
 
-    const { data: allLessons } = await supabase
-        .from('lessons')
-        .select(`
-            *,
-            lesson_masters ( id, name, is_trial, unit_price ),
-            profiles ( distant_reward_fee ),
-            students (
-                full_name,
-                is_two_person_lesson,
-                is_default_distant_option,
-                student_coaches ( coach_id, option_reward_fee, option_reward_note ),
-                membership_types!students_membership_type_id_fkey (
-                    reward_master:lesson_masters!reward_master_id ( unit_price ),
-                    membership_type_lessons ( lesson_master_id, reward_price )
+    const [
+        { data: allLessons },
+        { data: payouts },
+        { data: taxConfig }
+    ] = await Promise.all([
+        supabase
+            .from('lessons')
+            .select(`
+                *,
+                lesson_masters ( id, name, is_trial, unit_price ),
+                profiles ( distant_reward_fee ),
+                students (
+                    full_name,
+                    is_two_person_lesson,
+                    is_default_distant_option,
+                    student_coaches ( coach_id, option_reward_fee, option_reward_note ),
+                    membership_types!students_membership_type_id_fkey (
+                        reward_master:lesson_masters!reward_master_id ( unit_price ),
+                        membership_type_lessons ( lesson_master_id, reward_price )
+                    )
                 )
-            )
-        `)
-        .eq('coach_id', user.id)
-        .gte('lesson_date', nineMonthsAgo.toISOString())
-        .order('lesson_date', { ascending: false })
-
-    const { data: payouts } = await supabase
-        .from('payouts')
-        .select('target_month, status')
-        .eq('coach_id', user.id)
-
-    const { data: taxConfig } = await supabase
-        .from('app_configs')
-        .select('value')
-        .eq('key', `coach_tax:${user.id}`)
-        .single()
+            `)
+            .eq('coach_id', user.id)
+            .gte('lesson_date', nineMonthsAgo.toISOString())
+            .order('lesson_date', { ascending: false }),
+        supabase
+            .from('payouts')
+            .select('target_month, status')
+            .eq('coach_id', user.id),
+        supabase
+            .from('app_configs')
+            .select('value')
+            .eq('key', `coach_tax:${user.id}`)
+            .single()
+    ])
 
     let taxEnabled = true
     if (taxConfig) {
