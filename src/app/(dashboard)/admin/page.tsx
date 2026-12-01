@@ -3,7 +3,7 @@ import { getCachedAuthUser } from '@/lib/auth-cache'
 import { LessonTable } from '@/components/admin/LessonTable'
 import { SalesSummary } from '@/components/admin/SalesSummary'
 import { CoachRewardTable } from '@/components/admin/CoachRewardTable'
-import { startOfMonth, endOfMonth, subMonths } from 'date-fns'
+import { startOfMonth, endOfMonth, subMonths, addDays, subDays } from 'date-fns'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { Settings, Users, User, Calendar as CalendarIcon, History, DollarSign } from 'lucide-react'
@@ -126,39 +126,52 @@ async function AdminDashboardContent({ monthParam }: { monthParam: string }) {
             return <div>Access Denied</div>
         }
 
-    // 1. Fetch Coaches (Profiles)
-    // Note: In a real app we might filter by role, but assuming all profiles are relevant or we filter later
-    // Let's assume anyone who has given a lesson is definitely a coach, but clearer to fetch all profiles
-    // 5. Fetch Revenue Data (Current Year)
+    // 対象年度およびランク計算用（前3ヶ月）のレッスン取得期間を算出
+    // 1月表示時は前月比（前年12月）のランク計算に前年9月分まで必要なため、より早い開始日を採用
     const targetYear = targetDate.getFullYear()
+    const lastMonth = subMonths(targetDate, 1)
+    const yearStart = new Date(targetYear, 0, 1)
+    const yearEnd = new Date(targetYear, 11, 31, 23, 59, 59, 999)
+    const rankStartForYear = startOfMonth(subMonths(yearStart, 3))
+    const rankStartForLastMonth = startOfMonth(subMonths(lastMonth, 3))
+    const rawLessonsFetchStart = rankStartForLastMonth < rankStartForYear ? rankStartForLastMonth : rankStartForYear
+    // タイムゾーン境界での1日欠落を防ぐため前後1日のバッファを付与してDB側を絞り込み
+    const lessonsFetchStart = subDays(rawLessonsFetchStart, 1).toISOString()
+    const lessonsFetchEnd = addDays(yearEnd, 1).toISOString()
 
     // 当日（JST 00:00〜23:59）のレッスン範囲
     const now = new Date()
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0)
     const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999)
 
-    // Parallelize independent data fetches
+    // 独立したメインデータ取得を並列化（未使用クエリ・年間グラフ・外部ウィジェットは除外/Suspense分離）
     const [
         { data: coaches },
         { data: lessons, error },
-        { data: myRecentLessons },
         { data: recentReports },
-        yearlyRevenueData,
         { data: upcomingSchedules },
-        { data: myUpcomingSchedules },
         { count: totalStudents },
         { data: appConfigs },
         { data: pendingChangeRequests },
         { data: todaySchedules },
         { data: leadsData },
     ] = await Promise.all([
-        // 1. Fetch Coaches
-        supabase.from('profiles').select('*'),
+        // 1. コーチ一覧（必要カラムのみ取得）
+        supabase
+            .from('profiles')
+            .select('id, full_name, avatar_url, role, override_coach_rank'),
 
-        // 2. Fetch Lessons for Stats
+        // 2. 集計対象期間のレッスンデータ（フルスキャン・select('*') を排除）
         supabase.from('lessons')
             .select(`
-                *,
+                id,
+                lesson_date,
+                price,
+                base_price,
+                final_reward_amount,
+                coach_id,
+                attendance_type,
+                student_id,
                 profiles ( full_name, email, distant_reward_fee ),
                 lesson_masters ( unit_price, is_trial ),
                 students (
@@ -176,43 +189,17 @@ async function AdminDashboardContent({ monthParam }: { monthParam: string }) {
                     )
                 )
             `)
+            .gte('lesson_date', lessonsFetchStart)
+            .lte('lesson_date', lessonsFetchEnd)
             .order('lesson_date', { ascending: false }),
 
-        // 3. Fetch My Coach Data
+        // 3. 最新のレッスン報告（表示に必要なカラムのみ取得）
         supabase.from('lessons')
-            .select(`
-                *,
-                lesson_masters ( is_trial, unit_price ),
-                profiles ( distant_reward_fee ),
-                students (
-                    id,
-                    full_name,
-                    is_two_person_lesson,
-                    is_default_distant_option,
-                    student_coaches ( coach_id, option_reward_fee, option_reward_note ),
-                    membership_types!students_membership_type_id_fkey (
-                        reward_master:lesson_masters!reward_master_id ( unit_price ),
-                        membership_type_lessons (
-                            lesson_master_id,
-                            reward_price
-                        )
-                    )
-                )
-            `)
-            .eq('coach_id', user.id)
-            .order('lesson_date', { ascending: false })
-            .limit(5),
-
-        // 4. Fetch Recent Reports (Sorted by creation time for "newest first")
-        supabase.from('lessons')
-            .select(`*, profiles ( full_name, avatar_url )`)
+            .select(`id, coach_id, lesson_date, student_name, menu_description, profiles ( full_name, avatar_url )`)
             .order('created_at', { ascending: false })
             .limit(5),
 
-        // 5. Fetch Revenue Data
-        getMonthlyRevenue(targetYear),
-
-        // 6. Fetch Upcoming Lessons (All for widget)
+        // 4. 今後のレッスン予定（ウィジェット表示用）
         supabase.from('lesson_schedules')
             .select(`
                 id, title, start_time, end_time, location,
@@ -223,26 +210,15 @@ async function AdminDashboardContent({ monthParam }: { monthParam: string }) {
             .order('start_time', { ascending: true })
             .limit(20),
 
-        // 7. Fetch My Upcoming Lessons (Specific for activities)
-        supabase.from('lesson_schedules')
-            .select(`
-                id, title, start_time, end_time, location,
-                students ( id, full_name )
-            `)
-            .eq('coach_id', user.id)
-            .gte('start_time', new Date().toISOString())
-            .order('start_time', { ascending: true })
-            .limit(3),
-
-        // 8. Fetch Total Students Count
+        // 5. 総生徒数カウント
         supabase.from('students').select('*', { count: 'exact', head: true }),
 
-        // 9. Fetch Tax Settings
+        // 6. コーチ源泉徴収設定
         supabase.from('app_configs')
             .select('key, value')
             .like('key', 'coach_tax:%'),
 
-        // 10. Fetch Pending Membership Change Requests
+        // 7. 未承認の会員プラン変更申請
         supabase.from('membership_change_requests')
             .select(`
                 *,
@@ -252,7 +228,7 @@ async function AdminDashboardContent({ monthParam }: { monthParam: string }) {
             .eq('status', 'pending')
             .order('created_at', { ascending: false }),
 
-        // 11. Fetch Today Schedules
+        // 8. 本日のスケジュール
         supabase.from('lesson_schedules')
             .select(`
                 id, title, start_time, end_time, location, status,
@@ -263,34 +239,12 @@ async function AdminDashboardContent({ monthParam }: { monthParam: string }) {
             .lte('start_time', todayEnd.toISOString())
             .order('start_time', { ascending: true }),
 
-        // 12. Fetch New Leads
+        // 9. 新着体験申込リード
         supabase.from('leads')
             .select('*')
             .order('created_at', { ascending: false })
             .limit(5)
     ])
-
-    // 10. THE TRIO Status (Fetch separately to avoid blocking other data if it fails)
-    let trioStatusRes = { activeCount: 0, waitlistCount: 0, isFull: false };
-    try {
-        const res = await getTrioOnboardingStatus();
-        if (!res.error) {
-            trioStatusRes = { ...res, isFull: res.isFull ?? false };
-        }
-    } catch (err) {
-        console.error('Failed to fetch TRIO status in admin dashboard:', err);
-    }
-
-    // 11. LINE一括配信予約キャンペーンの取得
-    let scheduledCampaigns: any[] = [];
-    try {
-        const campRes = await getBroadcastCampaigns({ status: 'scheduled', limit: 10 });
-        if (campRes.success) {
-            scheduledCampaigns = campRes.campaigns;
-        }
-    } catch (err) {
-        console.error('Failed to fetch scheduled campaigns in admin dashboard:', err);
-    }
 
     // Calculate Reward Rate for current user (Admin is always 100% locally, but for display logic)
     // Actually Admin rate is fixed 1.0 in calculation, but let's reuse logic for display consistency if needed.
@@ -314,7 +268,6 @@ async function AdminDashboardContent({ monthParam }: { monthParam: string }) {
     })
 
     // Filter for LAST month sales summary (for comparison)
-    const lastMonth = subMonths(targetDate, 1)
     const lastMonthStart = startOfMonth(lastMonth)
     const lastMonthEnd = endOfMonth(lastMonth)
 
@@ -518,10 +471,6 @@ async function AdminDashboardContent({ monthParam }: { monthParam: string }) {
         .sort((a, b) => b.total - a.total)
         .slice(0, 5) // Dashboard shows top 5
 
-    // 削除された「マイ・コーチング活動」セクションで使われていた変数の未使用警告を回避
-    void myRecentLessons;
-    void myUpcomingSchedules;
-
     return (
         <div className="space-y-6 md:space-y-8 animate-fade-in-up">
             {/* 最上部 SchoolHub 4大KPI統計カード */}
@@ -555,21 +504,10 @@ async function AdminDashboardContent({ monthParam }: { monthParam: string }) {
                         <AdminActivityWidget schedules={formattedSchedules} reports={recentReports || []} />
                     </div>
 
-                    {/* ③ 年間売上推移グラフ */}
-                    <div className="bg-white rounded-3xl p-5 md:p-8 shadow-[0_2px_12px_rgba(0,0,0,0.03)] border border-slate-200/70 flex flex-col">
-                        <div className="mb-6">
-                            <h3 className="text-lg font-black text-slate-800 flex items-center gap-2">
-                                <div className="w-2 h-6 bg-blue-600 rounded-full" />
-                                売上推移
-                            </h3>
-                            <p className="text-xs font-bold text-slate-400 mt-1 uppercase tracking-widest">
-                                {targetYear}年 月別売上統計
-                            </p>
-                        </div>
-                        <div className="min-h-[300px]">
-                            <RevenueChart data={yearlyRevenueData} />
-                        </div>
-                    </div>
+                    {/* ③ 年間売上推移グラフ（独立 Suspense でストリーミング表示） */}
+                    <Suspense fallback={<RevenueChartSectionSkeleton targetYear={targetYear} />}>
+                        <AdminRevenueChartSection targetYear={targetYear} />
+                    </Suspense>
 
                     {/* ④ コーチ別・優良顧客ランキング */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -593,37 +531,10 @@ async function AdminDashboardContent({ monthParam }: { monthParam: string }) {
                     {/* ③ 実務クイックアクション */}
                     <QuickActionsWidget />
 
-                    {/* ④ LINE予約配信 */}
-                    <AdminScheduledBroadcastWidget initialCampaigns={scheduledCampaigns} />
-
-                    {/* ⑤ THE TRIO 稼働ミニカード */}
-                    <Link href="/admin/trio/slots" className="block group">
-                        <div className="bg-white rounded-3xl p-5 md:p-6 border border-slate-200/70 shadow-[0_2px_12px_rgba(0,0,0,0.03)] hover:border-indigo-200 transition-all">
-                            <div className="flex items-center justify-between mb-3">
-                                <div className="flex items-center gap-2">
-                                    <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 ring-1 ring-indigo-100 flex items-center justify-center">
-                                        <Crown className="w-4 h-4" />
-                                    </div>
-                                    <span className="text-xs font-bold text-slate-800">THE TRIO 稼働状況</span>
-                                </div>
-                                <Badge variant="outline" className={cn(
-                                    "text-[10px] uppercase font-black px-2 py-0.5",
-                                    trioStatusRes.isFull ? "bg-red-50 text-red-600 border-red-100" : "bg-emerald-50 text-emerald-600 border-emerald-100"
-                                )}>
-                                    {trioStatusRes.isFull ? "満員" : "募集中"}
-                                </Badge>
-                            </div>
-                            <div className="flex items-baseline justify-between">
-                                <span className="text-2xl font-extrabold text-slate-900 tabular-nums">
-                                    {trioStatusRes.activeCount} <span className="text-xs font-medium text-slate-500">/ 12 名</span>
-                                </span>
-                                <span className="text-xs font-bold text-amber-600 flex items-center gap-1">
-                                    <Timer className="w-3.5 h-3.5" />
-                                    待ち {trioStatusRes.waitlistCount} 名
-                                </span>
-                            </div>
-                        </div>
-                    </Link>
+                    {/* ④⑤ LINE予約配信 & THE TRIO 稼働ミニカード（独立 Suspense + Promise.allSettled で並列ストリーミング表示） */}
+                    <Suspense fallback={<SidebarExternalWidgetsSkeleton />}>
+                        <AdminSidebarExternalWidgets />
+                    </Suspense>
                 </div>
             </div>
         </div>
@@ -637,4 +548,124 @@ async function AdminDashboardContent({ monthParam }: { monthParam: string }) {
             </div>
         )
     }
+}
+
+/**
+ * 年間売上推移グラフのローディング用スケルトン
+ */
+function RevenueChartSectionSkeleton({ targetYear }: { targetYear: number }) {
+    return (
+        <div className="bg-white rounded-3xl p-5 md:p-8 shadow-[0_2px_12px_rgba(0,0,0,0.03)] border border-slate-200/70 flex flex-col">
+            <div className="mb-6">
+                <h3 className="text-lg font-black text-slate-800 flex items-center gap-2">
+                    <div className="w-2 h-6 bg-blue-600 rounded-full" />
+                    売上推移
+                </h3>
+                <p className="text-xs font-bold text-slate-400 mt-1 uppercase tracking-widest">
+                    {targetYear}年 月別売上統計
+                </p>
+            </div>
+            <div className="min-h-[300px] bg-slate-50 rounded-2xl animate-pulse" />
+        </div>
+    )
+}
+
+/**
+ * 年間売上推移グラフ（独立 Suspense ブロックとして非同期ストリーミング表示）
+ */
+async function AdminRevenueChartSection({ targetYear }: { targetYear: number }) {
+    const yearlyRevenueData = await getMonthlyRevenue(targetYear)
+
+    return (
+        <div className="bg-white rounded-3xl p-5 md:p-8 shadow-[0_2px_12px_rgba(0,0,0,0.03)] border border-slate-200/70 flex flex-col">
+            <div className="mb-6">
+                <h3 className="text-lg font-black text-slate-800 flex items-center gap-2">
+                    <div className="w-2 h-6 bg-blue-600 rounded-full" />
+                    売上推移
+                </h3>
+                <p className="text-xs font-bold text-slate-400 mt-1 uppercase tracking-widest">
+                    {targetYear}年 月別売上統計
+                </p>
+            </div>
+            <div className="min-h-[300px]">
+                <RevenueChart data={yearlyRevenueData} />
+            </div>
+        </div>
+    )
+}
+
+/**
+ * 右カラム下部（LINE予約配信・THE TRIO稼働カード）のローディング用スケルトン
+ */
+function SidebarExternalWidgetsSkeleton() {
+    return (
+        <div className="space-y-6 animate-pulse">
+            <div className="bg-white rounded-3xl p-5 md:p-6 border border-slate-200/70 h-44" />
+            <div className="bg-white rounded-3xl p-5 md:p-6 border border-slate-200/70 h-28" />
+        </div>
+    )
+}
+
+/**
+ * LINE予約配信・THE TRIO稼働状況（Promise.allSettled で並列取得し独立 Suspense で表示）
+ */
+async function AdminSidebarExternalWidgets() {
+    const [broadcastResult, trioResult] = await Promise.allSettled([
+        getBroadcastCampaigns({ status: 'scheduled', limit: 10 }),
+        getTrioOnboardingStatus(),
+    ])
+
+    let scheduledCampaigns: any[] = []
+    if (broadcastResult.status === 'fulfilled') {
+        if (broadcastResult.value.success) {
+            scheduledCampaigns = broadcastResult.value.campaigns
+        }
+    } else {
+        console.error('Failed to fetch scheduled campaigns in admin dashboard:', broadcastResult.reason)
+    }
+
+    let trioStatusRes = { activeCount: 0, waitlistCount: 0, isFull: false }
+    if (trioResult.status === 'fulfilled') {
+        if (!trioResult.value.error) {
+            trioStatusRes = { ...trioResult.value, isFull: trioResult.value.isFull ?? false }
+        }
+    } else {
+        console.error('Failed to fetch TRIO status in admin dashboard:', trioResult.reason)
+    }
+
+    return (
+        <>
+            {/* ④ LINE予約配信 */}
+            <AdminScheduledBroadcastWidget initialCampaigns={scheduledCampaigns} />
+
+            {/* ⑤ THE TRIO 稼働ミニカード */}
+            <Link href="/admin/trio/slots" className="block group">
+                <div className="bg-white rounded-3xl p-5 md:p-6 border border-slate-200/70 shadow-[0_2px_12px_rgba(0,0,0,0.03)] hover:border-indigo-200 transition-all">
+                    <div className="flex items-center justify-between mb-3">
+                        <div className="flex items-center gap-2">
+                            <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 ring-1 ring-indigo-100 flex items-center justify-center">
+                                <Crown className="w-4 h-4" />
+                            </div>
+                            <span className="text-xs font-bold text-slate-800">THE TRIO 稼働状況</span>
+                        </div>
+                        <Badge variant="outline" className={cn(
+                            "text-[10px] uppercase font-black px-2 py-0.5",
+                            trioStatusRes.isFull ? "bg-red-50 text-red-600 border-red-100" : "bg-emerald-50 text-emerald-600 border-emerald-100"
+                        )}>
+                            {trioStatusRes.isFull ? "満員" : "募集中"}
+                        </Badge>
+                    </div>
+                    <div className="flex items-baseline justify-between">
+                        <span className="text-2xl font-extrabold text-slate-900 tabular-nums">
+                            {trioStatusRes.activeCount} <span className="text-xs font-medium text-slate-500">/ 12 名</span>
+                        </span>
+                        <span className="text-xs font-bold text-amber-600 flex items-center gap-1">
+                            <Timer className="w-3.5 h-3.5" />
+                            待ち {trioStatusRes.waitlistCount} 名
+                        </span>
+                    </div>
+                </div>
+            </Link>
+        </>
+    )
 }

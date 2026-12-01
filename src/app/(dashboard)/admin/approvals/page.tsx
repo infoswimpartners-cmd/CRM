@@ -1,8 +1,7 @@
-import { createAdminClient } from '@/lib/supabase/admin'
-import { FileCheck, ChevronRight, Home, CreditCard } from 'lucide-react'
+import { Suspense } from 'react'
+import { ChevronRight, Home, CreditCard } from 'lucide-react'
 import Link from 'next/link'
-import { ApprovalsTabsClient } from './ApprovalsTabsClient'
-import { getStripeInvoices } from '@/actions/stripe'
+import { ApprovalsContent } from './ApprovalsContent'
 
 export const dynamic = 'force-dynamic'
 
@@ -10,55 +9,29 @@ interface ApprovalsPageProps {
     searchParams: Promise<{ tab?: string; q?: string }>
 }
 
+function ApprovalsContentSkeleton() {
+    return (
+        <div className="space-y-6 animate-pulse">
+            <div className="border-b border-slate-200/80 pb-3">
+                <div className="h-11 w-80 bg-slate-100 rounded-xl" />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {[...Array(4)].map((_, i) => (
+                    <div key={i} className="bg-white rounded-xl p-4 h-24 border border-slate-200">
+                        <div className="h-3 w-24 bg-slate-100 rounded mb-3" />
+                        <div className="h-7 w-28 bg-slate-100 rounded" />
+                    </div>
+                ))}
+            </div>
+            <div className="bg-white rounded-xl border border-slate-200 h-96" />
+        </div>
+    )
+}
+
 export default async function ApprovalsPage({ searchParams }: ApprovalsPageProps) {
     const resolvedSearchParams = await searchParams
     const initialTab = resolvedSearchParams?.tab === 'plans' ? 'plans' : 'billing'
     const initialQuery = resolvedSearchParams?.q || ''
-
-    let initialInvoices: any[] = []
-    let initialHasMore = false
-    let pendingRequests: any[] = []
-
-    try {
-        const supabase = createAdminClient()
-
-        // 1. Stripeで請求を行った履歴（インボイス履歴）を取得
-        const invoicesResult = await getStripeInvoices({ limit: 50 }).catch(err => {
-            console.error('ApprovalsPage getStripeInvoices error:', err)
-            return { success: false, data: [], hasMore: false }
-        })
-        if (invoicesResult && invoicesResult.success) {
-            initialInvoices = invoicesResult.data || []
-            initialHasMore = Boolean(invoicesResult.hasMore)
-        }
-
-        // 2. プラン変更・解約申請データの取得
-        const { data: planRequests, error: planError } = await supabase
-            .from('membership_change_requests')
-            .select(`
-                *,
-                student:students (
-                    id,
-                    full_name,
-                    student_number,
-                    membership_lock_until,
-                    current_membership:membership_types!membership_type_id (
-                        name
-                    )
-                ),
-                requested:membership_types!requested_membership_type_id ( name )
-            `)
-            .eq('status', 'pending')
-            .order('created_at', { ascending: false })
-
-        if (planError) {
-            console.error('Error fetching plan approvals in approvals page:', planError)
-        } else if (planRequests) {
-            pendingRequests = planRequests
-        }
-    } catch (e) {
-        console.error('Unexpected error rendering ApprovalsPage:', e)
-    }
 
     return (
         <div className="space-y-6">
@@ -83,14 +56,13 @@ export default async function ApprovalsPage({ searchParams }: ApprovalsPageProps
                 </p>
             </div>
 
-            {/* タブ統合コンテンツ */}
-            <ApprovalsTabsClient
-                initialTab={initialTab}
-                initialInvoices={initialInvoices}
-                initialHasMore={initialHasMore}
-                initialSearchQuery={initialQuery}
-                pendingRequests={(pendingRequests as any) || []}
-            />
+            {/* タブ統合コンテンツ（Stripe API / DB を並列取得し Suspense でストリーミング表示） */}
+            <Suspense fallback={<ApprovalsContentSkeleton />}>
+                <ApprovalsContent
+                    initialTab={initialTab}
+                    initialQuery={initialQuery}
+                />
+            </Suspense>
         </div>
     )
 }

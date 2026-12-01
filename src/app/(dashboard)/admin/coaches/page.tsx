@@ -12,20 +12,25 @@ export const dynamic = 'force-dynamic'
 export default async function CoachListPage() {
     const supabase = await createClient()
 
-    const { data: coaches, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .in('role', ['coach', 'admin'])
-        .order('full_name')
+    // コーチ一覧と担当生徒一覧を並列取得（必要カラムのみ指定）
+    const [
+        { data: coaches, error },
+        { data: students },
+    ] = await Promise.all([
+        supabase
+            .from('profiles')
+            .select('id, full_name, email, avatar_url, role, coach_number, status, onboarding_completed_at')
+            .in('role', ['coach', 'admin'])
+            .order('full_name'),
+        supabase
+            .from('students')
+            .select('coach_id'),
+    ])
 
     if (error) {
         console.error(error)
         return <div>Error loading coaches</div>
     }
-
-    const { data: students } = await supabase
-        .from('students')
-        .select('coach_id')
 
     const studentCounts = (students || []).reduce((acc, s) => {
         if (s.coach_id) {

@@ -23,21 +23,13 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     const currentYear = new Date().getFullYear()
     const selectedYear = selectedYearStr ? parseInt(selectedYearStr) : currentYear
 
-    // 報酬設定の取得
-    const { data: rewardConfig } = await supabase
-        .from('app_configs')
-        .select('value')
-        .eq('key', 'reward_settings')
-        .single()
-    const rewardSettings = rewardConfig ? JSON.parse(rewardConfig.value) : undefined
-
     // 対象年度の期間
     const yearStart = new Date(selectedYear, 0, 1)
     const yearEnd = new Date(selectedYear, 11, 31, 23, 59, 59)
     // ランク計算のために3ヶ月前からのデータを取得
     const fetchStart = subMonths(yearStart, 3)
 
-    // 対象期間・対象コーチのレッスンデータ取得（詳細な報酬計算用）
+    // 対象期間・対象コーチのレッスンデータ取得クエリ（報酬計算・コーチ別月次売上集計を1本に統合）
     let lessonsQuery = supabase
         .from('lessons')
         .select(`
@@ -49,7 +41,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
             lesson_date,
             student_id,
             lesson_masters (id, unit_price, is_trial),
-            profiles (id, role, distant_reward_fee),
+            profiles (id, role, distant_reward_fee, full_name, avatar_url),
             students (
                 id,
                 full_name,
@@ -70,7 +62,65 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     if (selectedCoachId) {
         lessonsQuery = lessonsQuery.eq('coach_id', selectedCoachId)
     }
-    const { data: allLessonsRaw } = await lessonsQuery
+
+    const targetsConfigKey = `analytics_targets_${selectedYear}`
+
+    // 独立した全データ取得クエリを統合・並列化（9本直列 → 7本並列）
+    const [
+        { data: rewardConfig },
+        { data: allLessonsRaw },
+        { data: oldestLessonRows },
+        { data: coaches },
+        rawTargets,
+        { data: students },
+        { data: schedules },
+    ] = await Promise.all([
+        // 報酬設定の取得
+        supabase
+            .from('app_configs')
+            .select('value')
+            .eq('key', 'reward_settings')
+            .single(),
+        // 対象期間・対象コーチのレッスンデータ取得
+        lessonsQuery,
+        // 利用可能な年度一覧算出のため最古の1件のみ取得（全件スキャンを排除）
+        supabase
+            .from('lessons')
+            .select('lesson_date')
+            .order('lesson_date', { ascending: true })
+            .limit(1),
+        // コーチ一覧（レート計算用とフィルター用を1クエリに統合）
+        supabase
+            .from('profiles')
+            .select('id, full_name, override_coach_rank')
+            .in('role', ['coach', 'admin', 'owner'])
+            .order('full_name'),
+        // 目標値設定の取得
+        getAppConfig(targetsConfigKey),
+        // 顧客一覧（Stripe照合テーブル用）
+        supabase
+            .from('students')
+            .select(`
+                id,
+                full_name,
+                student_number,
+                status,
+                membership:membership_types!students_membership_type_id_fkey (
+                    id,
+                    name,
+                    fee
+                )
+            `)
+            .order('student_number', { ascending: true }),
+        // スケジュールデータ（月謝会員の追加レッスン基本料金の集計用）
+        supabase
+            .from('lesson_schedules')
+            .select('id, student_id, start_time, price, is_overage, is_reported, stripe_invoice_item_id')
+            .gte('start_time', fetchStart.toISOString())
+            .lte('start_time', yearEnd.toISOString()),
+    ])
+
+    const rewardSettings = rewardConfig ? JSON.parse(rewardConfig.value) : undefined
     
     // Supabaseの結合データをLessonData型に変換
     const allLessons: LessonData[] = (allLessonsRaw || []).map((rawL: any) => ({
@@ -105,16 +155,20 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     const ltv = Math.floor(avgOrderValue * avgPurchaseFrequency)
     // ----------------------
 
-    // 利用可能な年度一覧（全データから取得）
-    const { data: allLessonsForYears } = await supabase
-        .from('lessons')
-        .select('lesson_date')
-
+    // 利用可能な年度一覧（最古レコード1件から oldestYear .. currentYear を生成）
     const availableYearsSet = new Set<number>()
     availableYearsSet.add(currentYear)
-    allLessonsForYears?.forEach(l => {
-        availableYearsSet.add(new Date(l.lesson_date).getFullYear())
-    })
+    availableYearsSet.add(selectedYear)
+    const oldestLessonDate = oldestLessonRows?.[0]?.lesson_date
+    if (oldestLessonDate) {
+        const oldestYear = new Date(oldestLessonDate).getFullYear()
+        if (!Number.isNaN(oldestYear)) {
+            const maxYear = Math.max(currentYear, oldestYear)
+            for (let y = oldestYear; y <= maxYear; y++) {
+                availableYearsSet.add(y)
+            }
+        }
+    }
     const availableYears = Array.from(availableYearsSet).sort((a, b) => b - a)
 
     // 月次売上・粗利グラフ用データ（対象年度）
@@ -125,11 +179,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         monthlyProfitMap.set(m, 0)
     }
 
-    // 各月の報酬レートをコーチごとに計算してキャッシュ
-    // コーチ一覧を取得
-    const { data: coaches } = await supabase.from('profiles').select('id, override_coach_rank').in('role', ['coach', 'admin', 'owner'])
-    
-    // 月ごとの各コーチのレートを計算
+    // 月ごとの各コーチのレートを計算してキャッシュ
     const coachMonthlyRateCache = new Map<string, number>() // key: coachId_yearMonth
 
     for (let m = 1; m <= 12; m++) {
@@ -166,9 +216,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         monthlyLessonsMap.set(month, (monthlyLessonsMap.get(month) || 0) + 1)
     })
 
-    // 目標値設定の取得
-    const targetsConfigKey = `analytics_targets_${selectedYear}`
-    const rawTargets = await getAppConfig(targetsConfigKey)
+    // 目標値設定のパース
     const monthlyTargets: Record<number, number> = rawTargets ? JSON.parse(rawTargets) : {}
 
     // レッスン件数の伸び表示用データ
@@ -232,30 +280,9 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         }
     })
 
-    // コーチ別月次売上推移データ（シリアライズ可能な Record 形式）
-    let coachLessonsQuery = supabase
-        .from('lessons')
-        .select(`
-            price,
-            lesson_date,
-            coach_id,
-            profiles (
-                id,
-                full_name,
-                avatar_url
-            )
-        `)
-        .gte('lesson_date', yearStart.toISOString())
-        .lte('lesson_date', yearEnd.toISOString())
-
-    if (selectedCoachId) {
-        coachLessonsQuery = coachLessonsQuery.eq('coach_id', selectedCoachId)
-    }
-    const { data: coachLessonsData } = await coachLessonsQuery
-
-    // coachId ごとにレッスンをグループ化
+    // コーチ別月次売上推移データ（取得済みの yearLessons から集計し重複DBクエリを排除）
     const coachLessonsMap = new Map<string, any[]>()
-    coachLessonsData?.forEach(lesson => {
+    yearLessons.forEach(lesson => {
         if (!lesson.coach_id) return
         const existing = coachLessonsMap.get(lesson.coach_id) || []
         existing.push(lesson)
@@ -278,35 +305,8 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         }
     })
 
-    // コーチ一覧（フィルター用）
-    const { data: filterCoaches } = await supabase
-        .from('profiles')
-        .select('id, full_name')
-        .in('role', ['coach', 'admin', 'owner'])
-        .order('full_name')
-
-    // 顧客一覧（Stripe照合テーブル用）
-    const { data: students } = await supabase
-        .from('students')
-        .select(`
-            id,
-            full_name,
-            student_number,
-            status,
-            membership:membership_types!students_membership_type_id_fkey (
-                id,
-                name,
-                fee
-            )
-        `)
-        .order('student_number', { ascending: true })
-
-    // スケジュールデータ（月謝会員の追加レッスン基本料金の集計用）
-    const { data: schedules } = await supabase
-        .from('lesson_schedules')
-        .select('id, student_id, start_time, price, is_overage, is_reported, stripe_invoice_item_id')
-        .gte('start_time', fetchStart.toISOString())
-        .lte('start_time', yearEnd.toISOString())
+    // コーチ一覧（フィルター用：取得済みの coaches を再利用）
+    const filterCoaches = coaches || []
 
     return (
         <div className="space-y-8 pb-8">
