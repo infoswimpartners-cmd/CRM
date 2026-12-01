@@ -1,10 +1,10 @@
 import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { CreditCard } from 'lucide-react'
 import StripePortalButton from '@/app/member/profile/StripePortalButton'
 import MembershipBillingCard from '@/components/member/MembershipBillingCard'
-import { getAppConfig } from '@/actions/app_configs'
 
 import { getCachedMemberData } from '@/lib/member-data'
 
@@ -26,9 +26,10 @@ export default async function MemberBillingPage() {
     }
 
     const supabase = await createClient()
+    const supabaseAdmin = createAdminClient()
 
-    // データの並列取得 (未請求レッスン、有効なプライベートプラン、進行中のプラン変更・追加申請、利用規約/同意事項設定、利用規約本文)
-    const [pendingSchedulesRes, activePlansRes, pendingRequestRes, consentTerms, consentRules, termsOfService] = await Promise.all([
+    // データの並列取得（app_configs 3件を .in() で1クエリに統合し、Trioプラン情報も含めて並列化）
+    const [pendingSchedulesRes, activePlansRes, pendingRequestRes, appConfigsRes, trioPlanRes] = await Promise.all([
         supabase
             .from('lesson_schedules')
             .select('id, start_time, title, price')
@@ -48,14 +49,32 @@ export default async function MemberBillingPage() {
             .eq('student_id', student.id)
             .eq('status', 'pending')
             .limit(1),
-        getAppConfig('enroll_consent_terms'),
-        getAppConfig('enroll_rules_terms'),
-        getAppConfig('terms_of_service_trial')
+        // app_configs はRLSで管理者のみ参照可能なため Admin クライアントで3キーを一括取得
+        supabaseAdmin
+            .from('app_configs')
+            .select('key, value')
+            .in('key', ['enroll_consent_terms', 'enroll_rules_terms', 'terms_of_service_trial']),
+        // Trio（月2回）プランの情報（Trio追加申請時にIDが必要になるため並列取得）
+        supabase
+            .from('membership_types')
+            .select('id, name, fee')
+            .eq('active', true)
+            .ilike('name', '%trio%')
+            .limit(1)
+            .maybeSingle()
     ])
 
     const pendingSchedules = pendingSchedulesRes.data || []
     const activePlans = activePlansRes.data || []
     const pendingRequest = pendingRequestRes.data && pendingRequestRes.data.length > 0 ? pendingRequestRes.data[0] : null
+    const trioPlan = trioPlanRes.data
+
+    const configMap = new Map<string, string | null>(
+        (appConfigsRes.data || []).map((row: { key: string; value: string | null }) => [row.key, row.value])
+    )
+    const consentTerms = configMap.get('enroll_consent_terms') || null
+    const consentRules = configMap.get('enroll_rules_terms') || null
+    const termsOfService = configMap.get('terms_of_service_trial') || null
 
     // デフォルトの同意事項 (フォールバック用)
     const defaultTerms = [
@@ -76,15 +95,6 @@ export default async function MemberBillingPage() {
     const consentTermsJson = consentTerms || JSON.stringify(defaultTerms)
     const consentRulesJson = consentRules || '[]'
     const termsOfServiceText = termsOfService || '利用規約が設定されていません。'
-
-    // Trio（月2回）プランの情報を別途DBから取得（Trio追加申請時にIDが必要になるため）
-    const { data: trioPlan } = await supabase
-        .from('membership_types')
-        .select('id, name, fee')
-        .eq('active', true)
-        .ilike('name', '%trio%')
-        .limit(1)
-        .single()
 
     return (
         <div className="container mx-auto px-4 py-8 pb-32 max-w-4xl min-h-screen">

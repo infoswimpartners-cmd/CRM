@@ -38,7 +38,6 @@ export default async function MemberDashboard({
     let schedules: any[] = [];
     let unreadCount = 0;
     let notifications: any[] = [];
-    let trioEntries: any[] = [];
     let membershipType = initialStudent?.membership_types || null;
 
     const supabase = await createClient();
@@ -54,8 +53,12 @@ export default async function MemberDashboard({
         }
     }
 
-    // 2. LINE連携同期（SupabaseのIdentity連携用）
-    if (student && !student.line_user_id) {
+    // 2. LINE連携同期（Supabase Auth の identities / app_metadata に LINE プロバイダが存在する場合のみ実行し、無駄なDB更新・再フェッチを防止）
+    const hasSupabaseLineIdentity = Boolean(
+        user?.identities?.some((identity: { provider?: string }) => identity.provider === 'line') ||
+        (user?.app_metadata?.provider === 'line' && user?.user_metadata?.sub)
+    );
+    if (student && !student.line_user_id && hasSupabaseLineIdentity) {
         const syncResult = await syncLineId();
         if (syncResult.success) {
             const { student: refreshedStudent } = await getCachedMemberData();
@@ -86,15 +89,15 @@ export default async function MemberDashboard({
         }
     }
 
-    // 3. メインデータの並列取得（高速化の肝）
+    // 3. メインデータの並列取得（高速化の肝：各カードで実際に使うカラムのみ取得）
     if (student) {
         const now = new Date().toISOString();
 
-        const [nextLessonRes, pastLessonsRes, notificationsRes, schedulesRes, trioEntriesRes] = await Promise.all([
-            // 次回のレッスン
+        const [nextLessonRes, pastLessonsRes, notificationsRes, schedulesRes] = await Promise.all([
+            // 次回のレッスン（NextLessonCard で使用するカラムのみ取得）
             supabase
                 .from('lessons')
-                .select('*, profiles:coach_id(full_name)')
+                .select('id, lesson_date, location, status, profiles:coach_id(full_name)')
                 .eq('student_id', student.id)
                 .neq('status', 'cancelled')
                 .gte('lesson_date', now)
@@ -102,19 +105,19 @@ export default async function MemberDashboard({
                 .limit(1)
                 .single(),
 
-            // 過去のレッスン（最新のフィードバックと履歴用）
+            // 過去のレッスン（LastReportCard で使用する最新1件のカラムのみ取得）
             supabase
                 .from('lessons')
-                .select('*, profiles:coach_id(full_name)')
+                .select('id, lesson_date, coach_comment, feedback_good, menu_description, profiles:coach_id(full_name)')
                 .eq('student_id', student.id)
                 .lt('lesson_date', now)
                 .order('lesson_date', { ascending: false })
-                .limit(4),
+                .limit(1),
 
-            // 未読通知
+            // 未読通知（MemberAnnouncementsCard で使用するカラムのみ取得）
             supabase
                 .from('notifications')
-                .select('*')
+                .select('id, title, body, type, created_at, action_url, is_read')
                 .eq('student_id', student.id)
                 .eq('is_read', false)
                 .order('created_at', { ascending: false })
@@ -139,23 +142,7 @@ export default async function MemberDashboard({
                 `)
                 .eq('student_id', student.id)
                 .order('start_time', { ascending: false })
-                .limit(50),
-
-            // Trioの予約状況
-            supabaseAdmin
-                .from('trio_entries')
-                .select(`
-                    id,
-                    payment_status,
-                    slot:trio_slots (
-                        id,
-                        start_at,
-                        end_at,
-                        status
-                    )
-                `)
-                .eq('student_id', student.id)
-                .order('id', { ascending: false })
+                .limit(50)
         ]);
         
         nextLesson = nextLessonRes.data;
@@ -164,7 +151,6 @@ export default async function MemberDashboard({
         notifications = notificationsRes.data || [];
         schedules = schedulesRes?.data || [];
         unreadCount = notifications.length;
-        trioEntries = trioEntriesRes?.data || [];
     }
 
     if (!student) {

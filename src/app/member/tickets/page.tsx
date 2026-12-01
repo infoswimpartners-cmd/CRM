@@ -1,8 +1,5 @@
 import { createClient } from '@/lib/supabase/server';
 import { redirect } from 'next/navigation';
-import { getServerSession } from "next-auth/next"
-import { authOptions } from "@/lib/auth"
-import { createAdminClient } from '@/lib/supabase/admin';
 import Link from 'next/link';
 import { ArrowLeft, Plus, Ticket as TicketIcon, Check, Star } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -28,16 +25,17 @@ export default async function TicketsPage() {
     }
 
     let student = initialStudent;
-    let transactions = [];
+    let transactions: { id: string; change_amount: number; reason: string | null; created_at: string }[] = [];
     const supabase = await createClient();
 
     if (student) {
-        // 取引履歴の取得を並列化（Promise.all）
+        // 取引履歴は必要カラムのみ取得し、最新50件に制限
         const { data: txData } = await supabase
             .from('ticket_transactions')
-            .select('*')
+            .select('id, change_amount, reason, created_at')
             .eq('student_id', student.id)
-            .order('created_at', { ascending: false });
+            .order('created_at', { ascending: false })
+            .limit(50);
 
         if (txData) transactions = txData;
     }
