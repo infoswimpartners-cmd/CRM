@@ -171,6 +171,9 @@ export function CoachOnboardingWizard({
 
     // --- STEP 4: 公式LINE管理者承認 ---
     const [lineAdminConfirmed, setLineAdminConfirmed] = useState(completedSteps.includes(4))
+    const [step4NotifiedAt, setStep4NotifiedAt] = useState<string | null>(
+        initialSummary?.step4NotifiedAt ?? null
+    )
     const serverLineUrl = sanitizeHttpUrl(
         initialSummary?.effectiveLineAdminUrl ?? profile.line_admin_invite_url ?? null
     )
@@ -403,7 +406,14 @@ export function CoachOnboardingWizard({
                 toast.error(res.error || '口座・税務情報の保存に失敗しました')
                 return
             }
-            toast.success('ステップ3: 振込先口座と源泉徴収設定を保存しました')
+            if (res.step4NotifiedAt) {
+                setStep4NotifiedAt(res.step4NotifiedAt)
+            }
+            if (res.step4Notified) {
+                toast.success('ステップ3を保存し、本部へLINE管理者招待URLの発行を依頼しました')
+            } else {
+                toast.success('ステップ3: 振込先口座と源泉徴収設定を保存しました')
+            }
             markStepCompleted(3, 4)
         } catch (err: any) {
             toast.error('エラーが発生しました: ' + err.message)
@@ -1619,6 +1629,15 @@ export function CoachOnboardingWizard({
                                             <p className="text-xs text-slate-600 leading-relaxed">
                                                 公式LINEの管理者招待URLは<strong>24時間で失効</strong>するため、このステップに到達したタイミングで本部が発行・登録いたします。登録が完了すると下のボタンが有効になります。
                                             </p>
+                                            {!isDemo && step4NotifiedAt && (
+                                                <p className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1 pt-0.5">
+                                                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                                                    本部へ招待URLの発行依頼を自動通知済みです
+                                                    {formatShortDateTime(step4NotifiedAt)
+                                                        ? `（${formatShortDateTime(step4NotifiedAt)}）`
+                                                        : ''}
+                                                </p>
+                                            )}
                                         </div>
                                     </div>
 
