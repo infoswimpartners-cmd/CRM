@@ -88,6 +88,52 @@ export class LineService {
             return false
         }
     }
+
+    /**
+     * 複数メッセージ（テキスト＋Flex Messageカード等、最大5通）を1回のPushで送信する
+     */
+    async pushMessages(lineUserId: string, messages: Record<string, any>[], customAccessToken?: string): Promise<boolean> {
+        const token = customAccessToken || this.accessToken
+        if (!token) {
+            console.error('Cannot send LINE messages: Access Token missing')
+            return false
+        }
+
+        if (!Array.isArray(messages) || messages.length === 0) {
+            return false
+        }
+
+        const sanitizedMessages = messages.slice(0, 5).map((m) =>
+            m?.type === 'text' && typeof m.text === 'string'
+                ? { ...m, text: formatLineMessage(m.text) }
+                : m
+        )
+
+        try {
+            const response = await fetch(LINE_API_URL, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                },
+                body: JSON.stringify({
+                    to: lineUserId,
+                    messages: sanitizedMessages
+                })
+            })
+
+            if (!response.ok) {
+                const errorData = await response.json()
+                console.error('LINE API Error (pushMessages):', errorData)
+                return false
+            }
+
+            return true
+        } catch (error) {
+            console.error('Network Error sending LINE messages:', error)
+            return false
+        }
+    }
 }
 
 export const lineService = new LineService()

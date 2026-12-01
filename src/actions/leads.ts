@@ -1191,7 +1191,7 @@ export async function assignLeadAction(leadId: string, confirmedDate: string, co
         const paymentLink = trialResult?.paymentLink || ''
         const amountStr = trialResult?.price ? trialResult.price.toLocaleString() : '6,000'
 
-        // 4. 顧客への自動確定通知（LINEプッシュメッセージ）の送信（アサイン連絡とお支払い連絡の2通に分けて送信）
+        // 4. 顧客への自動確定通知（LINEプッシュメッセージ：挨拶テキスト＋1枚完結Flexカード）
         // ※体験アサイン時点では担当コーチのLINEはまだ未追加のため、必ず「SWIM PARTNERS 公式LINE」から送信します
         if (lead.line_user_id && lead.send_customer_notification !== false) {
             // SWIM PARTNERS 公式LINEのアクセストークンを取得
@@ -1202,105 +1202,54 @@ export async function assignLeadAction(leadId: string, confirmedDate: string, co
                 .maybeSingle()
             const token = tokenConfig?.value || process.env.LINE_CHANNEL_ACCESS_TOKEN || ''
 
-            // 1通目：アサイン連絡テンプレート
-            const { data: assignedTemplateConfig } = await supabaseAdmin
-                .from('app_configs')
-                .select('value')
-                .eq('key', 'line_assigned_template')
-                .maybeSingle()
-            
-            const defaultLineAssignedTemplate = `{{name}} 様
-
-スイムパートナーズにお申し込みいただきありがとうございます。
-体験レッスンの担当コーチおよび日程が確定いたしました。
-
-■ 担当コーチ: {{coach_name}}
-■ 確定日時: {{lesson_date}}
-■ レッスン場所: {{location}}
-{{second_student_info}}
-
-【担当コーチへご連絡のお願い】
-当日の集合場所や事前打ち合わせのため、下記URLより担当コーチのLINEを追加いただき、メッセージをお送りいただけますようお願いいたします。
-▼ 担当コーチLINE追加URL
-{{coach_line_url}}
-
-ご不明な点がございましたら、本メッセージまたは本部までお気軽にお問い合わせください。
-
-Swim Partners`
-
-            // 2通目：確定・お支払い連絡テンプレート
-            const { data: paymentTemplateConfig } = await supabaseAdmin
-                .from('app_configs')
-                .select('value')
-                .eq('key', 'line_payment_template')
-                .maybeSingle()
-
-            const defaultLinePaymentTemplate = `{{name}} 様
-
-体験レッスンの確定に伴い、体験料のお支払いについてご案内いたします。
-
-■ 体験レッスン料金: {{amount}}円
-
-【体験料お支払いのお願い】
-体験レッスン料金のお支払いは、下記の専用決済URL（クレジットカード）よりお願いいたします。
-▼ 体験レッスン事前決済URL
-{{payment_link}}
-
-※レッスン前日までにお手続きいただけますようお願い申し上げます。
-ご不明な点がございましたら、本部までお気軽にお問い合わせください。
-
-Swim Partners`
-
             // 2人目の情報の組み立て
-            let secondStudentInfo = ''
+            let secondStudentSummary: string | null = null
             if (lead.second_student_name) {
                 const secondAge = calculateAge(lead.second_student_birth_date)
                 const secondAgeStr = secondAge !== null ? `${secondAge}歳` : '未設定'
-                secondStudentInfo = `\n■ 2人目の情報: ${lead.second_student_name}（${lead.second_student_gender || '未設定'} / ${secondAgeStr}）`
+                secondStudentSummary = `${lead.second_student_name}（${lead.second_student_gender || '未設定'} / ${secondAgeStr}）`
             }
 
-            // 1通目メッセージの生成
-            const assignedBodyTemplate = assignedTemplateConfig?.value || defaultLineAssignedTemplate
-            const assignedMessage = assignedBodyTemplate
-                .replace(/\{\{name\}\}/g, lead.name || 'お客様')
-                .replace(/\{\{coach_name\}\}/g, profile.full_name || '')
-                .replace(/\{\{coach_line_url\}\}/g, profile.line_friend_url || '')
-                .replace(/\{\{lesson_date\}\}/g, confirmedDate)
-                .replace(/\{\{location\}\}/g, confirmedLocation)
-                .replace(/\{\{second_student_info\}\}/g, secondStudentInfo)
-                .replace(/\{\{amount\}\}/g, amountStr)
-                .replace(/\{\{payment_link\}\}/g, paymentLink)
-                .replace(/\{\{payment_url\}\}/g, paymentLink)
-
-            // 2通目メッセージの生成
-            const paymentBodyTemplate = paymentTemplateConfig?.value || defaultLinePaymentTemplate
-            let paymentMessage = paymentBodyTemplate
-                .replace(/\{\{name\}\}/g, lead.name || 'お客様')
-                .replace(/\{\{coach_name\}\}/g, profile.full_name || '')
-                .replace(/\{\{coach_line_url\}\}/g, profile.line_friend_url || '')
-                .replace(/\{\{lesson_date\}\}/g, confirmedDate)
-                .replace(/\{\{location\}\}/g, confirmedLocation)
-                .replace(/\{\{second_student_info\}\}/g, secondStudentInfo)
-                .replace(/\{\{amount\}\}/g, amountStr)
-                .replace(/\{\{payment_link\}\}/g, paymentLink)
-                .replace(/\{\{payment_url\}\}/g, paymentLink)
-
-            // 【決済リンク自動付加フォールバック】2通目に決済URLが未挿入の場合、確実に追記
-            if (paymentLink && !paymentMessage.includes(paymentLink)) {
-                paymentMessage += `\n\n▼ 体験レッスン事前決済URL\n${paymentLink}`
-            }
+            const { buildTrialAssignedLineMessages } = await import('@/lib/line-trial-assigned-card')
+            const { messages: lineMessages, historyText } = buildTrialAssignedLineMessages({
+                customerName: lead.name || 'お客様',
+                coachName: profile.full_name || '',
+                confirmedDate,
+                confirmedLocation,
+                amountStr,
+                coachLineUrl: profile.line_friend_url || null,
+                paymentLink,
+                secondStudentSummary,
+                isReassign: false,
+            })
 
             const { lineService } = await import('@/lib/line')
-            // 1通目（アサイン連絡）を送信
-            const success1 = await lineService.pushMessage(lead.line_user_id, assignedMessage, token)
-            if (!success1) {
-                console.error('Failed to send LINE assigned message to client')
-            }
-
-            // 2通目（確定・お支払い連絡）を送信
-            const success2 = await lineService.pushMessage(lead.line_user_id, paymentMessage, token)
-            if (!success2) {
-                console.error('Failed to send LINE payment message to client')
+            const pushSuccess = await lineService.pushMessages(lead.line_user_id, lineMessages, token)
+            if (!pushSuccess) {
+                console.error('Failed to send LINE assigned card message to client')
+            } else {
+                try {
+                    const { recordLineChatMessage } = await import('@/lib/line-chat-service')
+                    await recordLineChatMessage({
+                        lineUserId: lead.line_user_id,
+                        studentId: studentId || null,
+                        displayName: lead.name || 'お客様',
+                        direction: 'outbound',
+                        senderType: 'system_auto',
+                        messageType: 'direct_chat',
+                        messageText: historyText,
+                        senderLabel: '体験確定・お支払い案内',
+                        status: 'sent',
+                        metadata: {
+                            lead_id: leadId,
+                            coach_id: profile.id,
+                            coach_name: profile.full_name || '',
+                            source: 'trial_assigned_card',
+                        },
+                    })
+                } catch (chatLogErr) {
+                    console.error('Failed to record LINE assigned card to chat history:', chatLogErr)
+                }
             }
         }
 
@@ -1700,7 +1649,7 @@ export async function adminAssignLeadAction(
         // 4. 外部通知処理を並列実行（LINE、メール、Google Chat、コーチ通知を同時送信して大幅に高速化）
         const notificationPromises: Promise<any>[] = []
 
-        // 4.1. 顧客へのLINE通知タスク
+        // 4.1. 顧客へのLINE通知タスク（挨拶テキスト＋1枚完結Flexカード）
         if (lead.line_user_id && lead.send_customer_notification !== false) {
             notificationPromises.push(
                 (async () => {
@@ -1712,64 +1661,53 @@ export async function adminAssignLeadAction(
                             .maybeSingle()
                         const token = tokenConfig?.value || process.env.LINE_CHANNEL_ACCESS_TOKEN || ''
 
-                        const { data: assignedTemplateConfig } = await supabaseAdmin
-                            .from('app_configs')
-                            .select('value')
-                            .eq('key', 'line_assigned_template')
-                            .maybeSingle()
-
-                        const defaultLineAssignedTemplate = `{{name}} 様\n\nスイムパートナーズにお申し込みいただきありがとうございます。\n体験レッスンの担当コーチおよび日程が確定いたしました。\n\n■ 担当コーチ: {{coach_name}}\n■ 確定日時: {{lesson_date}}\n■ レッスン場所: {{location}}\n{{second_student_info}}\n\n【担当コーチへご連絡のお願い】\n当日の集合場所や事前打ち合わせのため、下記URLより担当コーチのLINEを追加いただき、メッセージをお送りいただけますようお願いいたします。\n▼ 担当コーチLINE追加URL\n{{coach_line_url}}\n\nご不明な点がございましたら、本メッセージまたは本部までお気軽にお問い合わせください。\n\nSwim Partners`
-
-                        const { data: paymentTemplateConfig } = await supabaseAdmin
-                            .from('app_configs')
-                            .select('value')
-                            .eq('key', 'line_payment_template')
-                            .maybeSingle()
-
-                        const defaultLinePaymentTemplate = `{{name}} 様\n\n体験レッスンの確定に伴い、体験料のお支払いについてご案内いたします。\n\n■ 体験レッスン料金: {{amount}}円\n\n【体験料お支払いのお願い】\n体験レッスン料金のお支払いは、下記の専用決済URL（クレジットカード）よりお願いいたします。\n▼ 体験レッスン事前決済URL\n{{payment_link}}\n\n※レッスン前日までにお手続きいただけますようお願い申し上げます。\nご不明な点がございましたら、本部までお気軽にお問い合わせください。\n\nSwim Partners`
-
-                        let secondStudentInfo = ''
+                        let secondStudentSummary: string | null = null
                         if (lead.second_student_name) {
                             const secondAge = calculateAge(lead.second_student_birth_date)
                             const secondAgeStr = secondAge !== null ? `${secondAge}歳` : '未設定'
-                            secondStudentInfo = `\n■ 2人目の情報: ${lead.second_student_name}（${lead.second_student_gender || '未設定'} / ${secondAgeStr}）`
+                            secondStudentSummary = `${lead.second_student_name}（${lead.second_student_gender || '未設定'} / ${secondAgeStr}）`
                         }
 
-                        // 1通目メッセージの生成
-                        const assignedBodyTemplate = assignedTemplateConfig?.value || defaultLineAssignedTemplate
-                        const assignedMessage = assignedBodyTemplate
-                            .replace(/\{\{name\}\}/g, lead.name || 'お客様')
-                            .replace(/\{\{coach_name\}\}/g, targetCoach.full_name || '')
-                            .replace(/\{\{coach_line_url\}\}/g, targetCoach.line_friend_url || '')
-                            .replace(/\{\{lesson_date\}\}/g, confirmedDate)
-                            .replace(/\{\{location\}\}/g, confirmedLocation)
-                            .replace(/\{\{second_student_info\}\}/g, secondStudentInfo)
-                            .replace(/\{\{amount\}\}/g, amountStr)
-                            .replace(/\{\{payment_link\}\}/g, paymentLink)
-                            .replace(/\{\{payment_url\}\}/g, paymentLink)
-
-                        // 2通目メッセージの生成
-                        const paymentBodyTemplate = paymentTemplateConfig?.value || defaultLinePaymentTemplate
-                        let paymentMessage = paymentBodyTemplate
-                            .replace(/\{\{name\}\}/g, lead.name || 'お客様')
-                            .replace(/\{\{coach_name\}\}/g, targetCoach.full_name || '')
-                            .replace(/\{\{coach_line_url\}\}/g, targetCoach.line_friend_url || '')
-                            .replace(/\{\{lesson_date\}\}/g, confirmedDate)
-                            .replace(/\{\{location\}\}/g, confirmedLocation)
-                            .replace(/\{\{second_student_info\}\}/g, secondStudentInfo)
-                            .replace(/\{\{amount\}\}/g, amountStr)
-                            .replace(/\{\{payment_link\}\}/g, paymentLink)
-                            .replace(/\{\{payment_url\}\}/g, paymentLink)
-
-                        if (paymentLink && !paymentMessage.includes(paymentLink)) {
-                            paymentMessage += `\n\n▼ 体験レッスン事前決済URL\n${paymentLink}`
-                        }
+                        const { buildTrialAssignedLineMessages } = await import('@/lib/line-trial-assigned-card')
+                        const { messages: lineMessages, historyText } = buildTrialAssignedLineMessages({
+                            customerName: lead.name || 'お客様',
+                            coachName: targetCoach.full_name || '',
+                            confirmedDate,
+                            confirmedLocation,
+                            amountStr,
+                            coachLineUrl: targetCoach.line_friend_url || null,
+                            paymentLink,
+                            secondStudentSummary,
+                            isReassign,
+                        })
 
                         const { lineService } = await import('@/lib/line')
-                        // 1通目（アサイン連絡）
-                        await lineService.pushMessage(lead.line_user_id, assignedMessage, token)
-                        // 2通目（決済連絡）
-                        await lineService.pushMessage(lead.line_user_id, paymentMessage, token)
+                        const pushSuccess = await lineService.pushMessages(lead.line_user_id, lineMessages, token)
+                        if (pushSuccess) {
+                            try {
+                                const { recordLineChatMessage } = await import('@/lib/line-chat-service')
+                                await recordLineChatMessage({
+                                    lineUserId: lead.line_user_id,
+                                    studentId: studentId || null,
+                                    displayName: lead.name || 'お客様',
+                                    direction: 'outbound',
+                                    senderType: 'system_auto',
+                                    messageType: 'direct_chat',
+                                    messageText: historyText,
+                                    senderLabel: isReassign ? '体験変更・お支払い案内' : '体験確定・お支払い案内',
+                                    status: 'sent',
+                                    metadata: {
+                                        lead_id: leadId,
+                                        coach_id: targetCoach.id,
+                                        coach_name: targetCoach.full_name || '',
+                                        is_reassign: isReassign,
+                                        source: 'trial_assigned_card_admin',
+                                    },
+                                })
+                            } catch (chatLogErr) {
+                                console.error('Failed to record admin LINE assigned card to chat history:', chatLogErr)
+                            }
+                        }
                     } catch (lineErr) {
                         console.error('Failed to send LINE notification:', lineErr)
                     }
