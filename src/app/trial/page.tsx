@@ -19,7 +19,8 @@ import {
   ChevronUp, 
   Info,
   Check,
-  ShieldCheck
+  ShieldCheck,
+  MessageCircle
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,6 +30,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { sanitizeErrorMessage } from "@/lib/error-formatter";
+import { getAreaBySlugOrId } from "@/lib/area-seo-audit";
 
 // クイック選択チップのプリセット（お悩み・目標）
 const QUICK_SKILL_CHIPS = [
@@ -76,6 +78,25 @@ const AGE_GROUP_PRESETS = [
 
 // 入力途中データの一時保存用LocalStorageキー（予定確認や画面切り替えによるリセット防止）
 const TRIAL_FORM_DRAFT_KEY = "swim_partners_trial_form_draft_v1";
+
+// フリガナ検証用正規表現（ひらがな「ゔ」を含む）
+const TRIAL_KANA_REGEX = /^[ぁ-んゔァ-ヶー・\s　]+$/;
+
+// 電話番号の半角正規化（全角数字・全角ハイフン類を半角化し、空白を除去、ハイフンは維持）
+const normalizePhoneInput = (raw: string): string =>
+  raw
+    .trim()
+    .replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+    .replace(/[ー－―‐−]/g, "-")
+    .replace(/[\s　]+/g, "");
+
+// 電話番号の妥当性検証（半角数字とハイフンのみ、数字10〜11桁）
+const isValidPhoneInput = (raw: string): boolean => {
+  const normalized = normalizePhoneInput(raw);
+  if (!/^[0-9-]+$/.test(normalized)) return false;
+  const digits = normalized.replace(/[^\d]/g, "");
+  return digits.length >= 10 && digits.length <= 11;
+};
 
 export default function BookingForm() {
   const [isLiffReady, setIsLiffReady] = useState(false);
@@ -139,44 +160,115 @@ export default function BookingForm() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const isSubmittingRef = useRef(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<{ kana?: string; email?: string; phone?: string }>({});
+
+  // 商圏LP（/personal_swim/[area]）から引き継いだエリア・施設コンテキスト
+  const [lpContext, setLpContext] = useState<{
+    slug: string;
+    areaName: string;
+    facilityName: string;
+    suggestedStation: string;
+  } | null>(null);
 
   // 下書き復元完了フラグ（初期ロード時の空データによる上書き保存を防止）
   const [isDraftRestored, setIsDraftRestored] = useState(false);
 
-  // 1. 初回マウント時: 入力途中データ（下書き）の自動復元
+  // 1. 初回マウント時: 入力途中データ（下書き）の自動復元 ＋ URLクエリ（エリア・施設・紹介者等）の引き継ぎ
   useEffect(() => {
+    if (typeof window === "undefined") {
+      setIsDraftRestored(true);
+      return;
+    }
+
+    let restoredStation = "";
+    let restoredReferrer = "";
+    let restoredFormData: Partial<typeof formData> | null = null;
+
+    // 下書きJSON復元は独立したtry/catchで実行し、破損時もURLクエリ引き継ぎを継続する
     try {
-      if (typeof window !== "undefined") {
-        const savedDraft = localStorage.getItem(TRIAL_FORM_DRAFT_KEY);
-        if (savedDraft) {
-          const parsed = JSON.parse(savedDraft);
-          if (parsed && typeof parsed === "object") {
-            if (parsed.formData) {
-              setFormData(prev => ({
-                ...prev,
-                ...parsed.formData,
-              }));
-            }
-            if (Array.isArray(parsed.selectedTimeSlots)) {
-              setSelectedTimeSlots(parsed.selectedTimeSlots);
-            }
-            if (typeof parsed.showSecondStudent === "boolean") {
-              setShowSecondStudent(parsed.showSecondStudent);
-            }
-            if (typeof parsed.hasReferrer === "boolean") {
-              setHasReferrer(parsed.hasReferrer);
-            }
-            if (typeof parsed.customTimeMode1 === "boolean") setCustomTimeMode1(parsed.customTimeMode1);
-            if (typeof parsed.customTimeMode2 === "boolean") setCustomTimeMode2(parsed.customTimeMode2);
-            if (typeof parsed.customTimeMode3 === "boolean") setCustomTimeMode3(parsed.customTimeMode3);
+      const savedDraft = localStorage.getItem(TRIAL_FORM_DRAFT_KEY);
+      if (savedDraft) {
+        const parsed = JSON.parse(savedDraft);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          if (parsed.formData && typeof parsed.formData === "object" && !Array.isArray(parsed.formData)) {
+            restoredFormData = parsed.formData;
+            restoredStation = typeof parsed.formData.station === "string" ? parsed.formData.station : "";
+            restoredReferrer = typeof parsed.formData.referrerName === "string" ? parsed.formData.referrerName : "";
           }
+          if (Array.isArray(parsed.selectedTimeSlots)) {
+            setSelectedTimeSlots(parsed.selectedTimeSlots);
+          }
+          if (typeof parsed.showSecondStudent === "boolean") {
+            setShowSecondStudent(parsed.showSecondStudent);
+          }
+          if (typeof parsed.hasReferrer === "boolean") {
+            setHasReferrer(parsed.hasReferrer);
+          }
+          if (typeof parsed.customTimeMode1 === "boolean") setCustomTimeMode1(parsed.customTimeMode1);
+          if (typeof parsed.customTimeMode2 === "boolean") setCustomTimeMode2(parsed.customTimeMode2);
+          if (typeof parsed.customTimeMode3 === "boolean") setCustomTimeMode3(parsed.customTimeMode3);
+        } else {
+          localStorage.removeItem(TRIAL_FORM_DRAFT_KEY);
         }
       }
     } catch (e) {
-      console.warn("下書き復元をスキップしました:", e);
-    } finally {
-      setIsDraftRestored(true);
+      console.warn("破損した下書きデータを破棄しました:", e);
+      try {
+        localStorage.removeItem(TRIAL_FORM_DRAFT_KEY);
+      } catch {
+        // ストレージ削除不可時は無視して続行
+      }
     }
+
+    // URLパラメータ解析（LIFF有無・下書き破損に関わらず同期解析）
+    let autoStation = "";
+    let refFromUrl = "";
+    try {
+      const urlParams = new URLSearchParams(window.location.search);
+      const areaParam = urlParams.get("area")?.trim() || "";
+      const facilityParam = urlParams.get("facility")?.trim() || "";
+      refFromUrl = (urlParams.get("ref") || urlParams.get("referrer") || "").trim();
+      const fallbackUid = (urlParams.get("userId") || urlParams.get("line_user_id") || urlParams.get("uid") || "").trim();
+
+      // 既知商圏に一致する場合のみエリア名を確定（未知?area=単独での誤補完を防止）
+      const matchedArea = areaParam ? getAreaBySlugOrId(areaParam) : undefined;
+      const areaName = matchedArea ? matchedArea.areaName.split("（")[0] : "";
+
+      if (matchedArea || facilityParam) {
+        const suggestedStation = facilityParam
+          ? (areaName ? `${areaName}（${facilityParam}）` : facilityParam)
+          : areaName;
+
+        setLpContext({
+          slug: matchedArea?.slug || "",
+          areaName,
+          facilityName: facilityParam,
+          suggestedStation,
+        });
+
+        if (!restoredStation.trim() && suggestedStation) {
+          autoStation = suggestedStation;
+        }
+      }
+
+      if (refFromUrl && !restoredReferrer.trim()) {
+        setHasReferrer(true);
+      }
+      if (fallbackUid) {
+        setUserId(fallbackUid);
+      }
+    } catch (e) {
+      console.warn("URLパラメータ解析をスキップしました:", e);
+    }
+
+    setFormData(prev => ({
+      ...prev,
+      ...(restoredFormData || {}),
+      ...(autoStation ? { station: autoStation } : {}),
+      ...(refFromUrl && !restoredReferrer.trim() ? { referrerName: refFromUrl } : {}),
+    }));
+
+    setIsDraftRestored(true);
   }, []);
 
   // 2. 入力値変更時: 入力途中データを端末内（localStorage）へ自動保存
@@ -292,7 +384,7 @@ export default function BookingForm() {
           trackViewAccess(fallbackUid || undefined);
 
           if (liff.isInClient()) {
-            const redirectUri = window.location.origin + window.location.pathname;
+            const redirectUri = window.location.origin + window.location.pathname + window.location.search;
             liff.login({ redirectUri });
             return;
           }
@@ -437,11 +529,56 @@ export default function BookingForm() {
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const { name, value, type } = e.target as HTMLInputElement;
     const checked = (e.target as HTMLInputElement).checked;
+    const nextValue = type === 'checkbox' ? checked : value;
     
     setFormData(prev => ({
       ...prev,
-      [name]: type === 'checkbox' ? checked : value
+      [name]: nextValue
     }));
+
+    // 入力修正時に該当フィールドのエラー表示を即時解除
+    if (name === "kana" || name === "email" || name === "phone") {
+      setFieldErrors(prev => {
+        if (!prev[name]) return prev;
+        return { ...prev, [name]: undefined };
+      });
+    }
+  };
+
+  // フォーカスアウト（blur）時のやさしい形式チェック
+  const handleFieldBlur = (field: "kana" | "email" | "phone") => {
+    if (field === "kana") {
+      const val = formData.kana.trim();
+      if (val && !TRIAL_KANA_REGEX.test(val)) {
+        setFieldErrors(prev => ({
+          ...prev,
+          kana: val.includes("@")
+            ? "メールアドレスが入力されています。ひらがなまたはカタカナでご入力ください。"
+            : /[a-zA-Z]/.test(val)
+              ? "英字（ローマ字）が含まれています。ひらがなまたはカタカナでご入力ください。"
+              : "全角カタカナまたはひらがなでご入力ください。"
+        }));
+      }
+    } else if (field === "email") {
+      const val = formData.email.trim();
+      if (val && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) {
+        setFieldErrors(prev => ({
+          ...prev,
+          email: "メールアドレスの形式（例：example@mail.com）をご確認ください。".replace("くだ", "くだ")
+        }));
+      }
+    } else if (field === "phone") {
+      const normalized = normalizePhoneInput(formData.phone);
+      if (normalized !== formData.phone) {
+        setFormData(prev => ({ ...prev, phone: normalized }));
+      }
+      if (normalized && !isValidPhoneInput(normalized)) {
+        setFieldErrors(prev => ({
+          ...prev,
+          phone: "電話番号は10〜11桁の半角数字（ハイフン可・例：090-1234-5678）でご入力ください。"
+        }));
+      }
+    }
   };
 
   // クイック選択チップのクリックハンドラ（お悩み・目標をワンタップで追記）
@@ -526,13 +663,14 @@ export default function BookingForm() {
       scrollToField("kana", "フリガナを入力してください。");
       return false;
     }
-    const KANA_REGEX = /^[ぁ-んァ-ヶー・\s　]+$/;
-    if (!KANA_REGEX.test(formData.kana.trim())) {
+    if (!TRIAL_KANA_REGEX.test(formData.kana.trim())) {
       scrollToField(
         "kana",
-        formData.kana.includes("@") || /[a-zA-Z]/.test(formData.kana)
-          ? "フリガナにメールアドレスまたは英字が入力されています。全角カタカナまたはひらがなでお名前の読みをご入力ください。"
-          : "フリガナは全角カタカナまたはひらがなで入力してください。"
+        formData.kana.includes("@")
+          ? "フリガナにメールアドレスが入力されています。全角カタカナまたはひらがなでお名前の読みをご入力ください。"
+          : /[a-zA-Z]/.test(formData.kana)
+            ? "フリガナに英字（ローマ字）が含まれています。全角カタカナまたはひらがなでお名前の読みをご入力ください。"
+            : "フリガナは全角カタカナまたはひらがなで入力してください。"
       );
       return false;
     }
@@ -540,17 +678,23 @@ export default function BookingForm() {
       scrollToField("dob", "生年月日（または年代）を選択してください。");
       return false;
     }
-    if (showSecondStudent && formData.name2.trim()) {
-      if (!formData.dob2) {
+    if (!formData.gender) {
+      scrollToField("gender", "性別を選択してください。");
+      return false;
+    }
+    if (showSecondStudent) {
+      if (formData.name2.trim() && !formData.dob2) {
         scrollToField("dob2", "2人目の生年月日（または年代）を選択してください。");
         return false;
       }
-      if (formData.kana2.trim() && !KANA_REGEX.test(formData.kana2.trim())) {
+      if (formData.kana2.trim() && !TRIAL_KANA_REGEX.test(formData.kana2.trim())) {
         scrollToField(
           "kana2",
-          formData.kana2.includes("@") || /[a-zA-Z]/.test(formData.kana2)
-            ? "2人目のフリガナにメールアドレスまたは英字が入力されています。全角カタカナまたはひらがなでご入力ください。"
-            : "2人目のフリガナは全角カタカナまたはひらがなで入力してください。"
+          formData.kana2.includes("@")
+            ? "2人目のフリガナにメールアドレスが入力されています。全角カタカナまたはひらがなでご入力ください。"
+            : /[a-zA-Z]/.test(formData.kana2)
+              ? "2人目のフリガナに英字（ローマ字）が含まれています。全角カタカナまたはひらがなでご入力ください。"
+              : "2人目のフリガナは全角カタカナまたはひらがなで入力してください。"
         );
         return false;
       }
@@ -559,8 +703,16 @@ export default function BookingForm() {
       scrollToField("email", "メールアドレスを入力してください。");
       return false;
     }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) {
+      scrollToField("email", "有効なメールアドレス形式（例：example@mail.com）で入力してください。");
+      return false;
+    }
     if (!formData.phone.trim()) {
       scrollToField("phone", "電話番号を入力してください。");
+      return false;
+    }
+    if (!isValidPhoneInput(formData.phone)) {
+      scrollToField("phone", "電話番号は10〜11桁の半角数字（ハイフン可）で入力してください。");
       return false;
     }
     if (!formData.station.trim()) {
@@ -573,6 +725,10 @@ export default function BookingForm() {
     }
     if (!formData.skillLevel.trim()) {
       scrollToField("skillLevel", "現在の泳力・お悩みまたは目標を選択・入力してください。");
+      return false;
+    }
+    if (!formData.frequency) {
+      scrollToField("frequency", "レッスン希望頻度（または「まずは体験してから決めたい」）を選択してください。");
       return false;
     }
     // ご紹介者様のお名前のセルフ重複チェック（自分の名前が入力されていた場合の親切な案内）
@@ -661,7 +817,7 @@ export default function BookingForm() {
       dob2: showSecondStudent ? formData.dob2 : "",
       gender2: showSecondStudent ? formData.gender2 : "",
       email: formData.email.trim(),
-      phone: formData.phone.trim(),
+      phone: normalizePhoneInput(formData.phone),
       station: formData.station.trim(),
       availableTimes: combinedAvailableTimes,
       skillLevel: formData.skillLevel.trim(),
@@ -718,10 +874,12 @@ export default function BookingForm() {
       } else {
         const errorData = await response.json().catch(() => ({}));
         setSubmitError(errorData.error || "予約の送信に失敗しました。時間をおいて再度お試しください。");
+        window.scrollTo({ top: 120, behavior: "smooth" });
       }
     } catch (error: any) {
       console.error("送信エラー:", error);
       setSubmitError("通信エラーが発生しました。インターネット接続をご確認の上、もう一度お試しください。");
+      window.scrollTo({ top: 120, behavior: "smooth" });
     } finally {
       isSubmittingRef.current = false;
       setIsSubmitting(false);
@@ -747,9 +905,30 @@ export default function BookingForm() {
 
   // 送信完了サンクス画面
   if (isSubmitted) {
+    const backHref = lpContext?.slug ? `/personal_swim/${lpContext.slug}` : "https://swim-partners.com/";
+    const backLabel = lpContext?.slug ? `${lpContext.areaName}の案内ページへ戻る` : "公式サイトへ戻る";
+
     return (
       <div className="min-h-screen bg-slate-50/70 py-10 px-4 sm:px-6 font-sans">
         <div className="max-w-lg mx-auto space-y-6">
+          {/* 3ステップ進捗インジケータ（完了） */}
+          <nav aria-label="お申し込みステップ" className="bg-white border border-slate-200 rounded-2xl p-3 shadow-xs">
+            <ol className="grid grid-cols-3 gap-1.5 text-center text-[11px] sm:text-xs font-bold">
+              <li className="flex items-center justify-center gap-1 py-1.5 px-2 rounded-xl bg-emerald-50 text-emerald-700 whitespace-nowrap">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                <span>1. 入力</span>
+              </li>
+              <li className="flex items-center justify-center gap-1 py-1.5 px-2 rounded-xl bg-emerald-50 text-emerald-700 whitespace-nowrap">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                <span>2. 確認</span>
+              </li>
+              <li aria-current="step" className="flex items-center justify-center gap-1 py-1.5 px-2 rounded-xl bg-emerald-600 text-white whitespace-nowrap">
+                <Check className="h-3.5 w-3.5 shrink-0" />
+                <span>3. 完了</span>
+              </li>
+            </ol>
+          </nav>
+
           <Card className="border-emerald-200 bg-white shadow-sm rounded-2xl overflow-hidden">
             <div className="bg-gradient-to-r from-emerald-500 to-teal-500 p-6 text-white text-center space-y-2">
               <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-white/20 backdrop-blur-xs">
@@ -822,9 +1001,46 @@ export default function BookingForm() {
               )}
 
               <div className="pt-2 flex flex-col gap-3">
-                <Button asChild className="w-full bg-sky-500 hover:bg-sky-600 text-white font-bold rounded-xl h-12 shadow-xs">
-                  <Link href="/">トップページへ戻る</Link>
-                </Button>
+                {isLiffEnvironment && (
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      try {
+                        liff.closeWindow();
+                      } catch {
+                        window.location.href = backHref;
+                      }
+                    }}
+                    className="w-full bg-[#06C755] hover:bg-[#05b34c] text-white font-bold rounded-xl h-12 shadow-xs"
+                  >
+                    LINEトーク画面へ戻る
+                  </Button>
+                )}
+                {lpContext?.slug ? (
+                  <Button
+                    asChild
+                    variant={isLiffEnvironment ? "outline" : "default"}
+                    className={
+                      isLiffEnvironment
+                        ? "w-full border-slate-300 text-slate-700 hover:bg-slate-100 font-bold rounded-xl h-12"
+                        : "w-full bg-sky-500 hover:bg-sky-600 text-white font-bold rounded-xl h-12 shadow-xs"
+                    }
+                  >
+                    <Link href={`/personal_swim/${lpContext.slug}`}>{backLabel}</Link>
+                  </Button>
+                ) : (
+                  <Button
+                    asChild
+                    variant={isLiffEnvironment ? "outline" : "default"}
+                    className={
+                      isLiffEnvironment
+                        ? "w-full border-slate-300 text-slate-700 hover:bg-slate-100 font-bold rounded-xl h-12"
+                        : "w-full bg-sky-500 hover:bg-sky-600 text-white font-bold rounded-xl h-12 shadow-xs"
+                    }
+                  >
+                    <a href="https://swim-partners.com/">{backLabel}</a>
+                  </Button>
+                )}
               </div>
             </CardContent>
           </Card>
@@ -836,20 +1052,33 @@ export default function BookingForm() {
   // 予約入力フォーム
   return (
     <div className="min-h-screen bg-slate-50/60 py-6 sm:py-12 px-3 sm:px-6 font-sans text-slate-900">
-      <div className="max-w-xl mx-auto space-y-6">
+      <div className="max-w-xl mx-auto space-y-5 sm:space-y-6">
         {/* ヘッダー・戻るリンク */}
-        <div className="flex items-center justify-between">
-          <Link href="/" className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800 transition-colors">
-            <ArrowLeft className="h-4 w-4" />
-            <span>トップページへ戻る</span>
-          </Link>
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1 text-[11px] font-medium text-slate-400" title="入力内容は自動保存されます。予定確認などで画面を閉じても消えません。">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {lpContext?.slug ? (
+            <Link
+              href={`/personal_swim/${lpContext.slug}`}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800 transition-colors min-w-0"
+            >
+              <ArrowLeft className="h-4 w-4 shrink-0" />
+              <span className="truncate">{lpContext.areaName}の案内ページへ戻る</span>
+            </Link>
+          ) : (
+            <a
+              href="https://swim-partners.com/"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800 transition-colors"
+            >
+              <ArrowLeft className="h-4 w-4 shrink-0" />
+              <span>公式サイトへ戻る</span>
+            </a>
+          )}
+          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+            <div className="flex items-center gap-1 text-[11px] font-medium text-slate-400 whitespace-nowrap" title="入力内容は自動保存されます。予定確認などで画面を閉じても消えません。">
               <span>💾</span>
               <span>入力自動保存中</span>
             </div>
-            <div className="flex items-center gap-1 text-xs text-slate-500">
-              <ShieldCheck className="h-4 w-4 text-emerald-600" />
+            <div className="flex items-center gap-1 text-xs text-slate-500 whitespace-nowrap">
+              <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
               <span>SSL暗号化通信</span>
             </div>
           </div>
@@ -858,15 +1087,117 @@ export default function BookingForm() {
         {/* ページタイトル */}
         <div className="text-center space-y-2">
           <div className="inline-flex items-center gap-1.5 rounded-full bg-sky-100/80 px-3 py-1 text-xs font-bold text-sky-700">
-            <Sparkles className="h-3.5 w-3.5" />
+            <Sparkles className="h-3.5 w-3.5 shrink-0" />
             <span>完全専任マンツーマン指導</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
             体験レッスンお申し込み
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto">
-            かんたん60秒で完了。近所の公営プールでプロコーチによるマンツーマンレッスンをお試しいただけます。
+          <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
+            近所の公営プールでプロコーチによるマンツーマンレッスンをお試しいただけます。
           </p>
+        </div>
+
+        {/* 3ステップ進捗インジケータ */}
+        <nav aria-label="お申し込みステップ" className="bg-white border border-slate-200 rounded-2xl p-2.5 sm:p-3 shadow-xs">
+          <ol className="grid grid-cols-3 gap-1.5 text-center text-[11px] sm:text-xs font-bold">
+            <li
+              aria-current={!isConfirming ? "step" : undefined}
+              className={`flex items-center justify-center gap-1 py-1.5 px-2 rounded-xl whitespace-nowrap transition-colors ${
+                !isConfirming
+                  ? "bg-sky-600 text-white shadow-xs"
+                  : "bg-emerald-50 text-emerald-700"
+              }`}
+            >
+              {isConfirming && <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />}
+              <span>1. 入力</span>
+            </li>
+            <li
+              aria-current={isConfirming ? "step" : undefined}
+              className={`flex items-center justify-center gap-1 py-1.5 px-2 rounded-xl whitespace-nowrap transition-colors ${
+                isConfirming
+                  ? "bg-sky-600 text-white shadow-xs"
+                  : "bg-slate-100 text-slate-500"
+              }`}
+            >
+              <span>2. 確認</span>
+            </li>
+            <li className="flex items-center justify-center gap-1 py-1.5 px-2 rounded-xl bg-slate-100 text-slate-500 whitespace-nowrap">
+              <span>3. 完了</span>
+            </li>
+          </ol>
+        </nav>
+
+        {/* 商圏LP経由時の選択中エリア・施設コンテキストバッジ */}
+        {lpContext && (
+          <div className="bg-sky-50 border border-sky-200 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-xs">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <MapPin className="h-4 w-4 text-sky-600 shrink-0 mt-0.5" />
+              <div className="text-xs text-sky-950 min-w-0">
+                <span className="font-bold block">
+                  選択中のエリア・施設：
+                  {lpContext.areaName
+                    ? `${lpContext.areaName}${lpContext.facilityName ? `（${lpContext.facilityName}）` : ""}`
+                    : lpContext.facilityName}
+                </span>
+                <span className="text-[11px] text-sky-700 block mt-0.5">
+                  ご希望エリア欄に自動で引き継がれています（変更も可能です）。
+                </span>
+              </div>
+            </div>
+            {lpContext.suggestedStation && formData.station.trim() !== lpContext.suggestedStation && (
+              <button
+                type="button"
+                onClick={() => setFormData(prev => ({ ...prev, station: lpContext.suggestedStation }))}
+                className="shrink-0 text-xs font-bold px-3 py-1.5 rounded-lg bg-white border border-sky-300 text-sky-700 hover:bg-sky-100 transition-colors whitespace-nowrap"
+              >
+                この施設を入力欄に反映
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* お申し込み前の安心ポイント（料金・支払タイミング・勧誘なし） */}
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xs sm:text-sm font-bold text-slate-900 flex items-center gap-1.5">
+              <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
+              <span>お申し込み前の安心ポイント</span>
+            </h2>
+            <span className="text-[11px] font-bold text-sky-700 bg-sky-50 px-2.5 py-0.5 rounded-full border border-sky-100 whitespace-nowrap">
+              この画面での決済はありません
+            </span>
+          </div>
+          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] sm:text-xs text-slate-600 leading-relaxed">
+            <li className="flex items-start gap-1.5">
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
+              <span><strong>体験料金：</strong>通常 6,000円 / 紹介 3,500円（税込）</span>
+            </li>
+            <li className="flex items-start gap-1.5">
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
+              <span><strong>交通費0円：</strong>現地プール入場料（ご自身＋コーチ分）のみ実費</span>
+            </li>
+            <li className="flex items-start gap-1.5">
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
+              <span><strong>お支払い：</strong>日程・コーチ確定後に事前決済をご案内</span>
+            </li>
+            <li className="flex items-start gap-1.5">
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
+              <span><strong>調整目安：</strong>最大3日以内にご連絡／無理な勧誘なし</span>
+            </li>
+          </ul>
+          <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-500">
+            <span>日程やプールを相談してから決めたい方はこちら：</span>
+            <a
+              href="/go/line?type=inquiry&pos=trial_form&page=/trial"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#06C755]/10 hover:bg-[#06C755]/20 text-[#059640] font-bold transition-colors whitespace-nowrap shrink-0"
+            >
+              <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+              <span>公式LINEで事前相談する</span>
+            </a>
+          </div>
         </div>
 
         {/* お友達紹介キャンペーン案内バナー */}
@@ -883,7 +1214,7 @@ export default function BookingForm() {
 
         {/* エラーアラート */}
         {submitError && (
-          <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs sm:text-sm">
+          <div role="alert" aria-live="polite" className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs sm:text-sm font-medium">
             {sanitizeErrorMessage(submitError, 'エラーが発生しました。再度お試しください。')}
           </div>
         )}
@@ -1021,6 +1352,11 @@ export default function BookingForm() {
 
                 {/* 確認画面アクションボタン */}
                 <div className="space-y-3 pt-2">
+                  {submitError && (
+                    <div role="alert" aria-live="polite" className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs sm:text-sm font-medium">
+                      {sanitizeErrorMessage(submitError, 'エラーが発生しました。再度お試しください。')}
+                    </div>
+                  )}
                   <Button
                     type="button"
                     disabled={isSubmitting}
@@ -1061,16 +1397,16 @@ export default function BookingForm() {
                 </div>
               </div>
             ) : (
-            <form onSubmit={handleSubmit} className="space-y-8">
+            <form noValidate onSubmit={handleSubmit} className="space-y-8">
               
               {/* セクション: 基本情報（1人目） */}
               <div className="space-y-4">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                   <span className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
-                    <User className="h-4 w-4 text-sky-500" />
+                    <User className="h-4 w-4 text-sky-500 shrink-0" />
                     <span>受講者様の基本情報</span>
                   </span>
-                  <Badge className="bg-rose-500 text-white text-[10px] hover:bg-rose-500">必須</Badge>
+                  <Badge className="bg-rose-500 text-white text-[10px] hover:bg-rose-500 shrink-0">必須</Badge>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -1084,9 +1420,11 @@ export default function BookingForm() {
                       name="name"
                       value={formData.name}
                       onChange={handleChange}
+                      autoComplete="name"
+                      enterKeyHint="next"
                       required
                       placeholder="例：山田 太郎"
-                      className="h-11 text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
+                      className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
                     />
                   </div>
 
@@ -1100,18 +1438,27 @@ export default function BookingForm() {
                       name="kana"
                       value={formData.kana}
                       onChange={handleChange}
+                      onBlur={() => handleFieldBlur("kana")}
                       required
                       autoComplete="off"
                       autoCapitalize="none"
                       spellCheck={false}
+                      enterKeyHint="next"
+                      aria-invalid={!!fieldErrors.kana}
                       placeholder="例：ヤマダ タロウ"
-                      className="h-11 text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
+                      className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
                     />
-                    {formData.kana.trim() && (formData.kana.includes("@") || /[a-zA-Z]/.test(formData.kana)) && (
+                    {formData.kana.trim() && formData.kana.includes("@") ? (
                       <p className="text-[11px] text-rose-600 font-medium">
-                        ⚠️ メールアドレスが入力されています。カタカナでお名前の読みをご入力ください。
+                        ⚠️ メールアドレスが入力されています。ひらがなまたはカタカナでお名前の読みをご入力ください。
                       </p>
-                    )}
+                    ) : formData.kana.trim() && /[a-zA-Z]/.test(formData.kana) ? (
+                      <p className="text-[11px] text-rose-600 font-medium">
+                        ⚠️ 英字（ローマ字）が入力されています。ひらがなまたはカタカナでお名前の読みをご入力ください。
+                      </p>
+                    ) : fieldErrors.kana ? (
+                      <p className="text-[11px] text-rose-600 font-medium">{fieldErrors.kana}</p>
+                    ) : null}
                   </div>
                 </div>
 
@@ -1156,10 +1503,10 @@ export default function BookingForm() {
                           value={formData.dob}
                           onChange={handleChange}
                           required
-                          className="h-11 text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500 bg-white"
+                          className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500 bg-white"
                         />
                         <p className="text-[11px] text-slate-500">
-                          ※上の年代ボタンを押すか、カレンダーから日付をお選びください
+                          ※上の年代ボタンを押すか、カレンダーから日付をお選びください（年代ボタンの概算でも可）
                         </p>
                       </div>
 
@@ -1170,7 +1517,7 @@ export default function BookingForm() {
                           value={formData.gender}
                           onChange={handleChange}
                           required
-                          className="w-full h-11 px-3 text-sm rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent"
+                          className="w-full h-11 px-3 text-base sm:text-sm rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent"
                         >
                           <option value="">性別を選択してください *</option>
                           <option value="男性">男性</option>
@@ -1228,7 +1575,7 @@ export default function BookingForm() {
                           value={formData.name2}
                           onChange={handleChange}
                           placeholder="例：山田 花子"
-                          className="h-11 text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500 bg-white"
+                          className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500 bg-white"
                         />
                       </div>
                       <div className="space-y-1.5">
@@ -1243,13 +1590,17 @@ export default function BookingForm() {
                           autoCapitalize="none"
                           spellCheck={false}
                           placeholder="例：ヤマダ ハナコ"
-                          className="h-11 text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500 bg-white"
+                          className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500 bg-white"
                         />
-                        {formData.kana2.trim() && (formData.kana2.includes("@") || /[a-zA-Z]/.test(formData.kana2)) && (
+                        {formData.kana2.trim() && formData.kana2.includes("@") ? (
                           <p className="text-[11px] text-rose-600 font-medium">
-                            ⚠️ メールアドレスが入力されています。カタカナでお名前の読みをご入力ください。
+                            ⚠️ メールアドレスが入力されています。ひらがなまたはカタカナでお名前の読みをご入力ください。
                           </p>
-                        )}
+                        ) : formData.kana2.trim() && /[a-zA-Z]/.test(formData.kana2) ? (
+                          <p className="text-[11px] text-rose-600 font-medium">
+                            ⚠️ 英字（ローマ字）が入力されています。ひらがなまたはカタカナでお名前の読みをご入力ください。
+                          </p>
+                        ) : null}
                       </div>
                     </div>
 
@@ -1293,7 +1644,7 @@ export default function BookingForm() {
                               name="dob2"
                               value={formData.dob2}
                               onChange={handleChange}
-                              className="h-11 text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500 bg-white"
+                              className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500 bg-white"
                             />
                             <p className="text-[11px] text-slate-500">
                               ※上の年代ボタンを押すか、カレンダーから日付をお選びください
@@ -1306,7 +1657,7 @@ export default function BookingForm() {
                               name="gender2"
                               value={formData.gender2}
                               onChange={handleChange}
-                              className="w-full h-11 px-3 text-sm rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent"
+                              className="w-full h-11 px-3 text-base sm:text-sm rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent"
                             >
                               <option value="">性別を選択してください</option>
                               <option value="男性">男性</option>
@@ -1342,10 +1693,20 @@ export default function BookingForm() {
                       name="email"
                       value={formData.email}
                       onChange={handleChange}
+                      onBlur={() => handleFieldBlur("email")}
+                      inputMode="email"
+                      autoComplete="email"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      enterKeyHint="next"
+                      aria-invalid={!!fieldErrors.email}
                       required
                       placeholder="example@mail.com"
-                      className="h-11 text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
+                      className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
                     />
+                    {fieldErrors.email && (
+                      <p className="text-[11px] text-rose-600 font-medium">{fieldErrors.email}</p>
+                    )}
                   </div>
 
                   <div className="space-y-1.5">
@@ -1358,10 +1719,18 @@ export default function BookingForm() {
                       name="phone"
                       value={formData.phone}
                       onChange={handleChange}
+                      onBlur={() => handleFieldBlur("phone")}
+                      inputMode="tel"
+                      autoComplete="tel"
+                      enterKeyHint="next"
+                      aria-invalid={!!fieldErrors.phone}
                       required
                       placeholder="090-1234-5678"
-                      className="h-11 text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
+                      className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
                     />
+                    {fieldErrors.phone && (
+                      <p className="text-[11px] text-rose-600 font-medium">{fieldErrors.phone}</p>
+                    )}
                   </div>
                 </div>
 
@@ -1375,9 +1744,10 @@ export default function BookingForm() {
                     name="station"
                     value={formData.station}
                     onChange={handleChange}
+                    enterKeyHint="next"
                     required
                     placeholder="例：恵比寿駅、目黒駅、品川区周辺、横浜駅など"
-                    className="h-11 text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
+                    className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
                   />
                   <div className="rounded-xl bg-emerald-50 border border-emerald-200/80 p-2.5 text-[11px] text-emerald-800 leading-relaxed">
                     💡 具体的なプール施設が決まっていなくても大丈夫です。ご自宅の最寄り駅を教えていただければ、利用可能な近隣公営温水プールを事務局よりご提案します。
@@ -1401,7 +1771,7 @@ export default function BookingForm() {
                     <Clock className="h-3.5 w-3.5 text-sky-600" />
                     <span>調整しやすい大まかな時間帯（複数選択可・任意）</span>
                   </div>
-                  <div className="grid grid-cols-2 gap-2 pt-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                     {GENERAL_TIME_SLOT_OPTIONS.map((slot) => {
                       const isChecked = selectedTimeSlots.includes(slot);
                       return (
@@ -1441,7 +1811,7 @@ export default function BookingForm() {
                     value={formData.date1}
                     onChange={handleChange}
                     required
-                    className="h-11 text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
+                    className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
                   />
                   <div className="pt-1">
                     <div className="text-[11px] font-semibold text-slate-500 mb-1.5">時間帯を選択:</div>
@@ -1518,7 +1888,7 @@ export default function BookingForm() {
                     name="date2"
                     value={formData.date2}
                     onChange={handleChange}
-                    className="h-11 text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
+                    className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
                   />
                   <div className="pt-1">
                     <div className="flex flex-wrap gap-1.5">
@@ -1594,7 +1964,7 @@ export default function BookingForm() {
                     name="date3"
                     value={formData.date3}
                     onChange={handleChange}
-                    className="h-11 text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
+                    className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
                   />
                   <div className="pt-1">
                     <div className="flex flex-wrap gap-1.5">
@@ -1693,12 +2063,13 @@ export default function BookingForm() {
                   </div>
 
                   <Textarea
+                    id="skillLevel"
                     name="skillLevel"
                     value={formData.skillLevel}
                     onChange={handleChange}
                     required
                     placeholder="例：水に顔をつけるのが苦手、クロールで息継ぎをすると沈んでしまう、25m完泳したい等（上のボタンから選択も可能です）"
-                    className="min-h-[90px] text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500 mt-2"
+                    className="min-h-[90px] text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500 mt-2"
                   />
                 </div>
 
@@ -1712,9 +2083,10 @@ export default function BookingForm() {
                     value={formData.frequency}
                     onChange={handleChange}
                     required
-                    className="w-full h-11 px-3 text-sm rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent"
+                    className="w-full h-11 px-3 text-base sm:text-sm rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent"
                   >
                     <option value="">選択してください</option>
+                    <option value="まずは体験してから決めたい">まずは体験してから決めたい（未定）</option>
                     <option value="毎週">毎週定期的に受講したい</option>
                     <option value="隔週">隔週（月2回程度）で受講したい</option>
                     <option value="月1回">月1回ペースで受講したい</option>
@@ -1732,7 +2104,7 @@ export default function BookingForm() {
                     value={formData.availableTimes}
                     onChange={handleChange}
                     placeholder="例：土曜日の午前中、水曜日の16時以降など"
-                    className="min-h-[60px] text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
+                    className="min-h-[60px] text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
                   />
                 </div>
 
@@ -1746,7 +2118,7 @@ export default function BookingForm() {
                     value={formData.notes}
                     onChange={handleChange}
                     placeholder="気になる点やコーチへのご要望など、何でもご自由にご記入ください"
-                    className="min-h-[70px] text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
+                    className="min-h-[70px] text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
                   />
                 </div>
               </div>
@@ -1816,7 +2188,7 @@ export default function BookingForm() {
                       value={formData.referrerName}
                       onChange={handleChange}
                       placeholder="例：紹介してくれたお友達のお名前（田中 〇〇 様）"
-                      className="h-11 text-sm rounded-xl border-amber-200 bg-white focus-visible:ring-amber-500"
+                      className="h-11 text-base sm:text-sm rounded-xl border-amber-200 bg-white focus-visible:ring-amber-500"
                     />
                     {formData.name.trim() && formData.referrerName.trim() === formData.name.trim() && (
                       <p className="text-xs text-rose-600 font-medium">
@@ -1864,11 +2236,16 @@ export default function BookingForm() {
               </div>
 
               {/* 確認画面へ進むボタン */}
-              <div className="pt-2">
+              <div className="pt-2 space-y-3">
+                {submitError && (
+                  <div role="alert" aria-live="polite" className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs sm:text-sm font-medium">
+                    {sanitizeErrorMessage(submitError, '入力内容をご確認ください。')}
+                  </div>
+                )}
+
                 <Button
-                  type="button"
-                  onClick={handleProceedToConfirm}
-                  className={`w-full h-14 rounded-2xl text-base font-bold shadow-md transition-all ${
+                  type="submit"
+                  className={`w-full h-14 rounded-2xl text-sm sm:text-base font-bold shadow-md transition-all ${
                     isLiffEnvironment
                       ? "bg-[#06C755] hover:bg-[#05b34c] text-white shadow-emerald-100"
                       : "bg-sky-500 hover:bg-sky-600 text-white shadow-sky-100"
@@ -1876,9 +2253,21 @@ export default function BookingForm() {
                 >
                   入力内容を確認する
                 </Button>
-                <p className="text-[11px] text-slate-400 text-center mt-2.5">
-                  ※次の画面で入力内容をご確認いただいた後、正式なお申し込みとなります。
+                <p className="text-[11px] text-slate-400 text-center">
+                  ※次の画面で入力内容をご確認いただいた後、正式なお申し込みとなります（ここでは決済されません）。
                 </p>
+
+                <div className="pt-2 border-t border-slate-100 text-center">
+                  <a
+                    href="/go/line?type=inquiry&pos=trial_form&page=/trial"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-[#059640] hover:underline py-1"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+                    <span>入力に迷ったら・日程が合わない場合は公式LINEで相談</span>
+                  </a>
+                </div>
               </div>
 
             </form>

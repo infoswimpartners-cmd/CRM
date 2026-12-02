@@ -2078,6 +2078,25 @@ export async function processCartAbandonmentReminders(
                 console.error(`[CartRecovery] cart_recovery_sent タグ付与失敗 (${lineUserId}):`, tagErr);
             }
 
+            // 3. チャット履歴へアウトバウンドメッセージとして記録（個別トーク画面での確認用）
+            try {
+                const { recordLineChatMessage } = await import('@/lib/line-chat-service');
+                await recordLineChatMessage({
+                    lineUserId,
+                    studentId: student?.id || null,
+                    displayName: studentName,
+                    direction: 'outbound',
+                    senderType: 'system_auto',
+                    messageType: 'cart_recovery',
+                    messageText: renderLineMessage(templateText, variables),
+                    senderLabel: 'カゴ落ち自動フォロー',
+                    isRead: true,
+                    status: 'sent',
+                });
+            } catch (chatErr) {
+                console.warn('[CartRecovery] Failed to record chat message:', chatErr);
+            }
+
             details.push({
                 lineUserId,
                 studentName,
@@ -2318,14 +2337,14 @@ export async function processInactiveFollowRecovery(
             continue;
         }
 
-        // 3時間（180分）以上経過している過去ユーザーは違和感防止のためスキップ（直近の新規追加者に限定）
-        if (!forceSend && elapsedMinutes > 180) {
+        // 24時間（1440分）以上経過している過去ユーザーは違和感防止のためスキップ（1日1回のCronでも当日分を漏れなく対象化）
+        if (!forceSend && elapsedMinutes > 1440) {
             skippedCount++;
             details.push({
                 lineUserId,
                 studentName,
                 action: 'skipped',
-                reason: `友だち追加から規定時間超過（現在 ${elapsedMinutes}分経過 / 180分超のためスキップ）`,
+                reason: `友だち追加から規定時間超過（現在 ${elapsedMinutes}分経過 / 1440分超のためスキップ）`,
                 elapsedMinutes,
             });
             continue;
