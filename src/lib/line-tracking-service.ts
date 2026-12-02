@@ -117,6 +117,11 @@ export async function recordAccessLog(params: RecordAccessParams): Promise<LineA
     const now = new Date().toISOString();
     const logId = crypto.randomUUID();
 
+    const mergedMetadata = {
+        ...(params.step ? { step: params.step } : {}),
+        ...(params.metadata || {}),
+    };
+
     const accessLog: LineAccessLog = {
         id: logId,
         created_at: now,
@@ -130,7 +135,7 @@ export async function recordAccessLog(params: RecordAccessParams): Promise<LineA
         utm_campaign: params.utmCampaign || null,
         user_agent: params.userAgent || null,
         is_converted: false,
-        metadata: params.metadata || {}
+        metadata: mergedMetadata
     };
 
     // 1. line_access_logs テーブルへの保存試行
@@ -147,8 +152,10 @@ export async function recordAccessLog(params: RecordAccessParams): Promise<LineA
         await fallbackSaveAccessLog(accessLog);
     }
 
-    // 2. LINE User IDが存在する場合、自動的に閲覧タグを付与
-    if (params.lineUserId) {
+    // 2. LINE User IDが存在する場合、体験フォームの通常ステップのみ閲覧/確認タグ付与・行動監視記録を実行
+    const isTrialFlow = params.formType === 'trial' || params.formType === 'trial_confirm';
+    const isStandardTrialStep = !params.step || params.step === 'view' || params.step === 'confirm';
+    if (params.lineUserId && isTrialFlow && isStandardTrialStep) {
         try {
             await addTagToUser(params.lineUserId, STANDARD_TAGS.FORM_VIEWED, {
                 category: 'behavior',

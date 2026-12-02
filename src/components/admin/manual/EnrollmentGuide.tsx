@@ -86,7 +86,7 @@ export function EnrollmentGuide() {
                         <CardContent className="p-4 text-sm text-slate-600 space-y-2">
                             <p><strong>決済形式:</strong> サブスクリプション課金（月謝）またはその都度課金（単発）</p>
                             <p><strong>DBへの設定:</strong> 会員種別ID（`membership_type_id`）が設定され、顧客のステータスが「Active」になります。</p>
-                            <p><strong>利用ルール:</strong> 月次規定回数（月4回、月2回等）を毎月利用します。単発プランの場合は登録時の決済金額は0円で、レッスン予約承認時に自動決済されます。</p>
+                            <p><strong>利用ルール:</strong> 月次規定回数（月4回、月2回等）を毎月利用します。単発プランの場合は入会時に年額システム管理料（税込3,300円）が即時決済され、レッスン受講分のみ登録クレジットカードより後払い（次月5日）で決済されます。</p>
                         </CardContent>
                     </Card>
 

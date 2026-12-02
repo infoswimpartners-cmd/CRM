@@ -4,9 +4,10 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { CreditCard } from 'lucide-react'
 import StripePortalButton from '@/app/member/profile/StripePortalButton'
 import MembershipBillingCard from '@/components/member/MembershipBillingCard'
-import { getAppConfig } from '@/actions/app_configs'
+import { DEFAULT_CANCEL_CONSENT_TEXT } from '@/lib/constants/pricing'
 
 import { getCachedMemberData } from '@/lib/member-data'
+import { getCachedActiveMembershipTypes, getCachedAppConfigs } from '@/lib/master-cache'
 
 export default async function MemberBillingPage() {
     const { user, student } = await getCachedMemberData();
@@ -27,8 +28,8 @@ export default async function MemberBillingPage() {
 
     const supabase = await createClient()
 
-    // データの並列取得 (未請求レッスン、有効なプライベートプラン、進行中のプラン変更・追加申請、利用規約/同意事項設定、利用規約本文)
-    const [pendingSchedulesRes, activePlansRes, pendingRequestRes, consentTerms, consentRules, termsOfService] = await Promise.all([
+    // データの並列取得（会員区分・共通設定はサーバーキャッシュ経由で取得し、DB往復を最小化）
+    const [pendingSchedulesRes, pendingRequestRes, cachedMembershipTypes, appConfigsMap] = await Promise.all([
         supabase
             .from('lesson_schedules')
             .select('id, start_time, title, price')
@@ -36,26 +37,33 @@ export default async function MemberBillingPage() {
             .in('billing_status', ['future_billing', 'pending'])
             .order('start_time', { ascending: true }),
         supabase
-            .from('membership_types')
-            .select('id, name, fee, active, is_package, description, rules')
-            .eq('active', true)
-            .eq('is_package', false)
-            .not('name', 'ilike', '%trio%') // Trioプランは除外
-            .order('display_order', { ascending: true }),
-        supabase
             .from('membership_change_requests')
             .select('*, requested:membership_types!requested_membership_type_id(name)')
             .eq('student_id', student.id)
             .eq('status', 'pending')
             .limit(1),
-        getAppConfig('enroll_consent_terms'),
-        getAppConfig('enroll_rules_terms'),
-        getAppConfig('terms_of_service_trial')
+        getCachedActiveMembershipTypes(),
+        getCachedAppConfigs(['enroll_consent_terms', 'enroll_rules_terms', 'terms_of_service_trial']),
     ])
 
     const pendingSchedules = pendingSchedulesRes.data || []
-    const activePlans = activePlansRes.data || []
+    const activePlans = cachedMembershipTypes
+        .filter((m) => !m.is_package && !m.name.toLowerCase().includes('trio'))
+        .map((m) => ({
+            id: m.id,
+            name: m.name,
+            fee: m.fee,
+            active: m.active,
+            is_package: Boolean(m.is_package),
+            description: m.description ?? null,
+            rules: m.rules ?? null,
+        }))
     const pendingRequest = pendingRequestRes.data && pendingRequestRes.data.length > 0 ? pendingRequestRes.data[0] : null
+    const trioPlan = cachedMembershipTypes.find((m) => m.name.toLowerCase().includes('trio')) || null
+
+    const consentTerms = appConfigsMap['enroll_consent_terms'] || null
+    const consentRules = appConfigsMap['enroll_rules_terms'] || null
+    const termsOfService = appConfigsMap['terms_of_service_trial'] || null
 
     // デフォルトの同意事項 (フォールバック用)
     const defaultTerms = [
@@ -68,7 +76,7 @@ export default async function MemberBillingPage() {
         {
             id: "cancel",
             label: "キャンセル規定の同意",
-            text: "前日18:00以降のレッスンキャンセルについては、理由を問わず「受講1回分の消化（またはキャンセル料100%）」の取り扱いとなることを承諾します。",
+            text: DEFAULT_CANCEL_CONSENT_TEXT,
             target: "all"
         }
     ]
@@ -77,24 +85,15 @@ export default async function MemberBillingPage() {
     const consentRulesJson = consentRules || '[]'
     const termsOfServiceText = termsOfService || '利用規約が設定されていません。'
 
-    // Trio（月2回）プランの情報を別途DBから取得（Trio追加申請時にIDが必要になるため）
-    const { data: trioPlan } = await supabase
-        .from('membership_types')
-        .select('id, name, fee')
-        .eq('active', true)
-        .ilike('name', '%trio%')
-        .limit(1)
-        .single()
-
     return (
-        <div className="container mx-auto px-4 py-8 pb-32 max-w-4xl min-h-screen">
-            <div className="flex items-center gap-4 mb-8">
-                <div className="w-14 h-14 rounded-2xl bg-sky-500 shadow-md shadow-sky-100 flex items-center justify-center text-white transform rotate-3">
-                    <CreditCard className="w-7 h-7" />
+        <div className="mx-auto max-w-4xl space-y-6 md:space-y-8 pb-6 min-w-0">
+            <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-sky-500 shadow-md shadow-sky-100 flex items-center justify-center text-white sm:transform sm:rotate-3 shrink-0">
+                    <CreditCard className="w-6 h-6 sm:w-7 sm:h-7 shrink-0" />
                 </div>
-                <div>
-                    <h1 className="text-3xl font-black text-slate-900 tracking-tight">ご契約・お支払い</h1>
-                    <p className="text-sm font-bold text-sky-500 mt-1 uppercase tracking-widest">Billing & Payments</p>
+                <div className="min-w-0 flex-1">
+                    <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">ご契約・お支払い</h1>
+                    <p className="text-xs sm:text-sm font-bold text-sky-600 mt-0.5 uppercase tracking-widest">Billing & Payments</p>
                 </div>
             </div>
 
@@ -109,17 +108,17 @@ export default async function MemberBillingPage() {
                 termsOfServiceText={termsOfServiceText}
             />
 
-            <Card className="rounded-[2.5rem] border border-sky-100 shadow-sm bg-white overflow-hidden mt-8">
-                <CardHeader className="bg-gradient-to-br from-sky-50/50 to-white border-b border-sky-50 p-8">
-                    <div className="flex items-center gap-3">
-                        <CreditCard className="w-5 h-5 text-sky-500" />
-                        <CardTitle className="text-xl font-black text-slate-800">クレジットカード情報</CardTitle>
+            <Card className="rounded-3xl md:rounded-[2.5rem] border border-sky-100 shadow-sm bg-white overflow-hidden">
+                <CardHeader className="bg-gradient-to-br from-sky-50/50 to-white border-b border-sky-50 p-5 sm:p-6 md:p-8 space-y-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                        <CreditCard className="w-5 h-5 text-sky-500 shrink-0" />
+                        <CardTitle className="text-lg sm:text-xl font-black text-slate-800 tracking-tight">クレジットカード情報</CardTitle>
                     </div>
-                    <CardDescription className="text-slate-500 font-medium">
-                        お支払い用のクレジットカードの登録・変更・確認を安全に行えます。
+                    <CardDescription className="text-xs sm:text-sm text-slate-600 font-medium leading-relaxed">
+                        お支払い用のクレジットカードの登録・変更・確認を<br className="sm:hidden" />安全に行えます。
                     </CardDescription>
                 </CardHeader>
-                <CardContent className="p-8 md:p-10 flex justify-center">
+                <CardContent className="p-5 sm:p-6 md:p-8 flex justify-center">
                     <StripePortalButton />
                 </CardContent>
             </Card>

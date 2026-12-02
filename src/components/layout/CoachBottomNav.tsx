@@ -1,9 +1,9 @@
 'use client'
 
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { LayoutDashboard, FileText, Calendar, Users } from 'lucide-react'
-import { motion } from 'framer-motion'
 
 // ナビゲーションアイテムの定義
 const NAV_ITEMS = [
@@ -35,15 +35,34 @@ const NAV_ITEMS = [
 
 export function CoachBottomNav() {
     const pathname = usePathname()
+    const router = useRouter()
+    const prefetchedRef = useRef<Set<string>>(new Set())
+    const [pendingHref, setPendingHref] = useState<string | null>(null)
+
+    useEffect(() => {
+        setPendingHref(null)
+    }, [pathname])
+
+    const handlePrefetch = (href: string) => {
+        if (prefetchedRef.current.has(href)) return
+        prefetchedRef.current.add(href)
+        router.prefetch(href)
+    }
 
     return (
-        <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-white/80 backdrop-blur-xl border-t border-slate-200/80 shadow-xs pb-[env(safe-area-inset-bottom)]">
-            <div className="h-16 flex items-center justify-around px-2 max-w-lg mx-auto">
+        <nav
+            aria-label="コーチボトムナビゲーション"
+            className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-white/92 backdrop-blur-xl border-t border-slate-200/90 shadow-[0_-2px_10px_rgba(15,23,42,0.04)] pb-[env(safe-area-inset-bottom)]"
+        >
+            <div className="h-16 grid grid-cols-4 items-stretch px-1.5 max-w-lg mx-auto">
                 {NAV_ITEMS.map((item) => {
-                    // 現在のパスがアクティブかどうかを判定
-                    const isActive = item.exact
-                        ? pathname === item.href
-                        : pathname.startsWith(item.href)
+                    // クリック直後は楽観的に遷移先をアクティブ表示する
+                    const isPending = pendingHref === item.href
+                    const isActive = pendingHref
+                        ? isPending
+                        : item.exact
+                            ? pathname === item.href
+                            : pathname.startsWith(item.href)
 
                     const Icon = item.icon
 
@@ -51,29 +70,46 @@ export function CoachBottomNav() {
                         <Link
                             key={item.href}
                             href={item.href}
-                            className="relative flex flex-col items-center justify-center flex-1 h-full py-1 text-slate-500 transition-colors"
+                            aria-current={isActive ? 'page' : undefined}
+                            onMouseEnter={() => handlePrefetch(item.href)}
+                            onFocus={() => handlePrefetch(item.href)}
+                            onTouchStart={() => handlePrefetch(item.href)}
+                            onClick={() => {
+                                if (pathname !== item.href) {
+                                    setPendingHref(item.href)
+                                }
+                            }}
+                            className="group relative flex flex-col items-center justify-center min-w-0 min-h-[48px] px-1 py-1.5 text-slate-500 transition-colors touch-manipulation select-none"
                         >
-                            {/* アクティブ時の端正な上部インジケーターライン */}
-                            {isActive && (
-                                <motion.div
-                                    layoutId="coach-bottom-nav-active-indicator"
-                                    className="absolute top-0 h-[2px] w-8 bg-cyan-600 rounded-full"
-                                    transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-                                />
-                            )}
+                            {/* アクティブ時の端正な上部インジケーターライン（軽量CSS transition） */}
+                            <span
+                                aria-hidden="true"
+                                className={`absolute top-0 h-[2.5px] w-9 bg-sky-600 rounded-full transition-all duration-200 ease-out ${
+                                    isActive ? 'opacity-100 scale-x-100' : 'opacity-0 scale-x-0'
+                                } ${isPending ? 'animate-pulse' : ''}`}
+                            />
 
-                            {/* アイコン部分のスケールアニメーション */}
-                            <motion.div
-                                whileTap={{ scale: 0.9 }}
-                                className={`flex flex-col items-center gap-0.5 ${
-                                    isActive ? 'text-cyan-600' : 'text-slate-400'
+                            {/* アイコン＋ラベルのタップ反応（軽量CSS transition） */}
+                            <div
+                                className={`flex flex-col items-center justify-center gap-0.5 min-w-0 px-2.5 py-1 rounded-xl transition-all duration-150 ease-out group-active:scale-95 ${
+                                    isActive
+                                        ? 'text-sky-700 bg-sky-50/90'
+                                        : 'text-slate-500 group-hover:text-slate-700 group-active:bg-slate-100/80'
                                 }`}
                             >
-                                <Icon className="w-5 h-5 transition-transform duration-200" />
-                                <span className="text-[10px] font-bold tracking-wider">
+                                <div className="relative flex items-center justify-center">
+                                    <Icon className={`w-5 h-5 shrink-0 transition-colors ${isActive ? 'text-sky-600' : 'text-slate-500'}`} />
+                                    {isPending && (
+                                        <span
+                                            aria-hidden="true"
+                                            className="absolute -top-0.5 -right-1.5 h-1.5 w-1.5 rounded-full bg-sky-500 animate-pulse"
+                                        />
+                                    )}
+                                </div>
+                                <span className={`text-[11px] leading-tight whitespace-nowrap truncate tracking-wide ${isActive ? 'font-bold' : 'font-medium'}`}>
                                     {item.label}
                                 </span>
-                            </motion.div>
+                            </div>
                         </Link>
                     )
                 })}

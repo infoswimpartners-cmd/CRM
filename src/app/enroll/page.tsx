@@ -1,6 +1,8 @@
 import { createAdminClient } from '@/lib/supabase/admin';
+import { createClient } from '@/lib/supabase/server';
 import EnrollmentForm from '@/components/forms/EnrollmentForm';
 import { getAppConfig } from '@/actions/app_configs';
+import { DEFAULT_CANCEL_CONSENT_TEXT } from '@/lib/constants/pricing';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -13,12 +15,36 @@ export const metadata = {
 export default async function EnrollPage({
   searchParams,
 }: {
-  searchParams: Promise<{ plan?: string; preview?: string }>;
+  searchParams: Promise<{ plan?: string; preview?: string; cancel?: string }>;
 }) {
   const params = await searchParams;
   const defaultPlanId = params.plan || '';
   const isPreview = params.preview === 'true';
+  const isCanceled = params.cancel === 'true';
   const supabase = createAdminClient();
+
+  // ログイン済みWeb会員セッションの確認（非LIFFブラウザでの入会手続き用）
+  let loggedInStudent: { id: string; fullName: string; lineUserId: string | null } | null = null;
+  try {
+    const supabaseServer = await createClient();
+    const { data: { user } } = await supabaseServer.auth.getUser();
+    if (user) {
+      const { data: std } = await supabase
+        .from('students')
+        .select('id, full_name, line_user_id')
+        .eq('auth_user_id', user.id)
+        .maybeSingle();
+      if (std) {
+        loggedInStudent = {
+          id: std.id,
+          fullName: std.full_name || '会員',
+          lineUserId: std.line_user_id || null,
+        };
+      }
+    }
+  } catch (authErr) {
+    console.warn('[EnrollPage] Auth lookup skipped:', authErr);
+  }
 
   // 入会フォーム用同意事項チェックリスト設定の読み込み
   const defaultTerms = [
@@ -37,7 +63,7 @@ export default async function EnrollPage({
     {
       id: "cancel",
       label: "キャンセル規定の同意",
-      text: "前日18:00以降のレッスンキャンセルについては、理由を問わず「受講1回分の消化（またはキャンセル料100%）」の取り扱いとなることを承諾します。",
+      text: DEFAULT_CANCEL_CONSENT_TEXT,
       target: "all"
     },
     {
@@ -67,7 +93,7 @@ export default async function EnrollPage({
       id: "rule-no-admission-fee",
       label: "入会金・年会費不要",
       text: "入会金・年会費は一切かかりません。",
-      target: "all"
+      target: "monthly"
     },
     {
       id: "rule-package-guarantee",
@@ -157,6 +183,8 @@ export default async function EnrollPage({
       consentRulesJson={consentRulesJson}
       singleLessons={singleLessons || []}
       showSinglePrices={showSinglePrices === 'true'}
+      loggedInStudent={loggedInStudent}
+      isCanceled={isCanceled}
     />
   );
 }

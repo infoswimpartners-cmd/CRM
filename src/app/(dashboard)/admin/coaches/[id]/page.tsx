@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from '@/components/ui/button'
 import { ChevronLeft, Mail, User } from 'lucide-react'
@@ -16,6 +17,11 @@ import { CoachContractCard } from '@/components/admin/CoachContractCard'
 import { CoachContactToolsCard } from '@/components/admin/CoachContactToolsCard'
 import { CoachOnboardingGuideDialog } from '@/components/admin/CoachOnboardingGuideDialog'
 import { AdminChangeCoachEmailDialog } from '@/components/admin/AdminChangeCoachEmailDialog'
+import { CoachActivityStatusSelect } from '@/components/admin/CoachActivityStatusSelect'
+import {
+    COACH_ACTIVITY_STATUS_PREFIX,
+    normalizeCoachActivityStatus,
+} from '@/lib/coach-activity-status'
 
 export const dynamic = 'force-dynamic'
 
@@ -94,6 +100,18 @@ export default async function CoachDetailPage({ params }: PageProps) {
         }
     }
 
+    // app_configs からコーチの稼働ステータスを取得
+    const supabaseAdmin = createAdminClient()
+    const { data: activityCfg } = await supabaseAdmin
+        .from('app_configs')
+        .select('value')
+        .eq('key', `${COACH_ACTIVITY_STATUS_PREFIX}${id}`)
+        .maybeSingle()
+
+    const activityStatus = normalizeCoachActivityStatus(
+        activityCfg?.value ?? coach.activity_status
+    )
+
     return (
         <div className="space-y-8">
             <div className="flex items-center justify-between">
@@ -122,35 +140,47 @@ export default async function CoachDetailPage({ params }: PageProps) {
                 </div>
             </div>
 
-            <div className="flex items-center gap-6 p-6 border rounded-lg bg-white shadow-sm">
-                <Avatar className="h-20 w-20">
-                    <AvatarImage src={coach.avatar_url} />
-                    <AvatarFallback><User className="h-10 w-10" /></AvatarFallback>
-                </Avatar>
-                <div className="space-y-1">
-                    <h2 className="text-2xl font-bold">{coach.full_name}</h2>
-                    <div className="flex items-center text-gray-500 gap-2 flex-wrap">
-                        <Mail className="h-4 w-4 shrink-0" />
-                        <span className="font-mono">{coach.email}</span>
-                        <AdminChangeCoachEmailDialog
-                            coachId={coach.id}
-                            coachName={coach.full_name || ''}
-                            currentEmail={coach.email || ''}
-                            triggerVariant="ghost"
-                            triggerSize="sm"
-                            showLabel={true}
-                        />
-                    </div>
-                    {coach.role === 'admin' && (
-                        <div className="mt-2">
-                            <Badge className="bg-purple-100 text-purple-700 border-purple-200 hover:bg-purple-100">
-                                管理者 (Master)
-                            </Badge>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 border rounded-lg bg-white shadow-sm">
+                <div className="flex items-center gap-6">
+                    <Avatar className="h-20 w-20">
+                        <AvatarImage src={coach.avatar_url} />
+                        <AvatarFallback><User className="h-10 w-10" /></AvatarFallback>
+                    </Avatar>
+                    <div className="space-y-1">
+                        <h2 className="text-2xl font-bold">{coach.full_name}</h2>
+                        <div className="flex items-center text-gray-500 gap-2 flex-wrap">
+                            <Mail className="h-4 w-4 shrink-0" />
+                            <span className="font-mono">{coach.email}</span>
+                            <AdminChangeCoachEmailDialog
+                                coachId={coach.id}
+                                coachName={coach.full_name || ''}
+                                currentEmail={coach.email || ''}
+                                triggerVariant="ghost"
+                                triggerSize="sm"
+                                showLabel={true}
+                            />
                         </div>
-                    )}
-                    {coach.username && (
-                        <div className="text-sm text-gray-400">@{coach.username}</div>
-                    )}
+                        {coach.role === 'admin' && (
+                            <div className="mt-2">
+                                <Badge className="bg-purple-100 text-purple-700 border-purple-200 hover:bg-purple-100">
+                                    管理者 (Master)
+                                </Badge>
+                            </div>
+                        )}
+                        {coach.username && (
+                            <div className="text-sm text-gray-400">@{coach.username}</div>
+                        )}
+                    </div>
+                </div>
+                <div className="flex items-center gap-2 sm:flex-col sm:items-end shrink-0">
+                    <span className="text-xs font-medium text-slate-500 whitespace-nowrap">
+                        稼働状況
+                    </span>
+                    <CoachActivityStatusSelect
+                        coachId={coach.id}
+                        coachName={coach.full_name || '名称未設定'}
+                        value={activityStatus}
+                    />
                 </div>
             </div>
 

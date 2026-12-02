@@ -1,45 +1,57 @@
 import { createClient } from '@/lib/supabase/server';
-import { getServerSession } from 'next-auth/next';
-import { authOptions } from '@/lib/auth';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, MapPin, User, Clock, Play, MessageSquare } from 'lucide-react';
 import { LessonMediaGallery } from './_components/LessonMediaGallery';
+import { getCachedMemberData } from '@/lib/member-data';
+import { getCachedAuthUser } from '@/lib/auth-cache';
 
 export default async function ReportDetailPage({ params }: { params: Promise<{ lessonId: string }> }) {
-    const supabase = await createClient();
-    const { data: authData } = await supabase.auth.getUser();
-    const user = authData?.user;
-    const session = await getServerSession(authOptions);
+    // layout.tsx と共通のキャッシュ済み認証情報を再利用し、重複セッション検証を排除
+    const [{ user: memberUser }, { user: supabaseUser }, { lessonId }] = await Promise.all([
+        getCachedMemberData(),
+        getCachedAuthUser(),
+        params,
+    ]);
 
-    if (!user && !session) {
+    if (!memberUser && !supabaseUser) {
         redirect('/member/login');
     }
 
-    const { lessonId } = await params;
-    const client = user ? supabase : createAdminClient();
+    const client = supabaseUser ? await createClient() : createAdminClient();
 
-    const { data: lesson, error } = await client
-        .from('lessons')
-        .select(`
-            *,
-            profiles ( full_name, avatar_url )
-        `)
-        .eq('id', lessonId)
-        .single();
+    // レッスン詳細とメディア一覧を並列で取得（必要カラムのみ明示指定）
+    const [lessonRes, mediaRes] = await Promise.all([
+        client
+            .from('lessons')
+            .select(`
+                id,
+                lesson_date,
+                location,
+                coach_comment,
+                menu_description,
+                feedback_good,
+                feedback_next,
+                profiles ( full_name, avatar_url )
+            `)
+            .eq('id', lessonId)
+            .single(),
+        client
+            .from('lesson_media')
+            .select('id, media_type, storage_path, youtube_video_id, caption, display_order')
+            .eq('lesson_id', lessonId)
+            .order('display_order', { ascending: true }),
+    ]);
+
+    const { data: lesson, error } = lessonRes;
+    const mediaItems = (mediaRes.data || []) as any[];
 
     if (error || !lesson) {
         return <div>レポートが見つかりません</div>;
     }
 
-    // メディア情報を取得
-    const { data: mediaItems } = await client
-        .from('lesson_media')
-        .select('*')
-        .eq('lesson_id', lessonId)
-        .order('display_order', { ascending: true });
-
+    const coachProfile = Array.isArray(lesson.profiles) ? lesson.profiles[0] : lesson.profiles;
     const date = new Date(lesson.lesson_date);
 
     return (
@@ -54,7 +66,7 @@ export default async function ReportDetailPage({ params }: { params: Promise<{ l
                         {date.toLocaleDateString('ja-JP', { month: 'long', day: 'numeric' })} のレポート
                     </h1>
                     <p className="text-xs text-slate-400 mt-0.5">
-                        {date.getFullYear()}年 · {lesson.profiles?.full_name || '担当コーチ'}
+                        {date.getFullYear()}年 · {coachProfile?.full_name || '担当コーチ'}
                     </p>
                 </div>
             </div>
@@ -79,7 +91,7 @@ export default async function ReportDetailPage({ params }: { params: Promise<{ l
                     <div className="w-8 h-8 rounded-xl bg-blue-50 flex items-center justify-center shrink-0 border border-blue-100">
                         <User className="w-4 h-4 text-blue-600" />
                     </div>
-                    <span className="text-slate-700">{lesson.profiles?.full_name || '担当コーチ'}</span>
+                    <span className="text-slate-700">{coachProfile?.full_name || '担当コーチ'}</span>
                 </div>
             </div>
 
@@ -109,9 +121,9 @@ export default async function ReportDetailPage({ params }: { params: Promise<{ l
                                 <MessageSquare className="w-4 h-4" />
                                 レッスンレポート
                             </h3>
-                            {lesson.profiles?.full_name && (
+                            {coachProfile?.full_name && (
                                 <span className="text-xs font-semibold text-white bg-white/20 px-3 py-1 rounded-full">
-                                    {lesson.profiles.full_name} コーチ
+                                    {coachProfile.full_name} コーチ
                                 </span>
                             )}
                         </div>

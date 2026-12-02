@@ -2,6 +2,7 @@
 
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
+import { MASTER_CACHE_TAGS, revalidateMasterCache } from '@/lib/master-cache'
 import { emailService } from '@/lib/email'
 import { randomUUID } from 'crypto'
 import { addHours } from 'date-fns'
@@ -100,6 +101,7 @@ export async function createCoach(prevState: CreateCoachState, formData: FormDat
         const inviteUrl = `${process.env.NEXT_PUBLIC_APP_URL || 'https://manager.swim-partners.com'}/auth/invite?token=${invitationToken}`
 
         revalidatePath('/admin/coaches')
+        revalidateMasterCache(MASTER_CACHE_TAGS.COACHES)
         return { success: true, invitationUrl: inviteUrl }
 
     } catch (err: any) {
@@ -148,6 +150,7 @@ export async function resendInvitation(coachId: string): Promise<{ success?: boo
         await sendInvitationEmail(profile.email, profile.full_name || '', newToken)
 
         revalidatePath('/admin/coaches')
+        revalidateMasterCache(MASTER_CACHE_TAGS.COACHES)
         return { success: true }
 
     } catch (err: any) {
@@ -210,6 +213,7 @@ export async function deleteCoach(coachId: string): Promise<{ success?: boolean;
         }
 
         revalidatePath('/admin/coaches')
+        revalidateMasterCache(MASTER_CACHE_TAGS.COACHES)
         return { success: true }
     } catch (err: any) {
         return { error: '予期せぬエラーが発生しました。' }

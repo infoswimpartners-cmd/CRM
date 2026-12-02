@@ -1,13 +1,7 @@
 import { createClient } from '@/lib/supabase/server';
-import { getServerSession } from "next-auth/next";
-import { authOptions } from "@/lib/auth";
-import { createAdminClient } from '@/lib/supabase/admin';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, FileText, Calendar, MapPin, ChevronRight, User, Play, Image as ImageIcon } from 'lucide-react';
-import { Card, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { ArrowLeft, FileText, MapPin, ChevronRight, User, Play } from 'lucide-react';
 
 import { getCachedMemberData } from '@/lib/member-data';
 
@@ -22,7 +16,7 @@ export default async function ReportsPage() {
     const supabase = await createClient();
     const now = new Date().toISOString();
 
-    // Fetch Past Lessons
+    // 過去のレッスン記録を取得（無制限取得を防ぐため最新50件に制限）
     const { data: lessons, error } = await supabase
         .from('lessons')
         .select(`
@@ -32,7 +26,8 @@ export default async function ReportsPage() {
         `)
         .eq('student_id', student.id)
         .lte('lesson_date', now) // Only past/current lessons
-        .order('lesson_date', { ascending: false });
+        .order('lesson_date', { ascending: false })
+        .limit(50);
 
 
     if (error) {

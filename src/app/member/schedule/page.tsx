@@ -1,12 +1,11 @@
-import { createClient } from '@/lib/supabase/server';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { redirect } from 'next/navigation';
 import BookingRequestForm from './_components/BookingRequestForm';
+import { getCachedAuthUser } from '@/lib/auth-cache';
 
 export default async function MemberSchedulePage() {
-    const supabase = await createClient();
-    const { data: authData } = await supabase.auth.getUser();
-    const user = authData?.user;
+    // layout.tsx と同一リクエスト内の認証取得を共通キャッシュに統一
+    const { user } = await getCachedAuthUser();
 
     if (!user) {
         redirect('/member/login');

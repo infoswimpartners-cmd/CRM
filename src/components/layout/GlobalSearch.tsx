@@ -19,7 +19,8 @@ import {
     History,
     Megaphone,
     Mail,
-    BookOpen
+    BookOpen,
+    Loader2
 } from "lucide-react"
 import { useRouter } from "next/navigation"
 
@@ -167,20 +168,48 @@ export function GlobalSearch({
         <>
             <Button
                 variant="outline"
-                className="h-10 w-full max-w-md justify-start gap-3 bg-white/40 backdrop-blur-md border-white/20 text-sm text-slate-600 hover:bg-white/60 hover:text-cyan-900 px-4 rounded-xl shadow-none transition-all duration-300 group"
+                className="h-10 w-full max-w-md min-w-0 justify-start gap-2.5 bg-slate-50/90 border-slate-200/90 text-sm text-slate-500 hover:bg-white hover:border-sky-300 hover:text-slate-800 hover:shadow-2xs px-3.5 rounded-xl shadow-none transition-all duration-150 group"
                 onClick={() => setOpen(true)}
             >
-                <Search className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-cyan-500 transition-colors" />
-                <span className="font-medium opacity-70 group-hover:opacity-100 transition-opacity">検索...</span>
-                <kbd className="hidden h-5 select-none items-center gap-1 rounded bg-slate-200/50 px-1.5 font-mono text-[10px] font-medium text-slate-500 sm:flex ml-auto border border-slate-300/30">
-                    <span className="text-xs">⌘</span>K
+                <Search className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-sky-600 transition-colors" />
+                <span className="font-medium truncate">生徒・ページ・お知らせを検索...</span>
+                <kbd className="hidden h-5 shrink-0 select-none items-center gap-0.5 rounded-md bg-white px-1.5 font-mono text-[10px] font-semibold text-slate-500 sm:inline-flex ml-auto border border-slate-200 shadow-2xs group-hover:border-sky-200 group-hover:text-sky-700 transition-colors">
+                    <span className="text-[11px]">⌘</span>K
                 </kbd>
             </Button>
-            <CommandDialog open={open} onOpenChange={setOpen}>
+            <CommandDialog
+                open={open}
+                onOpenChange={setOpen}
+                title="グローバル検索"
+                description="名前、ID、ページ名、お知らせから検索できます"
+            >
                 <CommandInput placeholder="名前、ID、ページ名、お知らせで検索..." />
                 <CommandList className="max-h-[450px]">
-                    <CommandEmpty>
-                        {isLoadingIndex ? '検索データを読み込み中...' : '結果が見つかりませんでした。'}
+                    {/* インデックス取得中のステータスバー */}
+                    {isLoadingIndex && (
+                        <div
+                            role="status"
+                            className="flex items-center gap-2 px-3 py-2 text-xs text-sky-700 bg-sky-50/80 border-b border-sky-100"
+                        >
+                            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-sky-600" />
+                            <span className="truncate">生徒・お知らせの検索データを読み込み中...</span>
+                        </div>
+                    )}
+
+                    <CommandEmpty className="py-10 px-4 text-center">
+                        {isLoadingIndex ? (
+                            <div className="flex flex-col items-center justify-center gap-2 text-slate-500">
+                                <Loader2 className="h-5 w-5 animate-spin text-sky-600" />
+                                <p className="text-sm font-medium text-slate-700">検索データを読み込み中...</p>
+                                <p className="text-xs text-slate-400">生徒・リード・お知らせを取得しています</p>
+                            </div>
+                        ) : (
+                            <div className="flex flex-col items-center justify-center gap-1.5 text-slate-500">
+                                <Search className="h-5 w-5 text-slate-300" />
+                                <p className="text-sm font-medium text-slate-700">該当する結果が見つかりませんでした</p>
+                                <p className="text-xs text-slate-400">名前・かな・会員番号・ページ名など別のキーワードでお試しください</p>
+                            </div>
+                        )}
                     </CommandEmpty>
 
                     <CommandGroup heading="ページ・機能">
@@ -190,8 +219,8 @@ export function GlobalSearch({
                                 onSelect={() => runCommand(() => router.push(page.path))}
                                 value={page.title}
                             >
-                                <page.icon className="mr-2 h-4 w-4 text-slate-500" />
-                                <span>{page.title}</span>
+                                <page.icon className="mr-2 h-4 w-4 shrink-0 text-slate-500" />
+                                <span className="truncate">{page.title}</span>
                             </CommandItem>
                         ))}
                     </CommandGroup>
@@ -213,7 +242,7 @@ export function GlobalSearch({
                                         value={`${announcement.title} ${announcement.content || ''}`}
                                     >
                                         <Megaphone className="mr-2 h-4 w-4 text-blue-500 shrink-0" />
-                                        <div className="flex flex-col min-w-0">
+                                        <div className="flex flex-col min-w-0 flex-1">
                                             <span className="font-medium truncate">{announcement.title}</span>
                                             {announcement.content && (
                                                 <span className="text-[10px] text-slate-400 line-clamp-1 truncate">
@@ -235,13 +264,13 @@ export function GlobalSearch({
                                 onSelect={() => runCommand(() => router.push(isAdmin ? `/customers/${student.id}` : `/students/${student.id}`))}
                                 value={`${student.full_name} ${student.full_name_kana || ''} ${student.student_number || ''} ${student.contact_email || ''} ${student.contact_phone || ''}`}
                             >
-                                <Avatar className="mr-2 h-6 w-6">
+                                <Avatar className="mr-2 h-6 w-6 shrink-0">
                                     <AvatarImage src={student.avatar_url || undefined} />
                                     <AvatarFallback className="text-[10px] bg-slate-100">
                                         {student.full_name[0]}
                                     </AvatarFallback>
                                 </Avatar>
-                                <div className="flex flex-col min-w-0">
+                                <div className="flex flex-col min-w-0 flex-1">
                                     <span className="font-medium truncate flex items-center gap-2">
                                         {student.full_name}
                                         {student.full_name_kana && (
@@ -269,7 +298,7 @@ export function GlobalSearch({
                                         value={`${lead.name || ''} ${lead.full_name_kana || ''} ${lead.email || ''} ${lead.phone || ''}`}
                                     >
                                         <UserPlus className="mr-2 h-4 w-4 text-emerald-500 shrink-0" />
-                                        <div className="flex flex-col min-w-0">
+                                        <div className="flex flex-col min-w-0 flex-1">
                                             <span className="font-medium truncate flex items-center gap-2">
                                                 {lead.name || '名前未設定'}
                                                 {lead.full_name_kana && (
@@ -299,16 +328,16 @@ export function GlobalSearch({
                                         onSelect={() => runCommand(() => router.push(`/admin/coaches/${coach.id}`))}
                                         value={`${coach.full_name} ${coach.coach_number || ''}`}
                                     >
-                                        <Avatar className="mr-2 h-6 w-6">
+                                        <Avatar className="mr-2 h-6 w-6 shrink-0">
                                             <AvatarImage src={coach.avatar_url || undefined} />
                                             <AvatarFallback className="text-[10px] bg-indigo-50 text-indigo-700">
                                                 {coach.full_name[0]}
                                             </AvatarFallback>
                                         </Avatar>
-                                        <div className="flex flex-col">
-                                            <span className="font-medium flex items-center gap-1">
+                                        <div className="flex flex-col min-w-0 flex-1">
+                                            <span className="font-medium truncate flex items-center gap-1">
                                                 {coach.full_name}
-                                                <ShieldCheck className="h-3 w-3 text-indigo-500" />
+                                                <ShieldCheck className="h-3 w-3 shrink-0 text-indigo-500" />
                                             </span>
                                             {coach.coach_number && (
                                                 <span className="text-[10px] text-slate-400 font-mono">ID: {coach.coach_number}</span>

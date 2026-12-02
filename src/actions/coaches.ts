@@ -3,8 +3,13 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
+import { MASTER_CACHE_TAGS, revalidateMasterCache } from '@/lib/master-cache'
 import { startOfMonth, subMonths, endOfMonth } from 'date-fns'
 import { calculateCoachRate, LessonData } from '@/lib/reward-system'
+import {
+    CoachActivityStatus,
+    COACH_ACTIVITY_STATUS_PREFIX,
+} from '@/lib/coach-activity-status'
 
 export async function updateCoachRewardAction(coachId: string, distantRewardFee: number) {
     const supabase = await createClient()
@@ -33,6 +38,7 @@ export async function updateCoachRewardAction(coachId: string, distantRewardFee:
         if (error) throw error
 
         revalidatePath(`/admin/coaches/${coachId}`)
+        revalidateMasterCache(MASTER_CACHE_TAGS.COACHES)
         return { success: true }
     } catch (error: any) {
         console.error('Update Coach Reward Error:', error)
@@ -67,6 +73,7 @@ export async function updateCoachLineFriendUrlAction(coachId: string, lineFriend
         if (error) throw error
 
         revalidatePath(`/admin/coaches/${coachId}`)
+        revalidateMasterCache(MASTER_CACHE_TAGS.COACHES)
         return { success: true }
     } catch (error: any) {
         console.error('Update Coach Line Friend URL Error:', error)
@@ -114,5 +121,75 @@ export async function getCurrentCoachRewardRate(coachId: string) {
     } catch (error: any) {
         console.error('Error getting coach reward rate:', error)
         return { success: false, error: error.message, rate: 0.5, isAdmin: false }
+    }
+}
+
+/**
+ * コーチの稼働ステータス（「稼働中」／「非稼働」）を更新する
+ */
+export async function updateCoachActivityStatusAction(
+    coachId: string,
+    activityStatus: CoachActivityStatus
+) {
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return { success: false, error: 'Unauthorized' }
+
+    const supabaseAdmin = createAdminClient()
+
+    // 管理者権限の確認（RLS の影響を避けるため Admin Client で取得）
+    const { data: adminCheck } = await supabaseAdmin
+        .from('profiles')
+        .select('role')
+        .eq('id', user.id)
+        .single()
+
+    if (adminCheck?.role !== 'admin' && adminCheck?.role !== 'owner') {
+        return { success: false, error: 'Unauthorized: Admins only' }
+    }
+
+    if (activityStatus !== 'active' && activityStatus !== 'inactive') {
+        return { success: false, error: 'Invalid activity status' }
+    }
+
+    try {
+        // app_configs テーブルへ永続化（DBマイグレーション未適用環境でも即座に反映するため）
+        const { error: configError } = await supabaseAdmin
+            .from('app_configs')
+            .upsert(
+                {
+                    key: `${COACH_ACTIVITY_STATUS_PREFIX}${coachId}`,
+                    value: activityStatus,
+                    description: 'コーチ稼働ステータス（active: 稼働中 / inactive: 非稼働）',
+                    updated_at: new Date().toISOString(),
+                },
+                { onConflict: 'key' }
+            )
+
+        if (configError) throw configError
+
+        // profiles テーブルの activity_status カラムにも同期を試行（未適用の場合は無視）
+        const { error: profileError } = await supabaseAdmin
+            .from('profiles')
+            .update({ activity_status: activityStatus })
+            .eq('id', coachId)
+
+        if (profileError) {
+            console.warn(
+                '[updateCoachActivityStatusAction] profiles.activity_status sync skipped:',
+                profileError.message
+            )
+        }
+
+        revalidatePath('/admin/coaches')
+        revalidatePath(`/admin/coaches/${coachId}`)
+
+        return { success: true, activityStatus }
+    } catch (error: any) {
+        console.error('Update Coach Activity Status Error:', error)
+        return {
+            success: false,
+            error: error.message || '稼働ステータスの更新に失敗しました',
+        }
     }
 }

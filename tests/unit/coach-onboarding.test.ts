@@ -4,9 +4,11 @@ import path from 'node:path'
 import {
     COACH_ONBOARDING_STEPS,
     buildAdminCoachOnboardingRows,
+    buildStep4ArrivalNotificationMessage,
     calculateStagnantDays,
     computeOnboardingSummary,
     createEmptyOnboardingProgress,
+    dispatchStep4ArrivalNotification,
     formatOnboardingDateTime,
     hasCompleteBankInfo,
     isAdminOnboardingRole,
@@ -15,9 +17,10 @@ import {
     parseCoachTaxInfo,
     parseOnboardingProgress,
     sanitizeHttpUrl,
+    shouldTriggerStep4ArrivalNotification,
 } from '../../src/lib/coach-onboarding'
 
-function runTests() {
+async function runTests() {
     // 1. 6ステップ定義の確認
     assert.equal(COACH_ONBOARDING_STEPS.length, 6, '全6ステップが定義されていること')
     assert.deepEqual(
@@ -61,15 +64,18 @@ function runTests() {
     assert.equal(initialSummary.currentStep, 1)
     assert.equal(initialSummary.stagnantDays, 2)
     assert.equal(initialSummary.waitingAdminStep, null)
+    assert.equal(initialSummary.step4NotifiedAt, null)
 
     // 6. ステップ1〜3完了＆途中再開（STEP 4で本部URL未登録 → waiting_admin）
     const midProgress = createEmptyOnboardingProgress('2026-11-28T00:00:00Z')
     midProgress.completed_steps = [1, 2, 3]
     midProgress.current_step = 4
     midProgress.updated_at = '2026-11-27T12:00:00Z'
+    midProgress.step4_notified_at = '2026-11-27T12:00:05Z'
 
     const parsedMid = parseOnboardingProgress(JSON.stringify(midProgress))
     assert.ok(parsedMid, 'JSONシリアライズ後の進捗が正しく復元できること')
+    assert.equal(parsedMid?.step4_notified_at, '2026-11-27T12:00:05Z', 'step4_notified_at が復元されること')
 
     const waitingStep4 = computeOnboardingSummary({
         progress: parsedMid,
@@ -87,6 +93,7 @@ function runTests() {
     assert.equal(waitingStep4.steps[3].status, 'waiting_admin')
     assert.equal(waitingStep4.steps[3].isActivated, false)
     assert.equal(waitingStep4.stagnantDays, 4)
+    assert.equal(waitingStep4.step4NotifiedAt, '2026-11-27T12:00:05Z')
 
     // 7. 管理画面から④LINE URL・⑤Chatリンク登録 → 有効化されること
     const activatedProgress = {
@@ -302,8 +309,251 @@ function runTests() {
     assert.equal(isAdminOnboardingRole('coach'), false)
     assert.equal(isAdminOnboardingRole(null), false)
 
-    console.log('✅ All coach-onboarding unit & regression tests passed (13/13 assertion groups)!')
+    // 14. 機能A: ステップ4到達通知メッセージ生成の検証
+    const msg = buildStep4ArrivalNotificationMessage({
+        coachName: 'テスト 太郎',
+        coachEmail: 'test-coach@example.com',
+        coachId: 'test-coach-001',
+        siteUrl: 'https://manager.swim-partners.com',
+        reachedAt: now,
+    })
+    assert.ok(msg.includes('テスト 太郎'), '通知文面にコーチ名が含まれること')
+    assert.ok(
+        msg.includes('LINE管理者招待URLを発行してください'),
+        '通知文面に「LINE管理者招待URLを発行してください」が含まれること'
+    )
+    assert.ok(
+        msg.includes('https://manager.swim-partners.com/admin/coaches/onboarding'),
+        '通知文面に管理画面URLが含まれること'
+    )
+
+    // 15. 機能A: 状態遷移判定マトリクス（遷移時のみtrue・再保存や完了済みはfalse）
+    const beforeStep3 = {
+        ...createEmptyOnboardingProgress('2026-12-01T09:00:00Z'),
+        completed_steps: [1, 2] as (1 | 2 | 3 | 4 | 5 | 6)[],
+        current_step: 3 as const,
+    }
+    const afterStep3 = {
+        ...beforeStep3,
+        completed_steps: [1, 2, 3] as (1 | 2 | 3 | 4 | 5 | 6)[],
+        current_step: 4 as const,
+    }
+    assert.equal(
+        shouldTriggerStep4ArrivalNotification({
+            previousProgress: beforeStep3,
+            nextProgress: afterStep3,
+            justCompletedStep: 3,
+        }),
+        true,
+        'ステップ3未完了→完了でステップ4到達時は発火すること'
+    )
+    assert.equal(
+        shouldTriggerStep4ArrivalNotification({
+            previousProgress: afterStep3,
+            nextProgress: afterStep3,
+            justCompletedStep: 3,
+        }),
+        false,
+        'ステップ3完了済みの再保存では発火しないこと'
+    )
+    assert.equal(
+        shouldTriggerStep4ArrivalNotification({
+            previousProgress: { ...beforeStep3, step4_notified_at: '2026-12-01T09:30:00Z' },
+            nextProgress: afterStep3,
+            justCompletedStep: 3,
+        }),
+        false,
+        'step4_notified_at が記録済みの場合は二重送信しないこと'
+    )
+    assert.equal(
+        shouldTriggerStep4ArrivalNotification({
+            previousProgress: beforeStep3,
+            nextProgress: { ...afterStep3, completed_steps: [1, 2, 3, 4], current_step: 5 },
+            justCompletedStep: 3,
+        }),
+        false,
+        'ステップ4が完了済みの場合は発火しないこと'
+    )
+    assert.equal(
+        shouldTriggerStep4ArrivalNotification({
+            previousProgress: beforeStep3,
+            nextProgress: afterStep3,
+            justCompletedStep: 3,
+            isOverallCompleted: true,
+        }),
+        false,
+        'オンボーディング全体完了済みの場合は発火しないこと'
+    )
+    assert.equal(
+        shouldTriggerStep4ArrivalNotification({
+            previousProgress: null,
+            nextProgress: {
+                ...createEmptyOnboardingProgress('2026-12-01T09:00:00Z'),
+                completed_steps: [1],
+                current_step: 2,
+            },
+            justCompletedStep: 1,
+        }),
+        false,
+        'ステップ1完了（ステップ3未完了）では発火しないこと'
+    )
+    assert.equal(
+        shouldTriggerStep4ArrivalNotification({
+            previousProgress: {
+                ...createEmptyOnboardingProgress('2026-12-01T09:00:00Z'),
+                completed_steps: [2, 3],
+                current_step: 1,
+            },
+            nextProgress: {
+                ...createEmptyOnboardingProgress('2026-12-01T09:00:00Z'),
+                completed_steps: [1, 2, 3],
+                current_step: 4,
+            },
+            justCompletedStep: 1,
+        }),
+        true,
+        'ステップ3完了後にステップ1完了で current_step=4 に遷移した初回は発火すること'
+    )
+
+    // 16. 機能A: ディスパッチャのエンドツーエンド検証（モックWebhook・二重送信防止・エラー耐性）
+    const testWebhookUrl = 'https://chat.googleapis.com/v1/spaces/TEST_SPACE/messages?key=test&token=test'
+    const sentPayloads: Array<{ url: string; text: string }> = []
+    let persistedNotifiedAt: string | null = null
+
+    const firstDispatch = await dispatchStep4ArrivalNotification({
+        coachId: 'test-coach-001',
+        coachName: 'テスト 太郎',
+        coachEmail: 'test-coach@example.com',
+        previousProgress: beforeStep3,
+        nextProgress: afterStep3,
+        justCompletedStep: 3,
+        now,
+        inFlightCoaches: new Set<string>(),
+        resolveWebhookUrl: async () => testWebhookUrl,
+        sendMessage: async (url, text) => {
+            sentPayloads.push({ url, text })
+            return true
+        },
+        onNotified: async (iso) => {
+            persistedNotifiedAt = iso
+        },
+    })
+
+    assert.equal(firstDispatch.sent, true)
+    assert.equal(firstDispatch.reason, 'sent')
+    assert.equal(sentPayloads.length, 1, '初回遷移時に1回だけ送信されること')
+    assert.equal(sentPayloads[0].url, testWebhookUrl)
+    assert.ok(sentPayloads[0].text.includes('テスト 太郎'))
+    assert.ok(sentPayloads[0].text.includes('LINE管理者招待URLを発行してください'))
+    assert.equal(persistedNotifiedAt, now.toISOString(), '送信成功時に step4_notified_at が記録されること')
+
+    // 同じコーチに対する再保存（通知済み）→ 二重送信されないこと
+    const secondDispatch = await dispatchStep4ArrivalNotification({
+        coachId: 'test-coach-001',
+        coachName: 'テスト 太郎',
+        coachEmail: 'test-coach@example.com',
+        previousProgress: { ...afterStep3, step4_notified_at: persistedNotifiedAt },
+        nextProgress: { ...afterStep3, step4_notified_at: persistedNotifiedAt },
+        justCompletedStep: 3,
+        now,
+        inFlightCoaches: new Set<string>(),
+        resolveWebhookUrl: async () => testWebhookUrl,
+        sendMessage: async (url, text) => {
+            sentPayloads.push({ url, text })
+            return true
+        },
+        onNotified: async () => {
+            throw new Error('should not be called on duplicate')
+        },
+    })
+    assert.equal(secondDispatch.sent, false)
+    assert.equal(secondDispatch.reason, 'not_transition')
+    assert.equal(sentPayloads.length, 1, '2回目以降は送信されないこと')
+
+    // 同一コーチに対する同時並行リクエストでも1回しか送信されないこと
+    const sharedInFlight = new Set<string>()
+    let concurrentSendCount = 0
+    const [r1, r2] = await Promise.all([
+        dispatchStep4ArrivalNotification({
+            coachId: 'test-coach-concurrent',
+            coachName: '並行 テスト',
+            previousProgress: beforeStep3,
+            nextProgress: afterStep3,
+            justCompletedStep: 3,
+            now,
+            inFlightCoaches: sharedInFlight,
+            resolveWebhookUrl: async () => {
+                await new Promise((resolve) => setTimeout(resolve, 20))
+                return testWebhookUrl
+            },
+            sendMessage: async () => {
+                concurrentSendCount += 1
+                return true
+            },
+            onNotified: async () => {},
+        }),
+        dispatchStep4ArrivalNotification({
+            coachId: 'test-coach-concurrent',
+            coachName: '並行 テスト',
+            previousProgress: beforeStep3,
+            nextProgress: afterStep3,
+            justCompletedStep: 3,
+            now,
+            inFlightCoaches: sharedInFlight,
+            resolveWebhookUrl: async () => testWebhookUrl,
+            sendMessage: async () => {
+                concurrentSendCount += 1
+                return true
+            },
+            onNotified: async () => {},
+        }),
+    ])
+    assert.equal(concurrentSendCount, 1, '同時リクエストでも1回だけ送信されること')
+    assert.deepEqual([r1.reason, r2.reason].sort(), ['already_in_flight', 'sent'])
+
+    // Webhook未設定・送信失敗時でも例外を投げず安全にフォールバックすること
+    let notifiedOnFailure = false
+    const unconfiguredRes = await dispatchStep4ArrivalNotification({
+        coachId: 'test-coach-no-wh',
+        coachName: '未設定 テスト',
+        previousProgress: beforeStep3,
+        nextProgress: afterStep3,
+        justCompletedStep: 3,
+        now,
+        inFlightCoaches: new Set<string>(),
+        resolveWebhookUrl: async () => null,
+        sendMessage: async () => true,
+        onNotified: async () => {
+            notifiedOnFailure = true
+        },
+    })
+    assert.equal(unconfiguredRes.sent, false)
+    assert.equal(unconfiguredRes.reason, 'webhook_not_configured')
+    assert.equal(notifiedOnFailure, false)
+
+    const failedRes = await dispatchStep4ArrivalNotification({
+        coachId: 'test-coach-fail',
+        coachName: '失敗 テスト',
+        previousProgress: beforeStep3,
+        nextProgress: afterStep3,
+        justCompletedStep: 3,
+        now,
+        inFlightCoaches: new Set<string>(),
+        resolveWebhookUrl: async () => testWebhookUrl,
+        sendMessage: async () => false,
+        onNotified: async () => {
+            notifiedOnFailure = true
+        },
+    })
+    assert.equal(failedRes.sent, false)
+    assert.equal(failedRes.reason, 'send_failed')
+    assert.equal(notifiedOnFailure, false)
+
+    console.log('✅ All coach-onboarding unit & regression tests passed (16/16 assertion groups)!')
 }
 
-runTests()
+runTests().catch((err) => {
+    console.error('❌ coach-onboarding unit tests failed:', err)
+    process.exit(1)
+})
 

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { revalidateTag } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { DEFAULT_QUEST_FINANCE_SETTINGS, QuestFinanceSettings } from '@/types/quest-erp'
@@ -116,6 +117,9 @@ export async function POST(request: Request) {
             console.error('[API Quest Settings POST] Upsert error:', upsertError)
             return NextResponse.json({ error: upsertError.message }, { status: 500 })
         }
+
+        // Quest実データキャッシュを即時失効（Next.js 16 2引数シグネチャ準拠）
+        revalidateTag('quest-real-data', { expire: 0 })
 
         return NextResponse.json({
             success: true,

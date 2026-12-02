@@ -14,23 +14,26 @@ export async function getMonthlyRevenue(year: number) {
         const currentYear = now.getFullYear()
         const currentMonthIndex = now.getMonth()
 
-        // 1. 実績データの取得 (lessons)
-        const { data: lessons, error: lessonsError } = await supabase
-            .from('lessons')
-            .select('lesson_date, price')
-            .gte('lesson_date', startDate)
-            .lte('lesson_date', endDate)
-
-        // 2. 将来の予定データの取得 (lesson_schedules)
-        const { data: schedules, error: schedulesError } = await supabase
-            .from('lesson_schedules')
-            .select(`
-                start_time, 
-                price,
-                lesson_masters ( unit_price )
-            `)
-            .gte('start_time', now.toISOString())
-            .lte('start_time', endDate)
+        // 1. 実績データ (lessons) と将来の予定データ (lesson_schedules) を並列取得
+        const [
+            { data: lessons, error: lessonsError },
+            { data: schedules, error: schedulesError },
+        ] = await Promise.all([
+            supabase
+                .from('lessons')
+                .select('lesson_date, price')
+                .gte('lesson_date', startDate)
+                .lte('lesson_date', endDate),
+            supabase
+                .from('lesson_schedules')
+                .select(`
+                    start_time, 
+                    price,
+                    lesson_masters ( unit_price )
+                `)
+                .gte('start_time', now.toISOString())
+                .lte('start_time', endDate),
+        ])
 
         if (lessonsError || schedulesError) {
             console.error('Error fetching data:', lessonsError || schedulesError)
