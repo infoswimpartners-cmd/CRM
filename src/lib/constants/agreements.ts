@@ -25,14 +25,14 @@ export interface LessonRewardItem {
 export const COMPANY_INFO = {
     postalCode: '150-0021',
     address: '東京都渋谷区恵比寿西2丁目4−8 ウィンド恵比寿ビル 8F',
-    name: 'SWIM PARTNERS',
+    name: '新吉航大（屋号：SWIM PARTNERS）',
     representative: '新吉 航大',
 };
 
 // 1. 業務委託契約書（基本契約）
 export const BASIC_AGREEMENT = {
     title: '業務委託契約書',
-    preamble: 'SWIM PARTNERS（以下「甲」という）と、業務受託者（以下「乙」という）は、水泳インストラクター業務の委託に関し、以下の通り業務委託契約（以下「本契約」という）を締結する。',
+    preamble: '新吉航大（屋号：SWIM PARTNERS）（以下「甲」という）と、業務受託者（以下「乙」という）は、水泳インストラクター業務の委託に関し、以下の通り業務委託契約（以下「本契約」という）を締結する。',
     articles: [
         {
             title: '第1条（目的）',
@@ -131,7 +131,7 @@ export const BASIC_AGREEMENT = {
 // 2. 報酬に関する覚書（2026年6月改定）
 export const COMPENSATION_MEMORANDUM = {
     title: '報酬に関する覚書（2026年6月改定）',
-    preamble: 'SWIM PARTNERS（以下「甲」という）と、業務受託者（以下「乙」という）は、両者間で締結した「業務委託契約書」（以下「原契約」という）第5条に基づき、本業務の報酬詳細について以下の通り合意する。',
+    preamble: '新吉航大（屋号：SWIM PARTNERS）（以下「甲」という）と、業務受託者（以下「乙」という）は、両者間で締結した「業務委託契約書」（以下「原契約」という）第5条に基づき、本業務の報酬詳細について以下の通り合意する。',
     articles: [
         {
             title: '第1条 適用および経過措置',
@@ -194,7 +194,7 @@ export const COMPENSATION_MEMORANDUM = {
 // 3. 秘密保持契約書（NDA）
 export const NDA_AGREEMENT = {
     title: '秘密保持契約書（NDA）',
-    preamble: 'SWIM PARTNERS（以下「甲」という）と、業務受託者（以下「乙」という）は、甲乙間の水泳インストラクター業務委託（以下「本業務」という）の遂行に際し、甲から乙に開示される秘密情報の取扱いについて、以下の通り秘密保持契約（以下「本契約」という）を締結する。',
+    preamble: '新吉航大（屋号：SWIM PARTNERS）（以下「甲」という）と、業務受託者（以下「乙」という）は、甲乙間の水泳インストラクター業務委託（以下「本業務」という）の遂行に際し、甲から乙に開示される秘密情報の取扱いについて、以下の通り秘密保持契約（以下「本契約」という）を締結する。',
     articles: [
         {
             title: '第1条（秘密情報の定義）',
