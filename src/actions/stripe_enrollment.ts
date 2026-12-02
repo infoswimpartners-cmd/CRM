@@ -1,10 +1,21 @@
 'use server'
 
 import { createAdminClient } from '@/lib/supabase/admin'
+import { createClient } from '@/lib/supabase/server'
 import { stripe } from '@/lib/stripe'
 import Stripe from 'stripe'
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://member.swim-partners.com'
+
+/**
+ * 電話番号等の数字文字列を正規化する（全角数字の半角化＋数字以外の除去）
+ */
+function normalizeDigits(raw?: string | null): string {
+    if (!raw) return ''
+    return raw
+        .replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+        .replace(/[^\d]/g, '')
+}
 
 // 本番用価格IDとテスト環境用価格IDのマッピング辞書
 const PRICE_ID_MAP: Record<string, string> = {
@@ -35,15 +46,45 @@ const PRICE_ID_MAP: Record<string, string> = {
 /**
  * オンライン入会手続き用の Stripe Checkout セッションを作成する
  */
-export async function createEnrollmentCheckoutSession(planId: string, lineUserId: string, email?: string, phone?: string) {
+export async function createEnrollmentCheckoutSession(
+    planId: string,
+    lineUserId?: string | null,
+    email?: string,
+    phone?: string
+) {
     const supabase = createAdminClient()
 
     try {
         if (!planId) {
             return { success: false, error: 'プランIDが指定されていません。' }
         }
-        if (!lineUserId) {
-            return { success: false, error: 'LINEユーザーIDが取得できませんでした。LINEアプリから再度お試しください。' }
+
+        // ログイン済みWeb会員セッションの確認（非LIFFブラウザからの安全な入会手続き対応）
+        let authenticatedStudent: { id: string; line_user_id: string | null } | null = null
+        try {
+            const supabaseServer = await createClient()
+            const { data: { user: authUser } } = await supabaseServer.auth.getUser()
+            if (authUser) {
+                const { data: authStd } = await supabase
+                    .from('students')
+                    .select('id, line_user_id')
+                    .eq('auth_user_id', authUser.id)
+                    .maybeSingle()
+                if (authStd) {
+                    authenticatedStudent = authStd
+                }
+            }
+        } catch (authErr) {
+            console.warn('[Stripe Checkout] Server auth check skipped:', authErr)
+        }
+
+        const effectiveLineUserId = (lineUserId || '').trim() || authenticatedStudent?.line_user_id || ''
+
+        if (!effectiveLineUserId && !authenticatedStudent) {
+            return {
+                success: false,
+                error: '本人確認情報が取得できませんでした。LINEアプリから開くか、会員ログイン後に再度お試しください。',
+            }
         }
 
         let priceId = ''
@@ -67,49 +108,53 @@ export async function createEnrollmentCheckoutSession(planId: string, lineUserId
         planName = plan.name
         const isPackage = !!plan.is_package
 
-        // --- 本人確認による自動LINE連携 ---
-        let targetStudentId = ''
-        if (email && phone) {
-            const formattedPhone = phone.replace(/[-]/g, '').trim() // ハイフンを除去
+        // --- 既存生徒の特定（ログイン済み会員を最優先し、未ログイン時は正規化完全一致のみ許可） ---
+        let targetStudentId = authenticatedStudent?.id || ''
 
-            // 入力されたメールアドレス（大文字小文字無視）で生徒を検索
-            const { data: studentsByEmail } = await supabase
-                .from('students')
-                .select('id, contact_phone, line_user_id')
-                .ilike('contact_email', email.trim())
+        if (!targetStudentId && email && phone) {
+            const formattedPhone = normalizeDigits(phone)
 
-            if (studentsByEmail && studentsByEmail.length > 0) {
-                // 電話番号も一致する生徒を検索
-                const matchStudent = studentsByEmail.find(s => {
-                    const dbPhone = (s.contact_phone || '').replace(/[-]/g, '').trim()
-                    return dbPhone === formattedPhone || dbPhone.endsWith(formattedPhone) || formattedPhone.endsWith(dbPhone)
-                })
+            // 10〜11桁の有効な電話番号のみ照合を許可（短桁や部分一致での誤照合・乗っ取りを防止）
+            if (formattedPhone.length >= 10 && formattedPhone.length <= 11) {
+                // 入力されたメールアドレス（大文字小文字無視）で生徒を検索
+                const { data: studentsByEmail } = await supabase
+                    .from('students')
+                    .select('id, contact_phone, line_user_id')
+                    .ilike('contact_email', email.trim())
 
-                if (matchStudent) {
-                    console.log(`[Stripe Checkout] Student identified via verification: ${matchStudent.id}`)
-                    targetStudentId = matchStudent.id
+                if (studentsByEmail && studentsByEmail.length > 0) {
+                    // 正規化電話番号の完全一致のみ許可（endsWith 部分一致は禁止）
+                    const matchStudent = studentsByEmail.find((s) => {
+                        const dbPhone = normalizeDigits(s.contact_phone)
+                        return dbPhone.length >= 10 && dbPhone === formattedPhone
+                    })
 
-                    // 現在のLINE IDと異なる場合はその場で自動連携
-                    if (matchStudent.line_user_id !== lineUserId) {
-                        console.log(`[Stripe Checkout] Auto-linking LINE ID ${lineUserId} to Student ${matchStudent.id}`)
-                        const { error: linkError } = await supabase
-                            .from('students')
-                            .update({ line_user_id: lineUserId })
-                            .eq('id', matchStudent.id)
+                    if (matchStudent) {
+                        console.log(`[Stripe Checkout] Student identified via exact email/phone match: ${matchStudent.id}`)
+                        targetStudentId = matchStudent.id
 
-                        if (linkError) {
-                            console.error('[Stripe Checkout] Auto-link LINE ID failed:', linkError)
+                        // LINE ID が未設定（空）の場合にのみ補完リンクを行い、既存別IDの無検証上書きを防止
+                        if (!matchStudent.line_user_id && effectiveLineUserId) {
+                            console.log(`[Stripe Checkout] Backfilling LINE ID ${effectiveLineUserId} to Student ${matchStudent.id}`)
+                            const { error: linkError } = await supabase
+                                .from('students')
+                                .update({ line_user_id: effectiveLineUserId })
+                                .eq('id', matchStudent.id)
+
+                            if (linkError) {
+                                console.error('[Stripe Checkout] Backfill LINE ID failed:', linkError)
+                            }
                         }
                     }
                 }
             }
 
             if (!targetStudentId) {
-                console.log(`[Stripe Checkout] Student NOT identified via verification (email/phone). Proceeding as a new/unlinked student.`);
+                console.log('[Stripe Checkout] Student NOT identified via exact verification. Proceeding with LINE/session lookup.')
             }
         }
 
-        // 既存の生徒情報を取得 (本人確認で特定されたIDがある場合はそれを使用、なければLINE IDから検索)
+        // 既存の生徒情報を取得 (特定されたIDがある場合はそれを使用、なければLINE IDから検索)
         let student = null
         const selectFields = 'id, stripe_customer_id, contact_email, full_name, apply_pair_pricing, is_two_person_lesson, apply_pair_membership_fee'
         if (targetStudentId) {
@@ -119,11 +164,11 @@ export async function createEnrollmentCheckoutSession(planId: string, lineUserId
                 .eq('id', targetStudentId)
                 .single()
             student = fetchedStudent
-        } else {
+        } else if (effectiveLineUserId) {
             const { data: fetchedStudent } = await supabase
                 .from('students')
                 .select(selectFields)
-                .eq('line_user_id', lineUserId)
+                .eq('line_user_id', effectiveLineUserId)
                 .maybeSingle() // LINEが未連携の場合はnullを返す
             student = fetchedStudent
         }
@@ -191,7 +236,7 @@ export async function createEnrollmentCheckoutSession(planId: string, lineUserId
             cancel_url: `${APP_URL}/enroll?cancel=true`,
             metadata: {
                 type: 'membership_enrollment',
-                line_user_id: lineUserId,
+                line_user_id: effectiveLineUserId,
                 membership_type_id: planId,  // 月次・パッケージ共通でDBのIDを使用
                 studentId: student?.id || '',
             },
@@ -239,7 +284,7 @@ export async function createEnrollmentCheckoutSession(planId: string, lineUserId
                 sessionConfig.subscription_data = {
                     metadata: {
                         type: 'membership_enrollment',
-                        line_user_id: lineUserId,
+                        line_user_id: effectiveLineUserId,
                         membership_type_id: planId,
                         studentId: student?.id || '',
                     },
@@ -274,7 +319,7 @@ export async function createEnrollmentCheckoutSession(planId: string, lineUserId
                     trial_end: jstNextMonthFirstUnix,
                     metadata: {
                         type: 'membership_enrollment',
-                        line_user_id: lineUserId,
+                        line_user_id: effectiveLineUserId,
                         membership_type_id: planId,
                         studentId: student?.id || '',
                     },

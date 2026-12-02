@@ -31,6 +31,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { sanitizeErrorMessage } from "@/lib/error-formatter";
 import { getAreaBySlugOrId } from "@/lib/area-seo-audit";
+import { TRIAL_REFERRAL_PRICE, TRIAL_REGULAR_PRICE } from "@/lib/constants/pricing";
 
 // クイック選択チップのプリセット（お悩み・目標）
 const QUICK_SKILL_CHIPS = [
@@ -109,6 +110,10 @@ export default function BookingForm() {
   // ご紹介者入力欄の展開トグル（初期値: 折りたたみ、誤入力・誤認を防止）
   const [hasReferrer, setHasReferrer] = useState(false);
   const referrerInputRef = useRef<HTMLInputElement>(null);
+  // 第2・第3希望日時の展開トグル（初期値: 折りたたみで縦幅を短縮）
+  const [showExtraDates, setShowExtraDates] = useState(false);
+  // 大まかな時間帯・継続時間帯・ご要望の任意詳細折りたたみトグル（初期値: 折りたたみ）
+  const [showOptionalDetails, setShowOptionalDetails] = useState(false);
 
   // 送信成功フラグ（サンクス画面の表示制御）
   const [isSubmitted, setIsSubmitted] = useState(false);
@@ -144,7 +149,7 @@ export default function BookingForm() {
     time3Slot: "",
     availableTimes: "",
     skillLevel: "",
-    frequency: "",
+    frequency: "まずは体験してから決めたい",
     notes: "",
     referrerName: "",
     agreed: false
@@ -194,9 +199,24 @@ export default function BookingForm() {
             restoredFormData = parsed.formData;
             restoredStation = typeof parsed.formData.station === "string" ? parsed.formData.station : "";
             restoredReferrer = typeof parsed.formData.referrerName === "string" ? parsed.formData.referrerName : "";
+            if (
+              (typeof parsed.formData.date2 === "string" && parsed.formData.date2.trim()) ||
+              (typeof parsed.formData.date3 === "string" && parsed.formData.date3.trim())
+            ) {
+              setShowExtraDates(true);
+            }
+            if (
+              (typeof parsed.formData.availableTimes === "string" && parsed.formData.availableTimes.trim()) ||
+              (typeof parsed.formData.notes === "string" && parsed.formData.notes.trim())
+            ) {
+              setShowOptionalDetails(true);
+            }
           }
           if (Array.isArray(parsed.selectedTimeSlots)) {
             setSelectedTimeSlots(parsed.selectedTimeSlots);
+            if (parsed.selectedTimeSlots.length > 0) {
+              setShowOptionalDetails(true);
+            }
           }
           if (typeof parsed.showSecondStudent === "boolean") {
             setShowSecondStudent(parsed.showSecondStudent);
@@ -264,6 +284,10 @@ export default function BookingForm() {
     setFormData(prev => ({
       ...prev,
       ...(restoredFormData || {}),
+      frequency:
+        typeof restoredFormData?.frequency === "string" && restoredFormData.frequency.trim()
+          ? restoredFormData.frequency
+          : prev.frequency || "まずは体験してから決めたい",
       ...(autoStation ? { station: autoStation } : {}),
       ...(refFromUrl && !restoredReferrer.trim() ? { referrerName: refFromUrl } : {}),
     }));
@@ -276,9 +300,10 @@ export default function BookingForm() {
     if (!isDraftRestored || isSubmitted) return;
     try {
       if (typeof window !== "undefined") {
-        // いずれかの項目に値が入っている場合のみ保存
+        // いずれかの項目に値が入っている場合のみ保存（デフォルト値は除外）
         const hasValues = Object.entries(formData).some(([key, val]) => {
           if (key === "agreed") return false;
+          if (key === "frequency" && val === "まずは体験してから決めたい") return false;
           return typeof val === "string" && val.trim().length > 0;
         });
 
@@ -1171,7 +1196,7 @@ export default function BookingForm() {
           <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] sm:text-xs text-slate-600 leading-relaxed">
             <li className="flex items-start gap-1.5">
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
-              <span><strong>体験料金：</strong>通常 6,000円 / 紹介 3,500円（税込）</span>
+              <span><strong>体験料金：</strong>通常 {TRIAL_REGULAR_PRICE.toLocaleString()}円 / 紹介 {TRIAL_REFERRAL_PRICE.toLocaleString()}円（税込）</span>
             </li>
             <li className="flex items-start gap-1.5">
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
@@ -1207,7 +1232,7 @@ export default function BookingForm() {
             <span>お友達紹介キャンペーン実施中！</span>
           </div>
           <p className="text-xs text-amber-800 leading-relaxed">
-            ご紹介でお申し込みの方は、初回体験が<strong>特別価格 3,500円（通常 6,000円）</strong>となります。<br />
+            ご紹介でお申し込みの方は、初回体験が<strong>特別価格 {TRIAL_REFERRAL_PRICE.toLocaleString()}円（通常 {TRIAL_REGULAR_PRICE.toLocaleString()}円）</strong>となります。<br />
             ご紹介者様のお名前は、フォーム一番下（利用規約の上）の紹介欄にご記入ください。
           </p>
         </div>
@@ -1765,37 +1790,6 @@ export default function BookingForm() {
                   <span className="text-[11px] text-slate-500">第1希望のみ必須</span>
                 </div>
 
-                {/* ざっくり調整可能な時間帯（チェックボックス複数選択） */}
-                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2">
-                  <div className="text-xs font-bold text-slate-700 flex items-center gap-1">
-                    <Clock className="h-3.5 w-3.5 text-sky-600" />
-                    <span>調整しやすい大まかな時間帯（複数選択可・任意）</span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                    {GENERAL_TIME_SLOT_OPTIONS.map((slot) => {
-                      const isChecked = selectedTimeSlots.includes(slot);
-                      return (
-                        <label
-                          key={slot}
-                          className={`flex items-center gap-2 p-2 rounded-lg text-xs cursor-pointer border transition-colors select-none ${
-                            isChecked
-                              ? "bg-sky-50 border-sky-300 text-sky-800 font-semibold"
-                              : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            onChange={() => handleTimeSlotCheckboxToggle(slot)}
-                            className="rounded border-slate-300 text-sky-600 focus:ring-sky-500 h-3.5 w-3.5"
-                          />
-                          <span>{slot}</span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
-
                 {/* 第1希望日時（必須） */}
                 <div className="rounded-xl border-2 border-sky-200 bg-white p-4 space-y-2.5">
                   <div className="flex items-center justify-between">
@@ -1874,157 +1868,182 @@ export default function BookingForm() {
                   </div>
                 </div>
 
-                {/* 第2希望日時（任意） */}
-                <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <Label htmlFor="date2" className="text-xs font-semibold text-slate-700">
-                      第2希望日時 <span className="text-slate-400 font-normal">（任意）</span>
-                    </Label>
-                    <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded font-medium">早く確定しやすい</span>
-                  </div>
-                  <Input
-                    id="date2"
-                    type="date"
-                    name="date2"
-                    value={formData.date2}
-                    onChange={handleChange}
-                    className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
-                  />
-                  <div className="pt-1">
-                    <div className="flex flex-wrap gap-1.5">
-                      {TIME_SLOT_PRESETS.map((p) => {
-                        const isSelected = formData.time2Slot === p.value;
-                        return (
-                          <button
-                            key={p.value}
-                            type="button"
-                            onClick={() => handleSlotSelect(2, p.value)}
-                            className={`text-xs px-2.5 py-1.5 rounded-lg border font-medium transition-colors ${
-                              isSelected
-                                ? "bg-sky-500 border-sky-500 text-white font-bold"
-                                : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
-                            }`}
-                          >
-                            {isSelected ? `✓ ${p.label}` : p.label}
-                          </button>
-                        );
-                      })}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCustomTimeMode2(!customTimeMode2);
-                          if (!customTimeMode2) {
-                            setFormData(prev => ({ ...prev, time2Slot: "" }));
-                          }
-                        }}
-                        className={`text-xs px-2.5 py-1.5 rounded-lg border border-dashed font-medium transition-colors ${
-                          customTimeMode2
-                            ? "bg-sky-50 border-sky-400 text-sky-700 font-bold"
-                            : "bg-white border-slate-300 text-slate-600 hover:bg-slate-50"
-                        }`}
-                      >
-                        ⏱ 時間を細かく指定
-                      </button>
-                    </div>
-                    {customTimeMode2 && (
-                      <div className="flex items-center gap-2 mt-2 pt-2 border-t border-slate-100">
-                        <Input
-                          type="time"
-                          name="time2Start"
-                          value={formData.time2Start}
-                          onChange={handleChange}
-                          step="600"
-                          className="h-10 text-xs rounded-lg"
-                        />
-                        <span className="text-slate-400 text-xs">〜</span>
-                        <Input
-                          type="time"
-                          name="time2End"
-                          value={formData.time2End}
-                          onChange={handleChange}
-                          step="600"
-                          className="h-10 text-xs rounded-lg"
-                        />
-                      </div>
+                {/* 第2・第3希望日時トグル */}
+                <button
+                  type="button"
+                  onClick={() => setShowExtraDates((prev) => !prev)}
+                  className="w-full flex items-center justify-between px-4 py-3 rounded-xl border border-dashed border-sky-300 bg-sky-50/40 hover:bg-sky-50 text-xs font-bold text-sky-800 transition-colors"
+                >
+                  <span className="flex items-center gap-2 text-left">
+                    <span>{showExtraDates ? "第2・第3希望日時を閉じる" : "＋ 第2・第3希望日時も追加する（任意・確定が早くなります）"}</span>
+                    {!showExtraDates && (formData.date2 || formData.date3) && (
+                      <Badge className="bg-emerald-100 text-emerald-700 border-emerald-200 hover:bg-emerald-100 text-[10px]">
+                        入力済
+                      </Badge>
                     )}
-                  </div>
-                </div>
+                  </span>
+                  {showExtraDates ? (
+                    <ChevronUp className="h-4 w-4 shrink-0 text-sky-700" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 shrink-0 text-sky-700" />
+                  )}
+                </button>
 
-                {/* 第3希望日時（任意） */}
-                <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <Label htmlFor="date3" className="text-xs font-semibold text-slate-700">
-                      第3希望日時 <span className="text-slate-400 font-normal">（任意）</span>
-                    </Label>
-                    <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded font-medium">早く確定しやすい</span>
-                  </div>
-                  <Input
-                    id="date3"
-                    type="date"
-                    name="date3"
-                    value={formData.date3}
-                    onChange={handleChange}
-                    className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
-                  />
-                  <div className="pt-1">
-                    <div className="flex flex-wrap gap-1.5">
-                      {TIME_SLOT_PRESETS.map((p) => {
-                        const isSelected = formData.time3Slot === p.value;
-                        return (
+                {showExtraDates && (
+                  <div className="space-y-4">
+                    {/* 第2希望日時（任意） */}
+                    <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <Label htmlFor="date2" className="text-xs font-semibold text-slate-700">
+                          第2希望日時 <span className="text-slate-400 font-normal">（任意）</span>
+                        </Label>
+                        <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded font-medium">早く確定しやすい</span>
+                      </div>
+                      <Input
+                        id="date2"
+                        type="date"
+                        name="date2"
+                        value={formData.date2}
+                        onChange={handleChange}
+                        className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
+                      />
+                      <div className="pt-1">
+                        <div className="flex flex-wrap gap-1.5">
+                          {TIME_SLOT_PRESETS.map((p) => {
+                            const isSelected = formData.time2Slot === p.value;
+                            return (
+                              <button
+                                key={p.value}
+                                type="button"
+                                onClick={() => handleSlotSelect(2, p.value)}
+                                className={`text-xs px-2.5 py-1.5 rounded-lg border font-medium transition-colors ${
+                                  isSelected
+                                    ? "bg-sky-500 border-sky-500 text-white font-bold"
+                                    : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
+                                }`}
+                              >
+                                {isSelected ? `✓ ${p.label}` : p.label}
+                              </button>
+                            );
+                          })}
                           <button
-                            key={p.value}
                             type="button"
-                            onClick={() => handleSlotSelect(3, p.value)}
-                            className={`text-xs px-2.5 py-1.5 rounded-lg border font-medium transition-colors ${
-                              isSelected
-                                ? "bg-sky-500 border-sky-500 text-white font-bold"
-                                : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
+                            onClick={() => {
+                              setCustomTimeMode2(!customTimeMode2);
+                              if (!customTimeMode2) {
+                                setFormData(prev => ({ ...prev, time2Slot: "" }));
+                              }
+                            }}
+                            className={`text-xs px-2.5 py-1.5 rounded-lg border border-dashed font-medium transition-colors ${
+                              customTimeMode2
+                                ? "bg-sky-50 border-sky-400 text-sky-700 font-bold"
+                                : "bg-white border-slate-300 text-slate-600 hover:bg-slate-50"
                             }`}
                           >
-                            {isSelected ? `✓ ${p.label}` : p.label}
+                            ⏱ 時間を細かく指定
                           </button>
-                        );
-                      })}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCustomTimeMode3(!customTimeMode3);
-                          if (!customTimeMode3) {
-                            setFormData(prev => ({ ...prev, time3Slot: "" }));
-                          }
-                        }}
-                        className={`text-xs px-2.5 py-1.5 rounded-lg border border-dashed font-medium transition-colors ${
-                          customTimeMode3
-                            ? "bg-sky-50 border-sky-400 text-sky-700 font-bold"
-                            : "bg-white border-slate-300 text-slate-600 hover:bg-slate-50"
-                        }`}
-                      >
-                        ⏱ 時間を細かく指定
-                      </button>
-                    </div>
-                    {customTimeMode3 && (
-                      <div className="flex items-center gap-2 mt-2 pt-2 border-t border-slate-100">
-                        <Input
-                          type="time"
-                          name="time3Start"
-                          value={formData.time3Start}
-                          onChange={handleChange}
-                          step="600"
-                          className="h-10 text-xs rounded-lg"
-                        />
-                        <span className="text-slate-400 text-xs">〜</span>
-                        <Input
-                          type="time"
-                          name="time3End"
-                          value={formData.time3End}
-                          onChange={handleChange}
-                          step="600"
-                          className="h-10 text-xs rounded-lg"
-                        />
+                        </div>
+                        {customTimeMode2 && (
+                          <div className="flex items-center gap-2 mt-2 pt-2 border-t border-slate-100">
+                            <Input
+                              type="time"
+                              name="time2Start"
+                              value={formData.time2Start}
+                              onChange={handleChange}
+                              step="600"
+                              className="h-10 text-xs rounded-lg"
+                            />
+                            <span className="text-slate-400 text-xs">〜</span>
+                            <Input
+                              type="time"
+                              name="time2End"
+                              value={formData.time2End}
+                              onChange={handleChange}
+                              step="600"
+                              className="h-10 text-xs rounded-lg"
+                            />
+                          </div>
+                        )}
                       </div>
-                    )}
+                    </div>
+
+                    {/* 第3希望日時（任意） */}
+                    <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <Label htmlFor="date3" className="text-xs font-semibold text-slate-700">
+                          第3希望日時 <span className="text-slate-400 font-normal">（任意）</span>
+                        </Label>
+                        <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded font-medium">早く確定しやすい</span>
+                      </div>
+                      <Input
+                        id="date3"
+                        type="date"
+                        name="date3"
+                        value={formData.date3}
+                        onChange={handleChange}
+                        className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
+                      />
+                      <div className="pt-1">
+                        <div className="flex flex-wrap gap-1.5">
+                          {TIME_SLOT_PRESETS.map((p) => {
+                            const isSelected = formData.time3Slot === p.value;
+                            return (
+                              <button
+                                key={p.value}
+                                type="button"
+                                onClick={() => handleSlotSelect(3, p.value)}
+                                className={`text-xs px-2.5 py-1.5 rounded-lg border font-medium transition-colors ${
+                                  isSelected
+                                    ? "bg-sky-500 border-sky-500 text-white font-bold"
+                                    : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
+                                }`}
+                              >
+                                {isSelected ? `✓ ${p.label}` : p.label}
+                              </button>
+                            );
+                          })}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCustomTimeMode3(!customTimeMode3);
+                              if (!customTimeMode3) {
+                                setFormData(prev => ({ ...prev, time3Slot: "" }));
+                              }
+                            }}
+                            className={`text-xs px-2.5 py-1.5 rounded-lg border border-dashed font-medium transition-colors ${
+                              customTimeMode3
+                                ? "bg-sky-50 border-sky-400 text-sky-700 font-bold"
+                                : "bg-white border-slate-300 text-slate-600 hover:bg-slate-50"
+                            }`}
+                          >
+                            ⏱ 時間を細かく指定
+                          </button>
+                        </div>
+                        {customTimeMode3 && (
+                          <div className="flex items-center gap-2 mt-2 pt-2 border-t border-slate-100">
+                            <Input
+                              type="time"
+                              name="time3Start"
+                              value={formData.time3Start}
+                              onChange={handleChange}
+                              step="600"
+                              className="h-10 text-xs rounded-lg"
+                            />
+                            <span className="text-slate-400 text-xs">〜</span>
+                            <Input
+                              type="time"
+                              name="time3End"
+                              value={formData.time3End}
+                              onChange={handleChange}
+                              step="600"
+                              className="h-10 text-xs rounded-lg"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
 
               {/* セクション: 泳力・お悩み・目標 */}
@@ -2075,51 +2094,113 @@ export default function BookingForm() {
 
                 <div className="space-y-1.5">
                   <Label htmlFor="frequency" className="text-xs font-semibold text-slate-700">
-                    レッスン希望頻度 <span className="text-rose-500">*</span>
+                    レッスン希望頻度 <span className="text-slate-400 font-normal">（あとから変更可）</span>
                   </Label>
                   <select
                     id="frequency"
                     name="frequency"
                     value={formData.frequency}
                     onChange={handleChange}
-                    required
                     className="w-full h-11 px-3 text-base sm:text-sm rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent"
                   >
-                    <option value="">選択してください</option>
                     <option value="まずは体験してから決めたい">まずは体験してから決めたい（未定）</option>
                     <option value="毎週">毎週定期的に受講したい</option>
                     <option value="隔週">隔週（月2回程度）で受講したい</option>
                     <option value="月1回">月1回ペースで受講したい</option>
                     <option value="不定期">不定期・単発で受講したい</option>
                   </select>
+                  <p className="text-[11px] text-slate-500">
+                    ※迷われている場合は「まずは体験してから決めたい（未定）」のままで問題ありません。
+                  </p>
                 </div>
 
-                <div className="space-y-1.5">
-                  <Label htmlFor="availableTimes" className="text-xs font-semibold text-slate-700">
-                    継続受講をご検討の場合、受講可能な曜日や時間帯（任意）
-                  </Label>
-                  <Textarea
-                    id="availableTimes"
-                    name="availableTimes"
-                    value={formData.availableTimes}
-                    onChange={handleChange}
-                    placeholder="例：土曜日の午前中、水曜日の16時以降など"
-                    className="min-h-[60px] text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
-                  />
-                </div>
+                {/* 任意詳細の折りたたみ（調整しやすい大まかな時間帯・継続時の希望・ご質問） */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setShowOptionalDetails((prev) => !prev)}
+                    className="w-full flex items-center justify-between px-4 py-3 text-xs font-bold text-slate-700 hover:bg-slate-100/70 transition-colors"
+                  >
+                    <span className="flex items-center gap-2 text-left">
+                      <span>{showOptionalDetails ? "任意の詳細・ご要望を閉じる" : "詳細・ご要望を追加する（任意：調整しやすい時間帯・ご質問など）"}</span>
+                      {!showOptionalDetails &&
+                        (selectedTimeSlots.length > 0 ||
+                          formData.availableTimes.trim().length > 0 ||
+                          formData.notes.trim().length > 0) && (
+                          <Badge className="bg-sky-100 text-sky-700 border-sky-200 hover:bg-sky-100 text-[10px]">
+                            入力済
+                          </Badge>
+                        )}
+                    </span>
+                    {showOptionalDetails ? (
+                      <ChevronUp className="h-4 w-4 shrink-0 text-slate-500" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4 shrink-0 text-slate-500" />
+                    )}
+                  </button>
 
-                <div className="space-y-1.5">
-                  <Label htmlFor="notes" className="text-xs font-semibold text-slate-700">
-                    ご質問・ご要望など（任意）
-                  </Label>
-                  <Textarea
-                    id="notes"
-                    name="notes"
-                    value={formData.notes}
-                    onChange={handleChange}
-                    placeholder="気になる点やコーチへのご要望など、何でもご自由にご記入ください"
-                    className="min-h-[70px] text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
-                  />
+                  {showOptionalDetails && (
+                    <div className="px-4 pb-4 pt-2 border-t border-slate-200/80 space-y-4 bg-white">
+                      {/* ざっくり調整可能な時間帯（チェックボックス複数選択） */}
+                      <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2">
+                        <div className="text-xs font-bold text-slate-700 flex items-center gap-1">
+                          <Clock className="h-3.5 w-3.5 text-sky-600" />
+                          <span>調整しやすい大まかな時間帯（複数選択可・任意）</span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                          {GENERAL_TIME_SLOT_OPTIONS.map((slot) => {
+                            const isChecked = selectedTimeSlots.includes(slot);
+                            return (
+                              <label
+                                key={slot}
+                                className={`flex items-center gap-2 p-2 rounded-lg text-xs cursor-pointer border transition-colors select-none ${
+                                  isChecked
+                                    ? "bg-sky-50 border-sky-300 text-sky-800 font-semibold"
+                                    : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={isChecked}
+                                  onChange={() => handleTimeSlotCheckboxToggle(slot)}
+                                  className="rounded border-slate-300 text-sky-600 focus:ring-sky-500 h-3.5 w-3.5"
+                                />
+                                <span>{slot}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <Label htmlFor="availableTimes" className="text-xs font-semibold text-slate-700">
+                          継続受講をご検討の場合、受講可能な曜日や時間帯（任意）
+                        </Label>
+                        <Textarea
+                          id="availableTimes"
+                          name="availableTimes"
+                          value={formData.availableTimes}
+                          onChange={handleChange}
+                          placeholder="例：土曜日の午前中、水曜日の16時以降など"
+                          className="min-h-[60px] text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <Label htmlFor="notes" className="text-xs font-semibold text-slate-700">
+                          ご質問・ご要望など（任意）
+                        </Label>
+                        <Textarea
+                          id="notes"
+                          name="notes"
+                          value={formData.notes}
+                          onChange={handleChange}
+                          placeholder="気になる点やコーチへのご要望など、何でもご自由にご記入ください"
+                          className="min-h-[70px] text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -2159,7 +2240,7 @@ export default function BookingForm() {
                         className="text-xs sm:text-sm font-bold text-amber-950 cursor-pointer block"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        🎁 お友達・既存会員様からのご紹介の方はこちら（特別価格 3,500円）
+                        🎁 お友達・既存会員様からのご紹介の方はこちら（特別価格 {TRIAL_REFERRAL_PRICE.toLocaleString()}円）
                       </label>
                       <p className="text-[11px] text-amber-800">
                         ご紹介者がいらっしゃる場合はチェックを入れてお名前をご記入ください
@@ -2196,7 +2277,7 @@ export default function BookingForm() {
                       </p>
                     )}
                     <p className="text-[11px] text-amber-700">
-                      ※ご紹介者様をご記入いただくと、初回体験が特別価格3,500円（通常6,000円）となります。
+                      ※ご紹介者様をご記入いただくと、初回体験が特別価格{TRIAL_REFERRAL_PRICE.toLocaleString()}円（通常{TRIAL_REGULAR_PRICE.toLocaleString()}円）となります。
                     </p>
                   </div>
                 )}

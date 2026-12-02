@@ -12,6 +12,7 @@ import { EnrollTermsSettingsForm } from '@/components/admin/EnrollTermsSettingsF
 import { EnrollRulesSettingsForm } from '@/components/admin/EnrollRulesSettingsForm'
 import { EnrollSinglePriceConfigForm } from '@/components/admin/EnrollSinglePriceConfigForm'
 import { getAppConfig } from '@/actions/app_configs'
+import { DEFAULT_CANCEL_CONSENT_TEXT } from '@/lib/constants/pricing'
 
 export const dynamic = 'force-dynamic'
 
@@ -35,7 +36,7 @@ export default async function MembershipTypesPage() {
         {
             id: "cancel",
             label: "キャンセル規定の同意",
-            text: "前日18:00以降のレッスンキャンセルについては、理由を問わず「受講1回分の消化（またはキャンセル料100%）」の取り扱いとなることを承諾します。",
+            text: DEFAULT_CANCEL_CONSENT_TEXT,
             target: "all"
         },
         {

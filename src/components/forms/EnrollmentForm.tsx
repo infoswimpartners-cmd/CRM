@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import Link from 'next/link';
 import liff from '@line/liff';
 import { createEnrollmentCheckoutSession } from '@/actions/stripe_enrollment';
 
@@ -39,6 +40,12 @@ interface EnrollmentFormProps {
   consentRulesJson?: string;
   singleLessons?: SingleLesson[];
   showSinglePrices?: boolean;
+  loggedInStudent?: {
+    id: string;
+    fullName: string;
+    lineUserId: string | null;
+  } | null;
+  isCanceled?: boolean;
 }
 
 // 許可する同意・ルール項目の対象プラン種別
@@ -126,6 +133,8 @@ export default function EnrollmentForm({
   consentRulesJson = '[]',
   singleLessons = [],
   showSinglePrices = true,
+  loggedInStudent = null,
+  isCanceled = false,
 }: EnrollmentFormProps) {
   const [selectedParentPlan, setSelectedParentPlan] = useState('');
   const [selectedDuration, setSelectedDuration] = useState<'60' | '90' | '120'>('60');
@@ -133,8 +142,9 @@ export default function EnrollmentForm({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const errorBannerRef = useRef<HTMLDivElement>(null);
 
-  // プレビューモード判定（サーバーProp + クライアントURLパラメータ）
+  // プレビューモード・キャンセル戻り判定（サーバーProp + クライアントURLパラメータ）
   const [activePreview, setActivePreview] = useState(isPreview);
+  const [showCanceledBanner, setShowCanceledBanner] = useState(Boolean(isCanceled));
 
   // LIFF関連のステート
   const [isLiffReady, setIsLiffReady] = useState(false);
@@ -194,7 +204,7 @@ export default function EnrollmentForm({
     setSubmitError(null);
   }, [selectedParentPlan, selectedDuration]);
 
-  // LIFF初期化とLINE ユーザーID取得
+  // LIFF初期化とLINEユーザーID / Web会員セッションの確立
   useEffect(() => {
     const initLiff = async () => {
       try {
@@ -204,8 +214,11 @@ export default function EnrollmentForm({
         if (previewMode) {
           setActivePreview(true);
         }
+        if (isCanceled || urlParams?.get('cancel') === 'true') {
+          setShowCanceledBanner(true);
+        }
 
-        if (previewMode && !queryUserId) {
+        if (previewMode && !queryUserId && !loggedInStudent) {
           setUserId("preview_user_mode");
           setIsLiffReady(true);
           return;
@@ -213,7 +226,18 @@ export default function EnrollmentForm({
 
         const liffId = process.env.NEXT_PUBLIC_ENROLL_LIFF_ID || process.env.NEXT_PUBLIC_LIFF_ID;
         if (!liffId) {
-          throw new Error("NEXT_PUBLIC_ENROLL_LIFF_ID が設定されていません。");
+          if (loggedInStudent) {
+            setUserId(queryUserId || loggedInStudent.lineUserId || null);
+            setLiffError(null);
+            setIsLiffReady(true);
+            return;
+          }
+          if (queryUserId) {
+            setUserId(queryUserId);
+            setIsLiffReady(true);
+            return;
+          }
+          throw new Error("LINE環境外からアクセスされています。会員ログインまたは公式LINEからお手続きください。");
         }
 
         if (liff.id === null) {
@@ -225,32 +249,49 @@ export default function EnrollmentForm({
           setUserId(queryUserId || profile.userId);
           setIsLiffReady(true);
         } else {
+          if (loggedInStudent) {
+            setUserId(queryUserId || loggedInStudent.lineUserId || null);
+            setLiffError(null);
+            setIsLiffReady(true);
+            return;
+          }
           if (queryUserId) {
             setUserId(queryUserId);
             setIsLiffReady(true);
             return;
           }
-          const redirectUri = window.location.origin + window.location.pathname + window.location.search;
-          setLiffError("LINEログインが必要です。ログイン画面へ移動します...");
+          if (liff.isInClient()) {
+            const redirectUri = window.location.origin + window.location.pathname + window.location.search;
+            setLiffError("LINEログインが必要です。ログイン画面へ移動します...");
+            setIsLiffReady(true);
+            liff.login({ redirectUri });
+            return;
+          }
+          setLiffError("通常のWebブラウザからアクセスされているため、本人確認（会員ログインまたは公式LINEからのアクセス）が必要です。");
           setIsLiffReady(true);
-          liff.login({ redirectUri });
         }
       } catch (error: any) {
         console.error("LIFF初期化エラー:", error);
         const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
         const queryUserId = urlParams?.get('userId');
+        if (loggedInStudent) {
+          setUserId(queryUserId || loggedInStudent.lineUserId || null);
+          setLiffError(null);
+          setIsLiffReady(true);
+          return;
+        }
         if (queryUserId) {
           setUserId(queryUserId);
           setIsLiffReady(true);
           return;
         }
-        setLiffError(error.message || "LIFFの初期化に失敗しました。");
+        setLiffError(error.message || "本人確認情報を取得できませんでした。");
         setIsLiffReady(true);
       }
     };
 
     initLiff();
-  }, [isPreview]);
+  }, [isPreview, isCanceled, loggedInStudent]);
 
   // プラン選択肢（DBパッケージを動的反映、未登録時はフォールバック）
   const PARENT_PLANS = useMemo(() => {
@@ -555,22 +596,24 @@ export default function EnrollmentForm({
     [activeConsentItems, agreedTermIds]
   );
 
+  const canSubmitAuth = Boolean(userId || loggedInStudent?.id);
+
   // ボタンの活性化条件と不足理由メッセージ
   const isSubmitDisabled =
     !selectedParentPlan ||
     (activePlan && !activePlan.id) ||
     uncheckedConsentCount > 0 ||
-    !userId ||
+    !canSubmitAuth ||
     isSubmitting;
 
   const disabledReasonText = useMemo(() => {
     if (isSubmitting) return null;
     if (!selectedParentPlan) return 'STEP 1 でご希望の入会プランを選択してください。';
     if (activePlan && !activePlan.id) return '選択されたコースは現在準備中のためお申し込みできません。他の時間・プランをお選びください。';
-    if (!userId) return 'LINE情報の確認が完了していません。ページを再読み込みしてください。';
+    if (!canSubmitAuth) return '本人確認が完了していません。ページを再読み込みするか、会員ログインをお試しください。';
     if (uncheckedConsentCount > 0) return `上の同意事項にあと ${uncheckedConsentCount} 項目のチェックが必要です。`;
     return null;
-  }, [isSubmitting, selectedParentPlan, activePlan, userId, uncheckedConsentCount]);
+  }, [isSubmitting, selectedParentPlan, activePlan, canSubmitAuth, uncheckedConsentCount]);
 
   const showInlineError = (message: string) => {
     setSubmitError(message);
@@ -581,7 +624,7 @@ export default function EnrollmentForm({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmitDisabled || !activePlan || !userId) return;
+    if (isSubmitDisabled || !activePlan || !canSubmitAuth) return;
 
     if (activePreview) {
       showInlineError('👁️ プレビューモードのため、実際の決済セッションは作成されません。本番URLからお手続きください。');
@@ -591,8 +634,8 @@ export default function EnrollmentForm({
     setSubmitError(null);
     setIsSubmitting(true);
     try {
-      // 既存の2引数契約（planId, userId）を厳格に維持
-      const res = await createEnrollmentCheckoutSession(activePlan.id, userId);
+      // 既存の2引数契約（planId, userId）を厳格に維持（Web会員ログイン時はサーバー側セッションで解決）
+      const res = await createEnrollmentCheckoutSession(activePlan.id, userId || '');
       if (res.success && res.url) {
         // Stripe Checkout画面へリダイレクト
         window.location.href = res.url;
@@ -619,15 +662,39 @@ export default function EnrollmentForm({
     );
   }
 
-  // エラー発生時の美しくリッチな表示
-  if (liffError) {
+  // 未ログイン・LINE環境外時の案内表示（Web会員ログインまたは公式LINEへ明確に誘導）
+  if (liffError && !canSubmitAuth) {
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
-        <div className="max-w-md w-full bg-white rounded-2xl shadow-xl border border-slate-100 p-8 text-center space-y-4">
-          <div className="w-12 h-12 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto text-xl font-bold">⚠️</div>
-          <h2 className="text-base font-bold text-slate-800">エラーが発生しました</h2>
-          <p className="text-xs text-slate-500 leading-relaxed">{liffError}</p>
-          <p className="text-xs text-slate-400">LINEアプリから開き直すか、管理者に問い合わせてください。</p>
+        <div className="max-w-md w-full bg-white rounded-2xl shadow-xl border border-slate-100 p-7 sm:p-8 space-y-5 text-center">
+          <div className="w-12 h-12 bg-sky-50 text-sky-600 rounded-full flex items-center justify-center mx-auto text-lg font-bold border border-sky-100">
+            🔐
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="text-base sm:text-lg font-bold text-slate-900">お手続きの開始方法</h2>
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              入会・プラン決済にはご本人様確認が必要です。以下のいずれかからお手続きにお進みください。
+            </p>
+          </div>
+          <div className="space-y-3 pt-1">
+            <Link
+              href="/member/login?next=/enroll"
+              className="w-full inline-flex items-center justify-center py-3 px-4 rounded-xl text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition-colors"
+            >
+              会員アカウントでログインして進む
+            </Link>
+            <a
+              href="/go/line?type=inquiry&pos=enroll_auth&page=/enroll"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full inline-flex items-center justify-center py-3 px-4 rounded-xl text-sm font-bold text-[#059640] bg-[#06C755]/10 hover:bg-[#06C755]/20 border border-[#06C755]/30 transition-colors"
+            >
+              公式LINEからお手続き・ご相談
+            </a>
+          </div>
+          <p className="text-[11px] text-slate-400 leading-relaxed">
+            ※体験レッスン受講済みの方は、公式LINEに届いた「オンライン入会URL」から開くとログイン不要でスムーズにお手続きいただけます。
+          </p>
         </div>
       </div>
     );
@@ -647,6 +714,21 @@ export default function EnrollmentForm({
         {activePreview && (
           <div className="bg-amber-50 border-b border-amber-200 px-4 py-3 text-xs text-amber-900 font-medium text-center">
             👁️ <strong>プレビューモード表示中</strong>（実際の決済は行われません）
+          </div>
+        )}
+
+        {/* 決済キャンセル戻り時の安心案内バナー */}
+        {showCanceledBanner && (
+          <div className="bg-sky-50 border-b border-sky-200 px-4 py-3 text-xs text-sky-900 leading-relaxed text-center">
+            <strong>お支払いは完了していません</strong>（クレジットカードへのご請求は発生していません）。<br />
+            ご希望のプランを選んで再度お手続きいただけます。
+          </div>
+        )}
+
+        {/* 会員ログイン済み本人確認バッジ */}
+        {loggedInStudent && (
+          <div className="bg-emerald-50/80 border-b border-emerald-200 px-4 py-2.5 text-xs text-emerald-900 font-medium text-center">
+            ✓ 会員アカウント（{loggedInStudent.fullName} 様）で本人確認済み
           </div>
         )}
 

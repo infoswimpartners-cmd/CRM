@@ -8,6 +8,7 @@ import {
     getAllAreaStaticParams,
     AreaSeoAuditItem,
 } from '@/lib/area-seo-audit';
+import { TRIAL_REGULAR_PRICE } from '@/lib/constants/pricing';
 import {
     CheckCircle2,
     MapPin,
@@ -281,7 +282,7 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
                             <p className="mt-2 text-xs text-slate-500 flex items-center justify-center gap-2">
                                 <span>✓ 入会金・年会費0円</span>
                                 <span>✓ 指名料不要</span>
-                                <span>✓ Webから24時間即時予約</span>
+                                <span>✓ Webから24時間いつでも受付</span>
                             </p>
                         </div>
                     </div>
@@ -515,7 +516,7 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
                                     <tr>
                                         <td className="p-3.5 sm:p-4 font-bold text-slate-800 bg-white">予約の利便性</td>
                                         <td className="p-3.5 sm:p-4 bg-blue-50/40 text-blue-900 font-bold border-x border-blue-200">
-                                            Webから24時間即時予約
+                                            Webから24時間いつでも受付
                                         </td>
                                         <td className="p-3.5 sm:p-4 text-slate-600">LINE等での日程相談</td>
                                         <td className="p-3.5 sm:p-4 text-slate-600">曜日・時間完全固定</td>
@@ -678,7 +679,7 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
                                     マンツーマン体験レッスン（60分）
                                 </h3>
                                 <div className="text-3xl font-black text-blue-600 mb-4">
-                                    6,600<span className="text-lg font-normal text-slate-600">円（税込）</span>
+                                    {TRIAL_REGULAR_PRICE.toLocaleString()}<span className="text-lg font-normal text-slate-600">円（税込）</span>
                                 </div>
                                 <ul className="space-y-2 text-xs sm:text-sm text-slate-700 mb-6">
                                     <li className="flex items-center gap-2">
@@ -855,7 +856,7 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
                                 <ArrowRight className="w-5 h-5 text-slate-900" />
                             </Link>
                             <p className="mt-3 text-xs text-blue-200">
-                                ※ Web予約フォームより24時間いつでも空き枠の確認・ご予約が可能です
+                                ※ Web予約フォームより24時間受付・専任コーチを手配のうえ最大3日以内に確定をご案内します
                             </p>
                         </div>
                     </div>
