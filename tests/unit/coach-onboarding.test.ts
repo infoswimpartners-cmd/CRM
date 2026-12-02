@@ -1,12 +1,20 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
 import {
     COACH_ONBOARDING_STEPS,
+    buildAdminCoachOnboardingRows,
     buildStep4ArrivalNotificationMessage,
     calculateStagnantDays,
     computeOnboardingSummary,
     createEmptyOnboardingProgress,
     dispatchStep4ArrivalNotification,
+    formatOnboardingDateTime,
+    hasCompleteBankInfo,
+    isAdminOnboardingRole,
     isLineInviteUrlExpired,
+    parseCoachBankInfo,
+    parseCoachTaxInfo,
     parseOnboardingProgress,
     sanitizeHttpUrl,
     shouldTriggerStep4ArrivalNotification,
@@ -27,6 +35,7 @@ async function runTests() {
     assert.equal(sanitizeHttpUrl('javascript:alert(1)'), null)
     assert.equal(sanitizeHttpUrl('   '), null)
     assert.equal(sanitizeHttpUrl('not-a-url'), null)
+    assert.equal(sanitizeHttpUrl(12345 as unknown as string), null)
 
     // 3. LINE招待URL 24時間失効判定
     const now = new Date('2026-12-01T12:00:00Z')
@@ -148,7 +157,159 @@ async function runTests() {
     assert.equal(legacySummary.completedCount, 6)
     assert.equal(legacySummary.remainingSteps, 0)
 
-    // 10. 機能A: ステップ4到達通知メッセージ生成の検証
+    // 10. 回帰テスト: profiles テーブルに存在しない created_at をクエリしていないこと
+    const extractProfilesQueryChains = (src: string): string[] => {
+        const chains: string[] = []
+        const startRegex = /\.from\(\s*['"]profiles['"]\s*\)/g
+        let match: RegExpExecArray | null
+        while ((match = startRegex.exec(src)) !== null) {
+            const rest = src.slice(match.index)
+            const endMatch = rest.match(/,\s*\n\s*(?:adminClient|supabase|fetchAuth|readProgress|coachId)|\]\)|\n\s*\n/)
+            const chain = endMatch ? rest.slice(0, endMatch.index) : rest.slice(0, 400)
+            chains.push(chain)
+        }
+        return chains
+    }
+    const assertNoProfilesCreatedAtQuery = (chains: string[]) => {
+        for (const block of chains) {
+            assert.equal(
+                /\.select\([^)]*\bcreated_at\b/.test(block),
+                false,
+                `profiles.select に存在しない created_at が含まれないこと:\n${block}`
+            )
+            assert.equal(
+                /\.order\(\s*['"]created_at['"]/.test(block),
+                false,
+                `profiles.order に存在しない created_at が含まれないこと:\n${block}`
+            )
+        }
+    }
+    // テスト自体の検出力を自己検証（修正前のバグパターンを確実に検知できること）
+    const buggySample = `
+        adminClient
+            .from('profiles')
+            .select('id, created_at')
+            .eq('role', 'coach')
+            .order('created_at', { ascending: false }),
+        adminClient.from('app_configs')
+    `
+    assert.throws(() => assertNoProfilesCreatedAtQuery(extractProfilesQueryChains(buggySample)))
+
+    const actionSourcePath = path.resolve(__dirname, '../../src/actions/coach-onboarding.ts')
+    const actionSource = fs.readFileSync(actionSourcePath, 'utf8')
+    const profilesQueryBlocks = extractProfilesQueryChains(actionSource)
+    assert.ok(profilesQueryBlocks.length >= 6, 'profiles クエリがすべて検出できること')
+    assertNoProfilesCreatedAtQuery(profilesQueryBlocks)
+
+    // 11. 回帰テスト: 本番スキーマ（profiles に created_at なし）での管理一覧構築＆優先ソート
+    const adminRows = buildAdminCoachOnboardingRows({
+        coaches: [
+            {
+                id: 'coach-completed',
+                full_name: '完了 コーチ',
+                email: 'done@example.com',
+                role: 'coach',
+                updated_at: '2026-10-20T00:00:00Z',
+                onboarding_completed_at: '2026-10-27T00:00:00Z',
+            },
+            {
+                id: 'coach-new-stagnant',
+                full_name: null,
+                email: null,
+                role: 'coach',
+                updated_at: '2026-11-29T00:00:00Z',
+                onboarding_completed_at: null,
+            },
+            {
+                id: 'coach-waiting-admin',
+                full_name: '承認待ち コーチ',
+                email: 'wait@example.com',
+                role: 'coach',
+                updated_at: '2026-11-30T00:00:00Z',
+                onboarding_completed_at: null,
+                bank_name: 'みずほ銀行',
+                account_number: 1234567, // 数値混在ケース
+            },
+        ],
+        onboardingConfigs: [
+            { key: 'coach_onboarding:coach-waiting-admin', value: JSON.stringify(midProgress) },
+            { key: 'coach_onboarding:coach-new-stagnant', value: '{malformed-json' },
+            { key: null, value: 'ignored' },
+        ],
+        bankConfigs: [
+            { key: 'coach_bank:coach-new-stagnant', value: 'null' },
+            { key: 'coach_bank:coach-completed', value: JSON.stringify({ bank_name: '三菱UFJ', account_number: 9876543 }) },
+        ],
+        contracts: [
+            { coach_id: 'coach-waiting-admin', contract_type: 'basic_agreement' },
+            { coach_id: 'coach-waiting-admin', contract_type: 'compensation_memorandum' },
+            { coach_id: 'coach-waiting-admin', contract_type: 'nda' },
+            { coach_id: null, contract_type: null },
+        ],
+        availabilities: [
+            { coach_id: 'coach-completed' },
+            { coach_id: null },
+        ],
+        authCreatedAtByCoachId: new Map([
+            ['coach-new-stagnant', '2026-11-26T12:00:00Z'],
+            ['coach-completed', '2026-09-01T00:00:00Z'],
+        ]),
+        now,
+    })
+
+    assert.equal(adminRows.length, 3, '全コーチが例外なく構築されること')
+    assert.equal(adminRows[0].coachId, 'coach-waiting-admin', '未完了かつ本部URL登録待ちが最上位になること')
+    assert.equal(adminRows[0].summary.waitingAdminStep, 4)
+    assert.equal(adminRows[1].coachId, 'coach-new-stagnant', '未完了・滞留中が次に並ぶこと')
+    assert.equal(adminRows[1].fullName, '名称未設定', 'full_name が null の場合は名称未設定にフォールバックすること')
+    assert.equal(adminRows[1].email, '', 'email が null の場合は空文字にフォールバックすること')
+    assert.equal(adminRows[1].createdAt, '2026-11-26T12:00:00Z', 'auth.users.created_at から作成日時が補完されること')
+    assert.equal(adminRows[1].summary.stagnantDays, 5, 'auth.users.created_at 基準で滞留日数が計算されること')
+    assert.equal(adminRows[2].coachId, 'coach-completed', '完了済コーチが末尾になること')
+    assert.equal(adminRows[2].summary.isCompleted, true)
+
+    // 12. 回帰テスト: 口座・税務パーサーの異常値耐性（数値口座番号・null・不正JSON・旧profilesカラム）
+    const numericBank = parseCoachBankInfo(JSON.stringify({ bank_name: '楽天銀行', account_number: 1234567 }))
+    assert.equal(numericBank.account_number, '1234567')
+    assert.equal(hasCompleteBankInfo(numericBank), true, '数値の口座番号でも trim() 例外なく判定できること')
+
+    const fallbackBank = parseCoachBankInfo('not-json', {
+        bank_name: '住信SBIネット銀行',
+        account_number: 7654321,
+        account_holder_name: 'スズキ タロウ',
+    })
+    assert.equal(fallbackBank.bank_name, '住信SBIネット銀行')
+    assert.equal(fallbackBank.account_number, '7654321')
+    assert.equal(hasCompleteBankInfo(fallbackBank), true)
+
+    const safeTaxFromNull = parseCoachTaxInfo('null')
+    assert.equal(safeTaxFromNull.enabled, true)
+    assert.equal(safeTaxFromNull.entity_type, 'individual')
+    assert.equal(safeTaxFromNull.rate, 10.21)
+
+    const safeTaxCorp = parseCoachTaxInfo(JSON.stringify({ enabled: false, rate: 0, invoice_number: 12345 }))
+    assert.equal(safeTaxCorp.entity_type, 'corporation')
+    assert.equal(safeTaxCorp.invoice_number, '12345')
+
+    // 13. 回帰テスト: 進捗パーサー配列耐性・日付フォーマット不正値耐性・管理者ロール判定
+    assert.equal(parseOnboardingProgress('[]'), null)
+    assert.equal(parseOnboardingProgress('null'), null)
+    const parsedWithArraySteps = parseOnboardingProgress(
+        JSON.stringify({ current_step: 2, completed_steps: [1], step_completed_at: ['bad'] })
+    )
+    assert.ok(parsedWithArraySteps)
+    assert.deepEqual(parsedWithArraySteps.step_completed_at, {})
+
+    assert.equal(formatOnboardingDateTime('invalid-date-string'), null, '不正な日付文字列は Invalid Date ではなく null を返すこと')
+    assert.equal(formatOnboardingDateTime(null), null)
+    assert.ok(formatOnboardingDateTime('2026-12-01T10:00:00Z'), '有効なISO日時はフォーマットされること')
+
+    assert.equal(isAdminOnboardingRole('admin'), true)
+    assert.equal(isAdminOnboardingRole('owner'), true)
+    assert.equal(isAdminOnboardingRole('coach'), false)
+    assert.equal(isAdminOnboardingRole(null), false)
+
+    // 14. 機能A: ステップ4到達通知メッセージ生成の検証
     const msg = buildStep4ArrivalNotificationMessage({
         coachName: 'テスト 太郎',
         coachEmail: 'test-coach@example.com',
@@ -166,7 +327,7 @@ async function runTests() {
         '通知文面に管理画面URLが含まれること'
     )
 
-    // 11. 機能A: 状態遷移判定マトリクス（遷移時のみtrue・再保存や完了済みはfalse）
+    // 15. 機能A: 状態遷移判定マトリクス（遷移時のみtrue・再保存や完了済みはfalse）
     const beforeStep3 = {
         ...createEmptyOnboardingProgress('2026-12-01T09:00:00Z'),
         completed_steps: [1, 2] as (1 | 2 | 3 | 4 | 5 | 6)[],
@@ -254,7 +415,7 @@ async function runTests() {
         'ステップ3完了後にステップ1完了で current_step=4 に遷移した初回は発火すること'
     )
 
-    // 12. 機能A: ディスパッチャのエンドツーエンド検証（モックWebhook・二重送信防止・エラー耐性）
+    // 16. 機能A: ディスパッチャのエンドツーエンド検証（モックWebhook・二重送信防止・エラー耐性）
     const testWebhookUrl = 'https://chat.googleapis.com/v1/spaces/TEST_SPACE/messages?key=test&token=test'
     const sentPayloads: Array<{ url: string; text: string }> = []
     let persistedNotifiedAt: string | null = null
@@ -388,7 +549,7 @@ async function runTests() {
     assert.equal(failedRes.reason, 'send_failed')
     assert.equal(notifiedOnFailure, false)
 
-    console.log('✅ All coach-onboarding unit tests passed (12/12 assertion groups)!')
+    console.log('✅ All coach-onboarding unit & regression tests passed (16/16 assertion groups)!')
 }
 
 runTests().catch((err) => {

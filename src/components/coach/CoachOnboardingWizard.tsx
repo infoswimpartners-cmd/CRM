@@ -64,6 +64,7 @@ import {
 import { AreaStationPicker } from '@/components/forms/AreaStationPicker'
 import {
     COACH_ONBOARDING_STEPS,
+    formatOnboardingDateTime,
     type CoachAvailabilityItem,
     type CoachBankInfoData,
     type CoachTaxInfoData,
@@ -186,19 +187,18 @@ export function CoachOnboardingWizard({
     const lineUrlUpdatedAt = initialSummary?.lineUrlUpdatedAt ?? null
 
     // --- STEP 5: Google Chatスペース参加 ---
-    const defaultIsGmail = (profile.email || '').toLowerCase().trim().endsWith('@gmail.com')
+    const normalizedAccountEmail = (profile.email || '').toLowerCase().trim()
+    const normalizedChatEmail = (profile.google_chat_email || '').toLowerCase().trim()
+    const defaultIsGmail = normalizedAccountEmail.endsWith('@gmail.com')
     const [useAccountEmail, setUseAccountEmail] = useState<boolean>(
-        !profile.google_chat_email
+        !normalizedChatEmail
             ? defaultIsGmail
-            : profile.google_chat_email.toLowerCase().trim() === profile.email.toLowerCase().trim()
+            : normalizedChatEmail === normalizedAccountEmail
     )
     const [customGmail, setCustomGmail] = useState<string>(
-        profile.google_chat_email &&
-            profile.google_chat_email.toLowerCase().trim() !== profile.email.toLowerCase().trim()
+        profile.google_chat_email && normalizedChatEmail !== normalizedAccountEmail
             ? profile.google_chat_email
-            : !defaultIsGmail
-                ? ''
-                : ''
+            : ''
     )
     const [googleChatJoinedConfirmed, setGoogleChatJoinedConfirmed] = useState(completedSteps.includes(5))
     const serverChatSpaceUrl = sanitizeHttpUrl(initialSummary?.effectiveGoogleChatSpaceUrl ?? null)
@@ -458,7 +458,7 @@ export function CoachOnboardingWizard({
     // --- STEP 5 ハンドラ ---
     const getEffectiveGoogleChatEmail = () => {
         if (defaultIsGmail && useAccountEmail) {
-            return profile.email.trim()
+            return (profile.email || '').trim()
         }
         return customGmail.trim()
     }
@@ -647,19 +647,7 @@ export function CoachOnboardingWizard({
         }
     }
 
-    const formatShortDateTime = (iso?: string | null) => {
-        if (!iso) return null
-        try {
-            return new Date(iso).toLocaleString('ja-JP', {
-                month: '2-digit',
-                day: '2-digit',
-                hour: '2-digit',
-                minute: '2-digit',
-            })
-        } catch {
-            return null
-        }
-    }
+    const formatShortDateTime = (iso?: string | null) => formatOnboardingDateTime(iso)
 
     const getStepCardStatus = (step: OnboardingStepNumber) => {
         if (completedSteps.includes(step)) return 'completed' as const
