@@ -67,7 +67,7 @@ export default async function EnrollPage({
       id: "rule-no-admission-fee",
       label: "入会金・年会費不要",
       text: "入会金・年会費は一切かかりません。",
-      target: "all"
+      target: "monthly"
     },
     {
       id: "rule-package-guarantee",
