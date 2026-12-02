@@ -41,6 +41,9 @@ const normalizePhone = (raw: string): string =>
     .replace(/[ー－―‐−]/g, '-')
     .replace(/[\s　]+/g, '');
 
+// 決済キャンセル戻り等での再入力防止用 LocalStorage キー
+const SWIM_STEP_DRAFT_KEY = 'swim_partners_swim_step_draft_v1';
+
 // 開催日程・クラス定義
 const SCHEDULE_OPTIONS = [
   {
@@ -146,6 +149,114 @@ export default function SwimStepBookingPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [isNamePrefilledFromLine, setIsNamePrefilledFromLine] = useState(false);
+  const [isDraftRestored, setIsDraftRestored] = useState(false);
+  const [isCanceledBanner, setIsCanceledBanner] = useState(false);
+
+  // 初回マウント時: URLパラメータ確認(?cancel=true)および下書きデータの安全復元
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      setIsDraftRestored(true);
+      return;
+    }
+
+    try {
+      const urlParams = new URLSearchParams(window.location.search);
+      if (urlParams.get('cancel') === 'true') {
+        setIsCanceledBanner(true);
+      }
+    } catch {
+      // ignore
+    }
+
+    try {
+      const rawDraft = localStorage.getItem(SWIM_STEP_DRAFT_KEY);
+      if (rawDraft) {
+        const parsed = JSON.parse(rawDraft);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          if (typeof parsed.parentName === 'string') setParentName(parsed.parentName);
+          if (typeof parsed.parentKana === 'string') setParentKana(parsed.parentKana);
+          if (typeof parsed.phone === 'string') setPhone(parsed.phone);
+          if (typeof parsed.email === 'string') setEmail(parsed.email);
+          if (typeof parsed.childName === 'string') setChildName(parsed.childName);
+          if (typeof parsed.childKana === 'string') setChildKana(parsed.childKana);
+          if (typeof parsed.childAge === 'string') setChildAge(parsed.childAge);
+          if (typeof parsed.birthDate === 'string') setBirthDate(parsed.birthDate);
+          if (parsed.planType === 'single' || parsed.planType === 'double' || parsed.planType === 'full') {
+            setPlanType(parsed.planType);
+          }
+          if (Array.isArray(parsed.selectedSlots)) {
+            setSelectedSlots(parsed.selectedSlots);
+          }
+          if (typeof parsed.swimmingExperience === 'string') {
+            setSwimmingExperience(parsed.swimmingExperience);
+          }
+        } else {
+          localStorage.removeItem(SWIM_STEP_DRAFT_KEY);
+        }
+      }
+    } catch {
+      try {
+        localStorage.removeItem(SWIM_STEP_DRAFT_KEY);
+      } catch {
+        // ignore
+      }
+    } finally {
+      setIsDraftRestored(true);
+    }
+  }, []);
+
+  // 入力内容変更時: 端末内へ自動下書き保存（決済キャンセル戻り時の再入力防止）
+  useEffect(() => {
+    if (!isDraftRestored || typeof window === 'undefined') return;
+    try {
+      const hasInput =
+        parentName.trim() ||
+        parentKana.trim() ||
+        phone.trim() ||
+        email.trim() ||
+        childName.trim() ||
+        childKana.trim() ||
+        childAge.trim() ||
+        birthDate ||
+        selectedSlots.length > 0 ||
+        swimmingExperience.trim();
+
+      if (hasInput) {
+        localStorage.setItem(
+          SWIM_STEP_DRAFT_KEY,
+          JSON.stringify({
+            parentName,
+            parentKana,
+            phone,
+            email,
+            childName,
+            childKana,
+            childAge,
+            birthDate,
+            planType,
+            selectedSlots,
+            swimmingExperience,
+            updatedAt: new Date().toISOString(),
+          })
+        );
+      }
+    } catch {
+      // ignore
+    }
+  }, [
+    isDraftRestored,
+    parentName,
+    parentKana,
+    phone,
+    email,
+    childName,
+    childKana,
+    childAge,
+    birthDate,
+    planType,
+    selectedSlots,
+    swimmingExperience,
+  ]);
 
   // LIFF初期化
   useEffect(() => {
@@ -162,10 +273,13 @@ export default function SwimStepBookingPage() {
             const profile = await liff.getProfile();
             setLineUserId(profile.userId);
             setLineDisplayName(profile.displayName);
-            if (!parentName && profile.displayName) {
-              // LINE表示名を初期値の参考としてセット（任意）
-              setParentName(profile.displayName);
-              setIsNamePrefilledFromLine(true);
+            if (profile.displayName) {
+              // 既に入力または下書き復元されている場合は上書きしない
+              setParentName((prev) => {
+                if (prev.trim()) return prev;
+                setIsNamePrefilledFromLine(true);
+                return profile.displayName;
+              });
             }
           }
         }
@@ -383,6 +497,14 @@ export default function SwimStepBookingPage() {
             <Badge variant="outline" className="bg-white/80 text-emerald-700 text-[10px] whitespace-nowrap shrink-0">
               予約完了時にLINE通知
             </Badge>
+          </div>
+        )}
+
+        {/* 決済キャンセル戻り時の安心案内バナー */}
+        {isCanceledBanner && (
+          <div className="rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs sm:text-sm text-sky-900 leading-relaxed text-center shadow-xs">
+            <strong>お支払いは完了していません</strong>（ご請求は発生していません）。<br />
+            入力内容はそのまま保持されていますので、内容をご確認のうえ再度お手続きいただけます。
           </div>
         )}
 

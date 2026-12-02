@@ -331,18 +331,6 @@ function TrioPortalContent() {
 
               <div className="grid grid-cols-1 gap-6">
                 <Button 
-                  onClick={() => handlePurchaseTicket(1)}
-                  disabled={paymentLoading}
-                  className="h-28 bg-white border border-sky-50 hover:border-sky-300 hover:bg-sky-50 rounded-[2rem] flex flex-col items-start px-12 justify-center group/btn transition-all shadow-[0_10px_40px_rgba(0,0,0,0.03)] hover:shadow-sky-500/10 text-slate-800"
-                >
-                  <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 group-hover/btn:text-sky-500 transition-colors">Standard Ticket</span>
-                  <div className="flex items-baseline gap-3">
-                    <span className="text-4xl font-black text-slate-900 leading-none tracking-tight">¥5,500</span>
-                    <span className="text-xs font-black text-slate-400 uppercase tracking-widest">/ Session</span>
-                  </div>
-                </Button>
-                
-                <Button 
                   onClick={() => handlePurchaseTicket(4)}
                   disabled={paymentLoading}
                   className="h-28 bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 rounded-[2rem] flex flex-col items-start px-12 justify-center shadow-2xl transition-all text-white relative overflow-hidden group/pack"

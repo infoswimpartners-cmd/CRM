@@ -79,6 +79,24 @@ const AGE_GROUP_PRESETS = [
 
 // 入力途中データの一時保存用LocalStorageキー（予定確認や画面切り替えによるリセット防止）
 const TRIAL_FORM_DRAFT_KEY = "swim_partners_trial_form_draft_v1";
+const TRIAL_WEB_SESSION_KEY = "swim_partners_web_session_id";
+
+// Web流入（非LIFF）時の匿名セッションIDを取得または新規発行する
+const getOrCreateWebSessionId = (): string => {
+  if (typeof window === "undefined") return "";
+  try {
+    const existing = window.sessionStorage.getItem(TRIAL_WEB_SESSION_KEY);
+    if (existing) return existing;
+    const generated =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? `web_${crypto.randomUUID()}`
+        : `web_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    window.sessionStorage.setItem(TRIAL_WEB_SESSION_KEY, generated);
+    return generated;
+  } catch {
+    return "";
+  }
+};
 
 // フリガナ検証用正規表現（ひらがな「ゔ」を含む）
 const TRIAL_KANA_REGEX = /^[ぁ-んゔァ-ヶー・\s　]+$/;
@@ -342,36 +360,19 @@ export default function BookingForm() {
 
     const initLiff = async () => {
       try {
-        const liffId = process.env.NEXT_PUBLIC_TRIAL_LIFF_ID || process.env.NEXT_PUBLIC_LIFF_ID;
-        
-        // LIFF IDが未設定の場合はWebモードとして安全にフォールバック
-        if (!liffId) {
-          if (isMounted) {
-            setIsLiffReady(true);
-            setIsLiffEnvironment(false);
-          }
-          return;
-        }
-
-        await liff.init({ liffId });
-
-        if (!isMounted) return;
-
         const urlParams = new URLSearchParams(window.location.search);
         const refFromUrl = urlParams.get("ref") || urlParams.get("referrer") || "";
-        if (refFromUrl) {
-          setFormData(prev => prev.referrerName ? prev : { ...prev, referrerName: refFromUrl });
-          setHasReferrer(true);
-        }
 
-        // アクセストラッキング送信用ヘルパー関数
+        // アクセストラッキング送信用ヘルパー関数（Web匿名セッションIDも含める）
         const trackViewAccess = (uid?: string, dName?: string) => {
           try {
+            const webSessionId = getOrCreateWebSessionId();
             fetch("/api/liff-tracking", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 userId: uid || undefined,
+                sessionId: webSessionId || undefined,
                 displayName: dName || undefined,
                 formType: "trial",
                 pageUrl: window.location.href,
@@ -383,6 +384,31 @@ export default function BookingForm() {
             }).catch(() => {});
           } catch (_) {}
         };
+
+        const liffId = process.env.NEXT_PUBLIC_TRIAL_LIFF_ID || process.env.NEXT_PUBLIC_LIFF_ID;
+        
+        // LIFF IDが未設定の場合はWebモードとして安全にフォールバックしつつ閲覧ログを記録
+        if (!liffId) {
+          const fallbackUid = urlParams.get("userId") || urlParams.get("line_user_id") || urlParams.get("uid");
+          if (fallbackUid && isMounted) {
+            setUserId(fallbackUid);
+          }
+          trackViewAccess(fallbackUid || undefined);
+          if (isMounted) {
+            setIsLiffReady(true);
+            setIsLiffEnvironment(false);
+          }
+          return;
+        }
+
+        await liff.init({ liffId });
+
+        if (!isMounted) return;
+
+        if (refFromUrl) {
+          setFormData(prev => prev.referrerName ? prev : { ...prev, referrerName: refFromUrl });
+          setHasReferrer(true);
+        }
 
         if (liff.isLoggedIn()) {
           setIsLiffEnvironment(true);
@@ -436,6 +462,7 @@ export default function BookingForm() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               userId: fallbackUid || undefined,
+              sessionId: getOrCreateWebSessionId() || undefined,
               formType: "trial",
               pageUrl: window.location.href,
               utmSource: urlParams.get("utm_source") || undefined,
@@ -481,11 +508,14 @@ export default function BookingForm() {
     if (!isConfirming || isSubmitted) return;
 
     const handleConfirmAbandon = () => {
-      if (userId) {
+      const webSessionId = getOrCreateWebSessionId();
+      if (userId || webSessionId) {
         try {
           const payload = JSON.stringify({
-            userId,
+            userId: userId || undefined,
+            sessionId: webSessionId || undefined,
             step: "abandon",
+            formType: "trial_confirm",
             displayName: formData.name.trim() || undefined,
             pageUrl: window.location.href,
           });
@@ -784,6 +814,7 @@ export default function BookingForm() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         userId: userId || undefined,
+        sessionId: getOrCreateWebSessionId() || undefined,
         step: "confirm",
         formType: "trial_confirm",
         displayName: formData.name.trim() || undefined,

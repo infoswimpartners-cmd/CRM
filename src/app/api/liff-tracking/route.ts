@@ -7,6 +7,13 @@ export async function POST(req: Request) {
         const body = await req.json().catch(() => ({}));
         const userAgent = req.headers.get('user-agent') || undefined;
         const resolvedLineUserId = body.lineUserId || body.userId || null;
+        const webSessionId = typeof body.sessionId === 'string' && body.sessionId.trim()
+            ? body.sessionId.trim()
+            : null;
+        const mergedMetadata = {
+            ...(body.metadata && typeof body.metadata === 'object' ? body.metadata : {}),
+            ...(webSessionId ? { web_session_id: webSessionId } : {}),
+        };
 
         // 案D: クライアント側の30分タイマー満了による確認画面離脱フォロー即時判定トリガー
         if (body.step === 'confirm_30m_check') {
@@ -28,13 +35,25 @@ export async function POST(req: Request) {
         // Next.js after() でバックグラウンド消化を実行（レスポンス速度には一切影響させない）
         scheduleLazyConfirm30MinFollowup({}, after);
 
-        // 離脱ビーコン送信時の処理
+        // 離脱ビーコン送信時の処理（LINEユーザーは既存処理、Web匿名流入はアクセスログへ記録）
         if (body.step === 'abandon') {
-            await recordConfirmAbandon({
-                lineUserId: resolvedLineUserId,
-                displayName: body.displayName || null,
-                pageUrl: body.pageUrl || body.url || null,
-            });
+            if (resolvedLineUserId) {
+                await recordConfirmAbandon({
+                    lineUserId: resolvedLineUserId,
+                    displayName: body.displayName || null,
+                    pageUrl: body.pageUrl || body.url || null,
+                });
+            } else if (webSessionId) {
+                await recordAccessLog({
+                    lineUserId: null,
+                    displayName: body.displayName || null,
+                    formType: body.formType || 'trial_confirm',
+                    step: 'abandon',
+                    pageUrl: body.pageUrl || body.url || null,
+                    userAgent,
+                    metadata: mergedMetadata,
+                });
+            }
             return NextResponse.json({ success: true, step: 'abandon' });
         }
 
@@ -49,7 +68,7 @@ export async function POST(req: Request) {
             utmMedium: body.utmMedium || null,
             utmCampaign: body.utmCampaign || null,
             userAgent,
-            metadata: body.metadata || {}
+            metadata: mergedMetadata
         });
 
         return NextResponse.json({

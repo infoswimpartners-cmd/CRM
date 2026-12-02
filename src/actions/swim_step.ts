@@ -73,6 +73,16 @@ export async function createSwimStepCheckoutSession(payload: SwimStepBookingPayl
       .map((s) => `${s.dateLabel} ${s.className}`)
       .join(' / ');
 
+    // Stripe metadata の500文字制限を超えないよう Webhook 通知に必要な最小フィールドのみへ圧縮
+    const compactSlots = payload.selectedSlots.map((s) => ({
+      dateLabel: s.dateLabel,
+      className: s.className,
+    }));
+    let selectedSlotsJson = JSON.stringify(compactSlots);
+    if (selectedSlotsJson.length > 500) {
+      selectedSlotsJson = JSON.stringify(payload.selectedSlots.map((s) => ({ dateLabel: s.dateLabel }))).slice(0, 500);
+    }
+
     // 2. Stripe Checkout Sessionの作成
     const session = await stripe.checkout.sessions.create({
       payment_method_types: ['card'],
@@ -92,7 +102,7 @@ export async function createSwimStepCheckoutSession(payload: SwimStepBookingPayl
         },
       ],
       success_url: `${appUrl}/swim-step/success?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${appUrl}/swim-step`,
+      cancel_url: `${appUrl}/swim-step?cancel=true`,
       metadata: {
         type: 'swim_step',
         bookingId: bookingId || '',
@@ -108,7 +118,7 @@ export async function createSwimStepCheckoutSession(payload: SwimStepBookingPayl
         planType: payload.planType,
         planName: plan.name,
         amount: plan.price.toString(),
-        selectedSlotsJson: JSON.stringify(payload.selectedSlots),
+        selectedSlotsJson,
         swimmingExperience: (payload.swimmingExperience || '').slice(0, 450), // Stripeメタデータ文字数制限対策
       },
     });
