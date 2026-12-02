@@ -91,6 +91,8 @@ export interface CoachOnboardingProgressRecord {
     line_admin_confirmed_at?: string | null
     google_chat_joined_at?: string | null
     availability_confirmed_at?: string | null
+    /** ステップ3完了→ステップ4到達時に本部Google Chatへ通知した日時（二重送信防止用） */
+    step4_notified_at?: string | null
 }
 
 export interface CoachBankInfoData {
@@ -145,6 +147,7 @@ export interface ComputedOnboardingSummary {
     effectiveGoogleChatSpaceUrl: string | null
     googleChatUrlUpdatedAt: string | null
     lastActivityAt: string | null
+    step4NotifiedAt: string | null
 }
 
 export interface AdminCoachOnboardingRow {
@@ -242,6 +245,7 @@ export function parseOnboardingProgress(raw: string | null | undefined): CoachOn
             line_admin_confirmed_at: typeof parsed.line_admin_confirmed_at === 'string' ? parsed.line_admin_confirmed_at : null,
             google_chat_joined_at: typeof parsed.google_chat_joined_at === 'string' ? parsed.google_chat_joined_at : null,
             availability_confirmed_at: typeof parsed.availability_confirmed_at === 'string' ? parsed.availability_confirmed_at : null,
+            step4_notified_at: typeof parsed.step4_notified_at === 'string' ? parsed.step4_notified_at : null,
         }
     } catch {
         return null
@@ -396,5 +400,193 @@ export function computeOnboardingSummary(input: ComputeOnboardingInput): Compute
         effectiveGoogleChatSpaceUrl,
         googleChatUrlUpdatedAt,
         lastActivityAt,
+        step4NotifiedAt: progress?.step4_notified_at ?? null,
     }
 }
+
+/**
+ * ステップ4到達通知（機能A）の本部Google Chat Webhook URLを app_configs で上書き指定する際のキー
+ */
+export const ONBOARDING_HQ_WEBHOOK_CONFIG_KEY = 'coach_onboarding_hq_gchat_webhook'
+
+export interface Step4ArrivalTransitionInput {
+    previousProgress: CoachOnboardingProgressRecord | null
+    nextProgress: CoachOnboardingProgressRecord
+    justCompletedStep: OnboardingStepNumber
+    isOverallCompleted?: boolean
+}
+
+/**
+ * ステップ3完了→ステップ4到達の状態遷移で本部Google Chat通知を発火すべきか判定する。
+ * - 既に通知済み（step4_notified_at が存在）なら二度と送信しない
+ * - 既にステップ4完了済み / オンボーディング全体完了済みなら送信しない
+ * - 進捗の状態遷移（ステップ3の初回完了、または current_step が 4 に遷移した初回）でのみ true を返す
+ */
+export function shouldTriggerStep4ArrivalNotification(
+    input: Step4ArrivalTransitionInput
+): boolean {
+    if (input.isOverallCompleted) return false
+    if (input.previousProgress?.step4_notified_at) return false
+    if (input.nextProgress.step4_notified_at) return false
+    if (
+        input.nextProgress.completed_steps.includes(4) ||
+        Boolean(input.nextProgress.line_admin_confirmed_at)
+    ) {
+        return false
+    }
+
+    const prevCompleted3 = input.previousProgress?.completed_steps.includes(3) ?? false
+    const nextCompleted3 = input.nextProgress.completed_steps.includes(3)
+    const prevCurrentStep = input.previousProgress?.current_step ?? 1
+    const nextCurrentStep = input.nextProgress.current_step
+
+    // ステップ3が未完了→完了に状態遷移した場合
+    if (input.justCompletedStep === 3 && !prevCompleted3 && nextCompleted3) {
+        return true
+    }
+
+    // ステップ3完了済みの状態で、他ステップ完了により current_step が 4 へ状態遷移した場合
+    if (prevCurrentStep !== 4 && nextCurrentStep === 4 && nextCompleted3) {
+        return true
+    }
+
+    return false
+}
+
+export interface Step4ArrivalMessageInput {
+    coachName: string
+    coachEmail?: string | null
+    coachId?: string | null
+    siteUrl?: string | null
+    reachedAt?: Date
+}
+
+/**
+ * ステップ4到達時の本部Google Chat通知メッセージを生成する
+ * （コーチ名と「LINE管理者招待URLを発行してください」を必ず含む）
+ */
+export function buildStep4ArrivalNotificationMessage(
+    input: Step4ArrivalMessageInput
+): string {
+    const safeName = input.coachName?.trim() || '名称未設定のコーチ'
+    const baseUrl = (input.siteUrl || 'https://manager.swim-partners.com').replace(/\/+$/, '')
+    const onboardingAdminUrl = `${baseUrl}/admin/coaches/onboarding`
+    const coachDetailUrl = input.coachId ? `${baseUrl}/admin/coaches/${input.coachId}` : null
+    const timestamp = (input.reachedAt ?? new Date()).toLocaleString('ja-JP', {
+        timeZone: 'Asia/Tokyo',
+    })
+
+    const lines = [
+        '📣 *【コーチオンボーディング】ステップ4（公式LINE管理者承認）に到達しました*',
+        '────────────────────────',
+        `${safeName} コーチがステップ3（報酬振込先・源泉徴収登録）を完了し、ステップ4に到達しました。`,
+        '*LINE管理者招待URLを発行してください*（有効期限24時間のため、管理画面からご登録ください）。',
+        '',
+        `*■ 対象コーチ*: ${safeName}`,
+        ...(input.coachEmail ? [`*■ メールアドレス*: ${input.coachEmail}`] : []),
+        `*■ 到達日時*: ${timestamp}`,
+        '',
+        '━━━━━━━━━━━━━━━━━━━━━━━━',
+        '▼ オンボーディング進捗・招待URL登録画面',
+        onboardingAdminUrl,
+        ...(coachDetailUrl ? ['▼ コーチ詳細画面', coachDetailUrl] : []),
+        '━━━━━━━━━━━━━━━━━━━━━━━━',
+    ]
+
+    return lines.join('\n')
+}
+
+export type Step4NotificationDispatchReason =
+    | 'sent'
+    | 'not_transition'
+    | 'already_in_flight'
+    | 'webhook_not_configured'
+    | 'send_failed'
+
+export interface Step4NotificationDispatchResult {
+    sent: boolean
+    reason: Step4NotificationDispatchReason
+    notifiedAt?: string
+    message?: string
+}
+
+export interface DispatchStep4ArrivalNotificationParams {
+    coachId: string
+    coachName: string
+    coachEmail?: string | null
+    previousProgress: CoachOnboardingProgressRecord | null
+    nextProgress: CoachOnboardingProgressRecord
+    justCompletedStep: OnboardingStepNumber
+    isOverallCompleted?: boolean
+    siteUrl?: string | null
+    now?: Date
+    inFlightCoaches?: Set<string>
+    resolveWebhookUrl: () => Promise<string | null>
+    sendMessage: (webhookUrl: string, messageText: string) => Promise<boolean>
+    onNotified: (notifiedAtIso: string) => Promise<void>
+}
+
+const defaultInFlightStep4Coaches = new Set<string>()
+
+/**
+ * ステップ4到達時の本部Google Chat通知を状態遷移・二重送信防止付きで実行するディスパッチャ。
+ * 通知失敗時もオンボーディング保存フロー自体を破壊しないよう例外を外に漏らさない。
+ */
+export async function dispatchStep4ArrivalNotification(
+    params: DispatchStep4ArrivalNotificationParams
+): Promise<Step4NotificationDispatchResult> {
+    const shouldNotify = shouldTriggerStep4ArrivalNotification({
+        previousProgress: params.previousProgress,
+        nextProgress: params.nextProgress,
+        justCompletedStep: params.justCompletedStep,
+        isOverallCompleted: params.isOverallCompleted,
+    })
+
+    if (!shouldNotify) {
+        return { sent: false, reason: 'not_transition' }
+    }
+
+    const inFlight = params.inFlightCoaches ?? defaultInFlightStep4Coaches
+    if (inFlight.has(params.coachId)) {
+        return { sent: false, reason: 'already_in_flight' }
+    }
+
+    inFlight.add(params.coachId)
+    try {
+        const rawWebhookUrl = await params.resolveWebhookUrl()
+        const webhookUrl = sanitizeHttpUrl(rawWebhookUrl)
+        if (!webhookUrl) {
+            return { sent: false, reason: 'webhook_not_configured' }
+        }
+
+        const now = params.now ?? new Date()
+        const message = buildStep4ArrivalNotificationMessage({
+            coachName: params.coachName,
+            coachEmail: params.coachEmail,
+            coachId: params.coachId,
+            siteUrl: params.siteUrl,
+            reachedAt: now,
+        })
+
+        const sent = await params.sendMessage(webhookUrl, message)
+        if (!sent) {
+            return { sent: false, reason: 'send_failed', message }
+        }
+
+        const notifiedAtIso = now.toISOString()
+        await params.onNotified(notifiedAtIso)
+
+        return {
+            sent: true,
+            reason: 'sent',
+            notifiedAt: notifiedAtIso,
+            message,
+        }
+    } catch (err) {
+        console.error('[coach-onboarding] dispatchStep4ArrivalNotification error:', err)
+        return { sent: false, reason: 'send_failed' }
+    } finally {
+        inFlight.delete(params.coachId)
+    }
+}
+
