@@ -280,6 +280,52 @@ export async function POST(req: NextRequest) {
 
                         console.log(`[Stripe Webhook] Successfully added ${amount} TRIO tickets to Student ${studentId}. New Balance: ${newBalance}`);
                     }
+                } else if (type === 'trio_enrollment' && studentId) {
+                    // --- THE TRIO ENROLLMENT LOGIC ---
+                    console.log(`[Stripe Webhook] Processing THE TRIO Enrollment for Student: ${studentId}`);
+                    const trioUpdateData: Record<string, unknown> = {
+                        is_trio: true,
+                        status: 'active',
+                    };
+                    if (typeof session.customer === 'string') {
+                        trioUpdateData.stripe_customer_id = session.customer;
+                    }
+                    if (typeof session.subscription === 'string') {
+                        trioUpdateData.stripe_subscription_id = session.subscription;
+                    }
+
+                    const { error: trioUpdateError } = await supabaseAdmin
+                        .from('students')
+                        .update(trioUpdateData)
+                        .eq('id', studentId);
+
+                    if (trioUpdateError) {
+                        console.error('[Stripe Webhook] Failed to update student for TRIO enrollment:', trioUpdateError);
+                        throw trioUpdateError;
+                    }
+
+                    try {
+                        const { data: stdInfo } = await supabaseAdmin
+                            .from('students')
+                            .select('contact_email, full_name')
+                            .eq('id', studentId)
+                            .single();
+
+                        if (stdInfo?.contact_email) {
+                            await emailService.sendTriggerEmail(
+                                'enrollment_completed',
+                                stdInfo.contact_email,
+                                {
+                                    name: stdInfo.full_name,
+                                    plan_name: 'THE TRIO',
+                                    start_date: new Date().toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo' }),
+                                },
+                                { studentId }
+                            );
+                        }
+                    } catch (e) {
+                        console.error('[Stripe Webhook] TRIO Enrollment Email error:', e);
+                    }
                 } else if (type === 'swim_step') {
                     // --- スイムステップ（城東小学校プール）事前決済完了処理 ---
                     const {

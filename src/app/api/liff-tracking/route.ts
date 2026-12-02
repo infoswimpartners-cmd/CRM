@@ -35,23 +35,26 @@ export async function POST(req: Request) {
         // Next.js after() でバックグラウンド消化を実行（レスポンス速度には一切影響させない）
         scheduleLazyConfirm30MinFollowup({}, after);
 
-        // 離脱ビーコン送信時の処理（LINEユーザーは既存処理、Web匿名流入はアクセスログへ記録）
+        // 離脱ビーコン送信時の処理（体験フォームのLINEユーザーは確認離脱フォロー、他フォームやWeb匿名流入はアクセスログへ記録）
         if (body.step === 'abandon') {
-            if (resolvedLineUserId) {
+            const formType = body.formType || 'trial_confirm';
+            const isTrialAbandon = formType === 'trial' || formType === 'trial_confirm';
+
+            if (resolvedLineUserId && isTrialAbandon) {
                 await recordConfirmAbandon({
                     lineUserId: resolvedLineUserId,
                     displayName: body.displayName || null,
                     pageUrl: body.pageUrl || body.url || null,
                 });
-            } else if (webSessionId) {
+            } else if (resolvedLineUserId || webSessionId) {
                 await recordAccessLog({
-                    lineUserId: null,
+                    lineUserId: resolvedLineUserId,
                     displayName: body.displayName || null,
-                    formType: body.formType || 'trial_confirm',
+                    formType,
                     step: 'abandon',
                     pageUrl: body.pageUrl || body.url || null,
                     userAgent,
-                    metadata: mergedMetadata,
+                    metadata: { ...mergedMetadata, step: 'abandon' },
                 });
             }
             return NextResponse.json({ success: true, step: 'abandon' });
@@ -68,7 +71,10 @@ export async function POST(req: Request) {
             utmMedium: body.utmMedium || null,
             utmCampaign: body.utmCampaign || null,
             userAgent,
-            metadata: mergedMetadata
+            metadata: {
+                ...mergedMetadata,
+                ...(body.step ? { step: body.step } : {}),
+            }
         });
 
         return NextResponse.json({

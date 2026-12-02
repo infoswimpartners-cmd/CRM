@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import liff from '@line/liff';
 import { createEnrollmentCheckoutSession } from '@/actions/stripe_enrollment';
+import { sendFormTrackingEvent } from '@/lib/form-tracking-client';
 
 interface DBPlan {
   id: string;
@@ -151,6 +152,8 @@ export default function EnrollmentForm({
   const [liffError, setLiffError] = useState<string | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const hasTrackedViewRef = useRef(false);
+  const hasSubmittedRef = useRef(false);
 
   // DB上のパッケージプラン一覧を抽出
   const packagePlans = useMemo(
@@ -203,6 +206,36 @@ export default function EnrollmentForm({
     setAgreedTermIds({});
     setSubmitError(null);
   }, [selectedParentPlan, selectedDuration]);
+
+  // 入会フォーム閲覧計測（初回のみ）
+  useEffect(() => {
+    if (!isLiffReady || activePreview || hasTrackedViewRef.current) return;
+    hasTrackedViewRef.current = true;
+    sendFormTrackingEvent({
+      formType: 'enroll',
+      step: 'view',
+      lineUserId: userId,
+    });
+  }, [isLiffReady, activePreview, userId]);
+
+  // ページ離脱時の計測（送信完了前の離脱のみ記録）
+  useEffect(() => {
+    if (!isLiffReady || activePreview) return;
+    const handlePageHide = () => {
+      if (hasSubmittedRef.current) return;
+      sendFormTrackingEvent({
+        formType: 'enroll',
+        step: 'abandon',
+        lineUserId: userId,
+        metadata: { selected_plan: selectedParentPlan || null },
+        useBeacon: true,
+      });
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide);
+    };
+  }, [isLiffReady, activePreview, userId, selectedParentPlan]);
 
   // LIFF初期化とLINEユーザーID / Web会員セッションの確立
   useEffect(() => {
@@ -617,6 +650,14 @@ export default function EnrollmentForm({
 
   const showInlineError = (message: string) => {
     setSubmitError(message);
+    if (!activePreview) {
+      sendFormTrackingEvent({
+        formType: 'enroll',
+        step: 'submit_error',
+        lineUserId: userId,
+        metadata: { plan_id: activePlan?.id || null },
+      });
+    }
     setTimeout(() => {
       errorBannerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 30);
@@ -637,6 +678,13 @@ export default function EnrollmentForm({
       // 既存の2引数契約（planId, userId）を厳格に維持（Web会員ログイン時はサーバー側セッションで解決）
       const res = await createEnrollmentCheckoutSession(activePlan.id, userId || '');
       if (res.success && res.url) {
+        hasSubmittedRef.current = true;
+        sendFormTrackingEvent({
+          formType: 'enroll',
+          step: 'confirm',
+          lineUserId: userId,
+          metadata: { plan_id: activePlan.id },
+        });
         // Stripe Checkout画面へリダイレクト
         window.location.href = res.url;
       } else {
