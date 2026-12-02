@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { CreditCard } from 'lucide-react'
 import StripePortalButton from '@/app/member/profile/StripePortalButton'
 import MembershipBillingCard from '@/components/member/MembershipBillingCard'
+import { DEFAULT_CANCEL_CONSENT_TEXT } from '@/lib/constants/pricing'
 
 import { getCachedMemberData } from '@/lib/member-data'
 import { getCachedActiveMembershipTypes, getCachedAppConfigs } from '@/lib/master-cache'
@@ -75,7 +76,7 @@ export default async function MemberBillingPage() {
         {
             id: "cancel",
             label: "キャンセル規定の同意",
-            text: "前日18:00以降のレッスンキャンセルについては、理由を問わず「受講1回分の消化（またはキャンセル料100%）」の取り扱いとなることを承諾します。",
+            text: DEFAULT_CANCEL_CONSENT_TEXT,
             target: "all"
         }
     ]

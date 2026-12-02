@@ -11,6 +11,7 @@ import { dispatchNewLeadToMatchingCoaches } from "@/lib/coach-matching";
 import { autoDetectLocationForLead } from "@/lib/location-matcher";
 import { sendGA4ConversionEvent } from "@/lib/ga4-measurement-protocol";
 import { buildStudentNotesFromApplication } from "@/lib/student-notes";
+import { TRIAL_REFERRAL_PRICE, TRIAL_REGULAR_PRICE } from "@/lib/constants/pricing";
 
 export async function POST(req: Request) {
   try {
@@ -748,7 +749,7 @@ export async function POST(req: Request) {
           event_category: 'booking',
           event_label: 'trial_lesson',
           currency: 'JPY',
-          value: referrer ? 3500 : 5500,
+          value: referrer ? TRIAL_REFERRAL_PRICE : TRIAL_REGULAR_PRICE,
           source: payload.source || 'LINE/LIFF体験予約フォーム',
           lesson_area: payload.station || '',
         },
