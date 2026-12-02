@@ -2,11 +2,76 @@
 
 import { stripe } from '@/lib/stripe';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { SWIM_STEP_PLANS } from '@/types/swim_step';
+import { SWIM_STEP_PLANS, SWIM_STEP_SLOTS_DEF } from '@/types/swim_step';
 import type { 
   SwimStepSlotSelection, 
   SwimStepBookingPayload 
 } from '@/types/swim_step';
+
+/**
+ * スイムステップ各日程・クラス枠の定員マップを構築
+ */
+function buildSwimStepCapacitiesMap(): Record<string, number> {
+  const capacities: Record<string, number> = {};
+  for (const sess of SWIM_STEP_SLOTS_DEF) {
+    for (const cls of sess.classes) {
+      capacities[`${sess.sessionNumber}_${cls.type}`] = cls.capacity;
+    }
+  }
+  return capacities;
+}
+
+/**
+ * 決済完了済み（未キャンセル）予約の枠別カウントを取得
+ */
+async function fetchPaidSwimStepSlotCounts(): Promise<{
+  slotCounts: Record<string, number>;
+  dbReadable: boolean;
+}> {
+  const slotCounts: Record<string, number> = {};
+  try {
+    const supabaseAdmin = createAdminClient();
+    const { data, error } = await supabaseAdmin
+      .from('swim_step_bookings')
+      .select('selected_slots, status')
+      .eq('payment_status', 'paid');
+
+    if (error || !data) {
+      if (error) {
+        console.warn('[SwimStep] Slot availability fetch warning:', error.message);
+      }
+      return { slotCounts, dbReadable: false };
+    }
+
+    for (const row of data) {
+      if (row.status === 'cancelled') continue;
+      if (Array.isArray(row.selected_slots)) {
+        for (const slot of row.selected_slots as SwimStepSlotSelection[]) {
+          if (slot && slot.sessionNumber && slot.classType) {
+            const key = `${slot.sessionNumber}_${slot.classType}`;
+            slotCounts[key] = (slotCounts[key] || 0) + 1;
+          }
+        }
+      }
+    }
+    return { slotCounts, dbReadable: true };
+  } catch (err) {
+    console.warn('[SwimStep] Slot availability fetch error:', err);
+    return { slotCounts, dbReadable: false };
+  }
+}
+
+/**
+ * 公開フォーム用のスイムステップ各枠予約数・定員数を取得
+ */
+export async function getSwimStepSlotAvailability(): Promise<{
+  slotCounts: Record<string, number>;
+  capacities: Record<string, number>;
+}> {
+  const capacities = buildSwimStepCapacitiesMap();
+  const { slotCounts } = await fetchPaidSwimStepSlotCounts();
+  return { slotCounts, capacities };
+}
 
 /**
  * スイムステップのStripe Checkout Session作成処理
@@ -27,6 +92,23 @@ export async function createSwimStepCheckoutSession(payload: SwimStepBookingPayl
         success: false,
         error: `選択されたチケット（${plan.name}）では、希望日程・クラスを${plan.slotsCount}枠選択してください。（現在${payload.selectedSlots.length}枠選択されています）`,
       };
+    }
+
+    // 決済前に最新の満席状況をチェック（DB取得失敗時は警告のみで決済続行を妨げない）
+    const capacities = buildSwimStepCapacitiesMap();
+    const { slotCounts, dbReadable } = await fetchPaidSwimStepSlotCounts();
+    if (dbReadable) {
+      const hasFullSlot = payload.selectedSlots.some((s) => {
+        const key = `${s.sessionNumber}_${s.classType}`;
+        const cap = capacities[key] ?? 3;
+        return (slotCounts[key] || 0) >= cap;
+      });
+      if (hasFullSlot) {
+        return {
+          success: false,
+          error: '選択された日程の中に満席となった枠があります。別の枠を選択してください。',
+        };
+      }
     }
 
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_SITE_URL || 'https://member.swim-partners.com';

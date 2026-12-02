@@ -2,11 +2,12 @@
 
 export const dynamic = 'force-dynamic';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import liff from '@line/liff';
-import { createSwimStepCheckoutSession } from '@/actions/swim_step';
+import { createSwimStepCheckoutSession, getSwimStepSlotAvailability } from '@/actions/swim_step';
 import { SWIM_STEP_PLANS } from '@/types/swim_step';
 import type { SwimStepSlotSelection } from '@/types/swim_step';
+import { sendFormTrackingEvent } from '@/lib/form-tracking-client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -151,23 +152,33 @@ export default function SwimStepBookingPage() {
   const [isNamePrefilledFromLine, setIsNamePrefilledFromLine] = useState(false);
   const [isDraftRestored, setIsDraftRestored] = useState(false);
   const [isCanceledBanner, setIsCanceledBanner] = useState(false);
+  const [slotCounts, setSlotCounts] = useState<Record<string, number>>({});
+  const [slotCapacities, setSlotCapacities] = useState<Record<string, number>>({});
+  const hasTrackedViewRef = useRef(false);
+  const hasSubmittedRef = useRef(false);
 
-  // 初回マウント時: URLパラメータ確認(?cancel=true)および下書きデータの安全復元
+  // 初回マウント時: URLパラメータ確認(?cancel=true, ?plan=...)・下書き安全復元・残席取得
   useEffect(() => {
     if (typeof window === 'undefined') {
       setIsDraftRestored(true);
       return;
     }
 
+    let planFromUrl: 'single' | 'double' | 'full' | null = null;
     try {
       const urlParams = new URLSearchParams(window.location.search);
       if (urlParams.get('cancel') === 'true') {
         setIsCanceledBanner(true);
       }
+      const planParam = urlParams.get('plan');
+      if (planParam === 'single' || planParam === 'double' || planParam === 'full') {
+        planFromUrl = planParam;
+      }
     } catch {
       // ignore
     }
 
+    let restoredSlots: SwimStepSlotSelection[] = [];
     try {
       const rawDraft = localStorage.getItem(SWIM_STEP_DRAFT_KEY);
       if (rawDraft) {
@@ -185,6 +196,7 @@ export default function SwimStepBookingPage() {
             setPlanType(parsed.planType);
           }
           if (Array.isArray(parsed.selectedSlots)) {
+            restoredSlots = parsed.selectedSlots;
             setSelectedSlots(parsed.selectedSlots);
           }
           if (typeof parsed.swimmingExperience === 'string') {
@@ -201,8 +213,33 @@ export default function SwimStepBookingPage() {
         // ignore
       }
     } finally {
+      if (planFromUrl) {
+        setPlanType(planFromUrl);
+        const maxForUrlPlan = SWIM_STEP_PLANS[planFromUrl].slotsCount;
+        if (restoredSlots.length > maxForUrlPlan) {
+          setSelectedSlots(restoredSlots.slice(0, maxForUrlPlan));
+        }
+      }
       setIsDraftRestored(true);
     }
+
+    getSwimStepSlotAvailability()
+      .then(({ slotCounts: counts, capacities: caps }) => {
+        setSlotCounts(counts || {});
+        setSlotCapacities(caps || {});
+        setSelectedSlots((prev) => {
+          const filtered = prev.filter((s) => {
+            const key = `${s.sessionNumber}_${s.classType}`;
+            const cap = caps[key] ?? 3;
+            return (counts[key] ?? 0) < cap;
+          });
+          if (filtered.length < prev.length) {
+            toast.warning('下書きで選択されていた枠の中に満席となった日程があったため、選択を解除しました。');
+          }
+          return filtered;
+        });
+      })
+      .catch(() => {});
   }, []);
 
   // 入力内容変更時: 端末内へ自動下書き保存（決済キャンセル戻り時の再入力防止）
@@ -293,6 +330,41 @@ export default function SwimStepBookingPage() {
     initLiff();
   }, []);
 
+  // 閲覧計測（LIFF準備完了後の初回のみ）
+  useEffect(() => {
+    if (!isLiffReady || hasTrackedViewRef.current) return;
+    hasTrackedViewRef.current = true;
+    sendFormTrackingEvent({
+      formType: 'swim_step',
+      step: 'view',
+      lineUserId,
+      displayName: lineDisplayName,
+    });
+  }, [isLiffReady, lineUserId, lineDisplayName]);
+
+  // ページ離脱計測（決済遷移前に閉じた場合）
+  useEffect(() => {
+    if (!isLiffReady) return;
+    const handlePageHide = () => {
+      if (hasSubmittedRef.current) return;
+      sendFormTrackingEvent({
+        formType: 'swim_step',
+        step: 'abandon',
+        lineUserId,
+        displayName: lineDisplayName,
+        metadata: {
+          plan_type: planType,
+          selected_slots_count: selectedSlots.length,
+        },
+        useBeacon: true,
+      });
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide);
+    };
+  }, [isLiffReady, lineUserId, lineDisplayName, planType, selectedSlots.length]);
+
   const currentPlan = SWIM_STEP_PLANS[planType] || SWIM_STEP_PLANS.single;
   const targetSlotCount = currentPlan.slotsCount;
   const remainingCount = targetSlotCount - selectedSlots.length;
@@ -306,6 +378,11 @@ export default function SwimStepBookingPage() {
     timeRange: string,
     className: string
   ) => {
+    const slotKey = `${sessionNumber}_${classType}`;
+    const capacity = slotCapacities[slotKey] ?? 3;
+    const booked = slotCounts[slotKey] ?? 0;
+    const isSlotFull = booked >= capacity;
+
     setSelectedSlots((prev) => {
       const isSelected = prev.some(
         (s) => s.sessionNumber === sessionNumber && s.classType === classType
@@ -317,6 +394,10 @@ export default function SwimStepBookingPage() {
           (s) => !(s.sessionNumber === sessionNumber && s.classType === classType)
         );
       } else {
+        if (isSlotFull) {
+          toast.warning('この枠は満席のため選択できません。別の枠をお選びください。');
+          return prev;
+        }
         // 追加
         if (prev.length >= targetSlotCount) {
           try {
@@ -359,6 +440,12 @@ export default function SwimStepBookingPage() {
   // エラー表示＋該当項目へのスクロール・フォーカス移動
   const showFieldError = (elementId: string, message: string) => {
     setFormError(message);
+    sendFormTrackingEvent({
+      formType: 'swim_step',
+      step: 'submit_error',
+      lineUserId,
+      metadata: { field: elementId || 'unknown' },
+    });
     toast.error(message);
     const el = document.getElementById(elementId);
     if (el) {
@@ -465,6 +552,13 @@ export default function SwimStepBookingPage() {
       });
 
       if (res.success && res.url) {
+        hasSubmittedRef.current = true;
+        sendFormTrackingEvent({
+          formType: 'swim_step',
+          step: 'confirm',
+          lineUserId,
+          metadata: { plan_type: planType },
+        });
         toast.success('決済画面へ移動します...');
         window.location.href = res.url;
       } else {
@@ -873,13 +967,19 @@ export default function SwimStepBookingPage() {
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {opt.slots.map((slot) => {
+                      const slotKey = `${opt.sessionNumber}_${slot.classType}`;
+                      const capacity = slotCapacities[slotKey] ?? 3;
+                      const booked = slotCounts[slotKey] ?? 0;
+                      const remainingSeats = Math.max(0, capacity - booked);
+                      const isFull = remainingSeats <= 0;
                       const isChecked = selectedSlots.some(
                         (s) => s.sessionNumber === opt.sessionNumber && s.classType === slot.classType
                       );
                       return (
                         <div
                           key={slot.classType}
-                          onClick={() =>
+                          onClick={() => {
+                            if (isFull && !isChecked) return;
                             toggleSlot(
                               opt.sessionNumber,
                               opt.date,
@@ -887,11 +987,13 @@ export default function SwimStepBookingPage() {
                               slot.classType,
                               slot.timeRange,
                               slot.className
-                            )
-                          }
+                            );
+                          }}
                           role="button"
-                          tabIndex={0}
+                          aria-disabled={isFull && !isChecked}
+                          tabIndex={isFull && !isChecked ? -1 : 0}
                           onKeyDown={(e) => {
+                            if (isFull && !isChecked) return;
                             if (e.key === 'Enter' || e.key === ' ') {
                               e.preventDefault();
                               toggleSlot(
@@ -904,10 +1006,12 @@ export default function SwimStepBookingPage() {
                               );
                             }
                           }}
-                          className={`p-3 rounded-lg border-2 cursor-pointer transition-all select-none ${
-                            isChecked
-                              ? 'border-blue-600 bg-blue-50 text-blue-900 shadow-sm ring-1 ring-blue-600/20'
-                              : 'border-slate-200 bg-white hover:border-slate-300 text-slate-700'
+                          className={`p-3 rounded-lg border-2 transition-all select-none ${
+                            isFull && !isChecked
+                              ? 'border-slate-200 bg-slate-100/80 text-slate-400 cursor-not-allowed opacity-75'
+                              : isChecked
+                                ? 'border-blue-600 bg-blue-50 text-blue-900 shadow-sm ring-1 ring-blue-600/20 cursor-pointer'
+                                : 'border-slate-200 bg-white hover:border-slate-300 text-slate-700 cursor-pointer'
                           }`}
                         >
                           <div className="flex items-start gap-2.5">
@@ -915,19 +1019,37 @@ export default function SwimStepBookingPage() {
                               className={`h-4 w-4 shrink-0 rounded border flex items-center justify-center mt-0.5 transition-colors ${
                                 isChecked
                                   ? 'bg-blue-600 border-blue-600 text-white'
-                                  : 'border-slate-300 bg-white'
+                                  : isFull
+                                    ? 'border-slate-300 bg-slate-200'
+                                    : 'border-slate-300 bg-white'
                               }`}
                             >
                               {isChecked && <CheckCircle2 className="w-3.5 h-3.5 fill-current" />}
                             </div>
-                            <div className="space-y-1">
-                              <div className="flex items-center gap-2">
+                            <div className="space-y-1 flex-1 min-w-0">
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
                                 <Badge variant="outline" className="text-[11px] font-bold bg-white">
                                   {slot.timeRange}
                                 </Badge>
+                                {isFull ? (
+                                  <Badge className="bg-slate-500 text-white hover:bg-slate-500 text-[10px] font-bold">
+                                    満席
+                                  </Badge>
+                                ) : (
+                                  <Badge
+                                    variant="outline"
+                                    className={`text-[10px] font-bold ${
+                                      remainingSeats === 1
+                                        ? 'border-amber-300 bg-amber-50 text-amber-700'
+                                        : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                    }`}
+                                  >
+                                    残り{remainingSeats}名
+                                  </Badge>
+                                )}
                               </div>
                               <div className="font-bold text-xs sm:text-sm">{slot.className}</div>
-                              <p className="text-[11px] text-slate-500 leading-tight">
+                              <p className={`text-[11px] leading-tight ${isFull && !isChecked ? 'text-slate-400' : 'text-slate-500'}`}>
                                 {slot.description}
                               </p>
                             </div>

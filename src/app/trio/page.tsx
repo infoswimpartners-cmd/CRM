@@ -16,7 +16,20 @@ import FeaturedSlots from '@/components/trio/FeaturedSlots';
 import { TrioUnifiedHero } from '@/components/trio/TrioHeroPatterns';
 import GrowthRoadmap from '@/components/trio/GrowthRoadmap';
 import LessonRequestForm from '@/components/trio/LessonRequestForm';
-import { Loader2, Crown, Ticket as TicketIcon, CheckCircle2, ChevronRight } from 'lucide-react';
+import WaitlistForm from '@/components/trio/WaitlistForm';
+import { sendFormTrackingEvent } from '@/lib/form-tracking-client';
+import {
+  Loader2,
+  Crown,
+  Ticket as TicketIcon,
+  CheckCircle2,
+  ChevronRight,
+  ShieldCheck,
+  Info,
+  X,
+  Calendar,
+  MapPin,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { useRouter, useSearchParams } from 'next/navigation';
 import TrioRegistrationModal from '@/components/trio/TrioRegistrationModal';
@@ -51,6 +64,8 @@ function TrioPortalContent() {
   const [studentId, setStudentId] = useState<string | null>(null);
   const [studentData, setStudentData] = useState<any>(null);
   const [isPortalLoggedIn, setIsPortalLoggedIn] = useState(false);
+  const [pendingLoginSlotId, setPendingLoginSlotId] = useState<string | null>(null);
+  const hasTrackedViewRef = useRef(false);
 
   const fetchData = async () => {
     try {
@@ -143,6 +158,15 @@ function TrioPortalContent() {
     fetchData();
   }, [session]);
 
+  useEffect(() => {
+    if (hasTrackedViewRef.current) return;
+    hasTrackedViewRef.current = true;
+    sendFormTrackingEvent({
+      formType: 'trio',
+      step: 'view',
+    });
+  }, []);
+
   // Handle post-login intent restoration
   useEffect(() => {
     if (isPortalLoggedIn && !loading) {
@@ -181,9 +205,13 @@ function TrioPortalContent() {
 
   const handleBook = async (slotId: string) => {
     if (!isPortalLoggedIn) {
-      // 未ログインなら、このスロットを保存してLINEログイン
-      localStorage.setItem('trio_intent_slot_id', slotId);
-      handleLineLogin();
+      // 未ログインなら先に料金・条件・LINE連携の説明モーダルを挟む
+      sendFormTrackingEvent({
+        formType: 'trio',
+        step: 'guest_slot_click',
+        metadata: { slot_id: slotId },
+      });
+      setPendingLoginSlotId(slotId);
       return;
     }
     setSelectedSlotId(slotId);
@@ -255,6 +283,10 @@ function TrioPortalContent() {
     );
   }
 
+  const pendingLoginSlot = pendingLoginSlotId
+    ? slots.find((s) => s.id === pendingLoginSlotId) || null
+    : null;
+
   return (
     <div className="relative min-h-screen bg-white text-slate-900 overflow-hidden">
       {/* Global Background (Light & Pure) */}
@@ -291,6 +323,30 @@ function TrioPortalContent() {
                   <p className="text-[10px] text-slate-400 font-black uppercase tracking-[0.4em]">Available Sessions</p>
                 </div>
               </div>
+
+              {!isPortalLoggedIn && (
+                <div className="rounded-2xl border border-sky-100 bg-sky-50/70 p-5 sm:p-6 shadow-xs space-y-3">
+                  <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
+                    <ShieldCheck className="w-4 h-4 text-sky-600 shrink-0" />
+                    <span>はじめての方へ（参加費・開催条件のご案内）</span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-slate-700 leading-relaxed">
+                    <div className="bg-white/90 rounded-xl border border-sky-100 p-3.5 space-y-1">
+                      <div className="font-bold text-sky-700">体験参加費：1回 ¥5,000（税込）</div>
+                      <p className="text-slate-600">初回エントリー時にオンライン決済となります。</p>
+                    </div>
+                    <div className="bg-white/90 rounded-xl border border-sky-100 p-3.5 space-y-1">
+                      <div className="font-bold text-sky-700">開催条件：2名以上で開催確定（最大3名）</div>
+                      <p className="text-slate-600">不成立時は全額返金または別日程へ振替対応いたします。</p>
+                    </div>
+                    <div className="bg-white/90 rounded-xl border border-sky-100 p-3.5 space-y-1">
+                      <div className="font-bold text-emerald-700">タップしても即決済はされません</div>
+                      <p className="text-slate-600">LINEログイン後にプロフィール入力・5分間の仮予約を経て決済画面へ進みます。</p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <FeaturedSlots 
                   slots={slots} 
                   userPaidIds={userPaidSlotIds}
@@ -305,6 +361,16 @@ function TrioPortalContent() {
             </div>
           )}
         </section>
+
+        {/* Waitlist Section (定員到達時に表示) */}
+        {trioStatus?.isFull && (
+          <section id="waitlist-section" className="max-w-2xl mx-auto scroll-mt-24">
+            <WaitlistForm
+              waitlistCount={trioStatus.waitlistCount}
+              onSuccess={() => fetchData()}
+            />
+          </section>
+        )}
 
         {/* Ticket Management (PATTERN_C only) */}
         {userType === 'PATTERN_C' && (
@@ -382,6 +448,116 @@ function TrioPortalContent() {
         onClose={() => setIsAccessModalOpen(false)}
         facilityName={nextSession?.location || 'ヤエスク'}
       />
+
+      {/* LINE認証前ワンクッション確認モーダル */}
+      {pendingLoginSlotId && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="trio-prelogin-title"
+        >
+          <div className="bg-white rounded-3xl border border-sky-100 shadow-2xl max-w-md w-full p-6 sm:p-7 space-y-5 text-slate-800 relative">
+            <button
+              type="button"
+              onClick={() => setPendingLoginSlotId(null)}
+              aria-label="閉じる"
+              className="absolute top-4 right-4 p-2 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="space-y-1.5 pr-6">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-50 border border-sky-100 text-sky-700 text-[11px] font-bold">
+                <Info className="w-3.5 h-3.5" />
+                <span>エントリー前のご確認</span>
+              </div>
+              <h3 id="trio-prelogin-title" className="text-xl font-black text-slate-900 tracking-tight">
+                LINEログイン後にエントリーへ進みます
+              </h3>
+            </div>
+
+            {pendingLoginSlot && (
+              <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-4 space-y-2 text-xs">
+                <div className="flex items-center gap-2 font-bold text-slate-800">
+                  <Calendar className="w-4 h-4 text-sky-600 shrink-0" />
+                  <span>
+                    {new Date(pendingLoginSlot.start_at).toLocaleDateString('ja-JP', {
+                      month: 'long',
+                      day: 'numeric',
+                      weekday: 'short',
+                    })}{' '}
+                    {new Date(pendingLoginSlot.start_at).toLocaleTimeString('ja-JP', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}{' '}
+                    開始
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 text-slate-600">
+                  <MapPin className="w-4 h-4 text-sky-600 shrink-0" />
+                  <span>会場：{pendingLoginSlot.location || 'ヤエスク'}専用レーン</span>
+                </div>
+              </div>
+            )}
+
+            <ul className="space-y-2.5 text-xs text-slate-600 leading-relaxed bg-sky-50/60 border border-sky-100 rounded-2xl p-4">
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
+                <span>
+                  <strong className="text-slate-800">体験料金：¥5,000（税込）</strong>
+                  <br />
+                  ログイン後のプロフィール登録・5分間の仮予約を経て決済画面へ進みます（この時点では決済されません）。
+                </span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
+                <span>
+                  <strong className="text-slate-800">開催条件：2名以上で成立・最大3名</strong>
+                  <br />
+                  人数未達で不成立となった場合は、全額返金または別日程への振替でご案内いたします。
+                </span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span>
+                  <strong className="text-slate-800">LINE連携のメリット</strong>
+                  <br />
+                  マッチング成立通知や開催案内をLINEで確実にお受け取りいただけます。
+                </span>
+              </li>
+            </ul>
+
+            <div className="space-y-2.5 pt-1">
+              <Button
+                type="button"
+                onClick={() => {
+                  const slotIdToSave = pendingLoginSlotId;
+                  localStorage.setItem('trio_intent_slot_id', slotIdToSave);
+                  sendFormTrackingEvent({
+                    formType: 'trio',
+                    step: 'confirm',
+                    metadata: { slot_id: slotIdToSave },
+                  });
+                  handleLineLogin();
+                }}
+                className="w-full h-12 rounded-2xl bg-[#06C755] hover:bg-[#05b34c] text-white font-bold text-sm shadow-md"
+              >
+                LINEでログインしてエントリーへ進む
+                <ChevronRight className="w-4 h-4 ml-1" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setPendingLoginSlotId(null)}
+                className="w-full h-10 rounded-xl text-xs text-slate-500 hover:text-slate-700"
+              >
+                キャンセルして戻る
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

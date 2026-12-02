@@ -11,6 +11,7 @@ import {
   Clock, 
   Sparkles, 
   MessageCircle, 
+  Mail,
   Calendar, 
   ChevronRight, 
   X 
@@ -73,18 +74,43 @@ export default function SwimStepSuccessPage() {
             </p>
           </div>
 
-          {/* LINE通知案内 */}
-          <div className="bg-emerald-50 border border-emerald-200/80 rounded-xl p-4 text-left flex items-start gap-3">
-            <div className="w-9 h-9 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0 mt-0.5">
-              <MessageCircle className="w-5 h-5" />
+          {/* LINE通知またはメール控え案内 */}
+          {isInClient ? (
+            <div className="bg-emerald-50 border border-emerald-200/80 rounded-xl p-4 text-left flex items-start gap-3">
+              <div className="w-9 h-9 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0 mt-0.5">
+                <MessageCircle className="w-5 h-5" />
+              </div>
+              <div className="space-y-1 text-xs sm:text-sm text-emerald-900">
+                <div className="font-bold">LINE公式アカウントに詳細メッセージを送信しました</div>
+                <p className="text-emerald-800 text-xs leading-relaxed">
+                  トーク画面にご予約内容の控え、当日の持ち物、集合場所の案内が届いておりますのでご確認ください。
+                </p>
+              </div>
             </div>
-            <div className="space-y-1 text-xs sm:text-sm text-emerald-900">
-              <div className="font-bold">LINE公式アカウントに詳細メッセージを送信しました</div>
-              <p className="text-emerald-800 text-xs leading-relaxed">
-                トーク画面にご予約内容の控え、当日の持ち物、集合場所の案内が届いておりますのでご確認ください。
-              </p>
+          ) : (
+            <div className="bg-sky-50 border border-sky-200/80 rounded-xl p-4 text-left flex items-start gap-3">
+              <div className="w-9 h-9 rounded-full bg-sky-600 text-white flex items-center justify-center shrink-0 mt-0.5">
+                <Mail className="w-5 h-5" />
+              </div>
+              <div className="space-y-1.5 text-xs sm:text-sm text-sky-950">
+                <div className="font-bold">ご登録のメールアドレス宛に予約内容の控えを送信しました</div>
+                <p className="text-sky-900 text-xs leading-relaxed">
+                  ご予約詳細・当日の持ち物・集合案内をお送りしております。メールが届かない場合は、迷惑メールフォルダをご確認いただくか、公式LINEよりお問い合わせください。
+                </p>
+                <div className="pt-1">
+                  <a
+                    href="/go/line?type=inquiry&pos=swim_step_success&page=/swim-step/success"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#06C755]/15 hover:bg-[#06C755]/25 text-[#059640] text-xs font-bold transition-colors"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>公式LINEで質問・事前連絡する</span>
+                  </a>
+                </div>
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         {/* 当日のご案内・持ち物 */}

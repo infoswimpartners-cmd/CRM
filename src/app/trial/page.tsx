@@ -32,6 +32,20 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { sanitizeErrorMessage } from "@/lib/error-formatter";
 import { getAreaBySlugOrId } from "@/lib/area-seo-audit";
 import { TRIAL_REFERRAL_PRICE, TRIAL_REGULAR_PRICE } from "@/lib/constants/pricing";
+import { sendFormTrackingEvent } from "@/lib/form-tracking-client";
+
+// 項目別フォーカス離脱計測の対象フィールドIDセット
+const TRACKED_TRIAL_FIELDS = new Set([
+  "name",
+  "kana",
+  "dob",
+  "email",
+  "phone",
+  "station",
+  "date1",
+  "skillLevel",
+  "agreed",
+]);
 
 // クイック選択チップのプリセット（お悩み・目標）
 const QUICK_SKILL_CHIPS = [
@@ -128,6 +142,8 @@ export default function BookingForm() {
   // ご紹介者入力欄の展開トグル（初期値: 折りたたみ、誤入力・誤認を防止）
   const [hasReferrer, setHasReferrer] = useState(false);
   const referrerInputRef = useRef<HTMLInputElement>(null);
+  // 項目別初回フォーカス記録（重複送信防止）
+  const trackedFocusFieldsRef = useRef<Set<string>>(new Set());
   // 第2・第3希望日時の展開トグル（初期値: 折りたたみで縦幅を短縮）
   const [showExtraDates, setShowExtraDates] = useState(false);
   // 大まかな時間帯・継続時間帯・ご要望の任意詳細折りたたみトグル（初期値: 折りたたみ）
@@ -697,6 +713,12 @@ export default function BookingForm() {
   // スクロールとフォーカス付きのエラー通知
   const scrollToField = (id: string, message: string) => {
     setSubmitError(message);
+    sendFormTrackingEvent({
+      formType: "trial",
+      step: "submit_error",
+      lineUserId: userId,
+      metadata: { field: id },
+    });
     const el = document.getElementById(id);
     if (el) {
       el.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1453,7 +1475,28 @@ export default function BookingForm() {
                 </div>
               </div>
             ) : (
-            <form noValidate onSubmit={handleSubmit} className="space-y-8">
+            <form
+              noValidate
+              onSubmit={handleSubmit}
+              onFocusCapture={(e) => {
+                const target = e.target as HTMLElement | null;
+                const fieldId = target?.id || target?.getAttribute("name") || "";
+                if (
+                  fieldId &&
+                  TRACKED_TRIAL_FIELDS.has(fieldId) &&
+                  !trackedFocusFieldsRef.current.has(fieldId)
+                ) {
+                  trackedFocusFieldsRef.current.add(fieldId);
+                  sendFormTrackingEvent({
+                    formType: "trial",
+                    step: `field_focus:${fieldId}`,
+                    lineUserId: userId,
+                    metadata: { field: fieldId },
+                  });
+                }
+              }}
+              className="space-y-8"
+            >
               
               {/* セクション: 基本情報（1人目） */}
               <div className="space-y-4">
