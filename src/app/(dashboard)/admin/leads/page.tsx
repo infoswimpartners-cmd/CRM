@@ -54,6 +54,7 @@ import {
     testSendLeadApprovalMessageAction
 } from '@/actions/leads'
 import { suggestCandidateLocations } from '@/lib/location-matcher'
+import { detectFlexibleLocationLead } from '@/lib/lead-location-proposal'
 import {
     Dialog,
     DialogContent,
@@ -2630,17 +2631,31 @@ export default function AdminLeadsPage() {
                                                     {(() => {
                                                         const facilityNames = facilities.map(f => f.name.trim())
                                                         const autoLoc = lead.lesson_location?.trim() || suggestCandidateLocations(lead.area, facilityNames)
+                                                        const flexInfo = detectFlexibleLocationLead(lead)
                                                         return (
-                                                            <div className="w-[194px] min-w-[194px] flex items-start gap-1.5 text-xs text-gray-800 bg-gray-50/80 border border-gray-200/80 rounded-md p-2">
-                                                                <MapPin className="h-3.5 w-3.5 text-blue-600 shrink-0 mt-0.5" />
-                                                                <div className="flex flex-col gap-0.5 overflow-hidden">
-                                                                    <span className="font-medium text-[11px] leading-tight break-words">
-                                                                        {autoLoc || '近隣施設より自動選定中'}
-                                                                    </span>
-                                                                    <span className="text-[9px] text-gray-400">
-                                                                        {lead.lesson_location ? '（指定・選定済）' : '（エリアから自動推定）'}
-                                                                    </span>
+                                                            <div className="w-[194px] min-w-[194px] flex flex-col gap-1">
+                                                                <div className="flex items-start gap-1.5 text-xs text-gray-800 bg-gray-50/80 border border-gray-200/80 rounded-md p-2">
+                                                                    <MapPin className="h-3.5 w-3.5 text-blue-600 shrink-0 mt-0.5" />
+                                                                    <div className="flex flex-col gap-0.5 overflow-hidden">
+                                                                        <span className="font-medium text-[11px] leading-tight break-words">
+                                                                            {autoLoc || '近隣施設より自動選定中'}
+                                                                        </span>
+                                                                        <span className="text-[9px] text-gray-400">
+                                                                            {lead.lesson_location ? '（指定・選定済）' : '（エリアから自動推定）'}
+                                                                        </span>
+                                                                    </div>
                                                                 </div>
+                                                                {flexInfo.isFlexible && (
+                                                                    <span
+                                                                        className={`inline-flex items-center w-fit px-1.5 py-0.5 rounded text-[9px] font-bold border ${
+                                                                            flexInfo.isCarAvailable
+                                                                                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                                                                : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                                                        }`}
+                                                                    >
+                                                                        {flexInfo.isCarAvailable ? '🚗 車移動OK' : '📍 場所相談可'}
+                                                                    </span>
+                                                                )}
                                                             </div>
                                                         )
                                                     })()}

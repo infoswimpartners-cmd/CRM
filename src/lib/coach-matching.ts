@@ -2,6 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { getCoachGoogleChatWebhookUrl } from '@/lib/coach-notifications'
 import { sendGoogleChatMessage } from '@/lib/google-chat'
 import { autoDetectLocationForLead } from '@/lib/location-matcher'
+import { detectFlexibleLocationLead, formatFlexibleLocationChatNotice } from '@/lib/lead-location-proposal'
 
 export interface MatchCandidate {
     coachId: string
@@ -314,7 +315,18 @@ export async function selectMatchingCoachesForLead(
     // スコア降順にソート
     candidates.sort((a, b) => b.score - a.score)
 
-    // --- パターンA ＋ 2名以下全員送信 ルール判定 ---
+    // --- パターンA ＋ 2名以下全員送信 ルール判定（車移動・広域移動可の場合は場所提案できるよう全コーチ対象） ---
+    const flexInfo = detectFlexibleLocationLead(lead)
+    if (flexInfo.isFlexible) {
+        return {
+            leadId: lead.id,
+            selectedCoaches: allValidCoachesWithWebhook,
+            allActiveCoachesCount: allValidCoachesWithWebhook.length,
+            mode: 'broadcast_all',
+            reason: '車移動可能・広域相談可の案件のため、場所提案できるよう全コーチへご案内します。',
+        }
+    }
+
     // 対象コーチが3名以上ならマッチしたコーチへ送信、2名以下なら全アクティブコーチへ送信
     if (candidates.length >= 3) {
         return {
@@ -499,9 +511,11 @@ export async function dispatchNewLeadToMatchingCoaches(
                 .replace(/\{\{available_times\}\}/g, lead.available_times || '未設定')
 
             // テンプレート自体に {{coach_name}} が書かれていない場合は、個別スペース宛てのヘッダーを上部に結合
-            const message = baseTemplate.includes('{{coach_name}}')
-                ? renderedTemplate
-                : `${personalizedHeader}\n\n${renderedTemplate}`
+            const flexibleNotice = formatFlexibleLocationChatNotice(lead)
+            const message =
+                (baseTemplate.includes('{{coach_name}}')
+                    ? renderedTemplate
+                    : `${personalizedHeader}\n\n${renderedTemplate}`) + flexibleNotice
 
             try {
                 const sent = await sendGoogleChatMessage(candidate.webhookUrl, message)

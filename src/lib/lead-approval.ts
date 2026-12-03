@@ -1,6 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { autoDetectLocationForLead } from '@/lib/location-matcher'
 import { sendGoogleChatMessage } from '@/lib/google-chat'
+import { formatFlexibleLocationChatNotice } from '@/lib/lead-location-proposal'
 
 export interface ApproveAndDispatchResult {
     success: boolean
@@ -201,22 +202,24 @@ export async function approveAndDispatchLead(
                     secondStudentInfo = `\n\n【2人目の情報】\n名前： ${lead.second_student_name}\n性別： ${lead.second_student_gender || '未設定'}\n年齢： ${secondAgeStr}`
                 }
 
-                const message = template
-                    .replace(/\{\{coach_name\}\}/g, 'コーチ')
-                    .replace(/\{\{area\}\}/g, lead.area || '未設定')
-                    .replace(/\{\{location\}\}/g, finalLocation || lead.area || '近隣公営プール（相談可能）')
-                    .replace(/\{\{datetime1\}\}/g, lead.datetime1 || '未指定')
-                    .replace(/\{\{datetime2\}\}/g, lead.datetime2 || '未指定')
-                    .replace(/\{\{datetime3\}\}/g, lead.datetime3 || '未指定')
-                    .replace(/\{\{skill_level\}\}/g, lead.skill_level || lead.concern || '未設定')
-                    .replace(/\{\{frequency\}\}/g, lead.frequency || '未設定')
-                    .replace(/\{\{notes\}\}/g, lead.notes || 'なし')
-                    .replace(/\{\{assign_url\}\}/g, assignUrl)
-                    .replace(/\{\{name\}\}/g, lead.name || '未設定')
-                    .replace(/\{\{gender\}\}/g, lead.gender || '未設定')
-                    .replace(/\{\{age\}\}/g, ageStr)
-                    .replace(/\{\{second_student_info\}\}/g, secondStudentInfo)
-                    .replace(/\{\{available_times\}\}/g, lead.available_times || '未設定')
+                const flexibleNotice = formatFlexibleLocationChatNotice(lead)
+                const message =
+                    template
+                        .replace(/\{\{coach_name\}\}/g, 'コーチ')
+                        .replace(/\{\{area\}\}/g, lead.area || '未設定')
+                        .replace(/\{\{location\}\}/g, finalLocation || lead.area || '近隣公営プール（相談可能）')
+                        .replace(/\{\{datetime1\}\}/g, lead.datetime1 || '未指定')
+                        .replace(/\{\{datetime2\}\}/g, lead.datetime2 || '未指定')
+                        .replace(/\{\{datetime3\}\}/g, lead.datetime3 || '未指定')
+                        .replace(/\{\{skill_level\}\}/g, lead.skill_level || lead.concern || '未設定')
+                        .replace(/\{\{frequency\}\}/g, lead.frequency || '未設定')
+                        .replace(/\{\{notes\}\}/g, lead.notes || 'なし')
+                        .replace(/\{\{assign_url\}\}/g, assignUrl)
+                        .replace(/\{\{name\}\}/g, lead.name || '未設定')
+                        .replace(/\{\{gender\}\}/g, lead.gender || '未設定')
+                        .replace(/\{\{age\}\}/g, ageStr)
+                        .replace(/\{\{second_student_info\}\}/g, secondStudentInfo)
+                        .replace(/\{\{available_times\}\}/g, lead.available_times || '未設定') + flexibleNotice
 
                 // 全体スペースまたは案件共有スペースへ送信
                 for (const wh of targetWebhooks) {

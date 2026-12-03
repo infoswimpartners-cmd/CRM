@@ -12,6 +12,8 @@ export interface TrialAssignedCardParams {
     paymentLink?: string | null
     secondStudentSummary?: string | null
     isReassign?: boolean
+    isLocationProposal?: boolean
+    locationProposalNote?: string | null
 }
 
 function isValidHttpUrl(url: string | null | undefined): url is string {
@@ -35,6 +37,8 @@ export function buildTrialAssignedLineMessages(params: TrialAssignedCardParams):
     const hasCoachLineUrl = isValidHttpUrl(params.coachLineUrl)
     const hasPaymentLink = isValidHttpUrl(params.paymentLink)
     const isReassign = Boolean(params.isReassign)
+    const isLocationProposal = Boolean(params.isLocationProposal)
+    const proposalNote = (params.locationProposalNote || '').trim()
 
     const accentSky = '#0EA5E9'
     const textSky = '#0284C7'
@@ -51,16 +55,24 @@ export function buildTrialAssignedLineMessages(params: TrialAssignedCardParams):
                 ? '当日の集合場所確認のため、下記より担当コーチのLINE追加をお願いいたします。'
                 : '詳細は下記のご予約内容をご確認ください。'
 
+    const proposalGuide = isLocationProposal
+        ? `\n\n会場につきましては、ご希望エリアやご移動手段を踏まえて担当コーチよりおすすめ施設をご提案させていただきました。${proposalNote ? `（${proposalNote}）` : ''}ご都合に合わない場合は担当コーチまたはこちらのトークにてお気軽にご相談ください。`
+        : ''
+
     const introText = isReassign
-        ? `${customerName} 様\n\n体験レッスンの担当コーチ・日程の変更が確定いたしましたので、改めてご案内いたします。\n\n${actionGuide}\nご不明点がございましたら、こちらのトークへそのままご返信ください。`
-        : `${customerName} 様\n\nお申し込みありがとうございます。\n体験レッスンの担当コーチと日程が確定いたしましたので、ご案内いたします。\n\n${actionGuide}\nご不明点がございましたら、こちらのトークへそのままご返信ください。`
+        ? `${customerName} 様\n\n体験レッスンの担当コーチ・日程の変更が確定いたしましたので、改めてご案内いたします。\n\n${actionGuide}${proposalGuide}\nご不明点がございましたら、こちらのトークへそのままご返信ください。`
+        : `${customerName} 様\n\nお申し込みありがとうございます。\n体験レッスンの担当コーチと日程が確定いたしましたので、ご案内いたします。\n\n${actionGuide}${proposalGuide}\nご不明点がございましたら、こちらのトークへそのままご返信ください。`
 
     // 詳細行（左ラベル・右値）
     const infoRows: Record<string, any>[] = [
         createInfoRow('担当コーチ', `${coachName} コーチ`),
         createInfoRow('日時', confirmedDate),
-        createInfoRow('会場', confirmedLocation),
+        createInfoRow(isLocationProposal ? '会場（コーチ提案）' : '会場', confirmedLocation),
     ]
+
+    if (isLocationProposal && proposalNote) {
+        infoRows.push(createInfoRow('会場メモ', proposalNote))
+    }
 
     if (params.secondStudentSummary && params.secondStudentSummary.trim()) {
         infoRows.push(createInfoRow('2人目', params.secondStudentSummary.trim()))
@@ -261,7 +273,8 @@ export function buildTrialAssignedLineMessages(params: TrialAssignedCardParams):
         '【ご予約内容】',
         `担当コーチ: ${coachName} コーチ`,
         `日時: ${confirmedDate}`,
-        `会場: ${confirmedLocation}`,
+        `${isLocationProposal ? '会場（コーチ提案）' : '会場'}: ${confirmedLocation}`,
+        isLocationProposal && proposalNote ? `会場メモ: ${proposalNote}` : null,
         params.secondStudentSummary ? `2人目: ${params.secondStudentSummary}` : null,
         `体験レッスン料（税込）: ¥${amountStr}`,
         hasCoachLineUrl ? `担当コーチLINE: ${params.coachLineUrl!.trim()}` : null,
