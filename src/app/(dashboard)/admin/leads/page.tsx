@@ -55,7 +55,17 @@ import {
 } from '@/actions/leads'
 import { suggestCandidateLocations } from '@/lib/location-matcher'
 import { detectFlexibleLocationLead } from '@/lib/lead-location-proposal'
-import { LessonDurationMinutes, generateLeadTimeOptions } from '@/lib/lead-datetime'
+import {
+    LessonDurationMinutes,
+    isNinetyMinuteLead,
+    applyLeadDurationTag,
+    parseLeadDateTime,
+    START_HOUR_OPTIONS,
+    START_MINUTE_OPTIONS,
+    getInitialStartTime,
+    buildConfirmedDateTime,
+    minutesToTime,
+} from '@/lib/lead-datetime'
 import {
     Dialog,
     DialogContent,
@@ -233,7 +243,10 @@ export default function AdminLeadsPage() {
     const [assigningLead, setAssigningLead] = useState<Lead | null>(null)
     const [assignTargetCoachId, setAssignTargetCoachId] = useState('')
     const [assignConfirmedDate, setAssignConfirmedDate] = useState('')
-    const [assignDurationMinutes, setAssignDurationMinutes] = useState<LessonDurationMinutes>(60)
+    const [assignDatePart, setAssignDatePart] = useState('')
+    const [assignStartHour, setAssignStartHour] = useState<number>(10)
+    const [assignStartMinute, setAssignStartMinute] = useState<number>(0)
+    const [approvalDurations, setApprovalDurations] = useState<Record<string, LessonDurationMinutes>>({})
     const [assignConfirmedLocation, setAssignConfirmedLocation] = useState('')
     const [assignSplitIndividual, setAssignSplitIndividual] = useState(true)
     const [isAssigning, setIsAssigning] = useState(false)
@@ -265,6 +278,7 @@ export default function AdminLeadsPage() {
     const [editFormSecondStudentGender, setEditFormSecondStudentGender] = useState('')
     const [editFormSecondStudentBirthDate, setEditFormSecondStudentBirthDate] = useState('')
     const [editFormSendCustomerNotification, setEditFormSendCustomerNotification] = useState(true)
+    const [editFormIs90Min, setEditFormIs90Min] = useState(false)
     const [editFormStatus, setEditFormStatus] = useState('')
     const [studentSearchOpen, setStudentSearchOpen] = useState(false)
     const [studentSearchQuery, setStudentSearchQuery] = useState('')
@@ -483,6 +497,7 @@ export default function AdminLeadsPage() {
         setEditFormSecondStudentGender(lead.second_student_gender || '')
         setEditFormSecondStudentBirthDate(lead.second_student_birth_date || '')
         setEditFormSendCustomerNotification(lead.send_customer_notification !== false)
+        setEditFormIs90Min(isNinetyMinuteLead(lead.notes))
         setEditFormStatus(lead.status || '')
 
         // アサイン済みリードの場合、決済URLを非同期取得
@@ -529,6 +544,7 @@ export default function AdminLeadsPage() {
         setEditFormSecondStudentGender('')
         setEditFormSecondStudentBirthDate('')
         setEditFormSendCustomerNotification(true)
+        setEditFormIs90Min(false)
         setEditFormStatus('')
     }
 
@@ -558,7 +574,7 @@ export default function AdminLeadsPage() {
                 available_times: editFormAvailableTimes.trim() || null,
                 frequency: editFormFrequency.trim() || null,
                 skill_level: editFormSkillLevel.trim() || null,
-                notes: editFormNotes.trim() || null,
+                notes: applyLeadDurationTag(editFormNotes.trim() || null, editFormIs90Min ? 90 : 60),
                 second_student_name: editFormSecondStudentName.trim() || null,
                 second_student_kana: editFormSecondStudentKana.trim() || null,
                 second_student_gender: editFormSecondStudentGender || null,
@@ -955,11 +971,21 @@ export default function AdminLeadsPage() {
         }
     }
 
-    const handleApproveAndDispatch = async (leadId: string, customLoc?: string) => {
+    const handleApproveAndDispatch = async (
+        leadId: string,
+        customLoc?: string,
+        overrideDuration?: LessonDurationMinutes
+    ) => {
         setSendingStates(prev => ({ ...prev, [leadId]: true }))
 
+        const targetLead = leads.find(l => l.id === leadId)
+        const duration: LessonDurationMinutes =
+            overrideDuration ??
+            approvalDurations[leadId] ??
+            (isNinetyMinuteLead(targetLead?.notes) ? 90 : 60)
+
         try {
-            const res = await approveAndDispatchLeadAction(leadId, customLoc)
+            const res = await approveAndDispatchLeadAction(leadId, customLoc, duration)
             if (res.success) {
                 if (res.sentIndividualCount > 0) {
                     toast.success(
@@ -1062,11 +1088,21 @@ export default function AdminLeadsPage() {
     const handleOpenAssignDialog = (lead: Lead) => {
         setAssigningLead(lead)
         setAssignTargetCoachId(lead.assigned_coach_id || '')
-        const initDuration: LessonDurationMinutes =
-            lead.confirmed_datetime?.includes('90分') || lead.notes?.includes('90分') ? 90 : 60
-        setAssignDurationMinutes(initDuration)
-        const initialOptions = generateLeadTimeOptions(lead.datetime1, { durationMinutes: initDuration })
-        setAssignConfirmedDate(lead.confirmed_datetime || initialOptions[0]?.value || lead.datetime1 || '')
+        const duration: LessonDurationMinutes =
+            isNinetyMinuteLead(lead.notes) || lead.confirmed_datetime?.includes('90分') ? 90 : 60
+        const baseDt = lead.confirmed_datetime || lead.datetime1 || ''
+        const parsed = parseLeadDateTime(baseDt)
+        const initTime = getInitialStartTime(baseDt)
+        const initDatePart = parsed?.dateStr || ''
+        setAssignDatePart(initDatePart)
+        setAssignStartHour(initTime.hour)
+        setAssignStartMinute(initTime.minute)
+        setAssignConfirmedDate(
+            lead.confirmed_datetime ||
+                (initDatePart
+                    ? buildConfirmedDateTime(initDatePart, initTime.hour, initTime.minute, duration)
+                    : baseDt)
+        )
         setAssignConfirmedLocation(lead.confirmed_location || lead.lesson_location || lead.area || '')
         setAssignSplitIndividual(!!lead.second_student_name)
         setIsAssignDialogOpen(true)
@@ -2080,16 +2116,28 @@ export default function AdminLeadsPage() {
                                         </div>
                                     )}
 
-                                    {/* 顧客通知設定 */}
-                                    <div className="flex items-center space-x-2 border-t pt-4">
-                                        <Switch
-                                            id="editSendCustomerNotification"
-                                            checked={editFormSendCustomerNotification}
-                                            onCheckedChange={setEditFormSendCustomerNotification}
-                                        />
-                                        <Label htmlFor="editSendCustomerNotification" className="text-xs font-semibold text-gray-700 cursor-pointer">
-                                            アサイン確定時に顧客へ自動LINE通知を送信する
-                                        </Label>
+                                    {/* 顧客通知・レッスン時間設定 */}
+                                    <div className="space-y-2 border-t pt-4">
+                                        <div className="flex items-center space-x-2">
+                                            <Switch
+                                                id="editSendCustomerNotification"
+                                                checked={editFormSendCustomerNotification}
+                                                onCheckedChange={setEditFormSendCustomerNotification}
+                                            />
+                                            <Label htmlFor="editSendCustomerNotification" className="text-xs font-semibold text-gray-700 cursor-pointer">
+                                                アサイン確定時に顧客へ自動LINE通知を送信する
+                                            </Label>
+                                        </div>
+                                        <div className="flex items-center space-x-2">
+                                            <Switch
+                                                id="editIs90Min"
+                                                checked={editFormIs90Min}
+                                                onCheckedChange={setEditFormIs90Min}
+                                            />
+                                            <Label htmlFor="editIs90Min" className="text-xs font-semibold text-amber-800 cursor-pointer">
+                                                90分体験レッスン希望（希望がある場合のみON／標準は60分）
+                                            </Label>
+                                        </div>
                                     </div>
 
                                     <DialogFooter className="border-t pt-4 flex flex-col sm:flex-row items-center justify-between gap-3">
@@ -2104,7 +2152,7 @@ export default function AdminLeadsPage() {
                                                         size="sm"
                                                         className="text-xs h-9 px-4 font-semibold bg-blue-600 hover:bg-blue-700 text-white gap-1 w-full sm:w-auto"
                                                         disabled={isSending}
-                                                        onClick={() => handleApproveAndDispatch(currentLead.id, editFormLessonLocation)}
+                                                        onClick={() => handleApproveAndDispatch(currentLead.id, editFormLessonLocation, editFormIs90Min ? 90 : 60)}
                                                     >
                                                         {isSending ? (
                                                             <Loader2 className="h-3 w-3 animate-spin" />
@@ -2330,118 +2378,171 @@ export default function AdminLeadsPage() {
                                                     )}
 
                                                     {/* 確定体験日時 */}
-                                                    <div className="space-y-1.5">
-                                                        <div className="flex flex-wrap items-center justify-between gap-1">
-                                                            <Label htmlFor="assignDate" className="text-xs font-semibold text-gray-700">
-                                                                確定体験日時 <span className="text-destructive">*</span>
-                                                            </Label>
-                                                            <span className="text-[10px] text-gray-400">希望日時・時間候補をクリックで自動入力</span>
-                                                        </div>
-                                                        {/* レッスン時間（60分 / 90分）切替 */}
-                                                        <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-lg">
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    setAssignDurationMinutes(60)
-                                                                    const allOpts = [
-                                                                        ...generateLeadTimeOptions(assigningLead.datetime1, { durationMinutes: 60 }),
-                                                                        ...generateLeadTimeOptions(assigningLead.datetime2, { durationMinutes: 60 }),
-                                                                        ...generateLeadTimeOptions(assigningLead.datetime3, { durationMinutes: 60 }),
-                                                                    ]
-                                                                    const prevStart = assignConfirmedDate.match(/(\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2}\s+\d{2}:\d{2})/)
-                                                                    const matched = prevStart ? allOpts.find((o) => o.value.startsWith(prevStart[1])) : null
-                                                                    if (matched) setAssignConfirmedDate(matched.value)
-                                                                }}
-                                                                className={`text-xs py-1 px-2 rounded-md whitespace-nowrap transition-all ${
-                                                                    assignDurationMinutes === 60
-                                                                        ? 'bg-white text-slate-900 shadow-xs font-bold'
-                                                                        : 'text-slate-600 hover:text-slate-900'
-                                                                }`}
-                                                            >
-                                                                60分（標準）
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    setAssignDurationMinutes(90)
-                                                                    const allOpts = [
-                                                                        ...generateLeadTimeOptions(assigningLead.datetime1, { durationMinutes: 90 }),
-                                                                        ...generateLeadTimeOptions(assigningLead.datetime2, { durationMinutes: 90 }),
-                                                                        ...generateLeadTimeOptions(assigningLead.datetime3, { durationMinutes: 90 }),
-                                                                    ]
-                                                                    const prevStart = assignConfirmedDate.match(/(\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2}\s+\d{2}:\d{2})/)
-                                                                    const matched = prevStart ? allOpts.find((o) => o.value.startsWith(prevStart[1])) : null
-                                                                    if (matched) setAssignConfirmedDate(matched.value)
-                                                                }}
-                                                                className={`text-xs py-1 px-2 rounded-md whitespace-nowrap transition-all ${
-                                                                    assignDurationMinutes === 90
-                                                                        ? 'bg-white text-slate-900 shadow-xs font-bold'
-                                                                        : 'text-slate-600 hover:text-slate-900'
-                                                                }`}
-                                                            >
-                                                                90分
-                                                            </button>
-                                                        </div>
-                                                        {/* 希望日時ボタン */}
-                                                        <div className="flex flex-wrap gap-1 mb-1">
-                                                            {[
-                                                                { label: '第1希望', val: assigningLead.datetime1 },
-                                                                { label: '第2希望', val: assigningLead.datetime2 },
-                                                                { label: '第3希望', val: assigningLead.datetime3 },
-                                                            ].filter(d => d.val).map((d, idx) => (
-                                                                <button
-                                                                    key={idx}
-                                                                    type="button"
-                                                                    className="text-[10px] px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-100 hover:bg-blue-100 transition-colors text-left cursor-pointer font-medium"
-                                                                    onClick={() => {
-                                                                        const opts = generateLeadTimeOptions(d.val, { durationMinutes: assignDurationMinutes })
-                                                                        setAssignConfirmedDate(opts[0]?.value || d.val || '')
-                                                                    }}
-                                                                >
-                                                                    {d.label}: {d.val}
-                                                                </button>
-                                                            ))}
-                                                        </div>
-                                                        {/* 10分刻みの時間候補ボタン */}
-                                                        {(() => {
-                                                            const allOptions = [
-                                                                ...generateLeadTimeOptions(assigningLead.datetime1, { durationMinutes: assignDurationMinutes }),
-                                                                ...generateLeadTimeOptions(assigningLead.datetime2, { durationMinutes: assignDurationMinutes }),
-                                                                ...generateLeadTimeOptions(assigningLead.datetime3, { durationMinutes: assignDurationMinutes }),
-                                                            ].filter((opt, idx, self) => self.findIndex(o => o.value === opt.value) === idx)
+                                                    {(() => {
+                                                        const assignDuration: LessonDurationMinutes =
+                                                            isNinetyMinuteLead(assigningLead.notes) ||
+                                                            assigningLead.confirmed_datetime?.includes('90分')
+                                                                ? 90
+                                                                : 60
+                                                        const endTimeLabel = minutesToTime(
+                                                            assignStartHour * 60 + assignStartMinute + assignDuration
+                                                        )
 
-                                                            if (allOptions.length === 0) return null
+                                                        return (
+                                                            <div className="space-y-2">
+                                                                <div className="flex flex-wrap items-center justify-between gap-1">
+                                                                    <Label htmlFor="assignDate" className="text-xs font-semibold text-gray-700">
+                                                                        確定体験日時 <span className="text-destructive">*</span>
+                                                                    </Label>
+                                                                    {assignDuration === 90 ? (
+                                                                        <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded whitespace-nowrap">
+                                                                            90分希望案件（自動設定）
+                                                                        </span>
+                                                                    ) : (
+                                                                        <span className="text-[10px] text-gray-400">
+                                                                            標準60分・開始時刻を選ぶと自動反映
+                                                                        </span>
+                                                                    )}
+                                                                </div>
 
-                                                            return (
-                                                                <div className="flex flex-wrap gap-1 mb-1.5 max-h-28 overflow-y-auto p-1.5 bg-slate-50 border border-slate-100 rounded">
-                                                                    <span className="text-[9px] text-gray-400 w-full mb-0.5">
-                                                                        10分刻み候補・{assignDurationMinutes}分枠（クリックで反映）:
-                                                                    </span>
-                                                                    {allOptions.map((opt, idx) => (
+                                                                {/* 希望日時ボタン */}
+                                                                <div className="flex flex-wrap gap-1">
+                                                                    {[
+                                                                        { label: '第1希望', val: assigningLead.datetime1 },
+                                                                        { label: '第2希望', val: assigningLead.datetime2 },
+                                                                        { label: '第3希望', val: assigningLead.datetime3 },
+                                                                    ].filter(d => d.val).map((d, idx) => (
                                                                         <button
                                                                             key={idx}
                                                                             type="button"
-                                                                            className={`text-[9px] px-1.5 py-0.5 rounded border transition-colors cursor-pointer ${
-                                                                                assignConfirmedDate === opt.value
-                                                                                    ? 'bg-blue-600 text-white border-blue-600 font-semibold'
-                                                                                    : 'bg-white text-gray-700 border-gray-200 hover:bg-blue-50 hover:text-blue-700'
-                                                                            }`}
-                                                                            onClick={() => setAssignConfirmedDate(opt.value)}
+                                                                            className="text-[10px] px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-100 hover:bg-blue-100 transition-colors text-left cursor-pointer font-medium"
+                                                                            onClick={() => {
+                                                                                const parsed = parseLeadDateTime(d.val)
+                                                                                const initTime = getInitialStartTime(d.val)
+                                                                                const nextDatePart = parsed?.dateStr || assignDatePart
+                                                                                setAssignDatePart(nextDatePart)
+                                                                                setAssignStartHour(initTime.hour)
+                                                                                setAssignStartMinute(initTime.minute)
+                                                                                if (nextDatePart) {
+                                                                                    setAssignConfirmedDate(
+                                                                                        buildConfirmedDateTime(
+                                                                                            nextDatePart,
+                                                                                            initTime.hour,
+                                                                                            initTime.minute,
+                                                                                            assignDuration
+                                                                                        )
+                                                                                    )
+                                                                                } else if (d.val) {
+                                                                                    setAssignConfirmedDate(d.val)
+                                                                                }
+                                                                            }}
                                                                         >
-                                                                            {opt.value}
+                                                                            {d.label}: {d.val}
                                                                         </button>
                                                                     ))}
                                                                 </div>
-                                                            )
-                                                        })()}
-                                                        <Input
-                                                            id="assignDate"
-                                                            placeholder="例: 2026-12-06 10:00〜11:00"
-                                                            className="text-xs h-9 bg-white border-gray-200"
-                                                            value={assignConfirmedDate}
-                                                            onChange={(e) => setAssignConfirmedDate(e.target.value)}
-                                                        />
-                                                    </div>
+
+                                                                {/* 日付＋開始時刻（時・分）設定UI */}
+                                                                <div className="rounded-md border border-slate-200 bg-slate-50/70 p-2.5 space-y-2">
+                                                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-center">
+                                                                        <div>
+                                                                            <span className="text-[10px] font-semibold text-gray-600 block mb-1">レッスン日</span>
+                                                                            <Input
+                                                                                type="date"
+                                                                                value={assignDatePart}
+                                                                                onChange={(e) => {
+                                                                                    const nextDate = e.target.value
+                                                                                    setAssignDatePart(nextDate)
+                                                                                    setAssignConfirmedDate(
+                                                                                        buildConfirmedDateTime(
+                                                                                            nextDate,
+                                                                                            assignStartHour,
+                                                                                            assignStartMinute,
+                                                                                            assignDuration
+                                                                                        )
+                                                                                    )
+                                                                                }}
+                                                                                className="h-8 text-xs bg-white border-gray-200"
+                                                                            />
+                                                                        </div>
+                                                                        <div>
+                                                                            <span className="text-[10px] font-semibold text-gray-600 block mb-1">開始時刻</span>
+                                                                            <div className="flex items-center gap-1">
+                                                                                <Select
+                                                                                    value={String(assignStartHour)}
+                                                                                    onValueChange={(val) => {
+                                                                                        const nextH = Number(val)
+                                                                                        setAssignStartHour(nextH)
+                                                                                        if (assignDatePart) {
+                                                                                            setAssignConfirmedDate(
+                                                                                                buildConfirmedDateTime(
+                                                                                                    assignDatePart,
+                                                                                                    nextH,
+                                                                                                    assignStartMinute,
+                                                                                                    assignDuration
+                                                                                                )
+                                                                                            )
+                                                                                        }
+                                                                                    }}
+                                                                                >
+                                                                                    <SelectTrigger className="h-8 text-xs bg-white border-gray-200 flex-1">
+                                                                                        <SelectValue />
+                                                                                    </SelectTrigger>
+                                                                                    <SelectContent className="max-h-56">
+                                                                                        {START_HOUR_OPTIONS.map((h) => (
+                                                                                            <SelectItem key={h} value={String(h)} className="text-xs">
+                                                                                                {String(h).padStart(2, '0')}時
+                                                                                            </SelectItem>
+                                                                                        ))}
+                                                                                    </SelectContent>
+                                                                                </Select>
+                                                                                <span className="text-xs font-bold text-slate-500">:</span>
+                                                                                <Select
+                                                                                    value={String(assignStartMinute)}
+                                                                                    onValueChange={(val) => {
+                                                                                        const nextM = Number(val)
+                                                                                        setAssignStartMinute(nextM)
+                                                                                        if (assignDatePart) {
+                                                                                            setAssignConfirmedDate(
+                                                                                                buildConfirmedDateTime(
+                                                                                                    assignDatePart,
+                                                                                                    assignStartHour,
+                                                                                                    nextM,
+                                                                                                    assignDuration
+                                                                                                )
+                                                                                            )
+                                                                                        }
+                                                                                    }}
+                                                                                >
+                                                                                    <SelectTrigger className="h-8 text-xs bg-white border-gray-200 flex-1">
+                                                                                        <SelectValue />
+                                                                                    </SelectTrigger>
+                                                                                    <SelectContent className="max-h-56">
+                                                                                        {START_MINUTE_OPTIONS.map((m) => (
+                                                                                            <SelectItem key={m} value={String(m)} className="text-xs">
+                                                                                                {String(m).padStart(2, '0')}分
+                                                                                            </SelectItem>
+                                                                                        ))}
+                                                                                    </SelectContent>
+                                                                                </Select>
+                                                                            </div>
+                                                                        </div>
+                                                                    </div>
+                                                                    <div className="text-[11px] font-semibold text-slate-700">
+                                                                        終了時刻（自動）: 〜 {endTimeLabel}（{assignDuration}分）
+                                                                    </div>
+                                                                </div>
+
+                                                                <Input
+                                                                    id="assignDate"
+                                                                    placeholder="例: 2026-12-06 10:00〜11:00"
+                                                                    className="text-xs h-9 bg-white border-gray-200"
+                                                                    value={assignConfirmedDate}
+                                                                    onChange={(e) => setAssignConfirmedDate(e.target.value)}
+                                                                />
+                                                            </div>
+                                                        )
+                                                    })()}
 
                                                     {/* 確定体験場所（施設マスタから検索・自動フィルタリング選択） */}
                                                     <div className="space-y-1.5">
@@ -2744,21 +2845,40 @@ export default function AdminLeadsPage() {
                                                 </TableCell>
                                                 <TableCell className="text-right align-middle whitespace-normal">
                                                     <div className="w-[134px] min-w-[134px] inline-flex flex-col gap-1.5">
-                                                        {/* コーチ陣へ案内（承認・一括配信）ボタン */}
+                                                        {/* 承認時90分希望チェック＋コーチ陣へ案内（承認・配信）ボタン */}
                                                         {!lead.assigned_coach_id && (
-                                                            <Button
-                                                                size="sm"
-                                                                className="h-8 w-full gap-1 text-xs font-semibold whitespace-nowrap bg-blue-600 hover:bg-blue-700 text-white shadow-2xs"
-                                                                disabled={sendingStates[lead.id]}
-                                                                onClick={() => handleApproveAndDispatch(lead.id)}
-                                                            >
-                                                                {sendingStates[lead.id] ? (
-                                                                    <Loader2 className="h-3 w-3 animate-spin" />
-                                                                ) : (
-                                                                    <Send className="h-3 w-3" />
-                                                                )}
-                                                                {lead.status === '募集開始' ? 'コーチへ再案内' : '承認して案内'}
-                                                            </Button>
+                                                            <>
+                                                                <label className="inline-flex items-center justify-end gap-1.5 text-[11px] font-medium text-amber-800 cursor-pointer select-none">
+                                                                    <input
+                                                                        type="checkbox"
+                                                                        className="h-3.5 w-3.5 rounded border-amber-300 text-amber-600 accent-amber-600 cursor-pointer"
+                                                                        checked={
+                                                                            (approvalDurations[lead.id] ??
+                                                                                (isNinetyMinuteLead(lead.notes) ? 90 : 60)) === 90
+                                                                        }
+                                                                        onChange={(e) =>
+                                                                            setApprovalDurations((prev) => ({
+                                                                                ...prev,
+                                                                                [lead.id]: e.target.checked ? 90 : 60,
+                                                                            }))
+                                                                        }
+                                                                    />
+                                                                    <span>90分希望として承認</span>
+                                                                </label>
+                                                                <Button
+                                                                    size="sm"
+                                                                    className="h-8 w-full gap-1 text-xs font-semibold whitespace-nowrap bg-blue-600 hover:bg-blue-700 text-white shadow-2xs"
+                                                                    disabled={sendingStates[lead.id]}
+                                                                    onClick={() => handleApproveAndDispatch(lead.id)}
+                                                                >
+                                                                    {sendingStates[lead.id] ? (
+                                                                        <Loader2 className="h-3 w-3 animate-spin" />
+                                                                    ) : (
+                                                                        <Send className="h-3 w-3" />
+                                                                    )}
+                                                                    {lead.status === '募集開始' ? 'コーチへ再案内' : '承認して案内'}
+                                                                </Button>
+                                                            </>
                                                         )}
                                                         {/* 手動完了ボタン */}
                                                         <Button

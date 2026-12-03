@@ -215,3 +215,101 @@ export function hasConfirmedTimeRange(dateTimeStr: string | null | undefined): b
     const hasRange = /\d{1,2}:\d{2}\s*[〜~\-ー]\s*\d{1,2}:\d{2}/.test(dateTimeStr)
     return hasDate && hasRange
 }
+
+export const NINETY_MIN_TAG = '【90分体験希望】'
+
+/**
+ * 備考テキストから90分体験希望案件かどうかを判定する
+ */
+export function isNinetyMinuteLead(notes: string | null | undefined): boolean {
+    return Boolean(notes && notes.includes('90分'))
+}
+
+/**
+ * 所要時間（60分 / 90分）に応じて備考欄へ90分体験希望タグを付与または除去する
+ */
+export function applyLeadDurationTag(
+    notes: string | null | undefined,
+    durationMinutes: LessonDurationMinutes
+): string | null {
+    const trimmed = (notes || '').trim()
+
+    if (durationMinutes === 90) {
+        if (trimmed.includes('90分')) {
+            return trimmed
+        }
+        return trimmed ? `${NINETY_MIN_TAG}\n${trimmed}` : NINETY_MIN_TAG
+    }
+
+    if (!trimmed) {
+        return null
+    }
+
+    const cleaned = trimmed
+        .replace(new RegExp(`${NINETY_MIN_TAG}\\n?`, 'g'), '')
+        .trim()
+    return cleaned || null
+}
+
+/** 開始時刻選択用の「時」候補（07時〜22時） */
+export const START_HOUR_OPTIONS: number[] = Array.from({ length: 16 }, (_, i) => i + 7)
+
+/** 開始時刻選択用の「分」候補（5分刻み） */
+export const START_MINUTE_OPTIONS: number[] = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55]
+
+/**
+ * 希望日時文字列から開始時刻（時・分）の初期値を算出する
+ */
+export function getInitialStartTime(dtStr: string | null | undefined): { hour: number; minute: number } {
+    const parsed = parseLeadDateTime(dtStr)
+    if (!parsed || parsed.isFullDayOrUnspecified || parsed.startMinutes === null) {
+        return { hour: 10, minute: 0 }
+    }
+
+    const rawHour = Math.floor(parsed.startMinutes / 60)
+    const hour = Math.min(22, Math.max(7, rawHour))
+    const minute = Math.floor((parsed.startMinutes % 60) / 5) * 5
+    return { hour, minute }
+}
+
+/**
+ * 日付・開始時刻（時・分）・所要時間から確定日時文字列を組み立てる
+ */
+export function buildConfirmedDateTime(
+    dateStr: string,
+    startHour: number,
+    startMinute: number,
+    durationMinutes: LessonDurationMinutes
+): string {
+    const trimmedDate = dateStr.trim()
+    if (!trimmedDate) {
+        return ''
+    }
+
+    const startTotal = startHour * 60 + startMinute
+    const endTotal = startTotal + durationMinutes
+    const timeRange = `${minutesToTime(startTotal)}〜${minutesToTime(endTotal)}`
+
+    return durationMinutes === 90
+        ? `${trimmedDate} ${timeRange}（90分）`
+        : `${trimmedDate} ${timeRange}`
+}
+
+/**
+ * 選択中の時間枠がお客様の希望時間帯の範囲外かどうかを判定する
+ */
+export function isOutsideRequestedRange(
+    dtStr: string | null | undefined,
+    startHour: number,
+    startMinute: number,
+    durationMinutes: LessonDurationMinutes
+): boolean {
+    const parsed = parseLeadDateTime(dtStr)
+    if (!parsed || parsed.isFullDayOrUnspecified || parsed.startMinutes === null || parsed.endMinutes === null) {
+        return false
+    }
+
+    const startTotal = startHour * 60 + startMinute
+    const endTotal = startTotal + durationMinutes
+    return startTotal < parsed.startMinutes || endTotal > parsed.endMinutes
+}

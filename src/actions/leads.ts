@@ -3121,10 +3121,14 @@ export async function dispatchLeadToMatchingCoachesAction(leadId: string) {
  * 事務局による案件承認・一斉案内配信 Server Action
  * （マスタ施設からの自動場所補完＋マッチングコーチ個別スペース＋全体スペースへ送信）
  */
-export async function approveAndDispatchLeadAction(leadId: string, customLocation?: string) {
+export async function approveAndDispatchLeadAction(
+    leadId: string,
+    customLocation?: string,
+    durationMinutes?: 60 | 90
+) {
     try {
         const { approveAndDispatchLead } = await import('@/lib/lead-approval')
-        const result = await approveAndDispatchLead(leadId, { customLocation })
+        const result = await approveAndDispatchLead(leadId, { customLocation, durationMinutes })
         revalidatePath('/admin/leads')
         return result
     } catch (error: any) {

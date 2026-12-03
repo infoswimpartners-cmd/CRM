@@ -1,6 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { autoDetectLocationForLead } from '@/lib/location-matcher'
 import { dispatchNewLeadToMatchingCoaches } from '@/lib/coach-matching'
+import { applyLeadDurationTag, LessonDurationMinutes } from '@/lib/lead-datetime'
 
 export interface ApproveAndDispatchResult {
     success: boolean
@@ -20,7 +21,7 @@ export interface ApproveAndDispatchResult {
  */
 export async function approveAndDispatchLead(
     leadId: string,
-    options?: { customLocation?: string; siteUrl?: string }
+    options?: { customLocation?: string; siteUrl?: string; durationMinutes?: LessonDurationMinutes }
 ): Promise<ApproveAndDispatchResult> {
     try {
         const supabase = createAdminClient()
@@ -74,13 +75,22 @@ export async function approveAndDispatchLead(
             finalLocation = await autoDetectLocationForLead(supabase, lead.area)
         }
 
-        // 3. リードステータスを「募集開始」に更新し、場所を保存
+        // 3. リードステータスを「募集開始」に更新し、場所（および承認時の90分希望指定）を保存
+        const updatePayload: {
+            lesson_location: string
+            status: string
+            notes?: string | null
+        } = {
+            lesson_location: finalLocation,
+            status: '募集開始',
+        }
+        if (options?.durationMinutes) {
+            updatePayload.notes = applyLeadDurationTag(lead.notes, options.durationMinutes)
+        }
+
         await supabase
             .from('leads')
-            .update({
-                lesson_location: finalLocation,
-                status: '募集開始',
-            })
+            .update(updatePayload)
             .eq('id', leadId)
 
         // 4. 通知配信の実行（稼働可能エリア・過去レッスン実績に合致するコーチのみへ個別送信）
