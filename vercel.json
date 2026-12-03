@@ -14,14 +14,6 @@
             "schedule": "0 9 * * *"
         },
         {
-            "path": "/api/cron/sp-tracker-daily",
-            "schedule": "0 19 * * *"
-        },
-        {
-            "path": "/api/cron/sp-tracker-weekly",
-            "schedule": "30 23 * * 0"
-        },
-        {
             "path": "/api/cron/line-marketing-dispatcher",
             "schedule": "0 10 * * *"
         },
