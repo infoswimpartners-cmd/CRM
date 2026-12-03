@@ -1031,9 +1031,15 @@ export default function AdminLeadsPage() {
         try {
             const res = await approveAndDispatchLeadAction(leadId, customLoc)
             if (res.success) {
-                toast.success(
-                    `コーチ連絡スペースへ案件案内を配信しました！（${res.sentGeneralCount}件）`
-                )
+                if (res.sentIndividualCount > 0) {
+                    toast.success(
+                        `条件に合致したコーチへ案件案内を配信しました！（${res.sentIndividualCount}名）`
+                    )
+                } else {
+                    toast.warning(
+                        '募集開始に更新しましたが、稼働可能エリア・過去実績に合致するコーチが見つからず配信は行われませんでした'
+                    )
+                }
                 await fetchData()
                 if (isEditDialogOpen && editingLeadId === leadId) {
                     setIsEditDialogOpen(false)

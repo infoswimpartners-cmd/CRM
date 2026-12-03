@@ -2,7 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { getCoachGoogleChatWebhookUrl } from '@/lib/coach-notifications'
 import { sendGoogleChatMessage } from '@/lib/google-chat'
 import { autoDetectLocationForLead } from '@/lib/location-matcher'
-import { detectFlexibleLocationLead, formatFlexibleLocationChatNotice } from '@/lib/lead-location-proposal'
+import { formatFlexibleLocationChatNotice } from '@/lib/lead-location-proposal'
 
 export interface MatchCandidate {
     coachId: string
@@ -19,7 +19,7 @@ export interface CoachMatchingResult {
     leadId: string
     selectedCoaches: MatchCandidate[]
     allActiveCoachesCount: number
-    mode: 'matched' | 'broadcast_all'
+    mode: 'matched' | 'no_match'
     reason: string
 }
 
@@ -110,11 +110,56 @@ function cleanLocationKeyword(str: string): string {
 }
 
 /**
- * 案件データに対応可能なコーチを選定する（パターンA ＋ 2名以下全員送信）
+ * テキスト群を区切り文字で分割し、案件テキストまたはエリア名と一致するトークンを抽出する
+ */
+function findMatchingAreaTokens(
+    rawAreas: string[],
+    combinedLeadText: string,
+    leadAreaRaw: string
+): string[] {
+    const matched: string[] = []
+    const cleanLeadArea = cleanLocationKeyword(leadAreaRaw)
+
+    for (const areaStr of rawAreas) {
+        const tokens = areaStr
+            .split(/[,、\/／\s　\n]+/)
+            .map((s) => s.trim())
+            .filter(Boolean)
+
+        for (const token of tokens) {
+            const cleanToken = cleanLocationKeyword(token)
+            if (
+                cleanToken.length >= 2 &&
+                (combinedLeadText.includes(cleanToken) ||
+                    (cleanLeadArea.length >= 2 && cleanToken.includes(cleanLeadArea)))
+            ) {
+                if (!matched.includes(token)) {
+                    matched.push(token)
+                }
+            }
+        }
+    }
+
+    return matched
+}
+
+export interface MatchingLeadInput {
+    id: string
+    area?: string | null
+    lesson_location?: string | null
+    notes?: string | null
+    datetime1?: string | null
+    datetime2?: string | null
+    datetime3?: string | null
+    available_times?: string | null
+}
+
+/**
+ * 案件データに対応可能なコーチを選定する（稼働可能エリア・過去レッスン実績で厳密に絞り込み）
  */
 export async function selectMatchingCoachesForLead(
-    lead: any,
-    supabaseAdminParam?: any
+    lead: MatchingLeadInput,
+    supabaseAdminParam?: ReturnType<typeof createAdminClient>
 ): Promise<CoachMatchingResult> {
     const supabaseAdmin = supabaseAdminParam || createAdminClient()
 
@@ -123,13 +168,14 @@ export async function selectMatchingCoachesForLead(
         .from('profiles')
         .select('id, full_name, base_area, role')
         .in('role', ['coach', 'admin'])
+        .eq('status', 'active')
 
     if (coachError || !coaches || coaches.length === 0) {
         return {
             leadId: lead.id,
             selectedCoaches: [],
             allActiveCoachesCount: 0,
-            mode: 'broadcast_all',
+            mode: 'no_match',
             reason: 'アクティブなコーチが見つかりませんでした',
         }
     }
@@ -162,7 +208,9 @@ export async function selectMatchingCoachesForLead(
                     facilityIds: Array.isArray(parsed.facilityIds) ? parsed.facilityIds : [],
                     customLocations: Array.isArray(parsed.customLocations) ? parsed.customLocations : [],
                 })
-            } catch (e) {}
+            } catch {
+                // JSONパース失敗時は無視
+            }
         })
     }
 
@@ -228,7 +276,6 @@ export async function selectMatchingCoachesForLead(
             .filter((a: { coach_id: string }) => a.coach_id === coach.id)
 
         let isAreaMatched = false
-        let isDateMatched = false
 
         // --- A. エリア/最寄駅/プール マッチング ---
         // 1. 最寄駅との照合
@@ -265,13 +312,23 @@ export async function selectMatchingCoachesForLead(
             }
         }
 
-        // 4. base_area との照合
-        if (coach.base_area) {
-            const cleanBase = cleanLocationKeyword(coach.base_area)
-            const cleanLeadArea = cleanLocationKeyword(leadAreaRaw)
-            if (cleanLeadArea && cleanLeadArea.length >= 2 && cleanBase.includes(cleanLeadArea)) {
-                isAreaMatched = true
-            }
+        // 4. base_area との照合（区切り文字で分割し双方向で照合）
+        const matchedBaseAreas = coach.base_area
+            ? findMatchingAreaTokens([coach.base_area], combinedLeadText, leadAreaRaw)
+            : []
+        if (matchedBaseAreas.length > 0) {
+            isAreaMatched = true
+        }
+
+        // 5. 稼働枠のエリア（coach_availabilities.area）との照合
+        const availAreas = Array.from(new Set(
+            coachAvails.map((a: { area?: string }) => (a.area || '').trim()).filter(Boolean)
+        ))
+        const matchedAvailAreas = availAreas.length > 0
+            ? findMatchingAreaTokens(availAreas, combinedLeadText, leadAreaRaw)
+            : []
+        if (matchedAvailAreas.length > 0) {
+            isAreaMatched = true
         }
 
         // --- B. 曜日・日程 マッチング ---
@@ -280,7 +337,6 @@ export async function selectMatchingCoachesForLead(
                 const hasDay = coachAvails.some(a => a.day_of_week === day)
                 if (hasDay) {
                     candidateBase.matchedDays.push(day)
-                    isDateMatched = true
                 }
             }
         }
@@ -295,9 +351,13 @@ export async function selectMatchingCoachesForLead(
             score += 40
             candidateBase.matchedReasons.push(`プール・実績一致 (${candidateBase.matchedFacilities.join('、')})`)
         }
-        if (isAreaMatched && candidateBase.matchedStations.length === 0 && candidateBase.matchedFacilities.length === 0) {
+        if (matchedAvailAreas.length > 0) {
+            score += 35
+            candidateBase.matchedReasons.push(`稼働枠エリア一致 (${matchedAvailAreas.join('、')})`)
+        }
+        if (matchedBaseAreas.length > 0) {
             score += 30
-            candidateBase.matchedReasons.push('基本エリア一致')
+            candidateBase.matchedReasons.push(`基本エリア一致 (${matchedBaseAreas.join('、')})`)
         }
         if (candidateBase.matchedDays.length > 0) {
             score += 20
@@ -306,8 +366,8 @@ export async function selectMatchingCoachesForLead(
 
         candidateBase.score = score
 
-        // エリアがマッチしているか、または総合スコアが基準以上の場合は候補に選定
-        if (isAreaMatched || score >= 40) {
+        // 稼働可能エリアまたは過去レッスン実績に合致したコーチのみを候補に選定（該当しないコーチは除外）
+        if (isAreaMatched) {
             candidates.push(candidateBase)
         }
     }
@@ -315,36 +375,22 @@ export async function selectMatchingCoachesForLead(
     // スコア降順にソート
     candidates.sort((a, b) => b.score - a.score)
 
-    // --- パターンA ＋ 2名以下全員送信 ルール判定（車移動・広域移動可の場合は場所提案できるよう全コーチ対象） ---
-    const flexInfo = detectFlexibleLocationLead(lead)
-    if (flexInfo.isFlexible) {
-        return {
-            leadId: lead.id,
-            selectedCoaches: allValidCoachesWithWebhook,
-            allActiveCoachesCount: allValidCoachesWithWebhook.length,
-            mode: 'broadcast_all',
-            reason: '車移動可能・広域相談可の案件のため、場所提案できるよう全コーチへご案内します。',
-        }
-    }
-
-    // 対象コーチが3名以上ならマッチしたコーチへ送信、2名以下なら全アクティブコーチへ送信
-    if (candidates.length >= 3) {
+    // 条件（稼働可能エリア・過去レッスン実績）に合致したコーチのみに限定して返す（全員送信フォールバックは行わない）
+    if (candidates.length > 0) {
         return {
             leadId: lead.id,
             selectedCoaches: candidates,
             allActiveCoachesCount: allValidCoachesWithWebhook.length,
             mode: 'matched',
-            reason: `条件（最寄駅・プール・曜日）に適合するコーチが ${candidates.length} 名見つかりました。`,
+            reason: `稼働可能エリア・過去レッスン実績に合致するコーチが ${candidates.length} 名見つかりました。`,
         }
     } else {
         return {
             leadId: lead.id,
-            selectedCoaches: allValidCoachesWithWebhook,
+            selectedCoaches: [],
             allActiveCoachesCount: allValidCoachesWithWebhook.length,
-            mode: 'broadcast_all',
-            reason: candidates.length === 0
-                ? '条件に完全合致するコーチが不在だったため、全コーチへご案内します。'
-                : `合致するコーチが ${candidates.length} 名（2名以下）だったため、全コーチへご案内します。`,
+            mode: 'no_match',
+            reason: '稼働可能エリアおよび過去のレッスン実績に合致するコーチが見つかりませんでした。',
         }
     }
 }
@@ -358,7 +404,7 @@ export async function dispatchNewLeadToMatchingCoaches(
 ): Promise<{
     success: boolean
     sentCount: number
-    mode: 'matched' | 'broadcast_all'
+    mode: 'matched' | 'no_match'
     recipientCoaches: string[]
     reason: string
     error?: string
@@ -377,7 +423,7 @@ export async function dispatchNewLeadToMatchingCoaches(
             return {
                 success: false,
                 sentCount: 0,
-                mode: 'broadcast_all',
+                mode: 'no_match',
                 recipientCoaches: [],
                 reason: 'リードが見つかりません',
                 error: 'Lead not found',
@@ -389,13 +435,13 @@ export async function dispatchNewLeadToMatchingCoaches(
         const targetCoaches = matchResult.selectedCoaches
 
         if (targetCoaches.length === 0) {
-            console.warn(`[Dispatch Lead] No valid coaches with webhooks found for lead: ${leadId}`)
+            console.warn(`[Dispatch Lead] No matching coaches with webhooks found for lead: ${leadId}`)
             return {
                 success: true,
                 sentCount: 0,
                 mode: matchResult.mode,
                 recipientCoaches: [],
-                reason: '送信可能なWebhookを持つコーチがいませんでした',
+                reason: matchResult.reason || '稼働可能エリア・過去実績に合致するコーチがいませんでした',
             }
         }
 
@@ -463,14 +509,8 @@ export async function dispatchNewLeadToMatchingCoaches(
         }
 
         // 4. 各コーチ個別スペースへの送信メッセージ作成と送信
-        const isBroadcastAll = matchResult.mode === 'broadcast_all'
-        const modeBadge = isBroadcastAll
-            ? '📢 *【新規案件・全コーチご案内】*'
-            : '🎯 *【新規案件・あなたへの優先ご案内】*'
-
-        const reasonNote = isBroadcastAll
-            ? `※対象エリアの登録コーチが2名以下のため、全コーチへ一斉にご案内しております。`
-            : `※ご登録の最寄駅・プール・過去レッスン実績の条件に基づき、対応可能なコーチとしてご案内しております。`
+        const modeBadge = '🎯 *【新規案件・あなたへの優先ご案内】*'
+        const reasonNote = '※ご登録の稼働可能エリア（最寄駅・プール・稼働枠）や過去のレッスン実績に基づき、対応可能なコーチとしてご案内しております。'
 
         const recipientNames: string[] = []
         let sentCount = 0
@@ -540,15 +580,16 @@ export async function dispatchNewLeadToMatchingCoaches(
             recipientCoaches: recipientNames,
             reason: matchResult.reason,
         }
-    } catch (err: any) {
+    } catch (err: unknown) {
+        const errMsg = err instanceof Error ? err.message : '送信中にエラーが発生しました'
         console.error('[Dispatch Lead] Exception in dispatchNewLeadToMatchingCoaches:', err)
         return {
             success: false,
             sentCount: 0,
-            mode: 'broadcast_all',
+            mode: 'no_match',
             recipientCoaches: [],
-            reason: err.message || '送信中にエラーが発生しました',
-            error: err.message,
+            reason: errMsg,
+            error: errMsg,
         }
     }
 }
