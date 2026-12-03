@@ -159,12 +159,6 @@ export const navigationConfig: NavigationConfig = {
                         icon: MessageCircle,
                         description: 'LINEチャット履歴・日程調整検知',
                     },
-                    {
-                        title: 'SP-Tracker（SEO・GEO）',
-                        href: '/admin/geo-seo',
-                        icon: Sparkles,
-                        description: 'Googleマップ・検索順位トラッキング',
-                    },
                 ],
             },
         ],
