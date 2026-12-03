@@ -32,6 +32,13 @@ import {
     parseCandidateLocations,
     isPlaceholderLocation,
 } from '@/lib/lead-location-proposal'
+import {
+    LessonDurationMinutes,
+    parseLeadDateTime,
+    generateLeadTimeOptions,
+    formatLeadDateLabel,
+    hasConfirmedTimeRange,
+} from '@/lib/lead-datetime'
 
 interface Student {
     id: string
@@ -94,6 +101,9 @@ export default function CoachLeadsPage() {
     // ダイアログ・アサイン用の状態
     const [selectedLead, setSelectedLead] = useState<Lead | null>(null)
     const [selectedDateKey, setSelectedDateKey] = useState<string>('datetime1')
+    const [selectedDuration, setSelectedDuration] = useState<LessonDurationMinutes>(60)
+    const [showAllHours, setShowAllHours] = useState(false)
+    const [customDateStr, setCustomDateStr] = useState('')
     const [selectedDate, setSelectedDate] = useState('')
     const [selectedLocation, setSelectedLocation] = useState('')
     const [assigning, setAssigning] = useState(false)
@@ -198,6 +208,39 @@ export default function CoachLeadsPage() {
         }
     }
 
+    // 指定された条件に合わせて選択中の確定日時を再計算・同期するヘルパー
+    const syncSelectedDateOption = (
+        targetDt: string | null | undefined,
+        duration: LessonDurationMinutes,
+        allHours: boolean,
+        dateOverride: string,
+        prevSelected?: string
+    ) => {
+        const options = generateLeadTimeOptions(targetDt, {
+            durationMinutes: duration,
+            showAllHours: allHours,
+            overrideDateStr: dateOverride,
+        })
+        if (options.length === 0) {
+            setSelectedDate('')
+            return
+        }
+
+        // 前回選んでいた開始時刻があれば同じ開始時刻を優先維持
+        const prevStartMatch = prevSelected?.match(/(\d{2}:\d{2})〜/)
+        if (prevStartMatch) {
+            const matched = options.find((o) => o.timeRangeLabel.startsWith(prevStartMatch[1]))
+            if (matched) {
+                setSelectedDate(matched.value)
+                return
+            }
+        }
+
+        // 初回や希望日変更時は 10:00 開始枠があれば優先、なければ先頭枠を選択
+        const preferred = options.find((o) => o.timeRangeLabel.startsWith('10:00'))
+        setSelectedDate(preferred?.value || options[0].value)
+    }
+
     // ダイアログを開く際の初期状態をセットアップするヘルパー
     const initializeDialogForLead = (lead: Lead) => {
         setSelectedLead(lead)
@@ -205,11 +248,23 @@ export default function CoachLeadsPage() {
         if (!lead.datetime1) {
             if (lead.datetime2) defaultKey = 'datetime2'
             else if (lead.datetime3) defaultKey = 'datetime3'
+            else defaultKey = 'custom'
         }
         setSelectedDateKey(defaultKey)
-        const targetDateTime = lead[defaultKey as keyof Lead] as string | null
-        const options = generateTimeOptions(targetDateTime)
-        setSelectedDate(options[0]?.value || targetDateTime || '')
+
+        const initDuration: LessonDurationMinutes = lead.notes?.includes('90分') ? 90 : 60
+        setSelectedDuration(initDuration)
+        setShowAllHours(false)
+
+        const targetDateTime =
+            defaultKey === 'custom'
+                ? null
+                : (lead[defaultKey as keyof Lead] as string | null)
+        const parsed = parseLeadDateTime(targetDateTime)
+        const fallbackTomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().split('T')[0]
+        const initDateStr = parsed?.dateStr || (defaultKey === 'custom' ? fallbackTomorrow : '')
+        setCustomDateStr(initDateStr)
+        syncSelectedDateOption(targetDateTime, initDuration, false, initDateStr)
 
         const candidates = parseCandidateLocations(lead.lesson_location).filter(
             loc => !isPlaceholderLocation(loc)
@@ -230,8 +285,8 @@ export default function CoachLeadsPage() {
     const handleAssign = async () => {
         if (!selectedLead) return
 
-        if (!selectedDate) {
-            toast.error('体験日時を選択してください')
+        if (!selectedDate || !hasConfirmedTimeRange(selectedDate)) {
+            toast.error('具体的なレッスン日時（開始〜終了時間）を選択してください')
             return
         }
 
@@ -301,92 +356,43 @@ export default function CoachLeadsPage() {
         return `${age}歳`
     }
 
-    const parseDateTimeString = (dtStr: string | null | undefined): { dateStr: string; startTime: string | null; endTime: string | null } | null => {
-        if (!dtStr) return null;
-        const trimmed = dtStr.trim();
-        if (!trimmed) return null;
-
-        const parts = trimmed.split(/\s+/);
-        const dateStr = parts[0];
-        const timeRangeStr = parts[1] || '';
-
-        if (!timeRangeStr) {
-            return { dateStr, startTime: null, endTime: null };
-        }
-
-        const timeParts = timeRangeStr.split(/[〜\-]/);
-        const startTime = timeParts[0] ? timeParts[0].trim() : null;
-        const endTime = timeParts[1] ? timeParts[1].trim() : null;
-
-        return { dateStr, startTime, endTime };
-    }
-
-    const generateTimeOptions = (dtStr: string | null | undefined): { label: string; value: string }[] => {
-        if (!dtStr) return [];
-        
-        const parsed = parseDateTimeString(dtStr);
-        if (!parsed) return [];
-        
-        const { dateStr, startTime, endTime } = parsed;
-        
-        if (!startTime || !endTime) {
-            return [{ label: dtStr, value: dtStr }];
-        }
-        
-        const timeToMinutes = (t: string): number | null => {
-            const match = t.match(/^(\d{1,2}):(\d{2})$/);
-            if (!match) return null;
-            return parseInt(match[1], 10) * 60 + parseInt(match[2], 10);
-        };
-        
-        const minutesToTime = (m: number): string => {
-            const hrs = Math.floor(m / 60);
-            const mins = m % 60;
-            return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
-        };
-        
-        const startMins = timeToMinutes(startTime);
-        const endMins = timeToMinutes(endTime);
-        
-        if (startMins === null || endMins === null || endMins - startMins < 60) {
-            const timeLabel = `${startTime}〜${endTime}`;
-            return [{ label: timeLabel, value: dtStr }];
-        }
-        
-        const options: { label: string; value: string }[] = [];
-        
-        for (let current = startMins; current + 60 <= endMins; current += 10) {
-            const currentStart = minutesToTime(current);
-            const currentEnd = minutesToTime(current + 60);
-            const timeLabel = `${currentStart}〜${currentEnd}`;
-            const val = `${dateStr} ${timeLabel}`;
-            options.push({
-                label: timeLabel,
-                value: val
-            });
-        }
-        
-        if (options.length === 0) {
-            return [{ label: `${startTime}〜${endTime}`, value: dtStr }];
-        }
-        
-        return options;
-    }
-
-    const formatDateLabel = (dtStr: string | null | undefined): string => {
-        if (!dtStr) return '未設定';
-        const parsed = parseDateTimeString(dtStr);
-        if (!parsed) return dtStr;
-        const { dateStr, startTime, endTime } = parsed;
-        if (!startTime || !endTime) return dateStr;
-        return `${dateStr} (${startTime}〜${endTime})`;
-    }
-
     const handleDateKeyChange = (key: string, lead: Lead) => {
         setSelectedDateKey(key)
-        const targetDateTime = lead[key as keyof Lead] as string | null
-        const options = generateTimeOptions(targetDateTime)
-        setSelectedDate(options[0]?.value || targetDateTime || '')
+        setShowAllHours(false)
+        const targetDateTime =
+            key === 'custom' ? null : (lead[key as keyof Lead] as string | null)
+        const parsed = parseLeadDateTime(targetDateTime)
+        const fallbackTomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().split('T')[0]
+        const nextDateStr = parsed?.dateStr || (key === 'custom' ? (customDateStr || fallbackTomorrow) : '')
+        setCustomDateStr(nextDateStr)
+        syncSelectedDateOption(targetDateTime, selectedDuration, false, nextDateStr)
+    }
+
+    const handleDurationChange = (duration: LessonDurationMinutes, lead: Lead) => {
+        setSelectedDuration(duration)
+        const targetDateTime =
+            selectedDateKey === 'custom'
+                ? null
+                : (lead[selectedDateKey as keyof Lead] as string | null)
+        syncSelectedDateOption(targetDateTime, duration, showAllHours, customDateStr, selectedDate)
+    }
+
+    const handleToggleAllHours = (nextShowAll: boolean, lead: Lead) => {
+        setShowAllHours(nextShowAll)
+        const targetDateTime =
+            selectedDateKey === 'custom'
+                ? null
+                : (lead[selectedDateKey as keyof Lead] as string | null)
+        syncSelectedDateOption(targetDateTime, selectedDuration, nextShowAll, customDateStr, selectedDate)
+    }
+
+    const handleCustomDateChange = (nextDateStr: string, lead: Lead) => {
+        setCustomDateStr(nextDateStr)
+        const targetDateTime =
+            selectedDateKey === 'custom'
+                ? null
+                : (lead[selectedDateKey as keyof Lead] as string | null)
+        syncSelectedDateOption(targetDateTime, selectedDuration, showAllHours, nextDateStr, selectedDate)
     }
 
     return (
@@ -729,57 +735,155 @@ export default function CoachLeadsPage() {
                                                             </div>
                                                         )}
                                                         <div className="space-y-3.5">
-                                                            <div className="space-y-1.5">
-                                                                <label className="text-xs font-semibold text-gray-700">
-                                                                    {isExisting ? '希望レッスン日の選択' : '希望日の選択'}
-                                                                </label>
-                                                                <Select
-                                                                    value={selectedDateKey}
-                                                                    onValueChange={(key) => handleDateKeyChange(key, lead)}
-                                                                >
-                                                                    <SelectTrigger className="h-9 text-xs bg-gray-50/50 border-gray-200">
-                                                                        <SelectValue placeholder="希望日を選択してください" />
-                                                                    </SelectTrigger>
-                                                                    <SelectContent>
-                                                                        {lead.datetime1 && (
-                                                                            <SelectItem value="datetime1" className="text-xs">
-                                                                                ① {formatDateLabel(lead.datetime1)}
-                                                                            </SelectItem>
-                                                                        )}
-                                                                        {lead.datetime2 && (
-                                                                            <SelectItem value="datetime2" className="text-xs">
-                                                                                ② {formatDateLabel(lead.datetime2)}
-                                                                            </SelectItem>
-                                                                        )}
-                                                                        {lead.datetime3 && (
-                                                                            <SelectItem value="datetime3" className="text-xs">
-                                                                                ③ {formatDateLabel(lead.datetime3)}
-                                                                            </SelectItem>
-                                                                        )}
-                                                                    </SelectContent>
-                                                                </Select>
-                                                            </div>
+                                                            {(() => {
+                                                                const currentTargetDt =
+                                                                    selectedDateKey === 'custom'
+                                                                        ? null
+                                                                        : (lead[selectedDateKey as keyof Lead] as string | null)
+                                                                const parsedTarget = parseLeadDateTime(currentTargetDt)
+                                                                const needsDatePicker =
+                                                                    selectedDateKey === 'custom' || !parsedTarget?.dateStr
+                                                                const timeOptions = generateLeadTimeOptions(currentTargetDt, {
+                                                                    durationMinutes: selectedDuration,
+                                                                    showAllHours,
+                                                                    overrideDateStr: customDateStr,
+                                                                })
+                                                                const canToggleAllHours =
+                                                                    selectedDateKey !== 'custom' &&
+                                                                    parsedTarget !== null &&
+                                                                    !parsedTarget.isFullDayOrUnspecified
 
-                                                            <div className="space-y-1.5">
-                                                                <label className="text-xs font-semibold text-gray-700">
-                                                                    {isExisting ? 'レッスン時間の決定' : '体験時間の決定'}
-                                                                </label>
-                                                                <Select
-                                                                    value={selectedDate}
-                                                                    onValueChange={setSelectedDate}
-                                                                >
-                                                                    <SelectTrigger className="h-9 text-xs bg-gray-50/50 border-gray-200">
-                                                                        <SelectValue placeholder="時間を選択してください" />
-                                                                    </SelectTrigger>
-                                                                    <SelectContent>
-                                                                        {generateTimeOptions(lead[selectedDateKey as keyof Lead] as string | null).map((opt, idx) => (
-                                                                            <SelectItem key={idx} value={opt.value} className="text-xs">
-                                                                                {opt.label}
-                                                                            </SelectItem>
-                                                                        ))}
-                                                                    </SelectContent>
-                                                                </Select>
-                                                            </div>
+                                                                return (
+                                                                    <>
+                                                                        <div className="space-y-1.5">
+                                                                            <label className="text-xs font-semibold text-gray-700">
+                                                                                {isExisting ? '希望レッスン日の選択' : '希望日の選択'}
+                                                                            </label>
+                                                                            <Select
+                                                                                value={selectedDateKey}
+                                                                                onValueChange={(key) => handleDateKeyChange(key, lead)}
+                                                                            >
+                                                                                <SelectTrigger className="h-9 text-xs bg-gray-50/50 border-gray-200">
+                                                                                    <SelectValue placeholder="希望日を選択してください" />
+                                                                                </SelectTrigger>
+                                                                                <SelectContent>
+                                                                                    {lead.datetime1 && (
+                                                                                        <SelectItem value="datetime1" className="text-xs">
+                                                                                            ① {formatLeadDateLabel(lead.datetime1)}
+                                                                                        </SelectItem>
+                                                                                    )}
+                                                                                    {lead.datetime2 && (
+                                                                                        <SelectItem value="datetime2" className="text-xs">
+                                                                                            ② {formatLeadDateLabel(lead.datetime2)}
+                                                                                        </SelectItem>
+                                                                                    )}
+                                                                                    {lead.datetime3 && (
+                                                                                        <SelectItem value="datetime3" className="text-xs">
+                                                                                            ③ {formatLeadDateLabel(lead.datetime3)}
+                                                                                        </SelectItem>
+                                                                                    )}
+                                                                                    <SelectItem value="custom" className="text-xs">
+                                                                                        別の日程を指定する
+                                                                                    </SelectItem>
+                                                                                </SelectContent>
+                                                                            </Select>
+                                                                        </div>
+
+                                                                        {needsDatePicker && (
+                                                                            <div className="space-y-1.5">
+                                                                                <label className="text-xs font-semibold text-gray-700">
+                                                                                    レッスン実施日の指定
+                                                                                </label>
+                                                                                <Input
+                                                                                    type="date"
+                                                                                    value={customDateStr}
+                                                                                    onChange={(e) => handleCustomDateChange(e.target.value, lead)}
+                                                                                    className="h-9 text-xs bg-white border-gray-200"
+                                                                                />
+                                                                            </div>
+                                                                        )}
+
+                                                                        <div className="space-y-1.5">
+                                                                            <label className="text-xs font-semibold text-gray-700">
+                                                                                レッスン時間（所要時間）
+                                                                            </label>
+                                                                            <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-lg">
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={() => handleDurationChange(60, lead)}
+                                                                                    className={`text-xs py-1.5 px-2 rounded-md whitespace-nowrap transition-all ${
+                                                                                        selectedDuration === 60
+                                                                                            ? 'bg-white text-slate-900 shadow-xs font-bold'
+                                                                                            : 'text-slate-600 hover:text-slate-900'
+                                                                                    }`}
+                                                                                >
+                                                                                    60分（標準）
+                                                                                </button>
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={() => handleDurationChange(90, lead)}
+                                                                                    className={`text-xs py-1.5 px-2 rounded-md whitespace-nowrap transition-all ${
+                                                                                        selectedDuration === 90
+                                                                                            ? 'bg-white text-slate-900 shadow-xs font-bold'
+                                                                                            : 'text-slate-600 hover:text-slate-900'
+                                                                                    }`}
+                                                                                >
+                                                                                    90分
+                                                                                </button>
+                                                                            </div>
+                                                                        </div>
+
+                                                                        <div className="space-y-1.5">
+                                                                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                                                                <label className="text-xs font-semibold text-gray-700">
+                                                                                    {isExisting ? 'レッスン時間の決定' : '体験時間の決定'}
+                                                                                </label>
+                                                                                {canToggleAllHours && (
+                                                                                    <button
+                                                                                        type="button"
+                                                                                        onClick={() => handleToggleAllHours(!showAllHours, lead)}
+                                                                                        className="text-[11px] font-medium text-blue-600 hover:underline whitespace-nowrap"
+                                                                                    >
+                                                                                        {showAllHours ? '希望時間帯に戻す' : '全時間帯から選ぶ'}
+                                                                                    </button>
+                                                                                )}
+                                                                            </div>
+                                                                            <Select
+                                                                                value={selectedDate}
+                                                                                onValueChange={setSelectedDate}
+                                                                                disabled={timeOptions.length === 0}
+                                                                            >
+                                                                                <SelectTrigger className="h-9 text-xs bg-gray-50/50 border-gray-200">
+                                                                                    <SelectValue
+                                                                                        placeholder={
+                                                                                            needsDatePicker && !customDateStr
+                                                                                                ? '先に日付を選択してください'
+                                                                                                : '時間を選択してください'
+                                                                                        }
+                                                                                    />
+                                                                                </SelectTrigger>
+                                                                                <SelectContent className="max-h-60">
+                                                                                    {timeOptions.map((opt) => (
+                                                                                        <SelectItem key={opt.value} value={opt.value} className="text-xs">
+                                                                                            {opt.label}
+                                                                                        </SelectItem>
+                                                                                    ))}
+                                                                                </SelectContent>
+                                                                            </Select>
+                                                                            {(currentTargetDt || lead.available_times) && (
+                                                                                <div className="rounded bg-slate-50 border border-slate-200/80 px-2.5 py-1.5 text-[11px] text-slate-600 space-y-0.5 leading-relaxed">
+                                                                                    {currentTargetDt && (
+                                                                                        <div>選択中の希望: {currentTargetDt}</div>
+                                                                                    )}
+                                                                                    {lead.available_times && (
+                                                                                        <div className="whitespace-pre-wrap">可能な曜日・時間: {lead.available_times}</div>
+                                                                                    )}
+                                                                                </div>
+                                                                            )}
+                                                                        </div>
+                                                                    </>
+                                                                )
+                                                            })()}
 
                                                             <div className="space-y-2.5">
                                                                 <div className="flex items-center justify-between gap-2 flex-wrap">

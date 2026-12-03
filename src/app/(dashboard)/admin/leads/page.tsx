@@ -55,6 +55,7 @@ import {
 } from '@/actions/leads'
 import { suggestCandidateLocations } from '@/lib/location-matcher'
 import { detectFlexibleLocationLead } from '@/lib/lead-location-proposal'
+import { LessonDurationMinutes, generateLeadTimeOptions } from '@/lib/lead-datetime'
 import {
     Dialog,
     DialogContent,
@@ -137,78 +138,6 @@ function calculateAge(birthDateString: string | null | undefined): number | null
         age--
     }
     return age
-}
-
-function parseDateTimeString(dtStr: string | null | undefined): { dateStr: string; startTime: string | null; endTime: string | null } | null {
-    if (!dtStr) return null;
-    const trimmed = dtStr.trim();
-    if (!trimmed) return null;
-
-    const parts = trimmed.split(/\s+/);
-    const dateStr = parts[0];
-    const timeRangeStr = parts[1] || '';
-
-    if (!timeRangeStr) {
-        return { dateStr, startTime: null, endTime: null };
-    }
-
-    const timeParts = timeRangeStr.split(/[〜\-]/);
-    const startTime = timeParts[0] ? timeParts[0].trim() : null;
-    const endTime = timeParts[1] ? timeParts[1].trim() : null;
-
-    return { dateStr, startTime, endTime };
-}
-
-function generateTimeOptions(dtStr: string | null | undefined): { label: string; value: string }[] {
-    if (!dtStr) return [];
-    
-    const parsed = parseDateTimeString(dtStr);
-    if (!parsed) return [];
-    
-    const { dateStr, startTime, endTime } = parsed;
-    
-    if (!startTime || !endTime) {
-        return [{ label: dtStr, value: dtStr }];
-    }
-    
-    const timeToMinutes = (t: string): number | null => {
-        const match = t.match(/^(\d{1,2}):(\d{2})$/);
-        if (!match) return null;
-        return parseInt(match[1], 10) * 60 + parseInt(match[2], 10);
-    };
-    
-    const minutesToTime = (m: number): string => {
-        const hrs = Math.floor(m / 60);
-        const mins = m % 60;
-        return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
-    };
-    
-    const startMins = timeToMinutes(startTime);
-    const endMins = timeToMinutes(endTime);
-    
-    if (startMins === null || endMins === null || endMins - startMins < 60) {
-        const timeLabel = `${startTime}〜${endTime}`;
-        return [{ label: timeLabel, value: dtStr }];
-    }
-    
-    const options: { label: string; value: string }[] = [];
-    
-    for (let current = startMins; current + 60 <= endMins; current += 10) {
-        const currentStart = minutesToTime(current);
-        const currentEnd = minutesToTime(current + 60);
-        const timeLabel = `${currentStart}〜${currentEnd}`;
-        const val = `${dateStr} ${timeLabel}`;
-        options.push({
-            label: timeLabel,
-            value: val
-        });
-    }
-    
-    if (options.length === 0) {
-        return [{ label: `${startTime}〜${endTime}`, value: dtStr }];
-    }
-    
-    return options;
 }
 
 interface Facility {
@@ -304,6 +233,7 @@ export default function AdminLeadsPage() {
     const [assigningLead, setAssigningLead] = useState<Lead | null>(null)
     const [assignTargetCoachId, setAssignTargetCoachId] = useState('')
     const [assignConfirmedDate, setAssignConfirmedDate] = useState('')
+    const [assignDurationMinutes, setAssignDurationMinutes] = useState<LessonDurationMinutes>(60)
     const [assignConfirmedLocation, setAssignConfirmedLocation] = useState('')
     const [assignSplitIndividual, setAssignSplitIndividual] = useState(true)
     const [isAssigning, setIsAssigning] = useState(false)
@@ -1132,7 +1062,11 @@ export default function AdminLeadsPage() {
     const handleOpenAssignDialog = (lead: Lead) => {
         setAssigningLead(lead)
         setAssignTargetCoachId(lead.assigned_coach_id || '')
-        setAssignConfirmedDate(lead.confirmed_datetime || lead.datetime1 || '')
+        const initDuration: LessonDurationMinutes =
+            lead.confirmed_datetime?.includes('90分') || lead.notes?.includes('90分') ? 90 : 60
+        setAssignDurationMinutes(initDuration)
+        const initialOptions = generateLeadTimeOptions(lead.datetime1, { durationMinutes: initDuration })
+        setAssignConfirmedDate(lead.confirmed_datetime || initialOptions[0]?.value || lead.datetime1 || '')
         setAssignConfirmedLocation(lead.confirmed_location || lead.lesson_location || lead.area || '')
         setAssignSplitIndividual(!!lead.second_student_name)
         setIsAssignDialogOpen(true)
@@ -2397,11 +2331,56 @@ export default function AdminLeadsPage() {
 
                                                     {/* 確定体験日時 */}
                                                     <div className="space-y-1.5">
-                                                        <div className="flex items-center justify-between">
+                                                        <div className="flex flex-wrap items-center justify-between gap-1">
                                                             <Label htmlFor="assignDate" className="text-xs font-semibold text-gray-700">
                                                                 確定体験日時 <span className="text-destructive">*</span>
                                                             </Label>
-                                                            <span className="text-[10px] text-gray-400">希望日時をクリックで自動入力</span>
+                                                            <span className="text-[10px] text-gray-400">希望日時・時間候補をクリックで自動入力</span>
+                                                        </div>
+                                                        {/* レッスン時間（60分 / 90分）切替 */}
+                                                        <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-lg">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setAssignDurationMinutes(60)
+                                                                    const allOpts = [
+                                                                        ...generateLeadTimeOptions(assigningLead.datetime1, { durationMinutes: 60 }),
+                                                                        ...generateLeadTimeOptions(assigningLead.datetime2, { durationMinutes: 60 }),
+                                                                        ...generateLeadTimeOptions(assigningLead.datetime3, { durationMinutes: 60 }),
+                                                                    ]
+                                                                    const prevStart = assignConfirmedDate.match(/(\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2}\s+\d{2}:\d{2})/)
+                                                                    const matched = prevStart ? allOpts.find((o) => o.value.startsWith(prevStart[1])) : null
+                                                                    if (matched) setAssignConfirmedDate(matched.value)
+                                                                }}
+                                                                className={`text-xs py-1 px-2 rounded-md whitespace-nowrap transition-all ${
+                                                                    assignDurationMinutes === 60
+                                                                        ? 'bg-white text-slate-900 shadow-xs font-bold'
+                                                                        : 'text-slate-600 hover:text-slate-900'
+                                                                }`}
+                                                            >
+                                                                60分（標準）
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setAssignDurationMinutes(90)
+                                                                    const allOpts = [
+                                                                        ...generateLeadTimeOptions(assigningLead.datetime1, { durationMinutes: 90 }),
+                                                                        ...generateLeadTimeOptions(assigningLead.datetime2, { durationMinutes: 90 }),
+                                                                        ...generateLeadTimeOptions(assigningLead.datetime3, { durationMinutes: 90 }),
+                                                                    ]
+                                                                    const prevStart = assignConfirmedDate.match(/(\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2}\s+\d{2}:\d{2})/)
+                                                                    const matched = prevStart ? allOpts.find((o) => o.value.startsWith(prevStart[1])) : null
+                                                                    if (matched) setAssignConfirmedDate(matched.value)
+                                                                }}
+                                                                className={`text-xs py-1 px-2 rounded-md whitespace-nowrap transition-all ${
+                                                                    assignDurationMinutes === 90
+                                                                        ? 'bg-white text-slate-900 shadow-xs font-bold'
+                                                                        : 'text-slate-600 hover:text-slate-900'
+                                                                }`}
+                                                            >
+                                                                90分
+                                                            </button>
                                                         </div>
                                                         {/* 希望日時ボタン */}
                                                         <div className="flex flex-wrap gap-1 mb-1">
@@ -2414,7 +2393,10 @@ export default function AdminLeadsPage() {
                                                                     key={idx}
                                                                     type="button"
                                                                     className="text-[10px] px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-100 hover:bg-blue-100 transition-colors text-left cursor-pointer font-medium"
-                                                                    onClick={() => setAssignConfirmedDate(d.val || '')}
+                                                                    onClick={() => {
+                                                                        const opts = generateLeadTimeOptions(d.val, { durationMinutes: assignDurationMinutes })
+                                                                        setAssignConfirmedDate(opts[0]?.value || d.val || '')
+                                                                    }}
                                                                 >
                                                                     {d.label}: {d.val}
                                                                 </button>
@@ -2423,16 +2405,18 @@ export default function AdminLeadsPage() {
                                                         {/* 10分刻みの時間候補ボタン */}
                                                         {(() => {
                                                             const allOptions = [
-                                                                ...generateTimeOptions(assigningLead.datetime1),
-                                                                ...generateTimeOptions(assigningLead.datetime2),
-                                                                ...generateTimeOptions(assigningLead.datetime3),
-                                                            ].filter((opt, idx, self) => opt.value !== opt.label && self.findIndex(o => o.value === opt.value) === idx)
+                                                                ...generateLeadTimeOptions(assigningLead.datetime1, { durationMinutes: assignDurationMinutes }),
+                                                                ...generateLeadTimeOptions(assigningLead.datetime2, { durationMinutes: assignDurationMinutes }),
+                                                                ...generateLeadTimeOptions(assigningLead.datetime3, { durationMinutes: assignDurationMinutes }),
+                                                            ].filter((opt, idx, self) => self.findIndex(o => o.value === opt.value) === idx)
 
                                                             if (allOptions.length === 0) return null
 
                                                             return (
-                                                                <div className="flex flex-wrap gap-1 mb-1.5 max-h-24 overflow-y-auto p-1.5 bg-slate-50 border border-slate-100 rounded">
-                                                                    <span className="text-[9px] text-gray-400 w-full mb-0.5">10分刻み候補（クリックで反映）:</span>
+                                                                <div className="flex flex-wrap gap-1 mb-1.5 max-h-28 overflow-y-auto p-1.5 bg-slate-50 border border-slate-100 rounded">
+                                                                    <span className="text-[9px] text-gray-400 w-full mb-0.5">
+                                                                        10分刻み候補・{assignDurationMinutes}分枠（クリックで反映）:
+                                                                    </span>
                                                                     {allOptions.map((opt, idx) => (
                                                                         <button
                                                                             key={idx}
@@ -2452,7 +2436,7 @@ export default function AdminLeadsPage() {
                                                         })()}
                                                         <Input
                                                             id="assignDate"
-                                                            placeholder="例: 2026/09/01 10:00〜"
+                                                            placeholder="例: 2026-12-06 10:00〜11:00"
                                                             className="text-xs h-9 bg-white border-gray-200"
                                                             value={assignConfirmedDate}
                                                             onChange={(e) => setAssignConfirmedDate(e.target.value)}
