@@ -7,6 +7,7 @@ import { sendGoogleChatMessage } from '@/lib/google-chat'
 import { emailService } from '@/lib/email'
 import { autoDetectLocationForLead } from '@/lib/location-matcher'
 import { buildStudentNotesFromApplication } from '@/lib/student-notes'
+import { formatFlexibleLocationChatNotice } from '@/lib/lead-location-proposal'
 
 // 年齢を計算するヘルパー関数
 function calculateAge(birthDateString: string | null | undefined): number | null {
@@ -937,21 +938,23 @@ export async function sendLeadNotificationAction(
 
         const template = configData?.value || defaultTemplate
 
-        const message = template
-            .replace(/\{\{area\}\}/g, lead.area || '未設定')
-            .replace(/\{\{location\}\}/g, finalLocation || lead.area || '近隣公営プール（相談可能）')
-            .replace(/\{\{datetime1\}\}/g, lead.datetime1 || '未設定')
-            .replace(/\{\{datetime2\}\}/g, lead.datetime2 || '未設定')
-            .replace(/\{\{datetime3\}\}/g, lead.datetime3 || '未設定')
-            .replace(/\{\{skill_level\}\}/g, lead.skill_level || lead.concern || '未設定')
-            .replace(/\{\{frequency\}\}/g, lead.frequency || '未設定')
-            .replace(/\{\{notes\}\}/g, lead.notes || 'なし')
-            .replace(/\{\{assign_url\}\}/g, assignUrl)
-            .replace(/\{\{name\}\}/g, lead.name || '未設定')
-            .replace(/\{\{gender\}\}/g, lead.gender || '未設定')
-            .replace(/\{\{age\}\}/g, ageStr)
-            .replace(/\{\{second_student_info\}\}/g, secondStudentInfo)
-            .replace(/\{\{available_times\}\}/g, lead.available_times || '未設定')
+        const flexibleNotice = formatFlexibleLocationChatNotice(lead)
+        const message =
+            template
+                .replace(/\{\{area\}\}/g, lead.area || '未設定')
+                .replace(/\{\{location\}\}/g, finalLocation || lead.area || '近隣公営プール（相談可能）')
+                .replace(/\{\{datetime1\}\}/g, lead.datetime1 || '未設定')
+                .replace(/\{\{datetime2\}\}/g, lead.datetime2 || '未設定')
+                .replace(/\{\{datetime3\}\}/g, lead.datetime3 || '未設定')
+                .replace(/\{\{skill_level\}\}/g, lead.skill_level || lead.concern || '未設定')
+                .replace(/\{\{frequency\}\}/g, lead.frequency || '未設定')
+                .replace(/\{\{notes\}\}/g, lead.notes || 'なし')
+                .replace(/\{\{assign_url\}\}/g, assignUrl)
+                .replace(/\{\{name\}\}/g, lead.name || '未設定')
+                .replace(/\{\{gender\}\}/g, lead.gender || '未設定')
+                .replace(/\{\{age\}\}/g, ageStr)
+                .replace(/\{\{second_student_info\}\}/g, secondStudentInfo)
+                .replace(/\{\{available_times\}\}/g, lead.available_times || '未設定') + flexibleNotice
 
         // 選択されたすべてのスペース（Webhook）に送信
         let anySent = false
@@ -977,10 +980,21 @@ export async function sendLeadNotificationAction(
 }
 
 // 2. コーチをアサインし、自動顧客連絡を送信する
-export async function assignLeadAction(leadId: string, confirmedDate: string, confirmedLocation: string) {
+export async function assignLeadAction(
+    leadId: string,
+    confirmedDate: string,
+    confirmedLocation: string,
+    options?: {
+        isLocationProposal?: boolean
+        locationProposalNote?: string
+    }
+) {
     const supabase = await createClient()
 
     try {
+        const isLocationProposal = !!options?.isLocationProposal
+        const locationProposalNote = options?.locationProposalNote?.trim() || ''
+
         // 1. ログインコーチ情報の取得
         const { data: { user }, error: authError } = await supabase.auth.getUser()
         if (authError || !user) {
@@ -1013,16 +1027,32 @@ export async function assignLeadAction(leadId: string, confirmedDate: string, co
             throw new Error('この案件はすでに他のコーチがアサイン済みです')
         }
 
+        // コーチによる場所提案アサイン時はリードの備考にも提案履歴を残す
+        let updatedLeadNotes: string | null = lead.notes || null
+        if (isLocationProposal) {
+            const proposalRecord = `【コーチ提案会場】${confirmedLocation}${locationProposalNote ? `（${locationProposalNote}）` : ''}`
+            if (!updatedLeadNotes || !updatedLeadNotes.includes(proposalRecord)) {
+                updatedLeadNotes = updatedLeadNotes
+                    ? `${updatedLeadNotes}\n${proposalRecord}`
+                    : proposalRecord
+            }
+        }
+
         // 3. リードレコードをアサイン完了状態に更新
+        const leadUpdatePayload: Record<string, any> = {
+            assigned_coach_id: profile.id,
+            status: '体験確定',
+            assigned_at: new Date().toISOString(),
+            confirmed_datetime: confirmedDate,
+            confirmed_location: confirmedLocation,
+        }
+        if (isLocationProposal && updatedLeadNotes !== lead.notes) {
+            leadUpdatePayload.notes = updatedLeadNotes
+        }
+
         const { error: updateError } = await supabase
             .from('leads')
-            .update({
-                assigned_coach_id: profile.id,
-                status: '体験確定',
-                assigned_at: new Date().toISOString(),
-                confirmed_datetime: confirmedDate,
-                confirmed_location: confirmedLocation
-            })
+            .update(leadUpdatePayload)
             .eq('id', leadId)
 
         if (updateError) {
@@ -1148,7 +1178,7 @@ export async function assignLeadAction(leadId: string, confirmedDate: string, co
                 area: lead.area,
                 frequency: lead.frequency,
                 availableTimes: lead.available_times,
-                notes: lead.notes,
+                notes: updatedLeadNotes,
             })
 
             const { error: studentUpdateError } = await supabaseAdmin
@@ -1194,7 +1224,7 @@ export async function assignLeadAction(leadId: string, confirmedDate: string, co
             secondStudentName: lead.second_student_name,
             confirmedDate: confirmedDate,
             confirmedLocation: confirmedLocation,
-            leadNotes: lead.notes,
+            leadNotes: updatedLeadNotes,
             hasSecondStudent: !!lead.second_student_name,
             splitIndividual: true
         })
@@ -1233,6 +1263,8 @@ export async function assignLeadAction(leadId: string, confirmedDate: string, co
                 paymentLink,
                 secondStudentSummary,
                 isReassign: false,
+                isLocationProposal,
+                locationProposalNote: locationProposalNote || null,
             })
 
             const { lineService } = await import('@/lib/line')
@@ -1371,6 +1403,10 @@ export async function assignLeadAction(leadId: string, confirmedDate: string, co
                                 .replace(/\{\{amount\}\}/g, amountStr)
                                 .replace(/\{\{payment_link\}\}/g, paymentLink)
                                 .replace(/\{\{payment_url\}\}/g, paymentLink)
+
+                            if (isLocationProposal) {
+                                additionalMessage += `\n🚗 コーチによる場所提案アサイン：${confirmedLocation}${locationProposalNote ? `（${locationProposalNote}）` : ''}`
+                            }
 
                             await sendGoogleChatMessage(assignedWebhookConfig.value, additionalMessage)
                         }

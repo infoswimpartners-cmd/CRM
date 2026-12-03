@@ -11,7 +11,7 @@ import {
     SelectValue,
 } from "@/components/ui/select"
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card'
-import { ChevronLeft, MapPin, Calendar, Info, Lock } from 'lucide-react'
+import { ChevronLeft, MapPin, Calendar, Info, Lock, Car, Search, Sparkles, Building2, PenLine, Check } from 'lucide-react'
 import Link from 'next/link'
 import {
     Dialog,
@@ -22,8 +22,16 @@ import {
     DialogTitle,
     DialogTrigger,
 } from "@/components/ui/dialog"
+import { Input } from '@/components/ui/input'
+import { Badge } from '@/components/ui/badge'
 import { toast } from 'sonner'
 import { assignLeadAction, getDisplaySettingsAction } from '@/actions/leads'
+import { getCoachLocationsAction } from '@/actions/coach-locations'
+import {
+    detectFlexibleLocationLead,
+    parseCandidateLocations,
+    isPlaceholderLocation,
+} from '@/lib/lead-location-proposal'
 
 interface Student {
     id: string
@@ -51,6 +59,7 @@ interface Lead {
     frequency: string | null
     available_times: string | null
     skill_level: string | null
+    concern?: string | null
     notes: string | null
     status: string | null
     created_at: string
@@ -90,6 +99,15 @@ export default function CoachLeadsPage() {
     const [assigning, setAssigning] = useState(false)
     const [dialogOpen, setDialogOpen] = useState(false)
 
+    // コーチの場所提案用状態
+    const [coachFacilities, setCoachFacilities] = useState<string[]>([])
+    const [allFacilities, setAllFacilities] = useState<Array<{ id: string; name: string }>>([])
+    const [locationMode, setLocationMode] = useState<'candidate' | 'propose'>('candidate')
+    const [proposedLocation, setProposedLocation] = useState('')
+    const [facilitySearch, setFacilitySearch] = useState('')
+    const [locationProposalNote, setLocationProposalNote] = useState('')
+    const [useCustomLocationInput, setUseCustomLocationInput] = useState(false)
+
     const supabase = createClient()
 
     useEffect(() => {
@@ -111,6 +129,26 @@ export default function CoachLeadsPage() {
             const settingsRes = await getDisplaySettingsAction()
             if (settingsRes.success) {
                 setDisplaySettings(settingsRes.value)
+            }
+
+            // コーチの対応可能施設および全施設マスタを取得（失敗しても案件一覧取得は継続）
+            try {
+                const locRes = await getCoachLocationsAction()
+                if (locRes.success && locRes.data) {
+                    const available = locRes.data.availableFacilities || []
+                    setAllFacilities(available)
+                    const facilityNameById = new Map(available.map(f => [f.id, f.name]))
+                    const resolvedNames = [
+                        ...(locRes.data.facilityIds || []).map(id => facilityNameById.get(id)).filter((n): n is string => !!n),
+                        ...(locRes.data.customLocations || []),
+                        ...(locRes.data.historicalLocations || []),
+                    ]
+                        .map(n => n.trim())
+                        .filter(Boolean)
+                    setCoachFacilities(Array.from(new Set(resolvedNames)))
+                }
+            } catch (locErr) {
+                console.error('Error fetching coach locations:', locErr)
             }
 
             // 既存生徒情報を会員区分名付きで取得
@@ -160,6 +198,35 @@ export default function CoachLeadsPage() {
         }
     }
 
+    // ダイアログを開く際の初期状態をセットアップするヘルパー
+    const initializeDialogForLead = (lead: Lead) => {
+        setSelectedLead(lead)
+        let defaultKey = 'datetime1'
+        if (!lead.datetime1) {
+            if (lead.datetime2) defaultKey = 'datetime2'
+            else if (lead.datetime3) defaultKey = 'datetime3'
+        }
+        setSelectedDateKey(defaultKey)
+        const targetDateTime = lead[defaultKey as keyof Lead] as string | null
+        const options = generateTimeOptions(targetDateTime)
+        setSelectedDate(options[0]?.value || targetDateTime || '')
+
+        const candidates = parseCandidateLocations(lead.lesson_location).filter(
+            loc => !isPlaceholderLocation(loc)
+        )
+        if (candidates.length > 0) {
+            setLocationMode('candidate')
+            setSelectedLocation(candidates[0])
+        } else {
+            setLocationMode('propose')
+            setSelectedLocation('')
+        }
+        setProposedLocation('')
+        setFacilitySearch('')
+        setLocationProposalNote('')
+        setUseCustomLocationInput(false)
+    }
+
     const handleAssign = async () => {
         if (!selectedLead) return
 
@@ -167,14 +234,21 @@ export default function CoachLeadsPage() {
             toast.error('体験日時を選択してください')
             return
         }
-        if (!selectedLocation) {
-            toast.error('レッスン場所を選択してください')
+
+        const isProposal = locationMode === 'propose'
+        const finalLocation = (isProposal ? proposedLocation : selectedLocation).trim()
+        if (!finalLocation || isPlaceholderLocation(finalLocation)) {
+            toast.error('具体的なレッスン場所を選択または入力してください')
             return
         }
 
         setAssigning(true)
         try {
-            const res = await assignLeadAction(selectedLead.id, selectedDate, selectedLocation)
+            const res = await assignLeadAction(selectedLead.id, selectedDate, finalLocation, {
+                isLocationProposal: isProposal,
+                locationProposalNote:
+                    isProposal && locationProposalNote.trim() ? locationProposalNote.trim() : undefined,
+            })
             if (res.success) {
                 toast.success('アサインが確定しました！')
                 setDialogOpen(false)
@@ -355,13 +429,17 @@ export default function CoachLeadsPage() {
 
                         const isNameMasked = nameMode === 'mask'
                         const isNameHidden = nameMode === 'hide'
+                        const flexInfo = detectFlexibleLocationLead(lead)
+                        const candidates = parseCandidateLocations(lead.lesson_location).filter(
+                            loc => !isPlaceholderLocation(loc)
+                        )
 
                         return (
                             <Card key={lead.id} className="bg-white border border-gray-200 shadow-sm overflow-hidden flex flex-col">
                                 <CardHeader className="bg-slate-50 border-b border-gray-100 py-4">
-                                    <div className="flex justify-between items-start">
-                                        <div className="flex flex-col gap-0.5">
-                                            <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-1.5">
+                                    <div className="flex justify-between items-start gap-2">
+                                        <div className="flex flex-col gap-1 min-w-0">
+                                            <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-1.5 flex-wrap">
                                                 {isNameHidden ? (
                                                     <span>匿名希望</span>
                                                 ) : isNameMasked ? (
@@ -378,8 +456,25 @@ export default function CoachLeadsPage() {
                                                     {nameKanaMode === 'mask' ? maskName(lead.full_name_kana) : lead.full_name_kana}
                                                 </span>
                                             )}
+                                            {flexInfo.isFlexible && flexInfo.badgeLabel && (
+                                                <Badge
+                                                    variant="outline"
+                                                    className={
+                                                        flexInfo.isCarAvailable
+                                                            ? 'w-fit mt-0.5 text-[10px] font-bold bg-amber-50 text-amber-800 border-amber-200 gap-1 whitespace-normal break-words'
+                                                            : 'w-fit mt-0.5 text-[10px] font-bold bg-emerald-50 text-emerald-800 border-emerald-200 gap-1 whitespace-normal break-words'
+                                                    }
+                                                >
+                                                    {flexInfo.isCarAvailable ? (
+                                                        <Car className="h-3 w-3 shrink-0" />
+                                                    ) : (
+                                                        <MapPin className="h-3 w-3 shrink-0" />
+                                                    )}
+                                                    <span>{flexInfo.badgeLabel}</span>
+                                                </Badge>
+                                            )}
                                         </div>
-                                        <span className="text-xs text-slate-400 font-medium whitespace-nowrap">
+                                        <span className="text-xs text-slate-400 font-medium whitespace-nowrap shrink-0">
                                             申込日: {new Date(lead.created_at).toLocaleDateString('ja-JP')}
                                         </span>
                                     </div>
@@ -554,27 +649,28 @@ export default function CoachLeadsPage() {
                                             </div>
                                         </div>
                                     )}
+                                    {flexInfo.isFlexible && (
+                                        <div className="bg-amber-50/70 border border-amber-200/80 rounded-md p-2.5 text-xs text-amber-900 flex items-start gap-2 min-w-0">
+                                            <Sparkles className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                                            <span className="leading-relaxed break-words">
+                                                車等で移動可能な案件です。アサイン時にご自身の対応可能プールを提案できます。
+                                            </span>
+                                        </div>
+                                    )}
                                 </CardContent>
                             <CardFooter className="bg-slate-50 border-t border-gray-100 p-4 flex justify-end">
                                 <Dialog open={dialogOpen && selectedLead?.id === lead.id} onOpenChange={(open) => {
                                     setDialogOpen(open)
                                     if (open) {
-                                        setSelectedLead(lead)
-                                        let defaultKey = 'datetime1'
-                                        if (!lead.datetime1) {
-                                            if (lead.datetime2) defaultKey = 'datetime2'
-                                            else if (lead.datetime3) defaultKey = 'datetime3'
-                                        }
-                                        setSelectedDateKey(defaultKey)
-                                        const targetDateTime = lead[defaultKey as keyof Lead] as string | null
-                                        const options = generateTimeOptions(targetDateTime)
-                                        setSelectedDate(options[0]?.value || targetDateTime || '')
-                                        const locations = lead.lesson_location?.split(',').map(s => s.trim()).filter(Boolean) || []
-                                        setSelectedLocation(locations[0] || '')
+                                        initializeDialogForLead(lead)
                                     } else {
                                         setSelectedLead(null)
                                         setSelectedDate('')
                                         setSelectedLocation('')
+                                        setProposedLocation('')
+                                        setFacilitySearch('')
+                                        setLocationProposalNote('')
+                                        setUseCustomLocationInput(false)
                                     }
                                 }}>
                                     <DialogTrigger asChild>
@@ -582,25 +678,14 @@ export default function CoachLeadsPage() {
                                             size="sm"
                                             className="font-medium bg-slate-900 text-white hover:bg-slate-800"
                                             onClick={() => {
-                                                setSelectedLead(lead)
-                                                let defaultKey = 'datetime1'
-                                                if (!lead.datetime1) {
-                                                    if (lead.datetime2) defaultKey = 'datetime2'
-                                                    else if (lead.datetime3) defaultKey = 'datetime3'
-                                                }
-                                                setSelectedDateKey(defaultKey)
-                                                const targetDateTime = lead[defaultKey as keyof Lead] as string | null
-                                                const options = generateTimeOptions(targetDateTime)
-                                                setSelectedDate(options[0]?.value || targetDateTime || '')
-                                                const locations = lead.lesson_location?.split(',').map(s => s.trim()).filter(Boolean) || []
-                                                setSelectedLocation(locations[0] || '')
+                                                initializeDialogForLead(lead)
                                                 setDialogOpen(true)
                                             }}
                                         >
                                             アサインする
                                         </Button>
                                     </DialogTrigger>
-                                    <DialogContent className="sm:max-w-[425px] bg-white">
+                                    <DialogContent className="sm:max-w-[460px] max-h-[90vh] overflow-y-auto bg-white">
                                         {(() => {
                                             const isExisting = selectedLead?.student ? (() => {
                                                 const s = selectedLead.student
@@ -696,25 +781,210 @@ export default function CoachLeadsPage() {
                                                                 </Select>
                                                             </div>
 
-                                                            <div className="space-y-1.5">
-                                                                <label className="text-xs font-semibold text-gray-700">
-                                                                    レッスン場所の決定
-                                                                </label>
-                                                                <Select
-                                                                    value={selectedLocation}
-                                                                    onValueChange={setSelectedLocation}
-                                                                >
-                                                                    <SelectTrigger className="h-9 text-xs bg-gray-50/50 border-gray-200">
-                                                                        <SelectValue placeholder="場所を選択してください" />
-                                                                    </SelectTrigger>
-                                                                    <SelectContent>
-                                                                        {(lead.lesson_location?.split(',').map(s => s.trim()).filter(Boolean) || []).map((loc, idx) => (
-                                                                            <SelectItem key={idx} value={loc} className="text-xs">
-                                                                                {loc}
-                                                                            </SelectItem>
-                                                                        ))}
-                                                                    </SelectContent>
-                                                                </Select>
+                                                            <div className="space-y-2.5">
+                                                                <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                                    <label className="text-xs font-semibold text-gray-700">
+                                                                        レッスン場所の決定
+                                                                    </label>
+                                                                    {flexInfo.isFlexible && (
+                                                                        <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded flex items-center gap-1">
+                                                                            <Car className="h-3 w-3 shrink-0" />
+                                                                            場所提案推奨
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+
+                                                                {flexInfo.isFlexible && (
+                                                                    <div className="bg-amber-50 border border-amber-200 rounded-md p-2.5 text-[11px] text-amber-900 leading-relaxed">
+                                                                        お車等で移動可能なため、対応しやすいプールをご提案いただけます。
+                                                                    </div>
+                                                                )}
+
+                                                                {/* モード切替タブ */}
+                                                                <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-lg">
+                                                                    <button
+                                                                        type="button"
+                                                                        disabled={candidates.length === 0}
+                                                                        onClick={() => {
+                                                                            setLocationMode('candidate')
+                                                                            if (!selectedLocation && candidates.length > 0) {
+                                                                                setSelectedLocation(candidates[0])
+                                                                            }
+                                                                        }}
+                                                                        className={`text-xs py-1.5 px-2 rounded-md font-medium transition-all ${
+                                                                            candidates.length === 0
+                                                                                ? 'text-slate-400 cursor-not-allowed opacity-60'
+                                                                                : locationMode === 'candidate'
+                                                                                    ? 'bg-white text-slate-900 shadow-xs font-bold'
+                                                                                    : 'text-slate-600 hover:text-slate-900'
+                                                                        }`}
+                                                                    >
+                                                                        候補から選択
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => setLocationMode('propose')}
+                                                                        className={`text-xs py-1.5 px-2 rounded-md font-medium transition-all flex items-center justify-center gap-1 ${
+                                                                            locationMode === 'propose'
+                                                                                ? 'bg-white text-sky-700 shadow-xs font-bold'
+                                                                                : 'text-slate-600 hover:text-slate-900'
+                                                                        }`}
+                                                                    >
+                                                                        <span>別の場所を提案する</span>
+                                                                        {flexInfo.isFlexible && (
+                                                                            <span className="text-[9px] bg-amber-100 text-amber-800 px-1 rounded font-bold">
+                                                                                推奨
+                                                                            </span>
+                                                                        )}
+                                                                    </button>
+                                                                </div>
+
+                                                                {locationMode === 'candidate' && candidates.length > 0 ? (
+                                                                    <Select
+                                                                        value={selectedLocation}
+                                                                        onValueChange={setSelectedLocation}
+                                                                    >
+                                                                        <SelectTrigger className="h-9 text-xs bg-gray-50/50 border-gray-200">
+                                                                            <SelectValue placeholder="場所を選択してください" />
+                                                                        </SelectTrigger>
+                                                                        <SelectContent>
+                                                                            {candidates.map((loc, idx) => (
+                                                                                <SelectItem key={idx} value={loc} className="text-xs">
+                                                                                    {loc}
+                                                                                </SelectItem>
+                                                                            ))}
+                                                                        </SelectContent>
+                                                                    </Select>
+                                                                ) : (
+                                                                    <div className="space-y-3 border border-sky-200/80 bg-sky-50/30 rounded-lg p-3">
+                                                                        {/* 1. コーチ自身の対応可能・実績プール */}
+                                                                        {coachFacilities.length > 0 && (
+                                                                            <div className="space-y-1.5">
+                                                                                <span className="text-[11px] font-semibold text-slate-600 flex items-center gap-1">
+                                                                                    <Building2 className="h-3.5 w-3.5 text-sky-600" />
+                                                                                    あなたの対応可能・実績プール
+                                                                                </span>
+                                                                                <div className="flex flex-wrap gap-1.5">
+                                                                                    {coachFacilities.map((facName) => {
+                                                                                        const isSelected = proposedLocation === facName
+                                                                                        return (
+                                                                                            <button
+                                                                                                key={facName}
+                                                                                                type="button"
+                                                                                                onClick={() => {
+                                                                                                    setProposedLocation(facName)
+                                                                                                    setUseCustomLocationInput(false)
+                                                                                                }}
+                                                                                                className={`text-[11px] px-2.5 py-1 rounded-md border transition-colors flex items-center gap-1 ${
+                                                                                                    isSelected
+                                                                                                        ? 'bg-sky-600 text-white border-sky-600 font-bold'
+                                                                                                        : 'bg-white text-slate-700 border-slate-200 hover:bg-sky-50 hover:border-sky-300'
+                                                                                                }`}
+                                                                                            >
+                                                                                                {isSelected && <Check className="h-3 w-3 shrink-0" />}
+                                                                                                <span>{facName}</span>
+                                                                                            </button>
+                                                                                        )
+                                                                                    })}
+                                                                                </div>
+                                                                            </div>
+                                                                        )}
+
+                                                                        {/* 2. 全登録施設マスタ検索 or 自由入力切替 */}
+                                                                        <div className="space-y-1.5">
+                                                                            <div className="flex items-center justify-between gap-2">
+                                                                                <span className="text-[11px] font-semibold text-slate-600 flex items-center gap-1">
+                                                                                    <Search className="h-3.5 w-3.5 text-slate-500" />
+                                                                                    {useCustomLocationInput ? '施設名を手入力' : '全登録プールから検索'}
+                                                                                </span>
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={() => setUseCustomLocationInput(prev => !prev)}
+                                                                                    className="text-[11px] text-sky-700 hover:underline flex items-center gap-1 font-medium"
+                                                                                >
+                                                                                    <PenLine className="h-3 w-3" />
+                                                                                    {useCustomLocationInput ? '登録リストから選ぶ' : 'リストにない施設を手入力'}
+                                                                                </button>
+                                                                            </div>
+
+                                                                            {useCustomLocationInput ? (
+                                                                                <Input
+                                                                                    type="text"
+                                                                                    value={proposedLocation}
+                                                                                    onChange={(e) => setProposedLocation(e.target.value)}
+                                                                                    placeholder="例：横浜国際プール、〇〇市民プールなど"
+                                                                                    className="h-9 text-xs bg-white"
+                                                                                />
+                                                                            ) : (
+                                                                                <div className="space-y-1.5">
+                                                                                    <Input
+                                                                                        type="text"
+                                                                                        value={facilitySearch}
+                                                                                        onChange={(e) => setFacilitySearch(e.target.value)}
+                                                                                        placeholder="プール名で絞り込み..."
+                                                                                        className="h-8 text-xs bg-white"
+                                                                                    />
+                                                                                    <div className="max-h-40 overflow-y-auto rounded-md border border-slate-200 bg-white divide-y divide-slate-100">
+                                                                                        {(() => {
+                                                                                            const kw = facilitySearch.trim().toLowerCase()
+                                                                                            const filtered = allFacilities.filter(f =>
+                                                                                                !kw || f.name.toLowerCase().includes(kw)
+                                                                                            )
+                                                                                            if (filtered.length === 0) {
+                                                                                                return (
+                                                                                                    <div className="p-2.5 text-center text-[11px] text-slate-400">
+                                                                                                        一致する登録プールがありません（「手入力」切替で自由入力できます）
+                                                                                                    </div>
+                                                                                                )
+                                                                                            }
+                                                                                            return filtered.map((fac) => {
+                                                                                                const isSelected = proposedLocation === fac.name
+                                                                                                return (
+                                                                                                    <button
+                                                                                                        key={fac.id}
+                                                                                                        type="button"
+                                                                                                        onClick={() => setProposedLocation(fac.name)}
+                                                                                                        className={`w-full text-left px-2.5 py-1.5 text-xs flex items-center justify-between gap-2 transition-colors ${
+                                                                                                            isSelected
+                                                                                                                ? 'bg-sky-50 text-sky-800 font-bold'
+                                                                                                                : 'text-slate-700 hover:bg-slate-50'
+                                                                                                        }`}
+                                                                        >
+                                                                                                        <span className="truncate">{fac.name}</span>
+                                                                                                        {isSelected && <Check className="h-3.5 w-3.5 text-sky-600 shrink-0" />}
+                                                                                                    </button>
+                                                                                                )
+                                                                                            })
+                                                                                        })()}
+                                                                                    </div>
+                                                                                </div>
+                                                                            )}
+                                                                        </div>
+
+                                                                        {/* 選択中の提案場所プレビュー */}
+                                                                        {proposedLocation.trim() && (
+                                                                            <div className="rounded bg-white border border-sky-200 px-2.5 py-1.5 text-xs flex items-center gap-1.5 text-sky-900">
+                                                                                <MapPin className="h-3.5 w-3.5 text-sky-600 shrink-0" />
+                                                                                <span className="text-slate-500">提案する会場:</span>
+                                                                                <span className="font-bold truncate">{proposedLocation.trim()}</span>
+                                                                            </div>
+                                                                        )}
+
+                                                                        {/* 提案メモ（任意） */}
+                                                                        <div className="space-y-1">
+                                                                            <label className="text-[11px] font-semibold text-slate-600">
+                                                                                お客様への提案メモ（任意）
+                                                                            </label>
+                                                                            <Input
+                                                                                type="text"
+                                                                                value={locationProposalNote}
+                                                                                onChange={(e) => setLocationProposalNote(e.target.value)}
+                                                                                placeholder="例：無料駐車場あり・お車で約20分です"
+                                                                                className="h-8 text-xs bg-white"
+                                                                            />
+                                                                        </div>
+                                                                    </div>
+                                                                )}
                                                             </div>
                                                         </div>
                                                     </div>
