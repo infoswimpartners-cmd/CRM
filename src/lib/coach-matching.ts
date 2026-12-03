@@ -1179,29 +1179,10 @@ export async function dispatchNewLeadToMatchingCoaches(
         }
 
         // 4. 各コーチ個別スペースへの送信メッセージ作成と送信
-        const modeBadge = '🎯 *【新規案件・あなたへの優先ご案内】*'
-        const reasonNote = '※ご登録の稼働可能エリア（最寄駅・プール・稼働枠）や過去のレッスン実績に基づき、対応可能なコーチとしてご案内しております。'
-
         const recipientNames: string[] = []
         let sentCount = 0
 
         for (const candidate of targetCoaches) {
-            const personalReasons = candidate.matchedReasons.length > 0
-                ? `\n・マッチ項目: ${candidate.matchedReasons.join(' / ')}`
-                : ''
-
-            // コーチ個別宛ての優先案内ヘッダー
-            const personalizedHeader = [
-                modeBadge,
-                `${candidate.coachName} コーチ`,
-                '',
-                '新しい体験レッスンのお申し込みが入りました。',
-                reasonNote,
-                personalReasons,
-                '',
-                '────────────────',
-            ].filter(Boolean).join('\n')
-
             // 案件通知テンプレートの変数置換
             const renderedTemplate = baseTemplate
                 .replace(/\{\{coach_name\}\}/g, candidate.coachName)
@@ -1220,12 +1201,8 @@ export async function dispatchNewLeadToMatchingCoaches(
                 .replace(/\{\{second_student_info\}\}/g, secondStudentInfo)
                 .replace(/\{\{available_times\}\}/g, lead.available_times || '未設定')
 
-            // テンプレート自体に {{coach_name}} が書かれていない場合は、個別スペース宛てのヘッダーを上部に結合
             const flexibleNotice = formatFlexibleLocationChatNotice(lead)
-            const message =
-                (baseTemplate.includes('{{coach_name}}')
-                    ? renderedTemplate
-                    : `${personalizedHeader}\n\n${renderedTemplate}`) + flexibleNotice
+            const message = renderedTemplate + flexibleNotice
 
             try {
                 const sent = await sendGoogleChatMessage(candidate.webhookUrl, message)
