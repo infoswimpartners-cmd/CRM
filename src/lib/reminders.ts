@@ -32,7 +32,7 @@ export interface ReminderProcessOptions {
  * coachId と署名シークレットがある場合はログイン不要の署名付きワンクリックURLを返す
  */
 export function buildCoachReportUrl(scheduleId: string, coachId?: string | null): string {
-    const appUrl = (process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://manager.swim-partners.com').replace(/\/$/, '')
+    const appUrl = (process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://manager.swim-partners.com').trim().replace(/\/$/, '')
     if (coachId && hasReportTokenSecret()) {
         const token = createCoachReportToken(scheduleId, coachId)
         return `${appUrl}/report/quick?t=${token}`
