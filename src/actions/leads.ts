@@ -636,7 +636,7 @@ async function sendCoachDetailNotification(params: {
         }
 
         const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://manager.swim-partners.com'
-        const studentUrl = studentId ? `${siteUrl}/students/${studentId}` : `${siteUrl}/coach/schedule`
+        const studentUrl = studentId ? `${siteUrl}/customers/${studentId}` : `${siteUrl}/coach/schedule`
         const scheduleUrl = `${siteUrl}/coach/schedule`
 
         const defaultCoachTemplate = `🏊‍♂️ *【体験レッスンアサイン確定・案件詳細】*
@@ -743,7 +743,7 @@ async function sendCoachDetailNotification(params: {
             ]
 
             console.log(`[Coach Detail Notification] Sending card notification to coach space: ${targetSpaceName}`)
-            await sendGoogleChatMessage(webhookUrl, coachMessage, undefined, cardsV2)
+            await sendGoogleChatMessage(webhookUrl, undefined, undefined, cardsV2)
         } else {
             console.log(`[Coach Detail Notification] No Google Chat webhook found for coach: ${coachName} (${coachId})`)
         }
