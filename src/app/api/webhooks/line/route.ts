@@ -187,7 +187,12 @@ export async function POST(req: NextRequest) {
                     const displayName = await getLineUserProfile(lineUserId, activeAccessToken)
                     
                     // 1. 行動アクティビティログへ記録
-                    const { recordUserActivity, addTagToUser, STANDARD_TAGS } = await import('@/lib/line-tracking-service')
+                    const {
+                        recordUserActivity,
+                        addTagToUser,
+                        linkRecentLineCtaClickToUser,
+                        STANDARD_TAGS,
+                    } = await import('@/lib/line-tracking-service')
                     await recordUserActivity({
                         lineUserId,
                         displayName,
@@ -195,6 +200,11 @@ export async function POST(req: NextRequest) {
                         activityTitle: '公式LINEを友だち追加しました',
                         activityDetail: `ボット: ${botName} (${destination || '公式'})`,
                         metadata: { destination, bot_name: botName }
+                    })
+
+                    // 1.5. 直前の /go/line クリック（GA4 client_id / UTM / LP）をこの LINE ユーザーに紐付け（非ブロッキング）
+                    await linkRecentLineCtaClickToUser(lineUserId).catch((linkErr) => {
+                        console.warn('[LINE Webhook] Failed to link recent line_cta attribution:', linkErr)
                     })
 
                     // 2. 友だち追加のみタグ (friend_only) を付与
