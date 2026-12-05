@@ -16,13 +16,17 @@ export interface GoogleChatCardSection {
  */
 export async function sendGoogleChatMessage(
     webhookUrl: string,
-    text: string,
+    text?: string,
     threadKey?: string,
-    cardsV2?: any[]
+    cardsV2?: unknown[]
 ): Promise<boolean> {
     try {
         let targetUrl = webhookUrl
-        const payload: any = { text }
+        const payload: Record<string, unknown> = {}
+
+        if (text) {
+            payload.text = text
+        }
 
         if (cardsV2 && cardsV2.length > 0) {
             payload.cardsV2 = cardsV2
