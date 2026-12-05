@@ -130,16 +130,19 @@ async function runTests() {
       process.env.GA4_API_SECRET = 'secret-test';
       delete process.env.GA4_DEBUG_MODE;
 
-      let capturedUrl = '';
-      let capturedPayload: {
+      type CapturedGA4Payload = {
         client_id: string;
         user_id?: string;
         events: Array<{ name: string; params: Record<string, string | number | boolean> }>;
-      } | null = null;
+      };
+      const captured: { url: string; payload: CapturedGA4Payload | null } = {
+        url: '',
+        payload: null,
+      };
 
       globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-        capturedUrl = String(input);
-        capturedPayload = JSON.parse(String(init?.body || '{}'));
+        captured.url = String(input);
+        captured.payload = JSON.parse(String(init?.body || '{}')) as CapturedGA4Payload;
         return new Response(JSON.stringify({ validationMessages: [] }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
@@ -180,22 +183,23 @@ async function runTests() {
       assert.equal(res.success, true);
       assert.equal(res.clientId, '1234567890.1733300000');
       assert.equal(res.sessionId, '1733300555');
-      assert.ok(capturedUrl.startsWith('https://www.google-analytics.com/debug/mp/collect?'));
-      assert.ok(capturedPayload, 'GA4ペイロードが送信されていること');
-      assert.equal(capturedPayload.client_id, '1234567890.1733300000');
-      assert.equal(capturedPayload.user_id, 'Utestlineuser001');
-      assert.equal(capturedPayload.events[0].name, 'reserve_complete');
-      assert.equal(capturedPayload.events[0].params.session_id, 1733300555);
-      assert.equal(capturedPayload.events[0].params.debug_mode, 1);
-      assert.equal(capturedPayload.events[0].params.source, 'google');
-      assert.equal(capturedPayload.events[0].params.medium, 'cpc');
-      assert.equal(capturedPayload.events[0].params.campaign, 'trial_lp');
-      assert.equal(capturedPayload.events[0].params.landing_page, '/lp/kids');
-      assert.equal(capturedPayload.events[0].params.booking_source, 'LINE/LIFF体験予約フォーム');
-      assert.equal('email' in capturedPayload.events[0].params, false, 'email は GA4 に送信されないこと');
-      assert.equal('phone' in capturedPayload.events[0].params, false, 'phone は GA4 に送信されないこと');
-      assert.equal('name' in capturedPayload.events[0].params, false, 'name は GA4 に送信されないこと');
-      assert.equal('notes' in capturedPayload.events[0].params, false, 'notes は GA4 に送信されないこと');
+      assert.ok(captured.url.startsWith('https://www.google-analytics.com/debug/mp/collect?'));
+      assert.ok(captured.payload, 'GA4ペイロードが送信されていること');
+      const payload = captured.payload;
+      assert.equal(payload.client_id, '1234567890.1733300000');
+      assert.equal(payload.user_id, 'Utestlineuser001');
+      assert.equal(payload.events[0].name, 'reserve_complete');
+      assert.equal(payload.events[0].params.session_id, 1733300555);
+      assert.equal(payload.events[0].params.debug_mode, 1);
+      assert.equal(payload.events[0].params.source, 'google');
+      assert.equal(payload.events[0].params.medium, 'cpc');
+      assert.equal(payload.events[0].params.campaign, 'trial_lp');
+      assert.equal(payload.events[0].params.landing_page, '/lp/kids');
+      assert.equal(payload.events[0].params.booking_source, 'LINE/LIFF体験予約フォーム');
+      assert.equal('email' in payload.events[0].params, false, 'email は GA4 に送信されないこと');
+      assert.equal('phone' in payload.events[0].params, false, 'phone は GA4 に送信されないこと');
+      assert.equal('name' in payload.events[0].params, false, 'name は GA4 に送信されないこと');
+      assert.equal('notes' in payload.events[0].params, false, 'notes は GA4 に送信されないこと');
     }
 
     // 8. ソースコードの回帰チェック（/go/line と /api/trial-booking）
