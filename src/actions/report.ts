@@ -1461,3 +1461,409 @@ export async function sendLessonReportLineNotification(params: {
         console.error('[LessonReport LINE] Failed to send LINE notification:', lineErr);
     }
 }
+
+// ── ログイン不要・署名付きURL経由のワンクリックレッスン報告 ──────────────────────────────────
+const quickReportFormSchema = z.object({
+    token: z.string().min(1, '認証トークンが不足しています'),
+    lesson_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'レッスン日時が正しくありません'),
+    lesson_master_id: z.string().min(1, 'レッスンの種類を選択してください'),
+    location: z.string().min(1, '場所は必須です'),
+    attendance_type: z.enum(['both', 'student1', 'student2']).optional(),
+    menu_description: z.string().optional(),
+    coach_comment: z.string().optional(),
+    is_cancellation: z.boolean().optional(),
+})
+
+export type QuickReportFormValues = z.infer<typeof quickReportFormSchema>
+
+export async function submitQuickLessonReport(values: QuickReportFormValues): Promise<{
+    success: boolean
+    lessonId?: string
+    alreadyReported?: boolean
+    error?: string
+}> {
+    // 1. 入力バリデーション
+    const parsed = quickReportFormSchema.safeParse(values)
+    if (!parsed.success) {
+        const errors = parsed.error.flatten().fieldErrors
+        const firstError = Object.values(errors).flat()[0]
+        return { success: false, error: firstError || '入力内容が正しくありません' }
+    }
+    const data = parsed.data
+
+    // 2. トークンの署名・有効期限検証
+    const { verifyCoachReportToken } = await import('@/lib/report-token')
+    const verified = verifyCoachReportToken(data.token)
+    if (!verified.valid) {
+        if (verified.reason === 'expired') {
+            return {
+                success: false,
+                error: 'リンクの有効期限が切れています。ログイン版フォームからご報告ください。',
+            }
+        }
+        return { success: false, error: '無効なリンクです。' }
+    }
+
+    const { createAdminClient } = await import('@/lib/supabase/admin')
+    const supabaseAdmin = createAdminClient()
+
+    // 3. スケジュールと担当コーチの一致を検証
+    const { data: schedule, error: scheduleFetchError } = await supabaseAdmin
+        .from('lesson_schedules')
+        .select(`
+            id,
+            coach_id,
+            student_id,
+            attendance_type,
+            is_reported,
+            is_overage,
+            billing_status,
+            stripe_invoice_id,
+            students (
+                id,
+                full_name,
+                second_student_name,
+                membership_types!students_membership_type_id_fkey ( fee )
+            )
+        `)
+        .eq('id', verified.scheduleId)
+        .maybeSingle()
+
+    if (scheduleFetchError || !schedule) {
+        return { success: false, error: '対象のレッスン予定が見つかりません。' }
+    }
+
+    if (schedule.coach_id !== verified.coachId) {
+        return { success: false, error: '無効なリンクです（担当コーチが一致しません）。' }
+    }
+
+    // 4. レッスンマスタの存在検証
+    const { data: lessonMaster, error: masterError } = await supabaseAdmin
+        .from('lesson_masters')
+        .select('id, name, is_trial')
+        .eq('id', data.lesson_master_id)
+        .maybeSingle()
+
+    if (masterError || !lessonMaster) {
+        return { success: false, error: '選択されたレッスン種別が見つかりません。' }
+    }
+
+    if (schedule.is_reported === true) {
+        return {
+            success: false,
+            alreadyReported: true,
+            error: 'このレッスンはすでに報告済みです。',
+        }
+    }
+
+    // 5. アトミックな二重送信ロック（未報告のものだけ is_reported = true を取得）
+    const { data: claimedSchedule, error: claimError } = await supabaseAdmin
+        .from('lesson_schedules')
+        .update({ is_reported: true })
+        .eq('id', schedule.id)
+        .or('is_reported.is.null,is_reported.eq.false')
+        .select('id')
+        .maybeSingle()
+
+    if (claimError) {
+        console.error('[QuickReport] Failed to claim schedule lock:', claimError)
+        return { success: false, error: '報告処理の開始に失敗しました。もう一度お試しください。' }
+    }
+
+    if (!claimedSchedule) {
+        return {
+            success: false,
+            alreadyReported: true,
+            error: 'このレッスンはすでに報告済みです。',
+        }
+    }
+
+    let insertedLessonId: string | undefined
+
+    try {
+        const studentRaw: any = schedule.students
+        const studentObj = Array.isArray(studentRaw) ? studentRaw[0] : studentRaw
+
+        const attendanceType: 'both' | 'student1' | 'student2' =
+            data.attendance_type ||
+            (schedule.attendance_type === 'student1' || schedule.attendance_type === 'student2'
+                ? schedule.attendance_type
+                : 'both')
+
+        let studentName = studentObj?.full_name || '生徒'
+        if (studentObj?.second_student_name) {
+            if (attendanceType === 'student2') {
+                studentName = studentObj.second_student_name
+            } else if (attendanceType === 'both') {
+                studentName = `${studentObj.full_name} & ${studentObj.second_student_name}`
+            }
+        }
+
+        const isCancel = !!data.is_cancellation || data.location === 'キャンセル'
+        const resolvedLocation = isCancel ? 'キャンセル' : data.location
+        const resolvedMenuDescription = isCancel
+            ? (data.menu_description?.trim() || '前日12時以降のキャンセル')
+            : (data.menu_description || '')
+        const resolvedCoachComment = isCancel ? '' : (data.coach_comment || '')
+
+        // 6. サーバー側で金額・報酬を厳密算出
+        const {
+            base_price,
+            base_reward,
+            facility_id,
+            facility_fee,
+            expense_reimbursement,
+            is_actual_distant_option,
+        } = await getCalculatedLessonAmounts(
+            supabaseAdmin,
+            verified.coachId,
+            schedule.student_id,
+            data.lesson_master_id,
+            data.lesson_date,
+            resolvedLocation,
+            attendanceType
+        )
+
+        const finalPrice = base_price + facility_fee
+        const membership = Array.isArray(studentObj?.membership_types)
+            ? studentObj.membership_types[0]
+            : studentObj?.membership_types
+        const isMonthlyMember = !!(membership && membership.fee > 0)
+        const billingPrice = isMonthlyMember ? facility_fee : finalPrice
+
+        // 7. lessons テーブルへ INSERT
+        const insertPayload: any = {
+            coach_id: verified.coachId,
+            student_id: schedule.student_id || null,
+            student_name: studentName,
+            lesson_master_id: data.lesson_master_id,
+            lesson_date: data.lesson_date,
+            location: resolvedLocation,
+            menu_description: resolvedMenuDescription,
+            coach_comment: resolvedCoachComment,
+            price: finalPrice,
+            billing_price: billingPrice,
+            attendance_type: attendanceType,
+            base_price,
+            base_reward,
+            facility_id,
+            facility_fee,
+            expense_reimbursement,
+            is_actual_distant_option,
+        }
+
+        let { data: insertedLesson, error: dbError } = await supabaseAdmin
+            .from('lessons')
+            .insert(insertPayload)
+            .select('id')
+            .single()
+
+        if (
+            dbError &&
+            (dbError.code === '42703' ||
+                dbError.code === 'PGRST204' ||
+                dbError.message?.includes('expense_reimbursement'))
+        ) {
+            delete insertPayload.facility_fee
+            delete insertPayload.expense_reimbursement
+            const fallbackRes = await supabaseAdmin
+                .from('lessons')
+                .insert(insertPayload)
+                .select('id')
+                .single()
+            insertedLesson = fallbackRes.data
+            dbError = fallbackRes.error
+        }
+
+        if (dbError) {
+            throw new Error(`データベース保存エラー: ${dbError.message}`)
+        }
+
+        insertedLessonId = insertedLesson?.id
+
+        // 8. スケジュールの請求価格・種別・出席区分を反映
+        const schedulePrice = isMonthlyMember ? base_price : billingPrice
+        await supabaseAdmin
+            .from('lesson_schedules')
+            .update({
+                price: schedulePrice,
+                lesson_master_id: data.lesson_master_id,
+                attendance_type: attendanceType,
+            })
+            .eq('id', schedule.id)
+
+        // 9. 単発・追加レッスンの自動請求処理
+        try {
+            const isOverage = schedule.is_overage
+            const isTrial = lessonMaster.is_trial === true
+            const isAlreadyPaid = schedule.billing_status === 'paid'
+            const hasPreIssuedInvoice =
+                !!schedule.stripe_invoice_id || schedule.billing_status === 'awaiting_payment'
+
+            if (isOverage && !isTrial && !isAlreadyPaid && !hasPreIssuedInvoice) {
+                const { createStripeInvoiceItemOnly } = await import('@/actions/stripe')
+                const billingResult = await createStripeInvoiceItemOnly(schedule.id)
+                if (billingResult.success && !isMonthlyMember && billingResult.invoiceItemId && insertedLessonId) {
+                    await supabaseAdmin
+                        .from('lessons')
+                        .update({ stripe_invoice_item_id: billingResult.invoiceItemId })
+                        .eq('id', insertedLessonId)
+                } else if (!billingResult.success) {
+                    console.error('[QuickReport Auto-Billing] Failed to register invoice item:', billingResult.error)
+                }
+            }
+        } catch (autoBillingError) {
+            console.error('[QuickReport Auto-Billing] Error:', autoBillingError)
+        }
+
+        // 10. 管理者メール通知
+        try {
+            const toAddress = process.env.REPORT_NOTIFICATION_EMAIL || process.env.SMTP_USER
+            if (toAddress) {
+                const { data: coachProfile } = await supabaseAdmin
+                    .from('profiles')
+                    .select('full_name')
+                    .eq('id', verified.coachId)
+                    .maybeSingle()
+
+                const coachName = coachProfile?.full_name || 'コーチ'
+                const dateStr = new Date(data.lesson_date).toLocaleDateString('ja-JP', {
+                    year: 'numeric',
+                    month: 'long',
+                    day: 'numeric',
+                    weekday: 'short',
+                })
+
+                await emailService.sendTriggerEmail('lesson_report_sent', toAddress, {
+                    coach_name: coachName,
+                    student_name: studentName,
+                    lesson_date: dateStr,
+                    location: resolvedLocation,
+                    lesson_type: lessonMaster.name || '不明なレッスン',
+                    price: finalPrice.toLocaleString() + '円',
+                    description: resolvedMenuDescription || '(なし)',
+                })
+            }
+        } catch (emailError) {
+            console.error('[QuickReport] Error sending report notification email:', emailError)
+        }
+
+        // 11. コーチ専用 Google Chat スペースへの受付完了・控え通知
+        try {
+            const { notifyCoachLessonReportSubmitted } = await import('@/lib/coach-notifications')
+            await notifyCoachLessonReportSubmitted(supabaseAdmin, {
+                coachId: verified.coachId,
+                studentName,
+                studentId: schedule.student_id,
+                lessonDate: data.lesson_date,
+                location: resolvedLocation,
+                lessonMasterId: data.lesson_master_id,
+                menuDescription: resolvedMenuDescription,
+                scheduleId: schedule.id,
+                attendanceType,
+            })
+        } catch (coachChatError) {
+            console.error('[QuickReport] Error sending coach report notification:', coachChatError)
+        }
+
+        // 12. 生徒への LINE フィードバック自動通知（社内カルテ誤送信防止のため resolvedCoachComment のみ送信）
+        if (schedule.student_id && insertedLessonId) {
+            try {
+                await sendLessonReportLineNotification({
+                    supabaseAdmin,
+                    studentId: schedule.student_id,
+                    studentName,
+                    coachId: verified.coachId,
+                    lessonDate: data.lesson_date,
+                    location: resolvedLocation,
+                    comment: resolvedCoachComment,
+                    lessonId: insertedLessonId,
+                })
+            } catch (feedbackLineErr) {
+                console.error('[QuickReport] Failed to send feedback LINE notification:', feedbackLineErr)
+            }
+        }
+
+        // 13. 体験レッスンの場合、ステータス更新とステップ配信連携
+        if (schedule.student_id && lessonMaster.is_trial) {
+            const { data: studentStatusRow } = await supabaseAdmin
+                .from('students')
+                .select('status')
+                .eq('id', schedule.student_id)
+                .maybeSingle()
+
+            if (
+                studentStatusRow &&
+                studentStatusRow.status !== 'trial_done' &&
+                studentStatusRow.status !== 'active'
+            ) {
+                await supabaseAdmin
+                    .from('students')
+                    .update({ status: 'trial_done' })
+                    .eq('id', schedule.student_id)
+
+                await triggerMakeTrialDoneWebhook(schedule.student_id, verified.coachId, {
+                    student_name: studentName,
+                    lesson_date: data.lesson_date,
+                    location: resolvedLocation,
+                    lesson_type: lessonMaster.name || '体験レッスン',
+                    price: finalPrice,
+                    description: resolvedMenuDescription,
+                })
+            }
+
+            try {
+                const { syncTrialDoneStudentsToProgress } = await import('@/lib/line-marketing-service')
+                await syncTrialDoneStudentsToProgress({ studentId: schedule.student_id })
+            } catch (syncErr) {
+                console.error('[QuickReport] Failed to sync student to step progress:', syncErr)
+            }
+
+            try {
+                const { sendTrialLessonFollowupLineMessage } = await import('@/lib/line-trial-followup')
+                await sendTrialLessonFollowupLineMessage({
+                    studentId: schedule.student_id,
+                    coachId: verified.coachId,
+                    lessonId: insertedLessonId,
+                    lessonDate: data.lesson_date,
+                    location: resolvedLocation,
+                })
+            } catch (followupErr) {
+                console.error('[QuickReport] Failed to send trial followup LINE message:', followupErr)
+            }
+        }
+
+        // 14. Googleスプレッドシートへのレッスン報告記録（非ブロッキング）
+        await recordLessonReportToSpreadsheetAsync({
+            lessonId: insertedLessonId,
+            lessonDate: data.lesson_date,
+            coachId: verified.coachId,
+            studentId: schedule.student_id,
+            studentName,
+            lessonMasterId: data.lesson_master_id,
+            location: resolvedLocation,
+            price: finalPrice,
+            billingPrice,
+            attendanceType,
+            menuDescription: resolvedMenuDescription,
+        })
+
+        revalidatePath('/coach')
+        revalidatePath('/admin/reports')
+
+        return { success: true, lessonId: insertedLessonId }
+    } catch (error: any) {
+        // lessons INSERT に失敗した場合は排他ロックを元に戻す
+        if (!insertedLessonId) {
+            await supabaseAdmin
+                .from('lesson_schedules')
+                .update({ is_reported: false })
+                .eq('id', schedule.id)
+        }
+        console.error('[QuickReport] Submission Error:', error)
+        return {
+            success: false,
+            error: error?.message || 'データ保存中にエラーが発生しました',
+        }
+    }
+}

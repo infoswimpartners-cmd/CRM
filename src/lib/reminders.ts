@@ -1,6 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { emailService } from '@/lib/email'
 import { lineService } from '@/lib/line'
+import { createCoachReportToken, hasReportTokenSecret } from '@/lib/report-token'
 import { format } from 'date-fns'
 import { ja } from 'date-fns/locale'
 
@@ -27,10 +28,15 @@ export interface ReminderProcessOptions {
 }
 
 /**
- * コーチ用レッスン報告フォームのURLを生成（scheduleId 付きで開くとフォームが自動入力される）
+ * コーチ用レッスン報告フォームのURLを生成
+ * coachId と署名シークレットがある場合はログイン不要の署名付きワンクリックURLを返す
  */
-export function buildCoachReportUrl(scheduleId: string): string {
+export function buildCoachReportUrl(scheduleId: string, coachId?: string | null): string {
     const appUrl = (process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://manager.swim-partners.com').replace(/\/$/, '')
+    if (coachId && hasReportTokenSecret()) {
+        const token = createCoachReportToken(scheduleId, coachId)
+        return `${appUrl}/report/quick?t=${token}`
+    }
     return `${appUrl}/coach/report?scheduleId=${scheduleId}`
 }
 
@@ -351,8 +357,8 @@ export async function processLessonReminders(options: ReminderProcessOptions = {
                     console.error('[Cron Reminders] Failed to fetch previous lesson report from lessons:', e)
                 }
 
-                // レッスン報告フォームのリンク（スケジュール指定で開くと生徒・日時・レッスン種別が自動入力される）
-                const reportUrl = buildCoachReportUrl(schedule.id)
+                // レッスン報告フォームのリンク（ログイン不要の署名付きURLで生徒・日時・レッスン種別が自動入力される）
+                const reportUrl = buildCoachReportUrl(schedule.id, schedule.coach_id)
 
                 let coachMessage = coachBodyTmpl
                     .replace(/{{name}}\s*様/g, coachStudentDisplayNameWithHonorific)
@@ -624,7 +630,7 @@ export async function processLessonReportRequests(options: ReminderProcessOption
             const s = fmt(schedule.start_time)
             const e = schedule.end_time ? fmt(schedule.end_time) : null
             const timeStr = e ? `${s.time}〜${e.time}` : s.time
-            const reportUrl = buildCoachReportUrl(schedule.id)
+            const reportUrl = buildCoachReportUrl(schedule.id, schedule.coach_id)
 
             let message = bodyTmpl
                 .replace(/{{name}}\s*様/g, displayName)

@@ -27,14 +27,20 @@ interface Facility {
 interface LocationSelectProps {
     value: string
     onChange: (value: string) => void
+    initialFacilities?: Facility[]
 }
 
-export function LocationSelect({ value, onChange }: LocationSelectProps) {
+export function LocationSelect({ value, onChange, initialFacilities }: LocationSelectProps) {
     const [open, setOpen] = useState(false)
-    const [facilities, setFacilities] = useState<Facility[]>([])
-    const [loading, setLoading] = useState(true)
+    const [facilities, setFacilities] = useState<Facility[]>(initialFacilities || [])
+    const [loading, setLoading] = useState(!initialFacilities)
 
     useEffect(() => {
+        if (initialFacilities) {
+            setFacilities(initialFacilities)
+            setLoading(false)
+            return
+        }
         const fetchFacilities = async () => {
             const supabase = createClient()
             const { data } = await supabase
@@ -46,7 +52,7 @@ export function LocationSelect({ value, onChange }: LocationSelectProps) {
             setLoading(false)
         }
         fetchFacilities()
-    }, [])
+    }, [initialFacilities])
 
     return (
         <Popover open={open} onOpenChange={setOpen}>
