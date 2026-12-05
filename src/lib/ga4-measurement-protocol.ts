@@ -5,15 +5,32 @@
  * 計測漏れを防止し、サーバーサイドから100%確実にコンバージョンをGA4へ送信します。
  */
 
+import {
+  parseGaClientId,
+  parseGaSessionId,
+  stripPiiAndEmptyParams,
+} from '@/lib/ga4-attribution';
+
 interface GA4EventParams {
-  [key: string]: string | number | boolean | undefined;
+  [key: string]: string | number | boolean | undefined | null;
 }
 
-interface SendGA4EventOptions {
+export interface SendGA4EventOptions {
   eventName?: string;
   clientId?: string;
+  sessionId?: string;
   userId?: string;
   params?: GA4EventParams;
+  debugMode?: boolean;
+  useDebugEndpoint?: boolean;
+}
+
+export interface SendGA4EventResult {
+  success: boolean;
+  clientId?: string;
+  sessionId?: string;
+  validationMessages?: unknown[];
+  error?: string;
 }
 
 /**
@@ -22,9 +39,12 @@ interface SendGA4EventOptions {
 export async function sendGA4ConversionEvent({
   eventName = 'generate_lead',
   clientId,
+  sessionId,
   userId,
   params = {},
-}: SendGA4EventOptions = {}): Promise<{ success: boolean; error?: string }> {
+  debugMode = false,
+  useDebugEndpoint = false,
+}: SendGA4EventOptions = {}): Promise<SendGA4EventResult> {
   const measurementId = process.env.GA4_MEASUREMENT_ID?.trim();
   const apiSecret = process.env.GA4_API_SECRET?.trim();
 
@@ -33,29 +53,46 @@ export async function sendGA4ConversionEvent({
     return { success: false, error: 'Measurement ID or API Secret is missing' };
   }
 
-  // client_id の解決（必須パラメータ）: 指定がない場合は userId または擬似UUIDを生成
+  // client_id の解決（必須パラメータ）:
+  // 1. 実ブラウザの GA4 client_id（_ga Cookie 等から正規化）
+  // 2. 指定された生の clientId（フォールバック識別子等）
+  // 3. userId または擬似ID
+  const normalizedClientId = parseGaClientId(clientId);
   const effectiveClientId =
+    normalizedClientId ||
     clientId?.trim() ||
     (userId ? `line.${userId.replace(/^U/, '')}` : `mp.${Date.now()}.${Math.floor(Math.random() * 1000000)}`);
 
-  const payload: any = {
+  const normalizedSessionId = parseGaSessionId(sessionId);
+  const isDebugMode = debugMode || process.env.GA4_DEBUG_MODE === 'true';
+
+  const safeParams = stripPiiAndEmptyParams({
+    engagement_time_msec: 100,
+    ...params,
+    ...(normalizedSessionId ? { session_id: Number(normalizedSessionId) } : {}),
+    ...(isDebugMode ? { debug_mode: 1 } : {}),
+  });
+
+  const payload: {
+    client_id: string;
+    user_id?: string;
+    events: Array<{ name: string; params: Record<string, string | number | boolean> }>;
+  } = {
     client_id: effectiveClientId,
     events: [
       {
         name: eventName,
-        params: {
-          engagement_time_msec: 100,
-          ...params,
-        },
+        params: safeParams,
       },
     ],
   };
 
-  if (userId) {
-    payload.user_id = userId;
+  if (userId?.trim()) {
+    payload.user_id = userId.trim();
   }
 
-  const endpoint = `https://www.google-analytics.com/mp/collect?measurement_id=${encodeURIComponent(
+  const endpointPath = useDebugEndpoint ? '/debug/mp/collect' : '/mp/collect';
+  const endpoint = `https://www.google-analytics.com${endpointPath}?measurement_id=${encodeURIComponent(
     measurementId
   )}&api_secret=${encodeURIComponent(apiSecret)}`;
 
@@ -69,15 +106,32 @@ export async function sendGA4ConversionEvent({
     });
 
     if (res.ok) {
-      console.log(`[GA4 Measurement Protocol] 送信成功: イベント=${eventName}, clientId=${effectiveClientId}`);
-      return { success: true };
+      let validationMessages: unknown[] | undefined;
+      if (useDebugEndpoint) {
+        const debugJson = await res.json().catch(() => null);
+        if (debugJson && Array.isArray(debugJson.validationMessages)) {
+          validationMessages = debugJson.validationMessages;
+        }
+      }
+      console.log(
+        `[GA4 Measurement Protocol] 送信成功: イベント=${eventName}, clientId=${effectiveClientId}${
+          normalizedSessionId ? `, sessionId=${normalizedSessionId}` : ''
+        }${isDebugMode ? ' [debug_mode]' : ''}`
+      );
+      return {
+        success: true,
+        clientId: effectiveClientId,
+        sessionId: normalizedSessionId,
+        ...(validationMessages ? { validationMessages } : {}),
+      };
     } else {
       const errorText = await res.text().catch(() => '');
       console.error(`[GA4 Measurement Protocol] 送信失敗 (Status ${res.status}):`, errorText);
-      return { success: false, error: errorText };
+      return { success: false, clientId: effectiveClientId, sessionId: normalizedSessionId, error: errorText };
     }
-  } catch (err: any) {
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
     console.error('[GA4 Measurement Protocol] 通信エラー:', err);
-    return { success: false, error: err.message };
+    return { success: false, clientId: effectiveClientId, sessionId: normalizedSessionId, error: message };
   }
 }
