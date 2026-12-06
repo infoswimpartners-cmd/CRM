@@ -3,13 +3,23 @@ import https from "https";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { stopStepReminderForUser } from "@/lib/line-step-reminders";
 import { sendGoogleChatMessage } from "@/lib/google-chat";
-import { markConversionForUser } from "@/lib/line-tracking-service";
+import { markConversionForUser, getLatestAttributionForLineUser } from "@/lib/line-tracking-service";
 import { appendTrialBookingToSpreadsheet, appendTrialBookingToMasterSpreadsheet } from "@/lib/google-sheets";
 import { emailService } from "@/lib/email";
 import { lineService } from "@/lib/line";
 import { dispatchNewLeadToMatchingCoaches } from "@/lib/coach-matching";
 import { autoDetectLocationForLead } from "@/lib/location-matcher";
 import { sendGA4ConversionEvent } from "@/lib/ga4-measurement-protocol";
+import {
+  buildGA4AttributionEventParams,
+  extractAttributionFromCookieMap,
+  mergeAttribution,
+  parseCookieHeader,
+  parseGaClientId,
+  parseGaSessionId,
+  sanitizeLandingPage,
+  type GA4AttributionData,
+} from "@/lib/ga4-attribution";
 import { buildStudentNotesFromApplication } from "@/lib/student-notes";
 import { TRIAL_REFERRAL_PRICE, TRIAL_REGULAR_PRICE } from "@/lib/constants/pricing";
 
@@ -25,12 +35,61 @@ export async function POST(req: Request) {
     const referrerNote = referrer ? `【ご紹介者様】${referrer} 様（お友達紹介キャンペーン対象: 特別価格3,500円）` : "";
     const combinedNotes = [referrerNote, payload.notes].filter(Boolean).join("\n\n") || null;
 
+    // 0. GA4 client_id / session_id / UTM / ランディングページのアトリビューション解決
+    const initialLineUserId = (payload.userId || '').trim();
+    const fromPayloadAttribution: GA4AttributionData = {
+      gaClientId: parseGaClientId(
+        payload.gaClientId || payload.ga_client_id || payload.clientId || payload.client_id
+      ),
+      gaSessionId: parseGaSessionId(
+        payload.gaSessionId || payload.ga_session_id || payload.sessionId || payload.session_id
+      ),
+      utmSource: (payload.utmSource || payload.utm_source || '').trim() || undefined,
+      utmMedium: (payload.utmMedium || payload.utm_medium || '').trim() || undefined,
+      utmCampaign: (payload.utmCampaign || payload.utm_campaign || '').trim() || undefined,
+      utmTerm: (payload.utmTerm || payload.utm_term || '').trim() || undefined,
+      utmContent: (payload.utmContent || payload.utm_content || '').trim() || undefined,
+      landingPage: sanitizeLandingPage(
+        payload.landingPage || payload.landing_page || payload.lp
+      ),
+    };
+    const fromCookieAttribution = extractAttributionFromCookieMap(
+      parseCookieHeader(req.headers.get('cookie')),
+      process.env.GA4_MEASUREMENT_ID
+    );
+    const fromLineLogAttribution = initialLineUserId
+      ? await getLatestAttributionForLineUser(initialLineUserId).catch(() => ({} as GA4AttributionData))
+      : {};
+
+    let resolvedAttribution: GA4AttributionData = mergeAttribution(
+      fromPayloadAttribution,
+      fromCookieAttribution,
+      fromLineLogAttribution
+    );
+
+    const buildLeadAttributionColumns = (attr: GA4AttributionData) => ({
+      ...(attr.gaClientId ? { ga_client_id: attr.gaClientId } : {}),
+      ...(attr.gaSessionId ? { ga_session_id: attr.gaSessionId } : {}),
+      ...(attr.utmSource ? { utm_source: attr.utmSource } : {}),
+      ...(attr.utmMedium ? { utm_medium: attr.utmMedium } : {}),
+      ...(attr.utmCampaign ? { utm_campaign: attr.utmCampaign } : {}),
+      ...(attr.utmTerm ? { utm_term: attr.utmTerm } : {}),
+      ...(attr.utmContent ? { utm_content: attr.utmContent } : {}),
+      ...(attr.landingPage ? { landing_page: attr.landingPage } : {}),
+    });
+
+    const isMissingColumnError = (err: { code?: unknown; message?: unknown } | null | undefined) => {
+      const code = String(err?.code || '');
+      const msg = String(err?.message || '').toLowerCase();
+      return code === 'PGRST204' || code === '42703' || msg.includes('column') || msg.includes('schema cache');
+    };
+
     // 1. Supabaseの leads テーブルへの重複防止付き保存（同一人物の重複登録・連打防止）
     let isDuplicateSubmission = false;
     try {
       const cleanPhone = (payload.phone || '').replace(/[-\s]/g, '').trim();
       const applicantEmail = (payload.email || '').trim().toLowerCase();
-      const applicantLineId = (payload.userId || '').trim();
+      const applicantLineId = initialLineUserId;
 
       // 既存リードの検索（未完了または直近24時間以内の同一人物）
       let existingLead: any = null;
@@ -105,6 +164,7 @@ export async function POST(req: Request) {
         notes: combinedNotes,
         line_user_id: payload.userId || null,
       };
+      const attributionColumns = buildLeadAttributionColumns(resolvedAttribution);
 
       // 直近の二重送信判定（同一人物が120秒以内に送信したか）
       const nowMs = Date.now();
@@ -117,28 +177,57 @@ export async function POST(req: Request) {
         isDuplicateSubmission = isRapidResubmission;
         console.log(`[Trial Booking] Found existing active/recent lead (${existingLead.id}, rapid=${isRapidResubmission}). Updating instead of creating duplicate.`);
 
-        const { error: updateLeadErr } = await supabase
+        let { error: updateLeadErr } = await supabase
           .from('leads')
           .update({
             ...leadDataToSave,
+            ...attributionColumns,
             updated_at: new Date().toISOString()
           })
           .eq('id', existingLead.id);
+
+        if (updateLeadErr && Object.keys(attributionColumns).length > 0 && isMissingColumnError(updateLeadErr)) {
+          console.warn('[Trial Booking] Attribution columns not yet migrated on leads; retrying update without them.');
+          const retryRes = await supabase
+            .from('leads')
+            .update({
+              ...leadDataToSave,
+              updated_at: new Date().toISOString()
+            })
+            .eq('id', existingLead.id);
+          updateLeadErr = retryRes.error;
+        }
 
         if (updateLeadErr) {
           console.error('[Trial Booking] Failed to update existing lead:', updateLeadErr);
         }
       } else {
         // 新規作成
-        const { data: newLead, error: leadError } = await supabase
+        let { data: newLead, error: leadError } = await supabase
           .from('leads')
           .insert({
             ...leadDataToSave,
+            ...attributionColumns,
             status: '新規',
             created_at: new Date().toISOString()
           })
           .select()
           .maybeSingle();
+
+        if (leadError && Object.keys(attributionColumns).length > 0 && isMissingColumnError(leadError)) {
+          console.warn('[Trial Booking] Attribution columns not yet migrated on leads; retrying insert without them.');
+          const retryRes = await supabase
+            .from('leads')
+            .insert({
+              ...leadDataToSave,
+              status: '新規',
+              created_at: new Date().toISOString()
+            })
+            .select()
+            .maybeSingle();
+          newLead = retryRes.data;
+          leadError = retryRes.error;
+        }
 
         if (leadError) {
           console.error('[Trial Booking] Failed to save lead to DB:', leadError);
@@ -339,6 +428,27 @@ export async function POST(req: Request) {
     // 3. 公式LINEステップ配信を停止（申込済ステータスへ移行＆表示名を申込氏名に更新）
     // ※ payload.userId が空でも、紐付けられた既存生徒に line_user_id があれば補完利用
     const effectiveLineUserId = payload.userId || targetStudent?.line_user_id || null;
+    if (effectiveLineUserId && effectiveLineUserId !== initialLineUserId) {
+      try {
+        const matchedLineAttr = await getLatestAttributionForLineUser(effectiveLineUserId);
+        const enriched = mergeAttribution(resolvedAttribution, matchedLineAttr);
+        resolvedAttribution = enriched;
+        if (savedLeadId) {
+          const backfillCols = buildLeadAttributionColumns(resolvedAttribution);
+          if (Object.keys(backfillCols).length > 0) {
+            const { error: backfillErr } = await supabase
+              .from('leads')
+              .update(backfillCols)
+              .eq('id', savedLeadId);
+            if (backfillErr && !isMissingColumnError(backfillErr)) {
+              console.warn('[Trial Booking] Failed to backfill attribution on lead:', backfillErr);
+            }
+          }
+        }
+      } catch (attrErr) {
+        console.warn('[Trial Booking] Failed to enrich attribution from matched line user:', attrErr);
+      }
+    }
     if (effectiveLineUserId) {
       try {
         await stopStepReminderForUser(effectiveLineUserId, 'applied', payload.name || undefined);
@@ -736,13 +846,18 @@ export async function POST(req: Request) {
       }
     }
 
-    // 8. GA4 Measurement Protocol へのコンバージョン送信（非ブロッキング）
+    // 8. GA4 Measurement Protocol へのコンバージョン送信（非ブロッキング・既存の送信条件を維持）
     try {
       const reservationId = savedLeadId ? String(savedLeadId) : `temp-${Date.now()}`;
+      const attributionParams = buildGA4AttributionEventParams(resolvedAttribution, {
+        fallbackPath: '/trial',
+      });
       await sendGA4ConversionEvent({
         eventName: 'reserve_complete',
-        clientId: `crm-${reservationId}`,
+        clientId: resolvedAttribution.gaClientId || `crm-${reservationId}`,
+        sessionId: resolvedAttribution.gaSessionId,
         userId: payload.userId || undefined,
+        debugMode: payload.debugMode === true || payload.debug_mode === true,
         params: {
           engagement_time_msec: 100,
           reservation_id: reservationId,
@@ -750,8 +865,9 @@ export async function POST(req: Request) {
           event_label: 'trial_lesson',
           currency: 'JPY',
           value: referrer ? TRIAL_REFERRAL_PRICE : TRIAL_REGULAR_PRICE,
-          source: payload.source || 'LINE/LIFF体験予約フォーム',
+          booking_source: payload.source || 'LINE/LIFF体験予約フォーム',
           lesson_area: payload.station || '',
+          ...attributionParams,
         },
       });
     } catch (ga4Err) {
