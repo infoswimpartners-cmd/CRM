@@ -3,6 +3,7 @@ import https from "https";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { stopStepReminderForUser } from "@/lib/line-step-reminders";
 import { sendGoogleChatMessage } from "@/lib/google-chat";
+import { buildTrialBookingApprovalGChatCard } from "@/lib/trial-booking-gchat-card";
 import { markConversionForUser, getLatestAttributionForLineUser } from "@/lib/line-tracking-service";
 import { appendTrialBookingToSpreadsheet, appendTrialBookingToMasterSpreadsheet } from "@/lib/google-sheets";
 import { emailService } from "@/lib/email";
@@ -569,7 +570,7 @@ export async function POST(req: Request) {
       }
 
       if (gchatWebhookUrl && !isDuplicateSubmission) {
-        const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://crm.swim-partners.com';
+        const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://crm.swim-partners.com').trim().replace(/\/$/, '');
         const adjustUrl = savedLeadId ? `${siteUrl}/admin/leads?adjust_lead=${savedLeadId}` : `${siteUrl}/admin/leads`;
         const approveUrl = savedLeadId ? `${siteUrl}/api/leads/approve?id=${savedLeadId}` : '';
 
@@ -601,107 +602,36 @@ export async function POST(req: Request) {
           }
         }
 
-        // 女性コーチ希望などの特定要件検知
+        // 備考・ご要望（女性コーチ希望などの特定要件は Card v2 側で自動アラート化）
         const notesContent = combinedNotes || payload.notes || '特になし';
-        const hasFemaleCoachRequest = /女性|女の方|女性コーチ|指名/i.test(notesContent);
 
-        const gchatMessage = 
-          `━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-          `🏊‍♂️ *【体験レッスンお申し込み・承認リクエスト】*\n` +
-          `━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-          (hasFemaleCoachRequest 
-            ? `🚨 *【要確認】ご要望に「女性コーチ」または「指名」が含まれています！*\n※全コーチへの一括配信ではなく、個別アサイン（調整）を推奨します。\n\n` 
-            : '') +
-          `*■ 顧客基本情報*\n` +
-          `・氏名: *${payload.name || '未入力'}* 様（${payload.kana || '未入力'}）\n` +
-          `・性別 / 年齢: ${payload.gender || '未選択'} / ${ageText}\n` +
-          (referrer ? `・🎁 *ご紹介者様*: *${referrer}* 様（お友達紹介特別価格 3,500円適用）\n` : '') +
-          `・電話番号: ${payload.phone || '未入力'}\n` +
-          `・メール: ${payload.email || '未入力'}\n` +
-          (payload.name2 ? `・2人目生徒: ${payload.name2} 様（${payload.gender2 || ''} / ${ageText2 || payload.dob2 || ''}）\n` : '') +
-          `\n` +
-          `*■ 希望レッスン条件*\n` +
-          `・希望エリア / 駅: *${payload.station || '未指定'}*\n` +
-          `・予定プール（自動選定候補）: *${autoCandidateLocation || '近隣施設より選定'}*\n` +
-          `・第1希望日時: *${payload.datetime1 || '未指定'}*\n` +
-          `・第2希望日時: ${payload.datetime2 || '未指定'}\n` +
-          `・第3希望日時: ${payload.datetime3 || '未指定'}\n` +
-          (payload.availableTimes ? `・可能な曜日・時間帯: ${payload.availableTimes}\n` : '') +
-          (payload.frequency ? `・希望頻度: ${payload.frequency}\n` : '') +
-          `\n` +
-          `*■ 泳力・目標・ご要望*\n` +
-          `・泳力・目標: ${payload.skillLevel || '未入力'}\n` +
-          `・【備考・ご要望】:\n` +
-          `👉 *${notesContent}*\n` +
-          `\n` +
-          `━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-          `*▼ Google Chatからワンクリックで承認・操作できます*\n` +
-          `━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
-          (approveUrl ? `【1】この内容で承認してコーチ全員へ一斉配信（ワンクリック）:\n👉 <${approveUrl}|✅ 【ワンクリック承認】全コーチへ一斉案内を配信する>\n\n` : '') +
-          `【2】女性コーチ指名やレッスン場所・条件を調整してアサイン:\n👉 <${adjustUrl}|🔍 【内容確認・調整して直接アサイン】>\n\n` +
-          `────────────────────────`;
+        // 1枚完結の Card v2（ボックスUI）のみを送信し、長文テキストとの二重送信を解消
+        const cardsV2 = buildTrialBookingApprovalGChatCard({
+          leadId: savedLeadId,
+          customerName: payload.name || '未入力',
+          customerKana: payload.kana || null,
+          gender: payload.gender || null,
+          ageText,
+          referrer: referrer || null,
+          phone: payload.phone || null,
+          email: payload.email || null,
+          secondStudentName: payload.name2 || null,
+          secondStudentGender: payload.gender2 || null,
+          secondStudentAgeText: ageText2 || payload.dob2 || null,
+          station: payload.station || null,
+          autoCandidateLocation: autoCandidateLocation || null,
+          datetime1: payload.datetime1 || null,
+          datetime2: payload.datetime2 || null,
+          datetime3: payload.datetime3 || null,
+          availableTimes: payload.availableTimes || null,
+          frequency: payload.frequency || null,
+          skillLevel: payload.skillLevel || null,
+          notes: notesContent,
+          approveUrl: approveUrl || null,
+          adjustUrl,
+        });
 
-        // Card v2（ボタン付きカード）
-        const cardsV2 = [
-          {
-            cardId: `trial-lead-${savedLeadId || 'new'}`,
-            card: {
-              header: {
-                title: `🏊‍♂️ 体験レッスンお申込（${payload.name || 'お客様'} 様）`,
-                subtitle: `${payload.station || 'エリア未指定'} / ${autoCandidateLocation || 'プール選定中'}`,
-                imageUrl: 'https://cdn-icons-png.flaticon.com/512/3048/3048384.png',
-                imageType: 'CIRCLE'
-              },
-              sections: [
-                {
-                  header: '申込内容の確認',
-                  widgets: [
-                    {
-                      decoratedText: {
-                        topLabel: '第1希望日時',
-                        text: payload.datetime1 || '未指定'
-                      }
-                    },
-                    {
-                      decoratedText: {
-                        topLabel: '備考・ご要望（女性コーチ希望など）',
-                        text: notesContent
-                      }
-                    }
-                  ]
-                },
-                {
-                  widgets: [
-                    {
-                      buttonList: {
-                        buttons: [
-                          ...(approveUrl ? [{
-                            text: '✅ ワンクリック承認して配信',
-                            onClick: {
-                              openLink: {
-                                url: approveUrl
-                              }
-                            }
-                          }] : []),
-                          {
-                            text: '🔍 条件確認・直接アサイン',
-                            onClick: {
-                              openLink: {
-                                url: adjustUrl
-                              }
-                            }
-                          }
-                        ]
-                      }
-                    }
-                  ]
-                }
-              ]
-            }
-          }
-        ];
-
-        await sendGoogleChatMessage(gchatWebhookUrl, gchatMessage, undefined, cardsV2);
+        await sendGoogleChatMessage(gchatWebhookUrl, undefined, undefined, cardsV2);
       }
     } catch (chatErr) {
       console.error('[Trial Booking] Failed to send Google Chat notification:', chatErr);
