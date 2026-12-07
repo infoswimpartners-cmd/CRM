@@ -127,7 +127,7 @@ export async function linkLineAccount(lineUserId: string, email?: string): Promi
         if (email) {
             const { data: studentByEmail } = await admin
                 .from('students')
-                .select('id')
+                .select('id, full_name, status, coach_id')
                 .ilike('contact_email', email)
                 .is('line_user_id', null)
                 .single();
@@ -139,6 +139,23 @@ export async function linkLineAccount(lineUserId: string, email?: string): Promi
                     .eq('id', studentByEmail.id);
 
                 if (updateError) throw updateError;
+
+                const { syncLineDisplayNameForStudent } = await import('@/lib/line-display-name-service');
+                await syncLineDisplayNameForStudent({
+                    studentId: studentByEmail.id,
+                    prev: {
+                        name: studentByEmail.full_name,
+                        lineUserId: null,
+                        status: studentByEmail.status,
+                        coachId: studentByEmail.coach_id || null,
+                    },
+                    next: {
+                        name: studentByEmail.full_name,
+                        lineUserId,
+                        status: studentByEmail.status,
+                        coachId: studentByEmail.coach_id || null,
+                    },
+                });
 
                 return {
                     success: true,
@@ -224,12 +241,37 @@ export async function syncLineId(): Promise<LinkResult> {
     }
 
     try {
+        const { data: prevStudent } = await supabase
+            .from('students')
+            .select('id, full_name, status, coach_id, line_user_id')
+            .eq('auth_user_id', user.id)
+            .maybeSingle();
+
         const { error } = await supabase
             .from('students')
             .update({ line_user_id: lineUserId })
             .eq('auth_user_id', user.id);
 
         if (error) throw error;
+
+        if (prevStudent) {
+            const { syncLineDisplayNameForStudent } = await import('@/lib/line-display-name-service');
+            await syncLineDisplayNameForStudent({
+                studentId: prevStudent.id,
+                prev: {
+                    name: prevStudent.full_name,
+                    lineUserId: prevStudent.line_user_id,
+                    status: prevStudent.status,
+                    coachId: prevStudent.coach_id || null,
+                },
+                next: {
+                    name: prevStudent.full_name,
+                    lineUserId,
+                    status: prevStudent.status,
+                    coachId: prevStudent.coach_id || null,
+                },
+            });
+        }
 
         return { success: true, message: 'LINE IDを同期しました' };
     } catch (error: any) {

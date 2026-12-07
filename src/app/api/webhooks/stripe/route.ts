@@ -3,6 +3,7 @@ import { stripe } from '@/lib/stripe'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { emailService } from '@/lib/email'
 import { lineService } from '@/lib/line'
+import { syncLineDisplayNameForStudent } from '@/lib/line-display-name-service'
 import Stripe from 'stripe'
 
 export async function POST(req: NextRequest) {
@@ -40,6 +41,12 @@ export async function POST(req: NextRequest) {
                     const { scheduleId } = session.metadata || {}
                     console.log(`[Stripe Webhook] Processing Trial Confirmation for Student: ${studentId}, Schedule: ${scheduleId}`)
 
+                    const { data: prevStudent } = await supabaseAdmin
+                        .from('students')
+                        .select('full_name, status, coach_id, line_user_id')
+                        .eq('id', studentId)
+                        .maybeSingle()
+
                     // 1. Update Student Status
                     const { error: dbError } = await supabaseAdmin
                         .from('students')
@@ -50,6 +57,23 @@ export async function POST(req: NextRequest) {
                         console.error('[Stripe Webhook] Student Status Update Failed:', dbError)
                     } else {
                         console.log(`[Stripe Webhook] Student ${studentId} status updated to trial_confirmed`)
+                        if (prevStudent?.line_user_id) {
+                            await syncLineDisplayNameForStudent({
+                                studentId,
+                                prev: {
+                                    name: prevStudent.full_name,
+                                    lineUserId: prevStudent.line_user_id,
+                                    status: prevStudent.status,
+                                    coachId: prevStudent.coach_id || null,
+                                },
+                                next: {
+                                    name: prevStudent.full_name,
+                                    lineUserId: prevStudent.line_user_id,
+                                    status: 'trial_confirmed',
+                                    coachId: prevStudent.coach_id || null,
+                                },
+                            })
+                        }
                     }
 
                     // 2. Update Lesson Schedule Status
@@ -584,14 +608,32 @@ ${slotsListText}
                                 }
                             }
 
-                            // LINE会員用リッチメニューの自動適用
-                            if (lineUserId) {
+                            // LINE会員用リッチメニューの自動適用 & 表示名変更リスト同期
+                            const resolvedLineId = student.line_user_id || lineUserId
+                            if (resolvedLineId) {
                                 try {
                                     const { linkMemberRichMenuToUser } = await import('@/lib/line-richmenu')
-                                    await linkMemberRichMenuToUser(lineUserId)
+                                    await linkMemberRichMenuToUser(resolvedLineId)
                                 } catch (rmErr) {
                                     console.error('[Stripe Webhook] Failed to link member rich menu:', rmErr)
                                 }
+
+                                await syncLineDisplayNameForStudent({
+                                    studentId: student.id,
+                                    prev: {
+                                        name: student.full_name,
+                                        lineUserId: student.line_user_id,
+                                        status: student.status,
+                                        coachId: student.coach_id || null,
+                                    },
+                                    next: {
+                                        name: updateData.full_name || student.full_name,
+                                        lineUserId: resolvedLineId,
+                                        status: 'active',
+                                        coachId: student.coach_id || null,
+                                    },
+                                    explicitNameConfirmed: Boolean(updateData.full_name),
+                                })
                             }
                         } else {
                             console.log(`[Stripe Webhook] Student not found for LINE User: ${lineUserId}. Creating a new student record...`)
@@ -621,6 +663,19 @@ ${slotsListText}
                             if (insertError) {
                                 console.error('[Stripe Webhook] Failed to insert new student details:', insertError)
                                 throw insertError
+                            }
+
+                            if (newStudent && lineUserId) {
+                                await syncLineDisplayNameForStudent({
+                                    studentId: newStudent.id,
+                                    prev: null,
+                                    next: {
+                                        name: customerName,
+                                        lineUserId,
+                                        status: 'active',
+                                        coachId: null,
+                                    },
+                                })
                             }
 
                             // 新規作成時もチケットトランザクション記録

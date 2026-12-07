@@ -18,6 +18,7 @@ import {
     Sparkles,
     Database,
     Share2,
+    UserCog,
     type LucideIcon,
 } from 'lucide-react'
 
@@ -158,6 +159,12 @@ export const navigationConfig: NavigationConfig = {
                         href: '/admin/line-monitoring',
                         icon: MessageCircle,
                         description: 'LINEチャット履歴・日程調整検知',
+                    },
+                    {
+                        title: 'LINE表示名変更リスト',
+                        href: '/admin/line-display-names',
+                        icon: UserCog,
+                        description: '本部公式LINE(@607ekntf)の友だち表示名変更タスク管理',
                     },
                 ],
             },

@@ -1158,6 +1158,14 @@ export async function updateLineChatUserProfile(params: UpdateChatUserProfilePar
         }
 
         if (Object.keys(studentUpdatePayload).length > 0) {
+            let prevStudentsQuery = supabase
+                .from('students')
+                .select('id, full_name, status, coach_id, line_user_id');
+            prevStudentsQuery = params.studentId
+                ? prevStudentsQuery.eq('id', params.studentId)
+                : prevStudentsQuery.eq('line_user_id', cleanLineId);
+            const { data: prevStudents } = await prevStudentsQuery;
+
             if (params.studentId) {
                 await supabase
                     .from('students')
@@ -1168,6 +1176,29 @@ export async function updateLineChatUserProfile(params: UpdateChatUserProfilePar
                     .from('students')
                     .update(studentUpdatePayload)
                     .eq('line_user_id', cleanLineId);
+            }
+
+            if (prevStudents && prevStudents.length > 0) {
+                const { syncLineDisplayNameForStudent } = await import('@/lib/line-display-name-service');
+                const trimmedCustomName = params.customDisplayName?.trim();
+                for (const prevStd of prevStudents) {
+                    await syncLineDisplayNameForStudent({
+                        studentId: prevStd.id,
+                        prev: {
+                            name: prevStd.full_name,
+                            lineUserId: prevStd.line_user_id,
+                            status: prevStd.status,
+                            coachId: prevStd.coach_id || null,
+                        },
+                        next: {
+                            name: trimmedCustomName || prevStd.full_name,
+                            lineUserId: prevStd.line_user_id || cleanLineId,
+                            status: params.status !== undefined ? params.status : prevStd.status,
+                            coachId: prevStd.coach_id || null,
+                        },
+                        explicitNameConfirmed: Boolean(trimmedCustomName),
+                    });
+                }
             }
         }
 
