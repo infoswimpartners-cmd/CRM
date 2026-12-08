@@ -51,17 +51,20 @@ export function AnnouncementsList({ announcements }: { announcements: Announceme
     };
 
     return (
-        <Card className="border-slate-200 shadow-sm overflow-hidden w-full">
-            <CardHeader className="bg-slate-50 border-b border-slate-100 py-3">
-                <CardTitle className="text-base font-medium flex items-center gap-2 text-slate-700">
-                    <Megaphone className="h-4 w-4 text-blue-500" />
-                    事務局からのお知らせ
+        <Card className="bg-white rounded-2xl md:rounded-3xl border border-slate-200/70 shadow-[0_2px_12px_rgba(0,0,0,0.03)] overflow-hidden w-full">
+            <CardHeader className="bg-slate-50/70 border-b border-slate-100 px-4 py-3 sm:px-5 sm:py-3.5 flex flex-row items-center justify-between gap-2 space-y-0">
+                <CardTitle className="text-sm sm:text-base font-extrabold flex items-center gap-2 text-slate-900 min-w-0 truncate">
+                    <Megaphone className="h-4 w-4 text-blue-600 shrink-0" aria-hidden="true" />
+                    <span className="truncate">事務局からのお知らせ</span>
                 </CardTitle>
+                <span className="text-[11px] font-bold text-slate-600 bg-white border border-slate-200/80 px-2 py-0.5 rounded-full whitespace-nowrap shrink-0 tabular-nums">
+                    {announcements.length}件
+                </span>
             </CardHeader>
-            <CardContent className="p-0 max-h-[300px] overflow-y-auto">
+            <CardContent className="p-0 max-h-[340px] overflow-y-auto">
                 {announcements.length === 0 ? (
-                    <div className="p-4 text-center text-sm text-slate-500">
-                        お知らせはありません。
+                    <div className="p-6 text-center text-xs sm:text-sm text-slate-500">
+                        現在、お知らせはありません。
                     </div>
                 ) : (
                     <div className="divide-y divide-slate-100">
@@ -69,7 +72,7 @@ export function AnnouncementsList({ announcements }: { announcements: Announceme
                             <Dialog key={item.id} open={selectedAnnouncement?.id === item.id} onOpenChange={(open) => handleOpenChange(open, item)}>
                                 <DialogTrigger asChild>
                                     <div
-                                        className="p-4 hover:bg-slate-50 transition-colors cursor-pointer group text-left w-full"
+                                        className="p-3 sm:p-4 hover:bg-slate-50 transition-colors cursor-pointer group text-left w-full"
                                         onClick={() => setSelectedAnnouncement(item)}
                                     >
                                         <div className="flex items-start gap-3">

@@ -16,10 +16,12 @@ import { ManualBanner } from '@/components/dashboard/ManualBanner'
 import { BankAlertBanner } from '@/components/dashboard/BankAlertBanner'
 import { AnnouncementsWidget } from '@/components/dashboard/AnnouncementsWidget'
 import { TodayScheduleWidget } from '@/components/dashboard/TodayScheduleWidget'
+import { CoachKpiCards } from '@/components/dashboard/CoachKpiCards'
+import { CoachDashboardWorkspace } from '@/components/dashboard/CoachDashboardWorkspace'
 
 export const dynamic = 'force-dynamic'
 
-import { Suspense } from 'react'
+import { Suspense, cache } from 'react'
 
 export default async function CoachDashboard() {
     const { user, profile } = await getCachedProfile()
@@ -29,8 +31,8 @@ export default async function CoachDashboard() {
     }
 
     return (
-        <div className="space-y-5 md:space-y-8 animate-fade-in-up pb-10 min-w-0">
-            {/* Manual Banner (Highest Priority) */}
+        <div className="space-y-3 sm:space-y-4 md:space-y-6 animate-fade-in-up pb-6 md:pb-10 min-w-0 overflow-x-clip">
+            {/* Manual Banner (スリム1行バー) */}
             <ManualBanner />
 
             {/* Bank Info Alert Banner（メイン描画をブロックしないよう Suspense 化） */}
@@ -38,26 +40,63 @@ export default async function CoachDashboard() {
                 <BankAlertBanner userId={user.id} />
             </Suspense>
 
-            {/* 本日のスケジュール（独立した Suspense で並列ストリーミング描画） */}
-            <Suspense fallback={<TodayScheduleSkeleton />}>
-                <TodayScheduleWidget coachId={user.id} />
+            {/* 今月の実績 KPI（モバイルは報酬全幅＋2列コンパクトグリッド） */}
+            <Suspense fallback={<CoachKpiSkeleton />}>
+                <CoachKpiSection
+                    userId={user.id}
+                    role={profile?.role}
+                    overrideCoachRank={profile?.override_coach_rank}
+                    fullName={profile?.full_name}
+                    avatarUrl={profile?.avatar_url}
+                />
             </Suspense>
 
-            <Suspense fallback={<CoachDashboardSkeleton />}>
-                <CoachDashboardContent userId={user.id} profile={profile} />
-            </Suspense>
+            {/* メインエリア：モバイルは Sticky 3タブ切替、PCは2カラム構成 */}
+            <CoachDashboardWorkspace
+                todaySlot={
+                    <Suspense fallback={<TodayScheduleSkeleton />}>
+                        <TodayScheduleWidget coachId={user.id} />
+                    </Suspense>
+                }
+                activitySlot={
+                    <Suspense fallback={<CoachActivitySkeleton />}>
+                        <CoachActivitySection
+                            userId={user.id}
+                            role={profile?.role}
+                            overrideCoachRank={profile?.override_coach_rank}
+                            fullName={profile?.full_name}
+                            avatarUrl={profile?.avatar_url}
+                        />
+                    </Suspense>
+                }
+                announcementsSlot={
+                    <Suspense fallback={<AnnouncementsSkeleton />}>
+                        <AnnouncementsWidget />
+                    </Suspense>
+                }
+            />
+        </div>
+    )
+}
+
+function CoachKpiSkeleton() {
+    return (
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 md:gap-4 animate-pulse">
+            <div className="col-span-2 md:col-span-1 h-[62px] md:h-[136px] rounded-2xl bg-sky-100/80" />
+            <div className="h-[88px] md:h-[136px] rounded-2xl bg-white border border-slate-200/70 p-3.5" />
+            <div className="h-[88px] md:h-[136px] rounded-2xl bg-white border border-slate-200/70 p-3.5" />
         </div>
     )
 }
 
 function TodayScheduleSkeleton() {
     return (
-        <div className="bg-white rounded-2xl border border-slate-200/70 p-5 md:p-6 animate-pulse space-y-4">
+        <div className="bg-white rounded-2xl md:rounded-3xl border border-slate-200/70 p-4 sm:p-5 animate-pulse space-y-3">
             <div className="flex items-center justify-between gap-3">
                 <div className="h-5 w-36 rounded-lg bg-slate-200/80" />
-                <div className="h-6 w-16 rounded-full bg-sky-100/80" />
+                <div className="h-6 w-20 rounded-full bg-sky-100/80" />
             </div>
-            <div className="space-y-2.5">
+            <div className="space-y-2">
                 <div className="h-14 w-full rounded-xl bg-slate-100/80" />
                 <div className="h-14 w-full rounded-xl bg-slate-100/60" />
             </div>
@@ -65,34 +104,38 @@ function TodayScheduleSkeleton() {
     )
 }
 
-function CoachDashboardSkeleton() {
+function CoachActivitySkeleton() {
     return (
-        <div className="space-y-5 md:space-y-8 animate-pulse">
-            <div className="bg-white rounded-2xl border border-slate-200/70 p-5 md:p-6 space-y-4">
-                <div className="h-5 w-44 rounded-lg bg-slate-200/80" />
-                <div className="space-y-2.5">
-                    <div className="h-12 w-full rounded-xl bg-slate-100/80" />
-                    <div className="h-12 w-full rounded-xl bg-slate-100/60" />
-                    <div className="h-12 w-full rounded-xl bg-slate-100/50" />
-                </div>
-            </div>
-            <div className="space-y-3.5">
-                <div className="h-5 w-28 rounded-lg bg-slate-200/80" />
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 md:gap-4">
-                    {[0, 1, 2].map((idx) => (
-                        <div key={idx} className="bg-white rounded-2xl border border-slate-200/70 p-5 sm:p-6 space-y-3">
-                            <div className="h-4 w-28 rounded bg-slate-200/70" />
-                            <div className="h-8 w-32 rounded-lg bg-slate-200/90" />
-                            <div className="h-3.5 w-40 rounded bg-slate-100" />
-                        </div>
-                    ))}
-                </div>
+        <div className="bg-white rounded-2xl md:rounded-3xl border border-slate-200/70 p-4 sm:p-5 animate-pulse space-y-3">
+            <div className="h-10 w-full sm:w-64 rounded-xl bg-slate-100" />
+            <div className="space-y-2.5">
+                <div className="h-14 w-full rounded-2xl bg-slate-100/80" />
+                <div className="h-14 w-full rounded-2xl bg-slate-100/60" />
+                <div className="h-14 w-full rounded-2xl bg-slate-100/50" />
             </div>
         </div>
     )
 }
 
-async function CoachDashboardContent({ userId, profile }: { userId: string, profile: any }) {
+function AnnouncementsSkeleton() {
+    return (
+        <div className="bg-white rounded-2xl md:rounded-3xl border border-slate-200/70 p-4 sm:p-5 animate-pulse space-y-3">
+            <div className="h-5 w-40 rounded-lg bg-slate-200/80" />
+            <div className="space-y-2">
+                <div className="h-14 w-full rounded-xl bg-slate-100/80" />
+                <div className="h-14 w-full rounded-xl bg-slate-100/60" />
+            </div>
+        </div>
+    )
+}
+
+const getCoachDashboardData = cache(async (
+    userId: string,
+    role?: string | null,
+    overrideCoachRank?: number | null,
+    fullName?: string | null,
+    avatarUrl?: string | null
+) => {
     const supabase = await createClient()
     const today = new Date()
     const now = today.toISOString()
@@ -157,8 +200,8 @@ async function CoachDashboardContent({ userId, profile }: { userId: string, prof
     // DATA PROCESSING AFTER FETCH
 
     // 2. Calculate Stats for this month and past months
-    const isAdmin = profile?.role === 'admin'
-    const currentRate = isAdmin ? 1.0 : calculateCoachRate(userId, allLessons as any || [], today, profile?.override_coach_rank)
+    const isAdmin = role === 'admin'
+    const currentRate = isAdmin ? 1.0 : calculateCoachRate(userId, allLessons as any || [], today, overrideCoachRank)
     const thisMonthStart = startOfMonth(today)
     const thisMonthEnd = endOfMonth(today)
 
@@ -173,7 +216,7 @@ async function CoachDashboardContent({ userId, profile }: { userId: string, prof
     const lastMonthDate = subMonths(today, 1)
     const lastMonthStart = startOfMonth(lastMonthDate)
     const lastMonthEnd = endOfMonth(lastMonthDate)
-    const lastMonthRate = isAdmin ? 1.0 : calculateCoachRate(userId, allLessons as any || [], lastMonthDate, profile?.override_coach_rank)
+    const lastMonthRate = isAdmin ? 1.0 : calculateCoachRate(userId, allLessons as any || [], lastMonthDate, overrideCoachRank)
     const lastMonthLessons = allLessons?.filter(l => {
         const d = new Date(l.lesson_date)
         return d >= lastMonthStart && d <= lastMonthEnd
@@ -189,8 +232,8 @@ async function CoachDashboardContent({ userId, profile }: { userId: string, prof
         // @ts-ignore
         student_name: Array.isArray(s.students) ? s.students[0]?.full_name : s.students?.full_name,
         coach: {
-            full_name: profile?.full_name || '名称未設定',
-            avatar_url: profile?.avatar_url
+            full_name: fullName || '名称未設定',
+            avatar_url: avatarUrl
         }
     })) || []
 
@@ -256,95 +299,65 @@ async function CoachDashboardContent({ userId, profile }: { userId: string, prof
     // Recent Lessons for Activity Widget
     const recentLessons = allLessons?.slice(0, 5) || []
 
+    return {
+        netReward,
+        lessonCount: thisMonthStats.lessonCount,
+        lessonDiff,
+        studentCount: studentCount || 0,
+        newStudentsCount,
+        upcomingSchedules,
+        recentLessons,
+    }
+})
+
+async function CoachKpiSection({
+    userId,
+    role,
+    overrideCoachRank,
+    fullName,
+    avatarUrl,
+}: {
+    userId: string
+    role?: string | null
+    overrideCoachRank?: number | null
+    fullName?: string | null
+    avatarUrl?: string | null
+}) {
+    const data = await getCoachDashboardData(userId, role, overrideCoachRank, fullName, avatarUrl)
+
     return (
-        <div className="space-y-5 md:space-y-8 animate-fade-in-up min-w-0">
-            {/* Activity Timeline / Upcoming Schedule */}
-            <CoachActivityWidget
-                // @ts-ignore
-                schedules={upcomingSchedules || []}
-                // @ts-ignore
-                reports={recentLessons || []}
-                coachId={userId}
-            />
+        <CoachKpiCards
+            netReward={data.netReward}
+            lessonCount={data.lessonCount}
+            lessonDiff={data.lessonDiff}
+            studentCount={data.studentCount}
+            newStudentsCount={data.newStudentsCount}
+        />
+    )
+}
 
-            {/* News（独立した Suspense でコンテンツ描画をブロックしない） */}
-            <Suspense fallback={null}>
-                <AnnouncementsWidget />
-            </Suspense>
+async function CoachActivitySection({
+    userId,
+    role,
+    overrideCoachRank,
+    fullName,
+    avatarUrl,
+}: {
+    userId: string
+    role?: string | null
+    overrideCoachRank?: number | null
+    fullName?: string | null
+    avatarUrl?: string | null
+}) {
+    const data = await getCoachDashboardData(userId, role, overrideCoachRank, fullName, avatarUrl)
 
-            {/* KPI Cards (Performance Info - Lower Priority) */}
-            <div className="min-w-0">
-                <h3 className="text-base sm:text-lg font-bold text-slate-800 mb-3 sm:mb-4 flex items-center gap-2">
-                    <DollarSign className="h-5 w-5 text-slate-400 shrink-0" />
-                    <span>今月の実績</span>
-                </h3>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 md:gap-4">
-                    {/* 報酬合計カード (SchoolHub スカイ調グラデーション) */}
-                    <Card className="border-0 shadow-sm bg-gradient-to-br from-sky-500 via-sky-600 to-blue-600 text-white relative overflow-hidden group rounded-2xl">
-                        <div className="absolute right-0 top-0 h-full w-24 bg-white/10 -skew-x-12 transform translate-x-12 transition-transform group-hover:translate-x-6" />
-                        <CardContent className="p-5 sm:p-6 relative z-10 min-w-0">
-                            <p className="text-sky-100 text-xs sm:text-sm font-medium">報酬合計（振込予定額）</p>
-                            <h3 className="text-2xl md:text-3xl font-extrabold tracking-tight mt-2 tabular-nums">¥{netReward.toLocaleString()}</h3>
-                            <p className="text-xs text-sky-100/90 mt-3.5 sm:mt-4 font-normal leading-relaxed">
-                                確定までお待ちください<br className="sm:hidden" />（源泉徴収税引き後）
-                            </p>
-                        </CardContent>
-                        <DollarSign className="absolute right-4 bottom-4 text-white/15 w-24 h-24 -mb-8 -mr-8 pointer-events-none" />
-                    </Card>
-
-                    {/* 実施レッスンカード (SchoolHub ペリウィンクル/パープルアクセント) */}
-                    <Card className="group hover:shadow-md transition-all duration-200 border border-slate-200/80 bg-white rounded-2xl shadow-xs overflow-hidden">
-                        <CardContent className="p-5 sm:p-6">
-                            <div className="flex justify-between items-start gap-3">
-                                <div className="min-w-0 flex-1">
-                                    <p className="text-xs sm:text-sm font-medium text-slate-500">実施レッスン</p>
-                                    <h3 className="text-2xl md:text-3xl font-extrabold text-slate-900 tracking-tight mt-2 tabular-nums">{thisMonthStats.lessonCount}</h3>
-                                </div>
-                                <div className="p-2.5 bg-indigo-50 rounded-xl text-indigo-600 group-hover:bg-indigo-100 transition-colors shadow-2xs shrink-0">
-                                    <CalendarIcon className="w-5 h-5" />
-                                </div>
-                            </div>
-                            <div className="mt-3.5 sm:mt-4 flex flex-wrap items-center gap-2 text-sm">
-                                <span className={`${lessonDiff >= 0 ? 'text-emerald-600 font-bold' : 'text-rose-500 font-bold'} text-xs px-2 py-0.5 rounded-md tabular-nums whitespace-nowrap shrink-0 ${lessonDiff >= 0 ? 'bg-emerald-50 border border-emerald-200/80' : 'bg-rose-50 border border-rose-200/80'}`}>
-                                    {lessonDiff >= 0 ? '+' : ''}{lessonDiff}
-                                </span>
-                                <span className="text-slate-400 text-xs">前月比</span>
-                            </div>
-                        </CardContent>
-                    </Card>
-
-                    {/* 生徒数カード (SchoolHub スカイアクセント) */}
-                    <Link href="/students" className="block group min-w-0">
-                        <Card className="h-full hover:shadow-md transition-all duration-200 border border-slate-200/80 bg-white rounded-2xl shadow-xs cursor-pointer relative overflow-hidden">
-                            <div className="absolute top-0 right-0 p-3 opacity-0 group-hover:opacity-100 transition-opacity">
-                                <div className="bg-slate-100 rounded-full p-1 text-slate-400">
-                                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
-                                </div>
-                            </div>
-                            <CardContent className="p-5 sm:p-6">
-                                <div className="flex justify-between items-start gap-3">
-                                    <div className="min-w-0 flex-1">
-                                        <p className="text-xs sm:text-sm font-medium text-slate-500">生徒数</p>
-                                        <h3 className="text-2xl md:text-3xl font-extrabold text-slate-900 tracking-tight mt-2 tabular-nums">{studentCount || 0}</h3>
-                                    </div>
-                                    <div className="p-2.5 bg-sky-50 rounded-xl text-sky-600 group-hover:bg-sky-100 transition-colors shadow-2xs shrink-0">
-                                        <Users className="w-5 h-5" />
-                                    </div>
-                                </div>
-                                <div className="mt-3.5 sm:mt-4 flex flex-wrap items-center gap-2 text-sm">
-                                    {newStudentsCount > 0 && (
-                                        <span className="text-emerald-700 font-bold bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 rounded-md text-xs shadow-2xs tabular-nums whitespace-nowrap shrink-0">
-                                            +{newStudentsCount} 新規
-                                        </span>
-                                    )}
-                                    <span className="text-slate-400 text-xs text-right ml-auto">登録生徒</span>
-                                </div>
-                            </CardContent>
-                        </Card>
-                    </Link>
-                </div>
-
-            </div>
-        </div>
+    return (
+        <CoachActivityWidget
+            // @ts-ignore
+            schedules={data.upcomingSchedules || []}
+            // @ts-ignore
+            reports={data.recentLessons || []}
+            coachId={userId}
+        />
     )
 }
