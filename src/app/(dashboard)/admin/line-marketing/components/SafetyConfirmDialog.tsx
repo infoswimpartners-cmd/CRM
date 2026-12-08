@@ -21,7 +21,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
 import { FilterPreviewStudent } from '@/types/line-marketing';
-import { Send, Calendar, Loader2, ShieldAlert } from 'lucide-react';
+import { Send, Calendar, Loader2, ShieldAlert, AlertTriangle, Info, Mail } from 'lucide-react';
 import { renderClientPreviewMessage } from './PhonePreviewModal';
 
 interface SafetyConfirmDialogProps {
@@ -132,13 +132,13 @@ export const SafetyConfirmDialog: React.FC<SafetyConfirmDialogProps> = ({
 
     return (
         <AlertDialog open={dialogOpen} onOpenChange={handleOpenChange}>
-            <AlertDialogContent className="max-w-xl max-h-[90vh] overflow-y-auto border-amber-200 dark:border-amber-900 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-2xl">
-                <AlertDialogHeader className="space-y-2">
-                    <div className="flex items-center gap-2.5 text-amber-600 dark:text-amber-500">
+            <AlertDialogContent className="max-w-xl max-h-[90dvh] overflow-y-auto border-amber-200 dark:border-amber-900 bg-white dark:bg-slate-900 p-4 sm:p-6 shadow-2xl">
+                <AlertDialogHeader className="space-y-2 text-left">
+                    <div className="flex items-start sm:items-center gap-2.5 text-amber-600 dark:text-amber-500">
                         <div className="p-2 rounded-xl bg-amber-100 dark:bg-amber-950/60 shrink-0">
-                            <ShieldAlert className="w-5 h-5 text-amber-600 dark:text-amber-400" />
+                            <ShieldAlert className="w-5 h-5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
                         </div>
-                        <div>
+                        <div className="min-w-0">
                             <AlertDialogTitle className="text-base sm:text-lg font-bold">
                                 一括配信の最終確認（誤送信防止ガード）
                             </AlertDialogTitle>
@@ -150,12 +150,14 @@ export const SafetyConfirmDialog: React.FC<SafetyConfirmDialogProps> = ({
 
                     <div className="text-xs rounded-lg p-2.5 font-medium leading-relaxed bg-amber-50/70 dark:bg-amber-950/30 text-amber-900 dark:text-amber-300 border border-amber-200/80 dark:border-amber-900/50">
                         {isInstant ? (
-                            <span className="block font-semibold text-rose-600 dark:text-rose-400">
-                                ⚠️ 即時送信を実行すると直ちに全対象者（{targetCount}名）へ順次送信が開始されます。送信後の取り消しや巻き戻しはできません。
+                            <span className="flex items-start gap-1.5 font-semibold text-rose-600 dark:text-rose-400">
+                                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                                <span>即時送信を実行すると直ちに全対象者（{targetCount}名）へ順次送信が開始されます。送信後の取り消しや巻き戻しはできません。</span>
                             </span>
                         ) : (
-                            <span className="block font-semibold text-blue-600 dark:text-blue-400">
-                                ℹ️ 指定日時に予約登録され、Cronディスパッチャーにより自動実行されます。日時到来までは予約管理画面から編集・キャンセルが可能です。
+                            <span className="flex items-start gap-1.5 font-semibold text-blue-600 dark:text-blue-400">
+                                <Info className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                                <span>指定日時に予約登録され、Cronディスパッチャーにより自動実行されます。日時到来までは予約管理画面から編集・キャンセルが可能です。</span>
                             </span>
                         )}
                     </div>
@@ -164,18 +166,18 @@ export const SafetyConfirmDialog: React.FC<SafetyConfirmDialogProps> = ({
                 {/* 配信確認サマリーバナー */}
                 <div className="space-y-3 pt-2 text-xs">
                     {/* 1. 送信モード & 対象人数ハイライト */}
-                    <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700">
                         <div>
                             <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block mb-1">
                                 配信種別 / 実行タイミング
                             </span>
                             {isInstant ? (
                                 <Badge className="bg-rose-500 hover:bg-rose-600 text-white font-bold text-xs px-2.5 py-1">
-                                    <Send className="w-3 h-3 mr-1" /> 即時一括配信
+                                    <Send className="w-3 h-3 mr-1 shrink-0" aria-hidden="true" /> 即時一括配信
                                 </Badge>
                             ) : (
                                 <Badge className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-2.5 py-1">
-                                    <Calendar className="w-3 h-3 mr-1" /> 予約: {scheduledAt?.replace('T', ' ') || '指定なし'}
+                                    <Calendar className="w-3 h-3 mr-1 shrink-0" aria-hidden="true" /> 予約: {scheduledAt?.replace('T', ' ') || '指定なし'}
                                 </Badge>
                             )}
                         </div>
@@ -185,12 +187,12 @@ export const SafetyConfirmDialog: React.FC<SafetyConfirmDialogProps> = ({
                                 最終送信対象者数
                             </span>
                             <div className="flex items-baseline gap-2">
-                                <span className="text-xl font-extrabold text-slate-900 dark:text-white">
+                                <span className="text-xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
                                     {targetCount.toLocaleString()}
                                 </span>
                                 <span className="text-xs text-slate-500">名に送信</span>
                                 {filterSummary?.excludedCount ? (
-                                    <span className="text-[11px] text-slate-400">（除外: {filterSummary.excludedCount}名）</span>
+                                    <span className="text-[11px] text-slate-400 tabular-nums">（除外: {filterSummary.excludedCount}名）</span>
                                 ) : null}
                             </div>
                         </div>
@@ -247,16 +249,17 @@ export const SafetyConfirmDialog: React.FC<SafetyConfirmDialogProps> = ({
 
                         {/* 冒頭ハイライトバナー */}
                         <div className="p-2.5 bg-emerald-50 dark:bg-emerald-950/40 rounded-lg border border-emerald-200 dark:border-emerald-800/60">
-                            <span className="text-[10px] font-bold text-emerald-800 dark:text-emerald-400 block mb-1">
-                                📩 受信通知・チャット一覧に表示される冒頭テキスト:
+                            <span className="text-[10px] font-bold text-emerald-800 dark:text-emerald-400 flex items-center gap-1 mb-1">
+                                <Mail className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                受信通知・チャット一覧に表示される冒頭テキスト:
                             </span>
-                            <p className="text-xs font-medium text-emerald-950 dark:text-emerald-200 leading-relaxed">
+                            <p className="text-xs font-medium text-emerald-950 dark:text-emerald-200 leading-relaxed break-words">
                                 {excerptText}
                             </p>
                         </div>
 
                         {/* 本文プレビュー全文 */}
-                        <div className="max-h-28 overflow-y-auto bg-white dark:bg-slate-900 p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-wrap font-sans">
+                        <div className="max-h-28 overflow-y-auto bg-white dark:bg-slate-900 p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-wrap break-words font-sans">
                             {previewSampleText}
                         </div>
                     </div>
@@ -272,7 +275,7 @@ export const SafetyConfirmDialog: React.FC<SafetyConfirmDialogProps> = ({
                             id="safety-checkbox"
                             checked={isChecked}
                             onCheckedChange={checked => setIsChecked(!!checked)}
-                            className="mt-0.5 data-[state=checked]:bg-amber-600 data-[state=checked]:border-amber-600"
+                            className="mt-0.5 min-h-[20px] min-w-[20px] data-[state=checked]:bg-amber-600 data-[state=checked]:border-amber-600"
                         />
                         <span className="text-xs font-bold text-amber-950 dark:text-amber-200 leading-snug">
                             配信対象件数（{targetCount}名）、絞り込み条件、およびメッセージ冒頭・本文の内容に誤りがないことを確認しました。
@@ -280,11 +283,11 @@ export const SafetyConfirmDialog: React.FC<SafetyConfirmDialogProps> = ({
                     </label>
                 </div>
 
-                <AlertDialogFooter className="gap-2 sm:gap-0 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <AlertDialogFooter className="flex-col-reverse sm:flex-row gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                     <AlertDialogCancel
                         disabled={isBusy}
                         onClick={() => setIsChecked(false)}
-                        className="text-xs h-10 px-4"
+                        className="w-full sm:w-auto min-h-[44px] sm:h-10 text-xs px-4"
                     >
                         キャンセル
                     </AlertDialogCancel>
@@ -292,7 +295,7 @@ export const SafetyConfirmDialog: React.FC<SafetyConfirmDialogProps> = ({
                     <Button
                         disabled={!isChecked || isBusy || targetCount === 0}
                         onClick={onConfirm}
-                        className={`text-xs sm:text-sm font-bold h-10 px-5 shadow-sm transition-all ${
+                        className={`w-full sm:w-auto min-h-[44px] sm:h-10 text-xs sm:text-sm font-bold px-5 shadow-sm transition-all whitespace-nowrap ${
                             isInstant
                                 ? 'bg-rose-600 hover:bg-rose-700 text-white'
                                 : 'bg-blue-600 hover:bg-blue-700 text-white'
@@ -300,19 +303,19 @@ export const SafetyConfirmDialog: React.FC<SafetyConfirmDialogProps> = ({
                     >
                         {isBusy ? (
                             <>
-                                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                <Loader2 className="w-4 h-4 mr-2 animate-spin shrink-0" aria-hidden="true" />
                                 {isInstant ? '一括配信を実行中...' : '予約登録中...'}
                             </>
                         ) : (
                             <>
                                 {isInstant ? (
                                     <>
-                                        <Send className="w-4 h-4 mr-2" />
+                                        <Send className="w-4 h-4 mr-2 shrink-0" aria-hidden="true" />
                                         今すぐ配信を実行する（{targetCount}名）
                                     </>
                                 ) : (
                                     <>
-                                        <Calendar className="w-4 h-4 mr-2" />
+                                        <Calendar className="w-4 h-4 mr-2 shrink-0" aria-hidden="true" />
                                         日時指定で予約する（{targetCount}名）
                                     </>
                                 )}

@@ -213,4 +213,19 @@
   .safe-bottom {
     padding-bottom: max(0.625rem, env(safe-area-inset-bottom));
   }
+
+  /* 横スクロール領域のスクロールバーを非表示にするユーティリティ */
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* 横スクロール可能領域の左右フェードヒント */
+  .scroll-fade-x {
+    mask-image: linear-gradient(to right, transparent, black 12px, black calc(100% - 16px), transparent);
+    -webkit-mask-image: linear-gradient(to right, transparent, black 12px, black calc(100% - 16px), transparent);
+  }
 }

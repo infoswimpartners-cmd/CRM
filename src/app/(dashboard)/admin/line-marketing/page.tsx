@@ -7,7 +7,7 @@
  * 統合タブインターフェースおよびKPIサマリー、体験完了生徒手動同期機能を提供します。
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Megaphone, Layers, History, Menu, Tag, MessageSquare, Activity, Zap } from 'lucide-react';
 import { toast } from 'sonner';
@@ -53,6 +53,21 @@ export default function LineMarketingPage() {
         return !localCached && !cachedMarketingKpi;
     });
     const [isSyncing, setIsSyncing] = useState(false);
+    const tabsListRef = useRef<HTMLDivElement>(null);
+
+    // 選択中のタブをタブバー内の表示位置へ自動スクロール（ページ全体は動かさない）
+    useEffect(() => {
+        const listEl = tabsListRef.current;
+        if (!listEl) return;
+        const activeTrigger = listEl.querySelector<HTMLElement>('[role="tab"][data-state="active"]');
+        if (activeTrigger) {
+            activeTrigger.scrollIntoView({
+                block: 'nearest',
+                inline: 'center',
+                behavior: 'smooth',
+            });
+        }
+    }, [activeTab]);
 
     // タブ切り替えハンドラ（オンデマンド訪問タブ登録）
     const handleTabChange = useCallback((tab: string) => {
@@ -136,7 +151,7 @@ export default function LineMarketingPage() {
     };
 
     return (
-        <div className="space-y-6 max-w-7xl mx-auto pb-12">
+        <div className="space-y-4 sm:space-y-6 max-w-7xl mx-auto pb-12">
             {/* ヘッダーエリア */}
             <LineMarketingHeader
                 onSyncTrialDone={handleSyncTrialDone}
@@ -149,70 +164,84 @@ export default function LineMarketingPage() {
             <MarketingKpiCards kpi={kpi} isLoading={isLoadingKpi} />
 
             {/* 8大タブ構成（個別トーク / 自動化シナリオ(Make風) / セグメント一括配信 / カード型ステップ配信 / 行動監視ログ / LIFFアクセス分析・タグ / 配信ログ / リッチメニュー設定） */}
-            <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-6">
-                <TabsList className="bg-slate-100 dark:bg-slate-800 p-1.5 rounded-xl grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 max-w-7xl h-auto border border-slate-200 dark:border-slate-700 gap-1">
-                    <TabsTrigger
-                        value="chat"
-                        className="py-2.5 px-2.5 font-semibold text-xs sm:text-sm rounded-lg data-[state=active]:bg-white data-[state=active]:text-[#06C755] dark:data-[state=active]:bg-slate-900 dark:data-[state=active]:text-[#06C755] data-[state=active]:shadow-sm transition-all"
-                    >
-                        <MessageSquare className="h-4 w-4 mr-1.5 text-[#06C755]" />
-                        個別トーク
-                        {chatBadgeCount > 0 && (
-                            <span className="ml-1.5 bg-rose-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none">
-                                {chatBadgeCount}
-                            </span>
-                        )}
-                    </TabsTrigger>
-                    <TabsTrigger
-                        value="scenarios"
-                        className="py-2.5 px-2.5 font-semibold text-xs sm:text-sm rounded-lg data-[state=active]:bg-white data-[state=active]:text-violet-600 dark:data-[state=active]:bg-slate-900 dark:data-[state=active]:text-violet-400 data-[state=active]:shadow-sm transition-all"
-                    >
-                        <Zap className="h-4 w-4 mr-1.5 text-violet-600" />
-                        自動化シナリオ
-                    </TabsTrigger>
-                    <TabsTrigger
-                        value="broadcast"
-                        className="py-2.5 px-2.5 font-semibold text-xs sm:text-sm rounded-lg data-[state=active]:bg-white data-[state=active]:text-blue-600 dark:data-[state=active]:bg-slate-900 dark:data-[state=active]:text-blue-400 data-[state=active]:shadow-sm transition-all"
-                    >
-                        <Megaphone className="h-4 w-4 mr-1.5" />
-                        一括配信
-                    </TabsTrigger>
-                    <TabsTrigger
-                        value="steps"
-                        className="py-2.5 px-2.5 font-semibold text-xs sm:text-sm rounded-lg data-[state=active]:bg-white data-[state=active]:text-blue-600 dark:data-[state=active]:bg-slate-900 dark:data-[state=active]:text-blue-400 data-[state=active]:shadow-sm transition-all"
-                    >
-                        <Layers className="h-4 w-4 mr-1.5" />
-                        ステップ配信
-                    </TabsTrigger>
-                    <TabsTrigger
-                        value="activity"
-                        className="py-2.5 px-2.5 font-semibold text-xs sm:text-sm rounded-lg data-[state=active]:bg-white data-[state=active]:text-emerald-600 dark:data-[state=active]:bg-slate-900 dark:data-[state=active]:text-emerald-400 data-[state=active]:shadow-sm transition-all"
-                    >
-                        <Activity className="h-4 w-4 mr-1.5 text-emerald-500" />
-                        行動監視ログ
-                    </TabsTrigger>
-                    <TabsTrigger
-                        value="tracking"
-                        className="py-2.5 px-2.5 font-semibold text-xs sm:text-sm rounded-lg data-[state=active]:bg-white data-[state=active]:text-blue-600 dark:data-[state=active]:bg-slate-900 dark:data-[state=active]:text-blue-400 data-[state=active]:shadow-sm transition-all"
-                    >
-                        <Tag className="h-4 w-4 mr-1.5 text-indigo-500" />
-                        アクセス分析・タグ
-                    </TabsTrigger>
-                    <TabsTrigger
-                        value="logs"
-                        className="py-2.5 px-2.5 font-semibold text-xs sm:text-sm rounded-lg data-[state=active]:bg-white data-[state=active]:text-blue-600 dark:data-[state=active]:bg-slate-900 dark:data-[state=active]:text-blue-400 data-[state=active]:shadow-sm transition-all"
-                    >
-                        <History className="h-4 w-4 mr-1.5" />
-                        配信ログ
-                    </TabsTrigger>
-                    <TabsTrigger
-                        value="richmenu"
-                        className="py-2.5 px-2.5 font-semibold text-xs sm:text-sm rounded-lg data-[state=active]:bg-white data-[state=active]:text-blue-600 dark:data-[state=active]:bg-slate-900 dark:data-[state=active]:text-blue-400 data-[state=active]:shadow-sm transition-all"
-                    >
-                        <Menu className="h-4 w-4 mr-1.5 text-amber-500" />
-                        リッチメニュー設定
-                    </TabsTrigger>
-                </TabsList>
+            <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-4 sm:space-y-6">
+                {/* スマホ時は上部スティッキー＆横1行スクロールで快適なタブ切り替えを実現 */}
+                <div className="sticky top-16 md:top-[61px] z-30 -mx-4 px-4 sm:mx-0 sm:px-0 py-1.5 bg-[#F8FAFC]/95 backdrop-blur-md">
+                    <div className="relative">
+                        <TabsList
+                            ref={tabsListRef}
+                            aria-label="LINEマーケティング機能タブ"
+                            className="w-full flex items-center justify-start lg:justify-between overflow-x-auto no-scrollbar snap-x snap-proximity scroll-px-3 bg-slate-100/90 dark:bg-slate-800 p-1 rounded-xl h-auto border border-slate-200 dark:border-slate-700 gap-1"
+                        >
+                            <TabsTrigger
+                                value="chat"
+                                className="shrink-0 snap-start min-h-[44px] sm:min-h-[40px] py-2 px-3 sm:px-3.5 font-semibold text-xs sm:text-sm rounded-lg whitespace-nowrap relative data-[state=active]:bg-white data-[state=active]:text-[#06C755] dark:data-[state=active]:bg-slate-900 dark:data-[state=active]:text-[#06C755] data-[state=active]:shadow-sm data-[state=active]:ring-1 data-[state=active]:ring-slate-200/80 after:content-[''] after:absolute after:bottom-0.5 after:inset-x-3 after:h-0.5 after:rounded-full after:opacity-0 data-[state=active]:after:opacity-100 data-[state=active]:after:bg-current transition-all"
+                            >
+                                <MessageSquare className="h-4 w-4 mr-1.5 text-[#06C755] shrink-0" aria-hidden="true" />
+                                個別トーク
+                                {chatBadgeCount > 0 && (
+                                    <span className="ml-1.5 bg-rose-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none tabular-nums">
+                                        {chatBadgeCount}
+                                    </span>
+                                )}
+                            </TabsTrigger>
+                            <TabsTrigger
+                                value="scenarios"
+                                className="shrink-0 snap-start min-h-[44px] sm:min-h-[40px] py-2 px-3 sm:px-3.5 font-semibold text-xs sm:text-sm rounded-lg whitespace-nowrap relative data-[state=active]:bg-white data-[state=active]:text-violet-600 dark:data-[state=active]:bg-slate-900 dark:data-[state=active]:text-violet-400 data-[state=active]:shadow-sm data-[state=active]:ring-1 data-[state=active]:ring-slate-200/80 after:content-[''] after:absolute after:bottom-0.5 after:inset-x-3 after:h-0.5 after:rounded-full after:opacity-0 data-[state=active]:after:opacity-100 data-[state=active]:after:bg-current transition-all"
+                            >
+                                <Zap className="h-4 w-4 mr-1.5 text-violet-600 shrink-0" aria-hidden="true" />
+                                自動化シナリオ
+                            </TabsTrigger>
+                            <TabsTrigger
+                                value="broadcast"
+                                className="shrink-0 snap-start min-h-[44px] sm:min-h-[40px] py-2 px-3 sm:px-3.5 font-semibold text-xs sm:text-sm rounded-lg whitespace-nowrap relative data-[state=active]:bg-white data-[state=active]:text-blue-600 dark:data-[state=active]:bg-slate-900 dark:data-[state=active]:text-blue-400 data-[state=active]:shadow-sm data-[state=active]:ring-1 data-[state=active]:ring-slate-200/80 after:content-[''] after:absolute after:bottom-0.5 after:inset-x-3 after:h-0.5 after:rounded-full after:opacity-0 data-[state=active]:after:opacity-100 data-[state=active]:after:bg-current transition-all"
+                            >
+                                <Megaphone className="h-4 w-4 mr-1.5 shrink-0" aria-hidden="true" />
+                                一括配信
+                            </TabsTrigger>
+                            <TabsTrigger
+                                value="steps"
+                                className="shrink-0 snap-start min-h-[44px] sm:min-h-[40px] py-2 px-3 sm:px-3.5 font-semibold text-xs sm:text-sm rounded-lg whitespace-nowrap relative data-[state=active]:bg-white data-[state=active]:text-blue-600 dark:data-[state=active]:bg-slate-900 dark:data-[state=active]:text-blue-400 data-[state=active]:shadow-sm data-[state=active]:ring-1 data-[state=active]:ring-slate-200/80 after:content-[''] after:absolute after:bottom-0.5 after:inset-x-3 after:h-0.5 after:rounded-full after:opacity-0 data-[state=active]:after:opacity-100 data-[state=active]:after:bg-current transition-all"
+                            >
+                                <Layers className="h-4 w-4 mr-1.5 shrink-0" aria-hidden="true" />
+                                ステップ配信
+                            </TabsTrigger>
+                            <TabsTrigger
+                                value="activity"
+                                className="shrink-0 snap-start min-h-[44px] sm:min-h-[40px] py-2 px-3 sm:px-3.5 font-semibold text-xs sm:text-sm rounded-lg whitespace-nowrap relative data-[state=active]:bg-white data-[state=active]:text-emerald-600 dark:data-[state=active]:bg-slate-900 dark:data-[state=active]:text-emerald-400 data-[state=active]:shadow-sm data-[state=active]:ring-1 data-[state=active]:ring-slate-200/80 after:content-[''] after:absolute after:bottom-0.5 after:inset-x-3 after:h-0.5 after:rounded-full after:opacity-0 data-[state=active]:after:opacity-100 data-[state=active]:after:bg-current transition-all"
+                            >
+                                <Activity className="h-4 w-4 mr-1.5 text-emerald-500 shrink-0" aria-hidden="true" />
+                                行動監視ログ
+                            </TabsTrigger>
+                            <TabsTrigger
+                                value="tracking"
+                                className="shrink-0 snap-start min-h-[44px] sm:min-h-[40px] py-2 px-3 sm:px-3.5 font-semibold text-xs sm:text-sm rounded-lg whitespace-nowrap relative data-[state=active]:bg-white data-[state=active]:text-blue-600 dark:data-[state=active]:bg-slate-900 dark:data-[state=active]:text-blue-400 data-[state=active]:shadow-sm data-[state=active]:ring-1 data-[state=active]:ring-slate-200/80 after:content-[''] after:absolute after:bottom-0.5 after:inset-x-3 after:h-0.5 after:rounded-full after:opacity-0 data-[state=active]:after:opacity-100 data-[state=active]:after:bg-current transition-all"
+                            >
+                                <Tag className="h-4 w-4 mr-1.5 text-indigo-500 shrink-0" aria-hidden="true" />
+                                アクセス分析・タグ
+                            </TabsTrigger>
+                            <TabsTrigger
+                                value="logs"
+                                className="shrink-0 snap-start min-h-[44px] sm:min-h-[40px] py-2 px-3 sm:px-3.5 font-semibold text-xs sm:text-sm rounded-lg whitespace-nowrap relative data-[state=active]:bg-white data-[state=active]:text-blue-600 dark:data-[state=active]:bg-slate-900 dark:data-[state=active]:text-blue-400 data-[state=active]:shadow-sm data-[state=active]:ring-1 data-[state=active]:ring-slate-200/80 after:content-[''] after:absolute after:bottom-0.5 after:inset-x-3 after:h-0.5 after:rounded-full after:opacity-0 data-[state=active]:after:opacity-100 data-[state=active]:after:bg-current transition-all"
+                            >
+                                <History className="h-4 w-4 mr-1.5 shrink-0" aria-hidden="true" />
+                                配信ログ
+                            </TabsTrigger>
+                            <TabsTrigger
+                                value="richmenu"
+                                className="shrink-0 snap-start min-h-[44px] sm:min-h-[40px] py-2 px-3 sm:px-3.5 font-semibold text-xs sm:text-sm rounded-lg whitespace-nowrap relative data-[state=active]:bg-white data-[state=active]:text-blue-600 dark:data-[state=active]:bg-slate-900 dark:data-[state=active]:text-blue-400 data-[state=active]:shadow-sm data-[state=active]:ring-1 data-[state=active]:ring-slate-200/80 after:content-[''] after:absolute after:bottom-0.5 after:inset-x-3 after:h-0.5 after:rounded-full after:opacity-0 data-[state=active]:after:opacity-100 data-[state=active]:after:bg-current transition-all"
+                            >
+                                <Menu className="h-4 w-4 mr-1.5 text-amber-500 shrink-0" aria-hidden="true" />
+                                リッチメニュー設定
+                            </TabsTrigger>
+                        </TabsList>
+                        {/* モバイル向け右端横スクロールアフォーダンス */}
+                        <div
+                            aria-hidden="true"
+                            className="pointer-events-none lg:hidden absolute right-0 top-0 bottom-0 w-7 rounded-r-xl bg-gradient-to-l from-slate-100/95 via-slate-100/60 to-transparent dark:from-slate-800/95"
+                        />
+                    </div>
+                </div>
 
                 {/* タブ0: Lステップ風 1対1 個別トーク・チャット管理（オンデマンド読み込み・キャッシュ保持） */}
                 {visitedTabs.has('chat') && (

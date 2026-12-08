@@ -19,6 +19,16 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@/components/ui/collapsible';
 import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import {
     Filter,
     Search,
     Tag,
@@ -31,6 +41,10 @@ import {
     SlidersHorizontal,
     Zap,
     MessageSquare,
+    Waves,
+    Flame,
+    Gift,
+    FileText,
 } from 'lucide-react';
 
 export interface SegmentFilterAccordionProps {
@@ -173,6 +187,12 @@ export const SegmentFilterAccordion: React.FC<SegmentFilterAccordionProps> = ({
 }) => {
     // 詳細フィルターのアコーディオン開閉状態（デフォルトは閉じてスッキリ表示）
     const [isDetailsOpen, setIsDetailsOpen] = useState<boolean>(false);
+    // テンプレート上書き確認ダイアログ用ステート
+    const [pendingPreset, setPendingPreset] = useState<{
+        kind: 'tag' | 'area';
+        value: string;
+        template: { title: string; body: string; message: string };
+    } | null>(null);
 
     // 破壊的上書き防止ロジック付きのクイックタグ選択
     const handleQuickTagClick = (tag: string) => {
@@ -187,20 +207,7 @@ export const SegmentFilterAccordion: React.FC<SegmentFilterAccordionProps> = ({
 
         // メッセージが入力済みの場合、確認ダイアログを表示
         if (template && hasCustomMessageInput) {
-            const shouldOverwrite = window.confirm(
-                'メッセージ本文が入力されています。クイック選択テンプレートで本文とタイトルを上書きしますか？\n\n' +
-                '・「OK」: テンプレートを適用して絞り込みます\n' +
-                '・「キャンセル」: 入力中の本文を保持し、絞り込み条件のみ変更します'
-            );
-            if (shouldOverwrite) {
-                if (onApplyPresetTag) {
-                    onApplyPresetTag(tag, template);
-                } else {
-                    onChangeTag(tag);
-                }
-            } else {
-                onChangeTag(tag);
-            }
+            setPendingPreset({ kind: 'tag', value: tag, template });
             return;
         }
 
@@ -220,20 +227,7 @@ export const SegmentFilterAccordion: React.FC<SegmentFilterAccordionProps> = ({
             : undefined;
 
         if (template && hasCustomMessageInput) {
-            const shouldOverwrite = window.confirm(
-                `メッセージ本文が入力されています。【${area}】テンプレートで本文とタイトルを上書きしますか？\n\n` +
-                '・「OK」: テンプレートを適用して絞り込みます\n' +
-                '・「キャンセル」: 入力中の本文を保持し、絞り込み条件のみ変更します'
-            );
-            if (shouldOverwrite) {
-                if (onApplyPresetArea) {
-                    onApplyPresetArea(area, template);
-                } else {
-                    onChangeArea(area);
-                }
-            } else {
-                onChangeArea(area);
-            }
+            setPendingPreset({ kind: 'area', value: area, template });
             return;
         }
 
@@ -244,18 +238,47 @@ export const SegmentFilterAccordion: React.FC<SegmentFilterAccordionProps> = ({
         }
     };
 
+    // テンプレート上書き確認ダイアログのハンドラ
+    const handleConfirmPresetOverwrite = () => {
+        if (!pendingPreset) return;
+        if (pendingPreset.kind === 'tag') {
+            if (onApplyPresetTag) {
+                onApplyPresetTag(pendingPreset.value, pendingPreset.template);
+            } else {
+                onChangeTag(pendingPreset.value);
+            }
+        } else {
+            if (onApplyPresetArea) {
+                onApplyPresetArea(pendingPreset.value, pendingPreset.template);
+            } else {
+                onChangeArea(pendingPreset.value);
+            }
+        }
+        setPendingPreset(null);
+    };
+
+    const handleKeepInputAndFilterOnly = () => {
+        if (!pendingPreset) return;
+        if (pendingPreset.kind === 'tag') {
+            onChangeTag(pendingPreset.value);
+        } else {
+            onChangeArea(pendingPreset.value);
+        }
+        setPendingPreset(null);
+    };
+
     return (
         <Card className="border-slate-200 dark:border-slate-800 shadow-xs">
             {/* 上部ヘッダー */}
             <CardHeader className="pb-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                        <Filter className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        <div>
-                            <CardTitle className="text-base font-bold flex items-center gap-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2 min-w-0">
+                        <Filter className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                        <div className="min-w-0">
+                            <CardTitle className="text-base font-bold flex items-center flex-wrap gap-2">
                                 セグメント抽出条件
                                 {activeFilterCount > 0 && (
-                                    <Badge className="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold px-2 py-0.5">
+                                    <Badge className="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold px-2 py-0.5 tabular-nums">
                                         {activeFilterCount}件 適用中
                                     </Badge>
                                 )}
@@ -264,15 +287,15 @@ export const SegmentFilterAccordion: React.FC<SegmentFilterAccordionProps> = ({
                     </div>
 
                     {/* 右側アクションボタン */}
-                    <div className="flex items-center gap-2">
+                    <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto shrink-0">
                         {onOpenScheduledCampaigns && (
                             <Button
                                 variant="outline"
                                 size="sm"
                                 onClick={onOpenScheduledCampaigns}
-                                className="min-h-[44px] sm:min-h-0 text-xs bg-blue-50/70 hover:bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800"
+                                className="min-h-[44px] sm:h-9 sm:min-h-0 px-3 text-xs whitespace-nowrap bg-blue-50/70 hover:bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800"
                             >
-                                <Calendar className="w-3.5 h-3.5 mr-1.5 text-blue-600 dark:text-blue-400" />
+                                <Calendar className="w-3.5 h-3.5 mr-1.5 text-blue-600 dark:text-blue-400 shrink-0" aria-hidden="true" />
                                 配信予約の確認
                             </Button>
                         )}
@@ -282,9 +305,9 @@ export const SegmentFilterAccordion: React.FC<SegmentFilterAccordionProps> = ({
                                 size="sm"
                                 onClick={onRefresh}
                                 disabled={isLoading}
-                                className="min-h-[44px] sm:min-h-0 text-xs text-slate-600 hover:text-slate-900"
+                                className="min-h-[44px] sm:h-9 sm:min-h-0 px-3 text-xs whitespace-nowrap text-slate-600 hover:text-slate-900 border border-slate-200 sm:border-transparent"
                             >
-                                <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoading ? 'animate-spin' : ''}`} />
+                                <RefreshCw className={`w-3.5 h-3.5 mr-1 shrink-0 ${isLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
                                 最新に更新
                             </Button>
                         )}
@@ -298,26 +321,26 @@ export const SegmentFilterAccordion: React.FC<SegmentFilterAccordionProps> = ({
                 {/* フリーワード検索バー & タグ別クイック選択（常時表示で直感操作） */}
                 <div className="pt-3 border-t border-slate-100 dark:border-slate-800 mt-2 space-y-2.5">
                     <div className="relative w-full">
-                        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
                         <Input
                             placeholder="生徒氏名、カナ、会員番号（例: 0035）でリアルタイム検索..."
                             value={searchQuery}
                             onChange={e => onChangeSearchQuery(e.target.value)}
-                            className="pl-9 h-10 text-xs sm:text-sm bg-slate-50/50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 focus-visible:bg-white"
+                            className="pl-9 h-11 sm:h-10 text-base sm:text-sm bg-slate-50/50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 focus-visible:bg-white"
                         />
                     </div>
 
-                    {/* 🏷️ タグ別クイック選択バー（タッチターゲット44px・横スクロール保証） */}
-                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin">
+                    {/* タグ別クイック選択バー（横スクロール・タップターゲット確保） */}
+                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
                         <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 shrink-0 flex items-center gap-1 mr-1">
-                            <Tag className="h-3 w-3 text-indigo-500" />
+                            <Tag className="h-3 w-3 text-indigo-500 shrink-0" aria-hidden="true" />
                             クイック選択:
                         </span>
 
                         <button
                             type="button"
                             onClick={() => handleQuickTagClick('all')}
-                            className={`min-h-[38px] sm:min-h-[32px] px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all ${
+                            className={`shrink-0 min-h-[40px] sm:min-h-[32px] px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all ${
                                 selectedTag === 'all'
                                     ? 'bg-slate-900 text-white shadow-xs font-bold'
                                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
@@ -329,61 +352,66 @@ export const SegmentFilterAccordion: React.FC<SegmentFilterAccordionProps> = ({
                         <button
                             type="button"
                             onClick={() => handleQuickTagClick('trial_done')}
-                            className={`min-h-[38px] sm:min-h-[32px] px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all flex items-center gap-1 ${
+                            className={`shrink-0 min-h-[40px] sm:min-h-[32px] px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all flex items-center gap-1.5 ${
                                 selectedTag === 'trial_done'
                                     ? 'bg-blue-600 text-white shadow-xs font-bold'
                                     : 'bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200/60 dark:bg-blue-950/40 dark:text-blue-300'
                             }`}
                         >
-                            🏊‍♂️ 体験受講後
+                            <Waves className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            体験受講後
                         </button>
 
                         <button
                             type="button"
                             onClick={() => handleQuickTagClick('trial_form_viewed')}
-                            className={`min-h-[38px] sm:min-h-[32px] px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all flex items-center gap-1 ${
+                            className={`shrink-0 min-h-[40px] sm:min-h-[32px] px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all flex items-center gap-1.5 ${
                                 selectedTag === 'trial_form_viewed'
                                     ? 'bg-amber-600 text-white shadow-xs font-bold'
                                     : 'bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200/60 dark:bg-amber-950/40 dark:text-amber-300'
                             }`}
                         >
-                            ⚡ フォーム閲覧未申込
+                            <Zap className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            フォーム閲覧未申込
                         </button>
 
                         <button
                             type="button"
                             onClick={() => handleQuickTagClick('trial_form_confirmed')}
-                            className={`min-h-[38px] sm:min-h-[32px] px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all flex items-center gap-1 ${
+                            className={`shrink-0 min-h-[40px] sm:min-h-[32px] px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all flex items-center gap-1.5 ${
                                 selectedTag === 'trial_form_confirmed'
                                     ? 'bg-rose-600 text-white shadow-xs font-bold'
                                     : 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200/60 dark:bg-rose-950/40 dark:text-rose-300'
                             }`}
                         >
-                            🔥 フォーム確認済未申込
+                            <Flame className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            フォーム確認済未申込
                         </button>
 
                         <button
                             type="button"
                             onClick={() => handleQuickTagClick('friend_only')}
-                            className={`min-h-[38px] sm:min-h-[32px] px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all flex items-center gap-1 ${
+                            className={`shrink-0 min-h-[40px] sm:min-h-[32px] px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all flex items-center gap-1.5 ${
                                 selectedTag === 'friend_only'
                                     ? 'bg-emerald-600 text-white shadow-xs font-bold'
                                     : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/60 dark:bg-emerald-950/40 dark:text-emerald-300'
                             }`}
                         >
-                            💬 友だち追加のみ
+                            <MessageSquare className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            友だち追加のみ
                         </button>
 
                         <button
                             type="button"
                             onClick={() => handleQuickTagClick('referral_lead')}
-                            className={`min-h-[38px] sm:min-h-[32px] px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all flex items-center gap-1 ${
+                            className={`shrink-0 min-h-[40px] sm:min-h-[32px] px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all flex items-center gap-1.5 ${
                                 selectedTag === 'referral_lead'
                                     ? 'bg-purple-600 text-white shadow-xs font-bold'
                                     : 'bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-200/60 dark:bg-purple-950/40 dark:text-purple-300'
                             }`}
                         >
-                            🎁 お友達紹介
+                            <Gift className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            お友達紹介
                         </button>
                     </div>
                 </div>
@@ -397,23 +425,25 @@ export const SegmentFilterAccordion: React.FC<SegmentFilterAccordionProps> = ({
                             <Button
                                 variant="ghost"
                                 size="sm"
-                                className="w-full flex items-center justify-between py-2 px-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100/70 rounded-md transition-colors"
+                                className="w-full min-h-[44px] flex items-center justify-between gap-2 py-2 px-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100/70 rounded-md transition-colors"
                             >
-                                <span className="flex items-center gap-1.5">
-                                    <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-600" />
-                                    詳細フィルター（エリア・ステータス・コーチ・プラン）
+                                <span className="flex items-center gap-1.5 min-w-0 flex-1 text-left">
+                                    <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
+                                    <span className="truncate">
+                                        詳細フィルター<span className="hidden sm:inline">（エリア・ステータス・コーチ・プラン）</span>
+                                    </span>
                                     {activeFilterCount > 0 && !isDetailsOpen && (
-                                        <span className="text-[10px] text-emerald-600 font-bold ml-1">
+                                        <span className="text-[10px] text-emerald-600 font-bold shrink-0 tabular-nums">
                                             ({activeFilterCount}件 選択中)
                                         </span>
                                     )}
                                 </span>
-                                <span className="flex items-center gap-1 text-[11px] text-slate-500 font-normal">
+                                <span className="flex items-center gap-1 text-[11px] text-slate-500 font-normal shrink-0 whitespace-nowrap">
                                     {isDetailsOpen ? '閉じる' : '開く'}
                                     {isDetailsOpen ? (
-                                        <ChevronUp className="w-4 h-4 ml-0.5" />
+                                        <ChevronUp className="w-4 h-4 ml-0.5 shrink-0" aria-hidden="true" />
                                     ) : (
-                                        <ChevronDown className="w-4 h-4 ml-0.5" />
+                                        <ChevronDown className="w-4 h-4 ml-0.5 shrink-0" aria-hidden="true" />
                                     )}
                                 </span>
                             </Button>
@@ -421,19 +451,19 @@ export const SegmentFilterAccordion: React.FC<SegmentFilterAccordionProps> = ({
                     </div>
 
                     <CollapsibleContent className="space-y-4 pt-2">
-                        {/* 📍 エリア別クイック一斉配信セレクターバー */}
+                        {/* エリア別クイック一斉配信セレクターバー（スマホは横1行スクロール） */}
                         <div className="bg-slate-50/70 dark:bg-slate-900/40 p-2.5 rounded-lg border border-slate-100 dark:border-slate-800">
                             <div className="flex items-center gap-1.5 mb-1.5">
-                                <MapPin className="h-3.5 w-3.5 text-emerald-600" />
+                                <MapPin className="h-3.5 w-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
                                 <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
                                     エリア別クイック選択:
                                 </span>
                             </div>
-                            <div className="flex flex-wrap items-center gap-1.5">
+                            <div className="flex items-center gap-1.5 overflow-x-auto sm:flex-wrap no-scrollbar pb-1 sm:pb-0">
                                 <button
                                     type="button"
                                     onClick={() => handleQuickAreaClick('all')}
-                                    className={`min-h-[36px] sm:min-h-[30px] px-2.5 py-1 rounded-full text-xs font-medium transition-all ${
+                                    className={`shrink-0 whitespace-nowrap min-h-[38px] sm:min-h-[30px] px-3 sm:px-2.5 py-1 rounded-full text-xs font-medium transition-all ${
                                         selectedArea === 'all'
                                             ? 'bg-slate-900 text-white shadow-xs font-bold'
                                             : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
@@ -446,7 +476,7 @@ export const SegmentFilterAccordion: React.FC<SegmentFilterAccordionProps> = ({
                                         key={area}
                                         type="button"
                                         onClick={() => handleQuickAreaClick(area)}
-                                        className={`min-h-[36px] sm:min-h-[30px] px-2.5 py-1 rounded-full text-xs font-medium transition-all ${
+                                        className={`shrink-0 whitespace-nowrap min-h-[38px] sm:min-h-[30px] px-3 sm:px-2.5 py-1 rounded-full text-xs font-medium transition-all ${
                                             selectedArea === area
                                                 ? 'bg-emerald-700 text-white shadow-xs font-bold'
                                                 : 'bg-white text-emerald-800 hover:bg-emerald-50 border border-emerald-200/80 dark:bg-slate-800 dark:text-emerald-300'
@@ -463,21 +493,21 @@ export const SegmentFilterAccordion: React.FC<SegmentFilterAccordionProps> = ({
                             {/* 1. タグ指定 */}
                             <div className="space-y-1.5">
                                 <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1">
-                                    <Tag className="h-3 w-3 text-indigo-500" />
+                                    <Tag className="h-3 w-3 text-indigo-500 shrink-0" aria-hidden="true" />
                                     配信対象タグ
                                 </Label>
                                 <Select value={selectedTag} onValueChange={onChangeTag}>
-                                    <SelectTrigger className="h-10 text-xs bg-white dark:bg-slate-900">
+                                    <SelectTrigger className="h-11 sm:h-10 text-sm sm:text-xs bg-white dark:bg-slate-900">
                                         <SelectValue placeholder="すべてのタグ" />
                                     </SelectTrigger>
                                     <SelectContent>
                                         <SelectItem value="all">すべてのタグ</SelectItem>
-                                        <SelectItem value="trial_done">🏊‍♂️ 体験受講後</SelectItem>
-                                        <SelectItem value="trial_form_viewed">⚡ 体験フォーム閲覧未申込</SelectItem>
-                                        <SelectItem value="trial_form_confirmed">🔥 フォーム確認済未申込</SelectItem>
-                                        <SelectItem value="friend_only">💬 友だち追加のみ</SelectItem>
-                                        <SelectItem value="referral_lead">🎁 お友達紹介経由</SelectItem>
-                                        <SelectItem value="trial_applied">📝 体験申込完了</SelectItem>
+                                        <SelectItem value="trial_done">体験受講後</SelectItem>
+                                        <SelectItem value="trial_form_viewed">体験フォーム閲覧未申込</SelectItem>
+                                        <SelectItem value="trial_form_confirmed">フォーム確認済未申込</SelectItem>
+                                        <SelectItem value="friend_only">友だち追加のみ</SelectItem>
+                                        <SelectItem value="referral_lead">お友達紹介経由</SelectItem>
+                                        <SelectItem value="trial_applied">体験申込完了</SelectItem>
                                     </SelectContent>
                                 </Select>
                             </div>
@@ -488,7 +518,7 @@ export const SegmentFilterAccordion: React.FC<SegmentFilterAccordionProps> = ({
                                     顧客ステータス
                                 </Label>
                                 <Select value={selectedStatus} onValueChange={onChangeStatus}>
-                                    <SelectTrigger className="h-10 text-xs bg-white dark:bg-slate-900">
+                                    <SelectTrigger className="h-11 sm:h-10 text-sm sm:text-xs bg-white dark:bg-slate-900">
                                         <SelectValue placeholder="すべてのステータス" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -508,7 +538,7 @@ export const SegmentFilterAccordion: React.FC<SegmentFilterAccordionProps> = ({
                                     対象エリア・地域
                                 </Label>
                                 <Select value={selectedArea} onValueChange={onChangeArea}>
-                                    <SelectTrigger className="h-10 text-xs bg-white dark:bg-slate-900">
+                                    <SelectTrigger className="h-11 sm:h-10 text-sm sm:text-xs bg-white dark:bg-slate-900">
                                         <SelectValue placeholder="すべてのエリア" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -528,7 +558,7 @@ export const SegmentFilterAccordion: React.FC<SegmentFilterAccordionProps> = ({
                                     担当コーチ
                                 </Label>
                                 <Select value={selectedCoachId} onValueChange={onChangeCoachId}>
-                                    <SelectTrigger className="h-10 text-xs bg-white dark:bg-slate-900">
+                                    <SelectTrigger className="h-11 sm:h-10 text-sm sm:text-xs bg-white dark:bg-slate-900">
                                         <SelectValue placeholder="すべてのコーチ" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -548,7 +578,7 @@ export const SegmentFilterAccordion: React.FC<SegmentFilterAccordionProps> = ({
                                     受講プラン
                                 </Label>
                                 <Select value={selectedPlanId} onValueChange={onChangePlanId}>
-                                    <SelectTrigger className="h-10 text-xs bg-white dark:bg-slate-900">
+                                    <SelectTrigger className="h-11 sm:h-10 text-sm sm:text-xs bg-white dark:bg-slate-900">
                                         <SelectValue placeholder="すべてのプラン" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -565,27 +595,27 @@ export const SegmentFilterAccordion: React.FC<SegmentFilterAccordionProps> = ({
 
                         {/* 下段: トグルスイッチ群 & リセットボタン */}
                         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
-                            <div className="flex flex-wrap items-center gap-4">
-                                <label className="flex items-center gap-2 cursor-pointer select-none py-1">
+                            <div className="flex flex-col sm:flex-row sm:flex-wrap items-start sm:items-center gap-2 sm:gap-4">
+                                <label className="flex items-center gap-2.5 cursor-pointer select-none min-h-[44px] py-1">
                                     <Switch
                                         checked={viewedNotAppliedOnly}
                                         onCheckedChange={onToggleViewedNotAppliedOnly}
                                         className="data-[state=checked]:bg-amber-600"
                                     />
                                     <span className="text-xs font-semibold text-amber-700 dark:text-amber-400 flex items-center gap-1">
-                                        <Zap className="w-3.5 h-3.5" />
+                                        <Zap className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                                         フォーム閲覧・未申込者のみ（離脱フォロー）
                                     </span>
                                 </label>
 
-                                <label className="flex items-center gap-2 cursor-pointer select-none py-1">
+                                <label className="flex items-center gap-2.5 cursor-pointer select-none min-h-[44px] py-1">
                                     <Switch
                                         checked={lineLinkedOnly}
                                         onCheckedChange={onToggleLineLinkedOnly}
                                         className="data-[state=checked]:bg-emerald-600"
                                     />
                                     <span className="text-xs font-medium text-slate-700 dark:text-slate-300 flex items-center gap-1">
-                                        <MessageSquare className="w-3.5 h-3.5 text-emerald-600" />
+                                        <MessageSquare className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
                                         LINE連携済のみ
                                     </span>
                                 </label>
@@ -596,9 +626,9 @@ export const SegmentFilterAccordion: React.FC<SegmentFilterAccordionProps> = ({
                                     variant="outline"
                                     size="sm"
                                     onClick={onResetFilters}
-                                    className="min-h-[44px] sm:min-h-0 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 border-rose-200"
+                                    className="min-h-[44px] sm:h-9 sm:min-h-0 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 border-rose-200 whitespace-nowrap"
                                 >
-                                    <RotateCcw className="w-3.5 h-3.5 mr-1" />
+                                    <RotateCcw className="w-3.5 h-3.5 mr-1 shrink-0" aria-hidden="true" />
                                     条件をリセット
                                 </Button>
                             )}
@@ -606,6 +636,46 @@ export const SegmentFilterAccordion: React.FC<SegmentFilterAccordionProps> = ({
                     </CollapsibleContent>
                 </Collapsible>
             </CardContent>
+
+            {/* テンプレート上書き確認ダイアログ（window.confirm代替） */}
+            <AlertDialog open={!!pendingPreset} onOpenChange={(open) => !open && setPendingPreset(null)}>
+                <AlertDialogContent className="max-w-md p-5 sm:p-6">
+                    <AlertDialogHeader>
+                        <AlertDialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+                            <FileText className="w-4 h-4 text-blue-600 shrink-0" aria-hidden="true" />
+                            入力中のメッセージを上書きしますか？
+                        </AlertDialogTitle>
+                        <AlertDialogDescription className="text-xs text-slate-600 leading-relaxed">
+                            現在、メッセージ本文に入力された内容があります。
+                            {pendingPreset?.kind === 'area'
+                                ? `【${pendingPreset.value}】のおすすめテンプレートでタイトルと本文を上書きしますか？`
+                                : '選択したタグのおすすめテンプレートでタイトルと本文を上書きしますか？'}
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter className="flex-col sm:flex-row gap-2 pt-2">
+                        <AlertDialogCancel
+                            onClick={() => setPendingPreset(null)}
+                            className="w-full sm:w-auto min-h-[44px] sm:h-9 text-xs"
+                        >
+                            キャンセル
+                        </AlertDialogCancel>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={handleKeepInputAndFilterOnly}
+                            className="w-full sm:w-auto min-h-[44px] sm:h-9 text-xs"
+                        >
+                            本文は残して絞り込む
+                        </Button>
+                        <AlertDialogAction
+                            onClick={handleConfirmPresetOverwrite}
+                            className="w-full sm:w-auto min-h-[44px] sm:h-9 text-xs bg-blue-600 hover:bg-blue-700 text-white"
+                        >
+                            テンプレートを適用
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         </Card>
     );
 };
