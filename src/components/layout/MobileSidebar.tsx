@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { usePathname, useRouter } from 'next/navigation'
 import Image from 'next/image'
 import { navigationConfig, type NavItem as NavItemType } from '@/config/navigation'
+import { PortalSwitchButton } from '@/components/layout/PortalSwitchButton'
 
 // 重量級ページは画面表示時の不要な動的プリフェッチを無効化する
 const HEAVY_PREFETCH_DISABLED_PATHS = new Set([
@@ -17,16 +18,26 @@ const HEAVY_PREFETCH_DISABLED_PATHS = new Set([
     '/admin/reports',
 ])
 
-export function MobileSidebar({ userProfile }: { userProfile: any }) {
+export function MobileSidebar({
+    userProfile,
+    canSwitchToCoach = false,
+    canReturnToAdmin = false,
+}: {
+    userProfile: {
+        role?: string | null
+        coach_number?: string | null
+        avatar_url?: string | null
+        full_name?: string | null
+    } | null | undefined
+    canSwitchToCoach?: boolean
+    canReturnToAdmin?: boolean
+}) {
     const [isOpen, setIsOpen] = useState(false)
     const pathname = usePathname()
     const router = useRouter()
     const prefetchedRef = useRef<Set<string>>(new Set())
-    const [pendingHref, setPendingHref] = useState<string | null>(null)
-
-    useEffect(() => {
-        setPendingHref(null)
-    }, [pathname])
+    const [pendingState, setPendingState] = useState<{ href: string; fromPathname: string } | null>(null)
+    const pendingHref = pendingState && pendingState.fromPathname === pathname ? pendingState.href : null
 
     // Escape キーでドロワーを閉じる
     useEffect(() => {
@@ -105,7 +116,7 @@ export function MobileSidebar({ userProfile }: { userProfile: any }) {
                 onTouchStart={() => handlePrefetch(item.href)}
                 onClick={() => {
                     if (pathname !== item.href) {
-                        setPendingHref(item.href)
+                        setPendingState({ href: item.href, fromPathname: pathname })
                     }
                     setIsOpen(false)
                 }}
@@ -167,7 +178,7 @@ export function MobileSidebar({ userProfile }: { userProfile: any }) {
                     >
                         <Menu className="h-6 w-6 shrink-0 text-slate-700" />
                     </Button>
-                    <div className="relative h-8 w-28 sm:w-32 max-w-full min-w-0 shrink">
+                    <div className={`relative h-8 max-w-full min-w-0 shrink ${canReturnToAdmin ? 'w-24 sm:w-32' : 'w-28 sm:w-32'}`}>
                         <Image
                             src="/logo.png"
                             alt="Swim Partners"
@@ -177,11 +188,21 @@ export function MobileSidebar({ userProfile }: { userProfile: any }) {
                         />
                     </div>
                 </div>
-                {/* 右側ゾーン: コーチIDバッジ + アバター（360px幅で衝突防止） */}
-                <div className="flex items-center gap-2 shrink-0">
-                    {/* コーチIDバッジ（コーチロールのみ） */}
+                {/* 右側ゾーン: ポータル切替ボタン + コーチIDバッジ + アバター（360px幅で衝突防止） */}
+                <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                    {(canReturnToAdmin || canSwitchToCoach) && (
+                        <PortalSwitchButton
+                            mode={canReturnToAdmin ? 'to-admin' : 'to-coach'}
+                            variant="header-mobile"
+                        />
+                    )}
+                    {/* コーチIDバッジ（コーチロールのみ。確認モード時は360px幅の衝突を避けバナー側へ委譲） */}
                     {userProfile?.role === 'coach' && userProfile?.coach_number && (
-                        <span className="text-[11px] font-mono font-semibold text-sky-700 bg-sky-50 border border-sky-200/80 px-2 py-1 rounded-md leading-none select-all whitespace-nowrap max-w-[104px] truncate">
+                        <span
+                            className={`text-[11px] font-mono font-semibold text-sky-700 bg-sky-50 border border-sky-200/80 px-2 py-1 rounded-md leading-none select-all whitespace-nowrap max-w-[104px] truncate ${
+                                canReturnToAdmin ? 'hidden min-[400px]:inline-flex' : 'inline-flex'
+                            }`}
+                        >
                             {userProfile.coach_number}
                         </span>
                     )}
@@ -252,8 +273,15 @@ export function MobileSidebar({ userProfile }: { userProfile: any }) {
                     ))}
                 </nav>
 
-                {/* ③ フッター（設定・マニュアル・ログアウト） */}
+                {/* ③ フッター（ポータル切替・設定・マニュアル・ログアウト） */}
                 <div className="flex-shrink-0 border-t border-slate-100 bg-slate-50/80 p-2.5 space-y-0.5 safe-bottom">
+                    {(canReturnToAdmin || canSwitchToCoach) && (
+                        <PortalSwitchButton
+                            mode={canReturnToAdmin ? 'to-admin' : 'to-coach'}
+                            variant="sidebar-mobile"
+                            onBeforeSwitch={() => setIsOpen(false)}
+                        />
+                    )}
                     {config.footerNav.map((item) => (
                         <NavItem key={item.href} item={item} />
                     ))}

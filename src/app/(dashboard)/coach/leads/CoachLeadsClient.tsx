@@ -1,0 +1,1885 @@
+'use client'
+
+import { useState, useEffect, useTransition, useMemo } from 'react'
+import Link from 'next/link'
+import { useRouter, useSearchParams } from 'next/navigation'
+import {
+    ChevronLeft,
+    MapPin,
+    Calendar,
+    Info,
+    Lock,
+    Car,
+    Search,
+    Sparkles,
+    Building2,
+    PenLine,
+    Check,
+    CheckCircle2,
+    Clock,
+    CreditCard,
+    FileText,
+    UserCheck,
+    Users,
+    RefreshCw,
+    SlidersHorizontal,
+    AlertCircle,
+} from 'lucide-react'
+import { toast } from 'sonner'
+
+import { Button } from '@/components/ui/button'
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select'
+import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card'
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+    DialogTrigger,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Badge } from '@/components/ui/badge'
+
+import { assignLeadAction } from '@/actions/leads'
+import {
+    LessonDurationMinutes,
+    parseLeadDateTime,
+    formatLeadDateLabel,
+    hasConfirmedTimeRange,
+    START_HOUR_OPTIONS,
+    START_MINUTE_OPTIONS,
+    getInitialStartTime,
+    buildConfirmedDateTime,
+    minutesToTime,
+    isOutsideRequestedRange,
+} from '@/lib/lead-datetime'
+import type {
+    CoachLeadsData,
+    CoachOpenLeadItem,
+    CoachAssignedLeadItem,
+    AssignedPaymentStatus,
+} from '@/lib/coach-leads'
+
+interface CoachLeadsClientProps {
+    initialData: CoachLeadsData
+    coachFacilities: string[]
+    allFacilities: Array<{ id: string; name: string }>
+}
+
+type ActiveTab = 'open' | 'assigned'
+type OpenFilter = 'all' | 'matched'
+type AssignedFilter = 'all' | 'pending' | 'reported'
+
+/** JST（Asia/Tokyo）基準で翌日の日付文字列（YYYY-MM-DD）を取得する */
+function getJstTomorrowDateStr(): string {
+    return new Intl.DateTimeFormat('sv-SE', {
+        timeZone: 'Asia/Tokyo',
+    }).format(new Date(Date.now() + 24 * 60 * 60 * 1000))
+}
+
+/** JST固定で日付（YYYY/M/D）を整形するヘルパー */
+function formatJstDate(isoString: string | null | undefined): string {
+    if (!isoString) return '-'
+    const d = new Date(isoString)
+    if (isNaN(d.getTime())) return '-'
+    return new Intl.DateTimeFormat('ja-JP', {
+        timeZone: 'Asia/Tokyo',
+        year: 'numeric',
+        month: 'numeric',
+        day: 'numeric',
+    }).format(d)
+}
+
+/** JST固定で月日時分（M/D HH:mm）を整形するヘルパー */
+function formatJstDateTimeRange(startIso: string, endIso: string | null): string {
+    const start = new Date(startIso)
+    if (isNaN(start.getTime())) return '-'
+    const datePart = new Intl.DateTimeFormat('ja-JP', {
+        timeZone: 'Asia/Tokyo',
+        month: 'numeric',
+        day: 'numeric',
+        weekday: 'short',
+    }).format(start)
+    const startTime = new Intl.DateTimeFormat('ja-JP', {
+        timeZone: 'Asia/Tokyo',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+    }).format(start)
+
+    if (!endIso) return `${datePart} ${startTime}`
+    const end = new Date(endIso)
+    if (isNaN(end.getTime())) return `${datePart} ${startTime}`
+    const endTime = new Intl.DateTimeFormat('ja-JP', {
+        timeZone: 'Asia/Tokyo',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+    }).format(end)
+    return `${datePart} ${startTime}〜${endTime}`
+}
+
+/** 決済ステータス表示用メタ情報 */
+function getPaymentBadgeMeta(status: AssignedPaymentStatus): {
+    label: string
+    className: string
+} {
+    switch (status) {
+        case 'paid':
+            return {
+                label: '体験料：決済済',
+                className: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+            }
+        case 'partial':
+            return {
+                label: '体験料：一部決済待ち',
+                className: 'bg-amber-50 text-amber-800 border-amber-200',
+            }
+        case 'awaiting_payment':
+            return {
+                label: '体験料：決済待ち',
+                className: 'bg-rose-50 text-rose-700 border-rose-200',
+            }
+        default:
+            return {
+                label: '体験枠：未作成',
+                className: 'bg-slate-100 text-slate-600 border-slate-200',
+            }
+    }
+}
+
+/** 読み込み・更新中のカード型スケルトン */
+export function CoachLeadsCardSkeleton() {
+    return (
+        <div className="grid gap-4 md:grid-cols-2 animate-pulse" aria-busy="true" aria-label="案件データを読み込み中">
+            {[0, 1, 2, 3].map((idx) => (
+                <div
+                    key={idx}
+                    className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-xs"
+                >
+                    <div className="bg-slate-50 border-b border-slate-100 p-4 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                            <div className="h-5 w-32 rounded-md bg-slate-200/80" />
+                            <div className="h-4 w-24 rounded-md bg-slate-200/60" />
+                        </div>
+                        <div className="flex gap-1.5">
+                            <div className="h-5 w-20 rounded-full bg-sky-100/80" />
+                            <div className="h-5 w-24 rounded-full bg-slate-200/70" />
+                        </div>
+                    </div>
+                    <div className="p-4 space-y-3">
+                        <div className="h-8 w-full rounded-lg bg-slate-100/80" />
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className="h-12 rounded-lg bg-slate-100/70" />
+                            <div className="h-12 rounded-lg bg-slate-100/70" />
+                        </div>
+                        <div className="h-16 w-full rounded-lg bg-slate-100/60" />
+                    </div>
+                    <div className="bg-slate-50 border-t border-slate-100 p-4 flex justify-end">
+                        <div className="h-11 w-full sm:w-32 rounded-xl bg-slate-200/80" />
+                    </div>
+                </div>
+            ))}
+        </div>
+    )
+}
+
+export function CoachLeadsClient({
+    initialData,
+    coachFacilities,
+    allFacilities,
+}: CoachLeadsClientProps) {
+    const router = useRouter()
+    const searchParams = useSearchParams()
+    const [isRefreshing, startTransition] = useTransition()
+
+    const tabParam = searchParams.get('tab')
+    const leadIdParam = searchParams.get('leadId')
+
+    // 初期タブ判定（leadId がある場合は該当案件が存在するタブを優先）
+    const resolveInitialTab = (): ActiveTab => {
+        if (leadIdParam) {
+            if (initialData.myAssignedLeads.some((l) => l.id === leadIdParam)) {
+                return 'assigned'
+            }
+            if (initialData.openLeads.some((l) => l.id === leadIdParam)) {
+                return 'open'
+            }
+        }
+        return tabParam === 'assigned' ? 'assigned' : 'open'
+    }
+
+    const [activeTab, setActiveTab] = useState<ActiveTab>(resolveInitialTab)
+    const [openFilter, setOpenFilter] = useState<OpenFilter>('all')
+    const [assignedFilter, setAssignedFilter] = useState<AssignedFilter>('all')
+    const [highlightedLeadId, setHighlightedLeadId] = useState<string | null>(leadIdParam)
+
+    // アサインダイアログ用の状態
+    const [selectedLead, setSelectedLead] = useState<CoachOpenLeadItem | null>(null)
+    const [selectedDateKey, setSelectedDateKey] = useState<string>('datetime1')
+    const [startHour, setStartHour] = useState<number>(10)
+    const [startMinute, setStartMinute] = useState<number>(0)
+    const [customDateStr, setCustomDateStr] = useState('')
+    const [selectedDate, setSelectedDate] = useState('')
+    const [selectedLocation, setSelectedLocation] = useState('')
+    const [assigning, setAssigning] = useState(false)
+    const [dialogOpen, setDialogOpen] = useState(false)
+
+    // コーチの場所提案用状態
+    const [locationMode, setLocationMode] = useState<'candidate' | 'propose'>('candidate')
+    const [proposedLocation, setProposedLocation] = useState('')
+    const [facilitySearch, setFacilitySearch] = useState('')
+    const [locationProposalNote, setLocationProposalNote] = useState('')
+    const [useCustomLocationInput, setUseCustomLocationInput] = useState(false)
+
+    // URLクエリ変化（ディープリンク遷移）に応じたタブ・フィルタ同期とスクロール
+    useEffect(() => {
+        if (leadIdParam) {
+            const inAssigned = initialData.myAssignedLeads.some((l) => l.id === leadIdParam)
+            const inOpen = initialData.openLeads.some((l) => l.id === leadIdParam)
+            if (inAssigned) {
+                setActiveTab('assigned')
+                setAssignedFilter('all')
+            } else if (inOpen) {
+                setActiveTab('open')
+                setOpenFilter('all')
+            }
+            setHighlightedLeadId(leadIdParam)
+        } else if (tabParam === 'assigned' || tabParam === 'open') {
+            setActiveTab(tabParam)
+        }
+    }, [leadIdParam, tabParam, initialData.myAssignedLeads, initialData.openLeads])
+
+    // ハイライト対象の案件カードへスクロールし、一定時間後にリングを解除する
+    useEffect(() => {
+        if (!highlightedLeadId) return
+        const scrollTimer = window.setTimeout(() => {
+            const targetEl = document.getElementById(`lead-card-${highlightedLeadId}`)
+            if (targetEl) {
+                targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' })
+            }
+        }, 120)
+
+        const clearTimer = window.setTimeout(() => {
+            setHighlightedLeadId(null)
+        }, 3500)
+
+        return () => {
+            window.clearTimeout(scrollTimer)
+            window.clearTimeout(clearTimer)
+        }
+    }, [highlightedLeadId, activeTab])
+
+    // タブ切替時に URL クエリも同期（スクロール位置を維持）
+    const handleTabChange = (nextTab: ActiveTab) => {
+        setActiveTab(nextTab)
+        const params = new URLSearchParams(searchParams.toString())
+        params.set('tab', nextTab)
+        params.delete('leadId')
+        router.replace(`/coach/leads?${params.toString()}`, { scroll: false })
+    }
+
+    // 手動リフレッシュ
+    const handleRefresh = () => {
+        startTransition(() => {
+            router.refresh()
+        })
+    }
+
+    // フィルタ適用済みリスト
+    const filteredOpenLeads = useMemo(() => {
+        if (openFilter === 'matched') {
+            return initialData.openLeads.filter((l) => l.isAreaMatched)
+        }
+        return initialData.openLeads
+    }, [initialData.openLeads, openFilter])
+
+    const filteredAssignedLeads = useMemo(() => {
+        if (assignedFilter === 'pending') {
+            return initialData.myAssignedLeads.filter((l) => !l.isAllReported)
+        }
+        if (assignedFilter === 'reported') {
+            return initialData.myAssignedLeads.filter((l) => l.isAllReported)
+        }
+        return initialData.myAssignedLeads
+    }, [initialData.myAssignedLeads, assignedFilter])
+
+    const reportedAssignedCount = useMemo(
+        () => initialData.myAssignedLeads.filter((l) => l.isAllReported).length,
+        [initialData.myAssignedLeads]
+    )
+
+    // 指定された日付・開始時刻・所要時間から確定日時文字列を再計算・同期するヘルパー
+    const syncConfirmedDateTime = (
+        dateStr: string,
+        hour: number,
+        minute: number,
+        duration: LessonDurationMinutes
+    ) => {
+        setSelectedDate(buildConfirmedDateTime(dateStr, hour, minute, duration))
+    }
+
+    // ダイアログを開く際の初期状態をセットアップするヘルパー
+    const initializeDialogForLead = (lead: CoachOpenLeadItem) => {
+        setSelectedLead(lead)
+        let defaultKey = 'datetime1'
+        if (!lead.datetime1) {
+            if (lead.datetime2) defaultKey = 'datetime2'
+            else if (lead.datetime3) defaultKey = 'datetime3'
+            else defaultKey = 'custom'
+        }
+        setSelectedDateKey(defaultKey)
+
+        const duration: LessonDurationMinutes = lead.isNinetyMinutes ? 90 : 60
+        const targetDateTime =
+            defaultKey === 'custom'
+                ? null
+                : (lead[defaultKey as 'datetime1' | 'datetime2' | 'datetime3'] as string | null)
+        const parsed = parseLeadDateTime(targetDateTime)
+        const fallbackTomorrow = getJstTomorrowDateStr()
+        const initDateStr = parsed?.dateStr || (defaultKey === 'custom' ? fallbackTomorrow : '')
+        const initTime = getInitialStartTime(targetDateTime)
+
+        setCustomDateStr(initDateStr)
+        setStartHour(initTime.hour)
+        setStartMinute(initTime.minute)
+        syncConfirmedDateTime(initDateStr, initTime.hour, initTime.minute, duration)
+
+        const candidates = lead.candidateLocations
+        if (candidates.length > 0) {
+            setLocationMode('candidate')
+            setSelectedLocation(candidates[0])
+        } else {
+            setLocationMode('propose')
+            setSelectedLocation('')
+        }
+        setProposedLocation('')
+        setFacilitySearch('')
+        setLocationProposalNote('')
+        setUseCustomLocationInput(false)
+    }
+
+    const handleDateKeyChange = (key: string, lead: CoachOpenLeadItem) => {
+        setSelectedDateKey(key)
+        const targetDateTime =
+            key === 'custom'
+                ? null
+                : (lead[key as 'datetime1' | 'datetime2' | 'datetime3'] as string | null)
+        const parsed = parseLeadDateTime(targetDateTime)
+        const fallbackTomorrow = getJstTomorrowDateStr()
+        const nextDateStr = parsed?.dateStr || (key === 'custom' ? (customDateStr || fallbackTomorrow) : '')
+        const nextTime = getInitialStartTime(targetDateTime)
+        const duration: LessonDurationMinutes = lead.isNinetyMinutes ? 90 : 60
+
+        setCustomDateStr(nextDateStr)
+        setStartHour(nextTime.hour)
+        setStartMinute(nextTime.minute)
+        syncConfirmedDateTime(nextDateStr, nextTime.hour, nextTime.minute, duration)
+    }
+
+    const handleCustomDateChange = (nextDateStr: string, lead: CoachOpenLeadItem) => {
+        const duration: LessonDurationMinutes = lead.isNinetyMinutes ? 90 : 60
+        setCustomDateStr(nextDateStr)
+        syncConfirmedDateTime(nextDateStr, startHour, startMinute, duration)
+    }
+
+    const handleStartHourChange = (nextHour: number, lead: CoachOpenLeadItem) => {
+        const duration: LessonDurationMinutes = lead.isNinetyMinutes ? 90 : 60
+        setStartHour(nextHour)
+        syncConfirmedDateTime(customDateStr, nextHour, startMinute, duration)
+    }
+
+    const handleStartMinuteChange = (nextMinute: number, lead: CoachOpenLeadItem) => {
+        const duration: LessonDurationMinutes = lead.isNinetyMinutes ? 90 : 60
+        setStartMinute(nextMinute)
+        syncConfirmedDateTime(customDateStr, startHour, nextMinute, duration)
+    }
+
+    const handleAssign = async () => {
+        if (!selectedLead) return
+
+        if (!selectedDate || !hasConfirmedTimeRange(selectedDate)) {
+            toast.error('具体的なレッスン日時（開始〜終了時間）を選択してください')
+            return
+        }
+
+        const isProposal = locationMode === 'propose'
+        const finalLocation = (isProposal ? proposedLocation : selectedLocation).trim()
+        if (!finalLocation) {
+            toast.error('具体的なレッスン場所を選択または入力してください')
+            return
+        }
+
+        setAssigning(true)
+        try {
+            const res = await assignLeadAction(selectedLead.id, selectedDate, finalLocation, {
+                isLocationProposal: isProposal,
+                locationProposalNote:
+                    isProposal && locationProposalNote.trim() ? locationProposalNote.trim() : undefined,
+            })
+            if (res.success) {
+                const assignedId = selectedLead.id
+                toast.success('アサインが確定しました！担当案件タブへ移動します。')
+                setDialogOpen(false)
+                setSelectedLead(null)
+                setActiveTab('assigned')
+                setAssignedFilter('all')
+                setHighlightedLeadId(assignedId)
+                startTransition(() => {
+                    router.replace(`/coach/leads?tab=assigned&leadId=${assignedId}`, { scroll: false })
+                    router.refresh()
+                })
+            } else {
+                toast.error(res.error || 'アサインに失敗しました')
+            }
+        } catch (error) {
+            toast.error('エラーが発生しました')
+            console.error(error)
+        } finally {
+            setAssigning(false)
+        }
+    }
+
+    const { displaySettings } = initialData
+
+    return (
+        <div className="space-y-4 sm:space-y-6 pb-8 min-w-0">
+            {/* ヘッダー行 */}
+            <div className="flex items-start justify-between gap-2 min-w-0">
+                <div className="flex items-start gap-2.5 sm:gap-3 min-w-0 flex-1">
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        asChild
+                        className="h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 rounded-xl border border-slate-200/80 bg-white hover:bg-slate-50"
+                    >
+                        <Link href="/coach" aria-label="ダッシュボードに戻る">
+                            <ChevronLeft className="h-5 w-5 text-slate-700" />
+                        </Link>
+                    </Button>
+                    <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+                        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 leading-tight">
+                            案件紹介・担当管理
+                        </h1>
+                        <p className="text-xs sm:text-sm text-slate-500 leading-snug">
+                            募集中の体験案件への応募と、担当確定案件の確認
+                        </p>
+                    </div>
+                </div>
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    onClick={handleRefresh}
+                    disabled={isRefreshing}
+                    aria-label="最新の案件情報を再読み込み"
+                    className="h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 rounded-xl bg-white"
+                >
+                    <RefreshCw className={`h-4 w-4 text-slate-600 ${isRefreshing ? 'animate-spin' : ''}`} />
+                </Button>
+            </div>
+
+            {/* 設定未完了時の控えめなリマインド（マッチング精度・自動通知向上） */}
+            {(!initialData.hasLocationPreferences || !initialData.hasLineUrl) && (
+                <div className="rounded-xl border border-amber-200/90 bg-amber-50/80 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-start gap-2 min-w-0 flex-1 text-xs text-amber-900">
+                        <SlidersHorizontal className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                        <span className="leading-relaxed">
+                            {!initialData.hasLocationPreferences && !initialData.hasLineUrl
+                                ? '対応エリア（最寄駅・プール）と公式LINE追加URLを設定すると、適合案件の優先表示と自動連絡が有効になります。'
+                                : !initialData.hasLocationPreferences
+                                ? '対応エリア（最寄駅・プール）を設定すると、あなたに合った案件が優先表示されます。'
+                                : 'コーチのLINE友だち追加URLを設定すると、アサイン確定時にお客様へ自動案内されます。'}
+                        </span>
+                    </div>
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        asChild
+                        className="w-full sm:w-auto min-h-[44px] sm:min-h-[36px] bg-white border-amber-300 text-amber-900 hover:bg-amber-100/70 shrink-0 font-semibold text-xs whitespace-nowrap"
+                    >
+                        <Link href="/coach/profile">設定を確認する</Link>
+                    </Button>
+                </div>
+            )}
+
+            {/* メイン 2タブ切替バー */}
+            <div
+                role="tablist"
+                aria-label="案件表示切替"
+                className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200/70"
+            >
+                <button
+                    type="button"
+                    role="tab"
+                    id="tab-open-leads"
+                    aria-selected={activeTab === 'open'}
+                    aria-controls="panel-open-leads"
+                    onClick={() => handleTabChange('open')}
+                    className={`min-h-[44px] px-2 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                        activeTab === 'open'
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                >
+                    <span>募集中の案件</span>
+                    <span
+                        className={`inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold tabular-nums ${
+                            activeTab === 'open'
+                                ? 'bg-sky-600 text-white'
+                                : 'bg-slate-200 text-slate-700'
+                        }`}
+                    >
+                        {initialData.totalOpenCount}
+                    </span>
+                </button>
+                <button
+                    type="button"
+                    role="tab"
+                    id="tab-assigned-leads"
+                    aria-selected={activeTab === 'assigned'}
+                    aria-controls="panel-assigned-leads"
+                    onClick={() => handleTabChange('assigned')}
+                    className={`min-h-[44px] px-2 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                        activeTab === 'assigned'
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                >
+                    <span>
+                        <span className="hidden sm:inline">あなたの</span>担当案件
+                    </span>
+                    <span
+                        className={`inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold tabular-nums ${
+                            initialData.pendingAssignedCount > 0
+                                ? 'bg-rose-600 text-white'
+                                : activeTab === 'assigned'
+                                ? 'bg-slate-800 text-white'
+                                : 'bg-slate-200 text-slate-700'
+                        }`}
+                    >
+                        {initialData.pendingAssignedCount > 0
+                            ? initialData.pendingAssignedCount
+                            : initialData.totalAssignedCount}
+                    </span>
+                </button>
+            </div>
+
+            {/* 更新中スケルトン */}
+            {isRefreshing ? (
+                <CoachLeadsCardSkeleton />
+            ) : activeTab === 'open' ? (
+                /* ========================================
+                   タブ1：募集中の案件
+                   ======================================== */
+                <div
+                    role="tabpanel"
+                    id="panel-open-leads"
+                    aria-labelledby="tab-open-leads"
+                    className="space-y-4"
+                >
+                    {/* 1タップ絞り込みチップ */}
+                    <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+                        <button
+                            type="button"
+                            onClick={() => setOpenFilter('all')}
+                            className={`min-h-[44px] px-4 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                                openFilter === 'all'
+                                    ? 'bg-slate-900 text-white border-slate-900'
+                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                            }`}
+                        >
+                            <span>すべて</span>
+                            <span className="tabular-nums opacity-85">({initialData.totalOpenCount})</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setOpenFilter('matched')}
+                            className={`min-h-[44px] px-4 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                                openFilter === 'matched'
+                                    ? 'bg-sky-600 text-white border-sky-600'
+                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-sky-50 hover:border-sky-200'
+                            }`}
+                        >
+                            <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                            <span>エリア適合のみ</span>
+                            <span className="tabular-nums opacity-90">({initialData.matchingCount})</span>
+                        </button>
+                    </div>
+
+                    {filteredOpenLeads.length === 0 ? (
+                        <div className="text-center py-12 px-4 border border-slate-200 rounded-2xl bg-white text-slate-500 space-y-3">
+                            <p className="text-sm font-medium text-slate-700">
+                                {openFilter === 'matched'
+                                    ? '現在、あなたの登録エリアに適合する募集案件はありません。'
+                                    : '現在アサイン可能な募集案件はありません。'}
+                            </p>
+                            {openFilter === 'matched' && initialData.totalOpenCount > 0 && (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={() => setOpenFilter('all')}
+                                    className="min-h-[44px] text-xs font-semibold"
+                                >
+                                    すべての募集案件（{initialData.totalOpenCount}件）を見る
+                                </Button>
+                            )}
+                        </div>
+                    ) : (
+                        <div className="grid gap-4 md:grid-cols-2">
+                            {filteredOpenLeads.map((lead) => (
+                                <OpenLeadCard
+                                    key={lead.id}
+                                    lead={lead}
+                                    displaySettings={displaySettings}
+                                    isHighlighted={highlightedLeadId === lead.id}
+                                    dialogOpen={dialogOpen && selectedLead?.id === lead.id}
+                                    onDialogOpenChange={(open) => {
+                                        setDialogOpen(open)
+                                        if (open) {
+                                            initializeDialogForLead(lead)
+                                        } else {
+                                            setSelectedLead(null)
+                                            setSelectedDate('')
+                                            setSelectedLocation('')
+                                            setProposedLocation('')
+                                            setFacilitySearch('')
+                                            setLocationProposalNote('')
+                                            setUseCustomLocationInput(false)
+                                        }
+                                    }}
+                                    onTriggerClick={() => {
+                                        initializeDialogForLead(lead)
+                                        setDialogOpen(true)
+                                    }}
+                                    // モーダル制御用 props
+                                    selectedLead={selectedLead}
+                                    selectedDateKey={selectedDateKey}
+                                    startHour={startHour}
+                                    startMinute={startMinute}
+                                    customDateStr={customDateStr}
+                                    selectedDate={selectedDate}
+                                    selectedLocation={selectedLocation}
+                                    setSelectedLocation={setSelectedLocation}
+                                    assigning={assigning}
+                                    coachFacilities={coachFacilities}
+                                    allFacilities={allFacilities}
+                                    locationMode={locationMode}
+                                    setLocationMode={setLocationMode}
+                                    proposedLocation={proposedLocation}
+                                    setProposedLocation={setProposedLocation}
+                                    facilitySearch={facilitySearch}
+                                    setFacilitySearch={setFacilitySearch}
+                                    locationProposalNote={locationProposalNote}
+                                    setLocationProposalNote={setLocationProposalNote}
+                                    useCustomLocationInput={useCustomLocationInput}
+                                    setUseCustomLocationInput={setUseCustomLocationInput}
+                                    onDateKeyChange={(key) => handleDateKeyChange(key, lead)}
+                                    onCustomDateChange={(val) => handleCustomDateChange(val, lead)}
+                                    onStartHourChange={(val) => handleStartHourChange(val, lead)}
+                                    onStartMinuteChange={(val) => handleStartMinuteChange(val, lead)}
+                                    onAssign={handleAssign}
+                                />
+                            ))}
+                        </div>
+                    )}
+                </div>
+            ) : (
+                /* ========================================
+                   タブ2：あなたの担当案件
+                   ======================================== */
+                <div
+                    role="tabpanel"
+                    id="panel-assigned-leads"
+                    aria-labelledby="tab-assigned-leads"
+                    className="space-y-4"
+                >
+                    {/* ステータス別フィルタチップ */}
+                    <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+                        <button
+                            type="button"
+                            onClick={() => setAssignedFilter('all')}
+                            className={`min-h-[44px] px-4 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                                assignedFilter === 'all'
+                                    ? 'bg-slate-900 text-white border-slate-900'
+                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                            }`}
+                        >
+                            <span>すべて</span>
+                            <span className="tabular-nums opacity-85">({initialData.totalAssignedCount})</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setAssignedFilter('pending')}
+                            className={`min-h-[44px] px-4 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                                assignedFilter === 'pending'
+                                    ? 'bg-rose-600 text-white border-rose-600'
+                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-rose-50 hover:border-rose-200'
+                            }`}
+                        >
+                            <Clock className="h-3.5 w-3.5 shrink-0" />
+                            <span>未報告（対応中）</span>
+                            <span className="tabular-nums opacity-90">({initialData.pendingAssignedCount})</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setAssignedFilter('reported')}
+                            className={`min-h-[44px] px-4 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                                assignedFilter === 'reported'
+                                    ? 'bg-emerald-600 text-white border-emerald-600'
+                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-200'
+                            }`}
+                        >
+                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                            <span>報告済み</span>
+                            <span className="tabular-nums opacity-90">({reportedAssignedCount})</span>
+                        </button>
+                    </div>
+
+                    {filteredAssignedLeads.length === 0 ? (
+                        <div className="text-center py-12 px-4 border border-slate-200 rounded-2xl bg-white text-slate-500 space-y-3">
+                            <p className="text-sm font-medium text-slate-700">
+                                {assignedFilter === 'pending'
+                                    ? '現在、未報告の担当案件はありません。'
+                                    : assignedFilter === 'reported'
+                                    ? '報告済みの担当案件はまだありません。'
+                                    : '現在、あなたが担当確定している体験案件はありません。'}
+                            </p>
+                            {initialData.totalOpenCount > 0 && assignedFilter === 'all' && (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={() => handleTabChange('open')}
+                                    className="min-h-[44px] text-xs font-semibold"
+                                >
+                                    募集中の案件（{initialData.totalOpenCount}件）を確認する
+                                </Button>
+                            )}
+                        </div>
+                    ) : (
+                        <div className="grid gap-4 md:grid-cols-2">
+                            {filteredAssignedLeads.map((lead) => (
+                                <AssignedLeadCard
+                                    key={lead.id}
+                                    lead={lead}
+                                    isHighlighted={highlightedLeadId === lead.id}
+                                />
+                            ))}
+                        </div>
+                    )}
+                </div>
+            )}
+        </div>
+    )
+}
+
+/* =====================================================================
+   募集中の案件カード（＋アサインモーダル）
+   ===================================================================== */
+interface OpenLeadCardProps {
+    lead: CoachOpenLeadItem
+    displaySettings: CoachLeadsData['displaySettings']
+    isHighlighted: boolean
+    dialogOpen: boolean
+    onDialogOpenChange: (open: boolean) => void
+    onTriggerClick: () => void
+    selectedLead: CoachOpenLeadItem | null
+    selectedDateKey: string
+    startHour: number
+    startMinute: number
+    customDateStr: string
+    selectedDate: string
+    selectedLocation: string
+    setSelectedLocation: (loc: string) => void
+    assigning: boolean
+    coachFacilities: string[]
+    allFacilities: Array<{ id: string; name: string }>
+    locationMode: 'candidate' | 'propose'
+    setLocationMode: (mode: 'candidate' | 'propose') => void
+    proposedLocation: string
+    setProposedLocation: (loc: string) => void
+    facilitySearch: string
+    setFacilitySearch: (val: string) => void
+    locationProposalNote: string
+    setLocationProposalNote: (val: string) => void
+    useCustomLocationInput: boolean
+    setUseCustomLocationInput: (updater: (prev: boolean) => boolean) => void
+    onDateKeyChange: (key: string) => void
+    onCustomDateChange: (val: string) => void
+    onStartHourChange: (val: number) => void
+    onStartMinuteChange: (val: number) => void
+    onAssign: () => void
+}
+
+function OpenLeadCard({
+    lead,
+    displaySettings,
+    isHighlighted,
+    dialogOpen,
+    onDialogOpenChange,
+    onTriggerClick,
+    selectedLead,
+    selectedDateKey,
+    startHour,
+    startMinute,
+    customDateStr,
+    selectedDate,
+    selectedLocation,
+    setSelectedLocation,
+    assigning,
+    coachFacilities,
+    allFacilities,
+    locationMode,
+    setLocationMode,
+    proposedLocation,
+    setProposedLocation,
+    facilitySearch,
+    setFacilitySearch,
+    locationProposalNote,
+    setLocationProposalNote,
+    useCustomLocationInput,
+    setUseCustomLocationInput,
+    onDateKeyChange,
+    onCustomDateChange,
+    onStartHourChange,
+    onStartMinuteChange,
+    onAssign,
+}: OpenLeadCardProps) {
+    const genderMode = displaySettings.gender || 'show'
+    const ageMode = displaySettings.age || 'show'
+    const emailMode = displaySettings.email || 'show'
+    const phoneMode = displaySettings.phone || 'show'
+    const areaMode = displaySettings.area || 'show'
+    const locationDisplayMode = displaySettings.lesson_location || 'show'
+    const frequencyMode = displaySettings.frequency || 'show'
+    const availableTimesMode = displaySettings.available_times || 'show'
+    const skillLevelMode = displaySettings.skill_level || 'show'
+    const notesMode = displaySettings.notes || 'show'
+    const datetimeMode = displaySettings.datetime || 'show'
+    const secondStudentMode = displaySettings.second_student || 'show'
+
+    const flexInfo = lead.flexibleLocation
+    const candidates = lead.candidateLocations
+
+    return (
+        <Card
+            id={`lead-card-${lead.id}`}
+            className={`bg-white shadow-xs overflow-hidden flex flex-col rounded-2xl transition-all ${
+                isHighlighted
+                    ? 'border-sky-500 ring-2 ring-sky-500 ring-offset-2'
+                    : lead.isAreaMatched
+                    ? 'border-sky-200 ring-1 ring-sky-100/80'
+                    : 'border-slate-200'
+            }`}
+        >
+            <CardHeader
+                className={`border-b py-3.5 px-4 sm:px-5 space-y-2 ${
+                    lead.isAreaMatched ? 'bg-sky-50/50 border-sky-100' : 'bg-slate-50 border-slate-100'
+                }`}
+            >
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-1.5 min-w-0">
+                    <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+                        <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-1.5 flex-wrap">
+                            {lead.isNameHidden ? (
+                                <span>匿名希望</span>
+                            ) : lead.isNameMasked ? (
+                                <>
+                                    <Lock className="h-4 w-4 text-slate-400 shrink-0" />
+                                    <span>{lead.name} 氏</span>
+                                </>
+                            ) : (
+                                <span>{lead.name} 様</span>
+                            )}
+                            {lead.isExistingCustomer && (
+                                <Badge
+                                    variant="outline"
+                                    className="text-[11px] bg-amber-50 text-amber-800 border-amber-200 font-semibold"
+                                >
+                                    既存顧客
+                                </Badge>
+                            )}
+                        </CardTitle>
+                        {lead.full_name_kana && (
+                            <span className="text-[11px] text-slate-500 truncate">{lead.full_name_kana}</span>
+                        )}
+                    </div>
+                    <span className="text-xs text-slate-500 font-medium whitespace-nowrap shrink-0 tabular-nums">
+                        申込日: {formatJstDate(lead.created_at)}
+                    </span>
+                </div>
+
+                {/* 適合理由・柔軟移動バッジ群 */}
+                {(lead.isAreaMatched || lead.hasPastHistoryMatch || lead.matchedDays.length > 0 || (flexInfo.isFlexible && flexInfo.badgeLabel)) && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        {lead.isAreaMatched && (
+                            <Badge
+                                variant="outline"
+                                className="text-[11px] font-bold bg-sky-100/80 text-sky-800 border-sky-300 gap-1 whitespace-nowrap"
+                            >
+                                <Sparkles className="h-3 w-3 shrink-0" />
+                                <span>エリア一致</span>
+                            </Badge>
+                        )}
+                        {lead.hasPastHistoryMatch && (
+                            <Badge
+                                variant="outline"
+                                className="text-[11px] font-bold bg-emerald-50 text-emerald-800 border-emerald-200 gap-1 whitespace-nowrap"
+                            >
+                                <Check className="h-3 w-3 shrink-0" />
+                                <span>実績あり</span>
+                            </Badge>
+                        )}
+                        {lead.matchedDays.length > 0 && (
+                            <Badge
+                                variant="outline"
+                                className="text-[11px] font-semibold bg-indigo-50 text-indigo-700 border-indigo-200 whitespace-nowrap"
+                            >
+                                曜日一致 ({lead.matchedDays.join('・')})
+                            </Badge>
+                        )}
+                        {flexInfo.isFlexible && flexInfo.badgeLabel && (
+                            <Badge
+                                variant="outline"
+                                className={
+                                    flexInfo.isCarAvailable
+                                        ? 'text-[11px] font-bold bg-amber-50 text-amber-800 border-amber-200 gap-1 whitespace-normal break-words'
+                                        : 'text-[11px] font-bold bg-emerald-50 text-emerald-800 border-emerald-200 gap-1 whitespace-normal break-words'
+                                }
+                            >
+                                {flexInfo.isCarAvailable ? (
+                                    <Car className="h-3 w-3 shrink-0" />
+                                ) : (
+                                    <MapPin className="h-3 w-3 shrink-0" />
+                                )}
+                                <span>{flexInfo.badgeLabel}</span>
+                            </Badge>
+                        )}
+                    </div>
+                )}
+
+                {lead.matchReasons.length > 0 && (
+                    <p className="text-[11px] text-sky-800 bg-white/80 border border-sky-200/70 rounded-md px-2 py-1 leading-relaxed break-words">
+                        一致理由: {lead.matchReasons.join(' ／ ')}
+                    </p>
+                )}
+            </CardHeader>
+
+            <CardContent className="p-4 sm:p-5 flex-1 space-y-3.5 text-sm min-w-0">
+                {/* 基本プロフィール：性別・年齢 */}
+                {(genderMode !== 'hide' || ageMode !== 'hide') && (
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 bg-slate-50/70 px-3 py-2 rounded-lg border border-slate-100">
+                        {genderMode !== 'hide' && (
+                            <div>
+                                <span className="text-slate-400 mr-1">性別:</span>
+                                <span className="font-semibold text-slate-700">{lead.gender || '未設定'}</span>
+                            </div>
+                        )}
+                        {ageMode !== 'hide' && (
+                            <div>
+                                <span className="text-slate-400 mr-1">年齢:</span>
+                                <span className="font-semibold text-slate-700">{lead.ageLabel || '-'}</span>
+                            </div>
+                        )}
+                        {lead.isNinetyMinutes && (
+                            <span className="font-bold text-amber-700">90分体験希望</span>
+                        )}
+                    </div>
+                )}
+
+                {/* 希望エリア・予定場所（スマホ360pxでは1列表示で文字切れ防止） */}
+                {(areaMode !== 'hide' || locationDisplayMode !== 'hide') && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {areaMode !== 'hide' && (
+                            <div className="space-y-1 min-w-0">
+                                <span className="text-xs text-slate-500 font-medium">希望エリア/駅</span>
+                                <div className="flex items-start gap-1.5 text-slate-800 min-w-0">
+                                    <MapPin className="h-4 w-4 text-slate-400 shrink-0 mt-0.5" />
+                                    <span className="font-medium break-words min-w-0 flex-1">
+                                        {lead.area || '未設定'}
+                                    </span>
+                                </div>
+                            </div>
+                        )}
+                        {locationDisplayMode !== 'hide' && (
+                            <div className="space-y-1 min-w-0">
+                                <span className="text-xs text-slate-500 font-medium">レッスン予定場所</span>
+                                <div className="flex items-start gap-1.5 text-slate-800 min-w-0">
+                                    <MapPin className="h-4 w-4 text-sky-600 shrink-0 mt-0.5" />
+                                    <span className="font-semibold text-sky-700 break-words min-w-0 flex-1">
+                                        {lead.lesson_location || '未設定'}
+                                    </span>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {/* 希望日時リスト */}
+                {datetimeMode !== 'hide' && (
+                    <div className="space-y-1.5 border-t border-slate-100 pt-3">
+                        <span className="text-xs text-slate-500 font-medium flex items-center gap-1">
+                            <Calendar className="h-3.5 w-3.5 shrink-0" />
+                            希望日時リスト
+                        </span>
+                        <div className="bg-slate-50 rounded-lg p-2.5 font-mono text-xs text-slate-700 space-y-1 break-words">
+                            {lead.isDatetimeMasked ? (
+                                <div>***</div>
+                            ) : (
+                                <>
+                                    <div>① {lead.datetime1 || '-'}</div>
+                                    <div>② {lead.datetime2 || '-'}</div>
+                                    <div>③ {lead.datetime3 || '-'}</div>
+                                </>
+                            )}
+                        </div>
+                    </div>
+                )}
+
+                {/* 連絡先（表示設定で許可されている項目のみ、マスク済み値を表示） */}
+                {(phoneMode !== 'hide' || emailMode !== 'hide') && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-slate-100 pt-3">
+                        {phoneMode !== 'hide' && (
+                            <div className="space-y-0.5 min-w-0">
+                                <span className="text-xs text-slate-500 font-medium">電話番号</span>
+                                <div className="text-slate-700 font-medium text-xs sm:text-sm break-all">
+                                    {lead.phone || '-'}
+                                </div>
+                            </div>
+                        )}
+                        {emailMode !== 'hide' && (
+                            <div className="space-y-0.5 min-w-0">
+                                <span className="text-xs text-slate-500 font-medium">メールアドレス</span>
+                                <div className="text-slate-700 font-medium text-xs sm:text-sm break-all">
+                                    {lead.email || '-'}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {/* 希望頻度・可能な曜日・時間帯 */}
+                {(frequencyMode !== 'hide' || availableTimesMode !== 'hide') && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-slate-100 pt-3">
+                        {frequencyMode !== 'hide' && (
+                            <div className="space-y-0.5 min-w-0">
+                                <span className="text-xs text-slate-500 font-medium">希望頻度</span>
+                                <div className="text-slate-700 font-medium text-xs sm:text-sm break-words">
+                                    {lead.frequency || '未設定'}
+                                </div>
+                            </div>
+                        )}
+                        {availableTimesMode !== 'hide' && (
+                            <div className="space-y-0.5 min-w-0">
+                                <span className="text-xs text-slate-500 font-medium">可能な曜日・時間帯</span>
+                                <div className="text-slate-700 font-medium text-xs sm:text-sm break-words">
+                                    {lead.available_times || '未設定'}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {/* 泳力・メモ */}
+                {(skillLevelMode !== 'hide' || notesMode !== 'hide') && (lead.skill_level || lead.notes) && (
+                    <div className="border-t border-slate-100 pt-3 space-y-2">
+                        {skillLevelMode !== 'hide' && lead.skill_level && (
+                            <div className="space-y-1">
+                                <span className="text-xs text-slate-500 font-medium">泳力/スキル</span>
+                                <p className="text-slate-700 text-xs bg-slate-50 p-2.5 rounded-lg leading-relaxed break-words">
+                                    {lead.skill_level}
+                                </p>
+                            </div>
+                        )}
+                        {notesMode !== 'hide' && lead.notes && (
+                            <div className="space-y-1">
+                                <span className="text-xs text-slate-500 font-medium">その他要望・メモ</span>
+                                <p className="text-slate-700 text-xs bg-slate-50 p-2.5 rounded-lg whitespace-pre-wrap leading-relaxed break-words">
+                                    {lead.notes}
+                                </p>
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {/* 2人目の顧客情報 */}
+                {secondStudentMode !== 'hide' && lead.second_student_name && (
+                    <div className="border-t border-slate-100 pt-3 space-y-2">
+                        <span className="text-xs text-slate-500 font-bold flex items-center gap-1.5">
+                            <Users className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                            2人目の顧客情報
+                        </span>
+                        <div className="bg-slate-50 p-3 rounded-lg text-xs space-y-1.5 border border-slate-100">
+                            <div>
+                                <span className="text-slate-400 mr-1.5">氏名:</span>
+                                <span className="font-semibold text-slate-700">
+                                    {lead.isSecondStudentMasked ? `${lead.second_student_name} 氏` : `${lead.second_student_name} 様`}
+                                </span>
+                            </div>
+                            {lead.second_student_full_name_kana && (
+                                <div>
+                                    <span className="text-slate-400 mr-1.5">フリガナ:</span>
+                                    <span className="text-slate-600">{lead.second_student_full_name_kana}</span>
+                                </div>
+                            )}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <div>
+                                    <span className="text-slate-400 mr-1.5">性別:</span>
+                                    <span className="font-semibold text-slate-700">
+                                        {lead.second_student_gender || '未設定'}
+                                    </span>
+                                </div>
+                                <div>
+                                    <span className="text-slate-400 mr-1.5">年齢:</span>
+                                    <span className="font-semibold text-slate-700">
+                                        {lead.second_student_ageLabel || '-'}
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                {flexInfo.isFlexible && (
+                    <div className="bg-amber-50/80 border border-amber-200/80 rounded-lg p-2.5 text-xs text-amber-900 flex items-start gap-2 min-w-0">
+                        <Sparkles className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                        <span className="leading-relaxed break-words min-w-0 flex-1">
+                            車等で移動可能な案件です。アサイン時にご自身の対応可能プールを提案できます。
+                        </span>
+                    </div>
+                )}
+            </CardContent>
+
+            <CardFooter className="bg-slate-50 border-t border-slate-100 p-4 flex justify-end">
+                <Dialog open={dialogOpen} onOpenChange={onDialogOpenChange}>
+                    <DialogTrigger asChild>
+                        <Button
+                            type="button"
+                            className="w-full sm:w-auto min-h-[44px] px-6 font-semibold bg-slate-900 text-white hover:bg-slate-800 rounded-xl whitespace-nowrap"
+                            onClick={onTriggerClick}
+                        >
+                            アサインする
+                        </Button>
+                    </DialogTrigger>
+                    <DialogContent className="w-[calc(100vw-1.5rem)] max-w-[460px] max-h-[90vh] overflow-y-auto bg-white p-4 sm:p-6 rounded-2xl">
+                        {(() => {
+                            const isExisting = Boolean(selectedLead?.isExistingCustomer)
+                            const summary = selectedLead?.existingStudentSummary
+                            const currentTargetDt =
+                                selectedDateKey === 'custom'
+                                    ? null
+                                    : (lead[selectedDateKey as 'datetime1' | 'datetime2' | 'datetime3'] as string | null)
+                            const parsedTarget = parseLeadDateTime(currentTargetDt)
+                            const needsDatePicker = selectedDateKey === 'custom' || !parsedTarget?.dateStr
+                            const lessonDuration: LessonDurationMinutes = lead.isNinetyMinutes ? 90 : 60
+                            const endTimeLabel = minutesToTime(startHour * 60 + startMinute + lessonDuration)
+                            const outsideRequested = isOutsideRequestedRange(
+                                currentTargetDt,
+                                startHour,
+                                startMinute,
+                                lessonDuration
+                            )
+
+                            return (
+                                <>
+                                    <DialogHeader className="text-left">
+                                        <DialogTitle className="text-base sm:text-lg font-bold text-slate-900">
+                                            {isExisting ? 'レッスン案件のアサイン（既存顧客）' : '案件のアサイン'}
+                                        </DialogTitle>
+                                        <DialogDescription className="text-xs sm:text-sm text-slate-500">
+                                            {isExisting
+                                                ? '既存のレッスン案件をご自身が担当すること（アサイン）を確定します。'
+                                                : 'この体験レッスン案件をご自身が担当すること（アサイン）を確定します。'}
+                                        </DialogDescription>
+                                    </DialogHeader>
+
+                                    <div className="grid gap-4 py-3 min-w-0">
+                                        {isExisting && summary ? (
+                                            <div className="flex flex-col gap-1.5 bg-amber-50 border border-amber-200/80 rounded-xl p-3 text-xs text-amber-900">
+                                                <div className="flex items-center gap-1.5 font-bold">
+                                                    <Info className="h-4 w-4 shrink-0 text-amber-600" />
+                                                    <span>【体験終了済み・既存顧客情報】</span>
+                                                </div>
+                                                <div className="space-y-1 pl-5">
+                                                    <div>
+                                                        ・現在のステータス:{' '}
+                                                        <span className="font-semibold">{summary.statusLabel || '未設定'}</span>
+                                                    </div>
+                                                    {summary.studentNumber && (
+                                                        <div>
+                                                            ・会員番号:{' '}
+                                                            <span className="font-semibold">{summary.studentNumber}</span>
+                                                        </div>
+                                                    )}
+                                                    <div>
+                                                        ・会員区分:{' '}
+                                                        <span className="font-semibold">{summary.membershipName || '未設定'}</span>
+                                                    </div>
+                                                    <div className="text-[11px] text-amber-800/90 mt-1">
+                                                        ※この顧客は体験レッスンが終了しているため、通常レッスン日時として確定されます。
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        ) : (
+                                            <div className="flex items-start gap-2 bg-sky-50 border border-sky-200/70 rounded-xl p-3 text-xs text-sky-900">
+                                                <Info className="h-4 w-4 shrink-0 mt-0.5 text-sky-600" />
+                                                <div className="leading-relaxed">
+                                                    確定後、お客様へ自動的に「担当コーチ決定通知」が送信されます。
+                                                    <br />
+                                                    また、案件は「あなたの担当案件」タブからいつでも確認できます。
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        {/* 日時決定セクション */}
+                                        <div className="space-y-3 min-w-0">
+                                            <div className="space-y-1.5">
+                                                <label className="text-xs font-semibold text-slate-700 block">
+                                                    {isExisting ? '希望レッスン日の選択' : '希望日の選択'}
+                                                </label>
+                                                <Select value={selectedDateKey} onValueChange={onDateKeyChange}>
+                                                    <SelectTrigger className="h-11 min-h-[44px] text-xs sm:text-sm bg-slate-50/70 border-slate-200">
+                                                        <SelectValue placeholder="希望日を選択してください" />
+                                                    </SelectTrigger>
+                                                    <SelectContent>
+                                                        {lead.datetime1 && (
+                                                            <SelectItem value="datetime1" className="text-xs sm:text-sm py-2.5">
+                                                                ① {formatLeadDateLabel(lead.datetime1)}
+                                                            </SelectItem>
+                                                        )}
+                                                        {lead.datetime2 && (
+                                                            <SelectItem value="datetime2" className="text-xs sm:text-sm py-2.5">
+                                                                ② {formatLeadDateLabel(lead.datetime2)}
+                                                            </SelectItem>
+                                                        )}
+                                                        {lead.datetime3 && (
+                                                            <SelectItem value="datetime3" className="text-xs sm:text-sm py-2.5">
+                                                                ③ {formatLeadDateLabel(lead.datetime3)}
+                                                            </SelectItem>
+                                                        )}
+                                                        <SelectItem value="custom" className="text-xs sm:text-sm py-2.5">
+                                                            別の日程を指定する
+                                                        </SelectItem>
+                                                    </SelectContent>
+                                                </Select>
+                                            </div>
+
+                                            {needsDatePicker && (
+                                                <div className="space-y-1.5">
+                                                    <label className="text-xs font-semibold text-slate-700 block">
+                                                        レッスン実施日の指定
+                                                    </label>
+                                                    <Input
+                                                        type="date"
+                                                        value={customDateStr}
+                                                        onChange={(e) => onCustomDateChange(e.target.value)}
+                                                        className="h-11 min-h-[44px] text-sm bg-white border-slate-200"
+                                                    />
+                                                </div>
+                                            )}
+
+                                            <div className="space-y-2">
+                                                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                                    <label className="text-xs font-semibold text-slate-700">
+                                                        {isExisting ? 'レッスン時間の決定' : '体験時間の決定'}
+                                                    </label>
+                                                    {lessonDuration === 90 && (
+                                                        <span className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded whitespace-nowrap">
+                                                            90分希望案件（自動設定）
+                                                        </span>
+                                                    )}
+                                                </div>
+
+                                                <div className="grid grid-cols-[1fr_auto_1fr] sm:flex items-center gap-2">
+                                                    <Select
+                                                        value={String(startHour)}
+                                                        onValueChange={(val) => onStartHourChange(Number(val))}
+                                                    >
+                                                        <SelectTrigger className="w-full sm:w-[94px] h-11 min-h-[44px] text-xs sm:text-sm bg-white border-slate-200">
+                                                            <SelectValue />
+                                                        </SelectTrigger>
+                                                        <SelectContent className="max-h-60">
+                                                            {START_HOUR_OPTIONS.map((h) => (
+                                                                <SelectItem key={h} value={String(h)} className="text-xs sm:text-sm py-2">
+                                                                    {String(h).padStart(2, '0')}時
+                                                                </SelectItem>
+                                                            ))}
+                                                        </SelectContent>
+                                                    </Select>
+                                                    <span className="text-xs font-bold text-slate-500 text-center">:</span>
+                                                    <Select
+                                                        value={String(startMinute)}
+                                                        onValueChange={(val) => onStartMinuteChange(Number(val))}
+                                                    >
+                                                        <SelectTrigger className="w-full sm:w-[90px] h-11 min-h-[44px] text-xs sm:text-sm bg-white border-slate-200">
+                                                            <SelectValue />
+                                                        </SelectTrigger>
+                                                        <SelectContent className="max-h-60">
+                                                            {START_MINUTE_OPTIONS.map((m) => (
+                                                                <SelectItem key={m} value={String(m)} className="text-xs sm:text-sm py-2">
+                                                                    {String(m).padStart(2, '0')}分
+                                                                </SelectItem>
+                                                            ))}
+                                                        </SelectContent>
+                                                    </Select>
+                                                    <span className="col-span-3 sm:col-span-1 text-xs font-semibold text-slate-700 whitespace-nowrap tabular-nums">
+                                                        → {endTimeLabel}（{lessonDuration}分）
+                                                    </span>
+                                                </div>
+
+                                                {customDateStr ? (
+                                                    <div className="rounded-lg bg-sky-50/80 border border-sky-200 px-3 py-2 text-xs font-semibold text-sky-900 tabular-nums">
+                                                        確定日時: {selectedDate}
+                                                    </div>
+                                                ) : (
+                                                    <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800">
+                                                        先にレッスン実施日を選択してください
+                                                    </div>
+                                                )}
+
+                                                {outsideRequested && (
+                                                    <div className="text-xs text-amber-700 leading-snug">
+                                                        ※お客様の希望時間帯外ですが、調整済みの場合はこのまま確定できます
+                                                    </div>
+                                                )}
+
+                                                {(currentTargetDt || lead.available_times) && (
+                                                    <div className="rounded-lg bg-slate-50 border border-slate-200/80 px-3 py-2 text-[11px] text-slate-600 space-y-0.5 leading-relaxed break-words">
+                                                        {currentTargetDt && <div>選択中の希望: {currentTargetDt}</div>}
+                                                        {lead.available_times && (
+                                                            <div className="whitespace-pre-wrap">可能な曜日・時間: {lead.available_times}</div>
+                                                        )}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        {/* レッスン場所の決定セクション */}
+                                        <div className="space-y-2.5 min-w-0">
+                                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                <label className="text-xs font-semibold text-slate-700">
+                                                    レッスン場所の決定
+                                                </label>
+                                                {flexInfo.isFlexible && (
+                                                    <span className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded flex items-center gap-1 whitespace-nowrap">
+                                                        <Car className="h-3 w-3 shrink-0" />
+                                                        場所提案推奨
+                                                    </span>
+                                                )}
+                                            </div>
+
+                                            {flexInfo.isFlexible && (
+                                                <div className="bg-amber-50 border border-amber-200 rounded-lg p-2.5 text-xs text-amber-900 leading-relaxed">
+                                                    お車等で移動可能なため、対応しやすいプールをご提案いただけます。
+                                                </div>
+                                            )}
+
+                                            {/* モード切替タブ（360px幅でも折り返し・溢れしない構成） */}
+                                            <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
+                                                <button
+                                                    type="button"
+                                                    disabled={candidates.length === 0}
+                                                    onClick={() => {
+                                                        setLocationMode('candidate')
+                                                        if (!selectedLocation && candidates.length > 0) {
+                                                            setSelectedLocation(candidates[0])
+                                                        }
+                                                    }}
+                                                    className={`min-h-[44px] py-1.5 px-2 rounded-lg text-xs font-medium transition-all flex flex-col items-center justify-center leading-tight whitespace-nowrap ${
+                                                        candidates.length === 0
+                                                            ? 'text-slate-400 cursor-not-allowed opacity-60'
+                                                            : locationMode === 'candidate'
+                                                            ? 'bg-white text-slate-900 shadow-xs font-bold'
+                                                            : 'text-slate-600 hover:text-slate-900'
+                                                    }`}
+                                                >
+                                                    <span>候補から選択</span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setLocationMode('propose')}
+                                                    className={`min-h-[44px] py-1.5 px-2 rounded-lg text-xs font-medium transition-all flex flex-col items-center justify-center leading-tight whitespace-nowrap ${
+                                                        locationMode === 'propose'
+                                                            ? 'bg-white text-sky-700 shadow-xs font-bold'
+                                                            : 'text-slate-600 hover:text-slate-900'
+                                                    }`}
+                                                >
+                                                    {flexInfo.isFlexible && (
+                                                        <span className="text-[10px] leading-none bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded font-bold mb-0.5">
+                                                            推奨
+                                                        </span>
+                                                    )}
+                                                    <span>別会場を提案</span>
+                                                </button>
+                                            </div>
+
+                                            {locationMode === 'candidate' && candidates.length > 0 ? (
+                                                <Select value={selectedLocation} onValueChange={setSelectedLocation}>
+                                                    <SelectTrigger className="h-11 min-h-[44px] text-xs sm:text-sm bg-slate-50/70 border-slate-200">
+                                                        <SelectValue placeholder="場所を選択してください" />
+                                                    </SelectTrigger>
+                                                    <SelectContent>
+                                                        {candidates.map((loc, idx) => (
+                                                            <SelectItem key={idx} value={loc} className="text-xs sm:text-sm py-2.5">
+                                                                {loc}
+                                                            </SelectItem>
+                                                        ))}
+                                                    </SelectContent>
+                                                </Select>
+                                            ) : (
+                                                <div className="space-y-3 border border-sky-200/80 bg-sky-50/30 rounded-xl p-3">
+                                                    {/* 1. コーチ自身の対応可能・実績プール */}
+                                                    {coachFacilities.length > 0 && (
+                                                        <div className="space-y-1.5">
+                                                            <span className="text-xs font-semibold text-slate-700 flex items-center gap-1">
+                                                                <Building2 className="h-3.5 w-3.5 text-sky-600 shrink-0" />
+                                                                あなたの対応可能・実績プール
+                                                            </span>
+                                                            <div className="flex flex-wrap gap-1.5">
+                                                                {coachFacilities.map((facName) => {
+                                                                    const isSelected = proposedLocation === facName
+                                                                    return (
+                                                                        <button
+                                                                            key={facName}
+                                                                            type="button"
+                                                                            onClick={() => {
+                                                                                setProposedLocation(facName)
+                                                                                setUseCustomLocationInput(() => false)
+                                                                            }}
+                                                                            className={`min-h-[44px] text-xs px-3 py-2 rounded-lg border transition-colors flex items-center gap-1.5 text-left ${
+                                                                                isSelected
+                                                                                    ? 'bg-sky-600 text-white border-sky-600 font-bold'
+                                                                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-sky-50 hover:border-sky-300'
+                                                                            }`}
+                                                                        >
+                                                                            {isSelected && <Check className="h-3.5 w-3.5 shrink-0" />}
+                                                                            <span className="break-words">{facName}</span>
+                                                                        </button>
+                                                                    )
+                                                                })}
+                                                            </div>
+                                                        </div>
+                                                    )}
+
+                                                    {/* 2. 全登録施設マスタ検索 or 自由入力切替 */}
+                                                    <div className="space-y-1.5">
+                                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                                            <span className="text-xs font-semibold text-slate-700 flex items-center gap-1">
+                                                                <Search className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                                                                {useCustomLocationInput ? '施設名を手入力' : '全登録プールから検索'}
+                                                            </span>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setUseCustomLocationInput((prev) => !prev)}
+                                                                className="min-h-[44px] px-2 text-xs text-sky-700 hover:underline flex items-center gap-1 font-semibold whitespace-nowrap"
+                                                            >
+                                                                <PenLine className="h-3.5 w-3.5 shrink-0" />
+                                                                {useCustomLocationInput ? '登録リストから選ぶ' : 'リストにない施設を手入力'}
+                                                            </button>
+                                                        </div>
+
+                                                        {useCustomLocationInput ? (
+                                                            <Input
+                                                                type="text"
+                                                                value={proposedLocation}
+                                                                onChange={(e) => setProposedLocation(e.target.value)}
+                                                                placeholder="例：横浜国際プール、〇〇市民プールなど"
+                                                                className="h-11 min-h-[44px] text-xs sm:text-sm bg-white"
+                                                            />
+                                                        ) : (
+                                                            <div className="space-y-1.5">
+                                                                <Input
+                                                                    type="text"
+                                                                    value={facilitySearch}
+                                                                    onChange={(e) => setFacilitySearch(e.target.value)}
+                                                                    placeholder="プール名で絞り込み..."
+                                                                    className="h-11 min-h-[44px] text-xs sm:text-sm bg-white"
+                                                                />
+                                                                <div className="max-h-44 overflow-y-auto rounded-lg border border-slate-200 bg-white divide-y divide-slate-100">
+                                                                    {(() => {
+                                                                        const kw = facilitySearch.trim().toLowerCase()
+                                                                        const filtered = allFacilities.filter(
+                                                                            (f) => !kw || f.name.toLowerCase().includes(kw)
+                                                                        )
+                                                                        if (filtered.length === 0) {
+                                                                            return (
+                                                                                <div className="p-3 text-center text-xs text-slate-400">
+                                                                                    一致する登録プールがありません（「手入力」切替で自由入力できます）
+                                                                                </div>
+                                                                            )
+                                                                        }
+                                                                        return filtered.map((fac) => {
+                                                                            const isSelected = proposedLocation === fac.name
+                                                                            return (
+                                                                                <button
+                                                                                    key={fac.id}
+                                                                                    type="button"
+                                                                                    onClick={() => setProposedLocation(fac.name)}
+                                                                                    className={`w-full min-h-[44px] text-left px-3 py-2 text-xs flex items-center justify-between gap-2 transition-colors ${
+                                                                                        isSelected
+                                                                                            ? 'bg-sky-50 text-sky-800 font-bold'
+                                                                                            : 'text-slate-700 hover:bg-slate-50'
+                                                                                    }`}
+                                                                                >
+                                                                                    <span className="truncate">{fac.name}</span>
+                                                                                    {isSelected && <Check className="h-4 w-4 text-sky-600 shrink-0" />}
+                                                                                </button>
+                                                                            )
+                                                                        })
+                                                                    })()}
+                                                                </div>
+                                                            </div>
+                                                        )}
+                                                    </div>
+
+                                                    {/* 選択中の提案場所プレビュー */}
+                                                    {proposedLocation.trim() && (
+                                                        <div className="rounded-lg bg-white border border-sky-200 px-3 py-2 text-xs flex items-center gap-1.5 text-sky-900 min-w-0">
+                                                            <MapPin className="h-3.5 w-3.5 text-sky-600 shrink-0" />
+                                                            <span className="text-slate-500 shrink-0">提案する会場:</span>
+                                                            <span className="font-bold truncate">{proposedLocation.trim()}</span>
+                                                        </div>
+                                                    )}
+
+                                                    {/* 提案メモ（任意） */}
+                                                    <div className="space-y-1">
+                                                        <label className="text-xs font-semibold text-slate-600 block">
+                                                            お客様への提案メモ（任意）
+                                                        </label>
+                                                        <Input
+                                                            type="text"
+                                                            value={locationProposalNote}
+                                                            onChange={(e) => setLocationProposalNote(e.target.value)}
+                                                            placeholder="例：無料駐車場あり・お車で約20分です"
+                                                            className="h-11 min-h-[44px] text-xs sm:text-sm bg-white"
+                                                        />
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    <DialogFooter className="flex-col-reverse sm:flex-row gap-2 pt-2">
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            onClick={() => onDialogOpenChange(false)}
+                                            disabled={assigning}
+                                            className="w-full sm:w-auto min-h-[44px]"
+                                        >
+                                            キャンセル
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            onClick={onAssign}
+                                            disabled={assigning}
+                                            className="w-full sm:w-auto min-h-[44px] bg-slate-900 text-white hover:bg-slate-800 font-semibold"
+                                        >
+                                            {assigning
+                                                ? '処理中...'
+                                                : isExisting
+                                                ? 'アサインを確定する（既存生徒）'
+                                                : 'アサインを確定する'}
+                                        </Button>
+                                    </DialogFooter>
+                                </>
+                            )
+                        })()}
+                    </DialogContent>
+                </Dialog>
+            </CardFooter>
+        </Card>
+    )
+}
+
+/* =====================================================================
+   あなたの担当案件カード
+   ===================================================================== */
+function AssignedLeadCard({
+    lead,
+    isHighlighted,
+}: {
+    lead: CoachAssignedLeadItem
+    isHighlighted: boolean
+}) {
+    const paymentBadge = getPaymentBadgeMeta(lead.paymentStatus)
+    const reportHref = lead.nextUnreportedScheduleId
+        ? `/coach/report?scheduleId=${lead.nextUnreportedScheduleId}`
+        : '/coach/report'
+
+    return (
+        <Card
+            id={`lead-card-${lead.id}`}
+            className={`bg-white shadow-xs overflow-hidden flex flex-col rounded-2xl transition-all ${
+                isHighlighted
+                    ? 'border-sky-500 ring-2 ring-sky-500 ring-offset-2'
+                    : !lead.isAllReported
+                    ? 'border-sky-200 ring-1 ring-sky-100/80'
+                    : 'border-slate-200 opacity-95'
+            }`}
+        >
+            <CardHeader
+                className={`border-b py-3.5 px-4 sm:px-5 space-y-2 ${
+                    !lead.isAllReported ? 'bg-sky-50/40 border-sky-100' : 'bg-slate-50 border-slate-100'
+                }`}
+            >
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-1.5 min-w-0">
+                    <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+                        <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-1.5 flex-wrap">
+                            <span>{lead.name} 様</span>
+                            {lead.second_student_name && (
+                                <Badge
+                                    variant="outline"
+                                    className="text-[11px] bg-indigo-50 text-indigo-700 border-indigo-200 font-semibold"
+                                >
+                                    2名同時
+                                </Badge>
+                            )}
+                        </CardTitle>
+                        {lead.full_name_kana && (
+                            <span className="text-[11px] text-slate-500 truncate">{lead.full_name_kana}</span>
+                        )}
+                    </div>
+                    <span className="text-xs text-slate-500 font-medium whitespace-nowrap shrink-0 tabular-nums">
+                        確定日: {formatJstDate(lead.assigned_at || lead.created_at)}
+                    </span>
+                </div>
+
+                {/* 報告ステータス・決済ステータスバッジ */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                    {lead.isAllReported ? (
+                        <Badge
+                            variant="outline"
+                            className="text-[11px] font-bold bg-emerald-50 text-emerald-700 border-emerald-200 gap-1 whitespace-nowrap"
+                        >
+                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                            <span>報告済み ✓</span>
+                        </Badge>
+                    ) : (
+                        <Badge
+                            variant="outline"
+                            className="text-[11px] font-bold bg-rose-50 text-rose-700 border-rose-200 gap-1 whitespace-nowrap"
+                        >
+                            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                            <span>
+                                未報告（対応中
+                                {lead.schedules.length > 1 ? `・残${lead.unreportedCount}枠` : ''}）
+                            </span>
+                        </Badge>
+                    )}
+
+                    <Badge
+                        variant="outline"
+                        className={`text-[11px] font-semibold gap-1 whitespace-nowrap ${paymentBadge.className}`}
+                    >
+                        <CreditCard className="h-3 w-3 shrink-0" />
+                        <span>{paymentBadge.label}</span>
+                    </Badge>
+
+                    {lead.isLocationProposal && (
+                        <Badge
+                            variant="outline"
+                            className="text-[11px] font-semibold bg-amber-50 text-amber-800 border-amber-200 gap-1 whitespace-nowrap"
+                        >
+                            <Building2 className="h-3 w-3 shrink-0" />
+                            <span>コーチ提案会場</span>
+                        </Badge>
+                    )}
+                </div>
+            </CardHeader>
+
+            <CardContent className="p-4 sm:p-5 flex-1 space-y-3.5 text-sm min-w-0">
+                {/* 確定日時・確定場所ハイライトボックス */}
+                <div className="rounded-xl bg-sky-50/70 border border-sky-200/80 p-3 space-y-2">
+                    <div className="flex items-start gap-2 text-xs sm:text-sm min-w-0">
+                        <Calendar className="h-4 w-4 text-sky-700 shrink-0 mt-0.5" />
+                        <div className="min-w-0 flex-1">
+                            <div className="text-[11px] font-semibold text-sky-700">確定日時</div>
+                            <div className="font-bold text-slate-900 break-words tabular-nums">
+                                {lead.confirmed_datetime || '未設定'}
+                            </div>
+                        </div>
+                    </div>
+                    <div className="flex items-start gap-2 text-xs sm:text-sm min-w-0 border-t border-sky-200/60 pt-2">
+                        <MapPin className="h-4 w-4 text-sky-700 shrink-0 mt-0.5" />
+                        <div className="min-w-0 flex-1">
+                            <div className="text-[11px] font-semibold text-sky-700">確定レッスン場所</div>
+                            <div className="font-bold text-slate-900 break-words">
+                                {lead.confirmed_location || lead.lesson_location || '未設定'}
+                            </div>
+                            {lead.proposalNote && (
+                                <div className="mt-1 text-[11px] text-amber-900 bg-amber-50/90 border border-amber-200/70 rounded px-2 py-1 break-words">
+                                    提案メモ: {lead.proposalNote}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+
+                {/* 連動スケジュール枠（複数枠・個別分割対応） */}
+                {lead.schedules.length > 0 && (
+                    <div className="space-y-1.5">
+                        <span className="text-xs font-semibold text-slate-500">連動レッスン予定枠</span>
+                        <div className="space-y-1.5">
+                            {lead.schedules.map((sch, idx) => {
+                                const slotLabel =
+                                    sch.attendance_type === 'student2'
+                                        ? '2人目枠'
+                                        : lead.schedules.length > 1 && sch.attendance_type === 'single'
+                                        ? '1人目枠'
+                                        : lead.schedules.length > 1
+                                        ? `枠${idx + 1}`
+                                        : null
+
+                                return (
+                                    <div
+                                        key={sch.id}
+                                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-xs"
+                                    >
+                                        <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                                            {slotLabel && (
+                                                <span className="px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-700 font-semibold text-[11px] shrink-0">
+                                                    {slotLabel}
+                                                </span>
+                                            )}
+                                            <span className="font-medium text-slate-800 tabular-nums truncate">
+                                                {formatJstDateTimeRange(sch.start_time, sch.end_time)}
+                                            </span>
+                                        </div>
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                            <span
+                                                className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                                                    sch.billing_status === 'paid'
+                                                        ? 'bg-emerald-100 text-emerald-800'
+                                                        : 'bg-amber-100 text-amber-800'
+                                                }`}
+                                            >
+                                                {sch.billing_status === 'paid' ? '決済済' : '未決済'}
+                                            </span>
+                                            <span
+                                                className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                                                    sch.is_reported
+                                                        ? 'bg-emerald-100 text-emerald-800'
+                                                        : 'bg-rose-100 text-rose-800'
+                                                }`}
+                                            >
+                                                {sch.is_reported ? '報告済' : '未報告'}
+                                            </span>
+                                        </div>
+                                    </div>
+                                )
+                            })}
+                        </div>
+                    </div>
+                )}
+
+                {/* お客様属性・希望内容 */}
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 bg-slate-50/70 px-3 py-2 rounded-lg border border-slate-100">
+                    <div>
+                        <span className="text-slate-400 mr-1">性別:</span>
+                        <span className="font-semibold text-slate-700">{lead.gender || '未設定'}</span>
+                    </div>
+                    <div>
+                        <span className="text-slate-400 mr-1">年齢:</span>
+                        <span className="font-semibold text-slate-700">{lead.ageLabel || '-'}</span>
+                    </div>
+                    {lead.area && (
+                        <div>
+                            <span className="text-slate-400 mr-1">希望エリア:</span>
+                            <span className="font-semibold text-slate-700">{lead.area}</span>
+                        </div>
+                    )}
+                </div>
+
+                {/* 2人目情報 */}
+                {lead.second_student_name && (
+                    <div className="bg-slate-50 p-2.5 rounded-lg text-xs border border-slate-100 space-y-1">
+                        <div className="font-semibold text-slate-700 flex items-center gap-1.5">
+                            <Users className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                            <span>2人目: {lead.second_student_name} 様</span>
+                        </div>
+                        <div className="text-slate-600 pl-5">
+                            {lead.second_student_gender || '未設定'} / {lead.second_student_ageLabel || '-'}
+                        </div>
+                    </div>
+                )}
+
+                {/* 泳力・お悩み・備考 */}
+                {(lead.skill_level || lead.concern || lead.notes) && (
+                    <div className="border-t border-slate-100 pt-3 space-y-2">
+                        {lead.skill_level && (
+                            <div className="space-y-0.5">
+                                <span className="text-xs text-slate-500 font-medium">泳力・目標</span>
+                                <p className="text-xs text-slate-700 bg-slate-50 p-2.5 rounded-lg leading-relaxed break-words">
+                                    {lead.skill_level}
+                                </p>
+                            </div>
+                        )}
+                        {lead.concern && (
+                            <div className="space-y-0.5">
+                                <span className="text-xs text-slate-500 font-medium">お悩み・課題</span>
+                                <p className="text-xs text-slate-700 bg-slate-50 p-2.5 rounded-lg leading-relaxed break-words">
+                                    {lead.concern}
+                                </p>
+                            </div>
+                        )}
+                        {lead.notes && (
+                            <div className="space-y-0.5">
+                                <span className="text-xs text-slate-500 font-medium">備考・提案履歴</span>
+                                <p className="text-xs text-slate-700 bg-slate-50 p-2.5 rounded-lg whitespace-pre-wrap leading-relaxed break-words">
+                                    {lead.notes}
+                                </p>
+                            </div>
+                        )}
+                    </div>
+                )}
+            </CardContent>
+
+            {/* フッター導線（すべて44px以上のタップ領域確保） */}
+            <CardFooter className="bg-slate-50 border-t border-slate-100 p-4">
+                <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-stretch sm:items-center justify-end gap-2 w-full">
+                    {lead.studentId && (
+                        <Button
+                            variant="outline"
+                            asChild
+                            className="w-full sm:w-auto min-h-[44px] rounded-xl text-xs font-semibold bg-white whitespace-nowrap"
+                        >
+                            <Link href={`/students?studentId=${lead.studentId}`}>
+                                <UserCheck className="h-4 w-4 mr-1.5 shrink-0" />
+                                カルテを見る
+                            </Link>
+                        </Button>
+                    )}
+                    <Button
+                        variant="outline"
+                        asChild
+                        className="w-full sm:w-auto min-h-[44px] rounded-xl text-xs font-semibold bg-white whitespace-nowrap"
+                    >
+                        <Link href="/coach/schedule">
+                            <Calendar className="h-4 w-4 mr-1.5 shrink-0" />
+                            スケジュールで確認
+                        </Link>
+                    </Button>
+                    {!lead.isAllReported && (
+                        <Button
+                            asChild
+                            className="w-full sm:w-auto min-h-[44px] rounded-xl text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 whitespace-nowrap"
+                        >
+                            <Link href={reportHref}>
+                                <FileText className="h-4 w-4 mr-1.5 shrink-0" />
+                                報告を入力
+                            </Link>
+                        </Button>
+                    )}
+                </div>
+            </CardFooter>
+        </Card>
+    )
+}

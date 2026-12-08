@@ -9,19 +9,40 @@ import { redirect } from 'next/navigation'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 
-import { startOfMonth, subMonths, endOfMonth, format } from 'date-fns'
 import { CoachActivityWidget } from '@/components/dashboard/CoachActivityWidget'
-import { calculateCoachRate, calculateMonthlyStats } from '@/lib/reward-system'
+import { calculateCoachRate, calculateMonthlyStats, type LessonData } from '@/lib/reward-system'
+import { type RecentReport } from '@/components/admin/RecentReportsWidget'
 import { ManualBanner } from '@/components/dashboard/ManualBanner'
 import { BankAlertBanner } from '@/components/dashboard/BankAlertBanner'
 import { AnnouncementsWidget } from '@/components/dashboard/AnnouncementsWidget'
 import { TodayScheduleWidget } from '@/components/dashboard/TodayScheduleWidget'
 import { CoachKpiCards } from '@/components/dashboard/CoachKpiCards'
 import { CoachDashboardWorkspace } from '@/components/dashboard/CoachDashboardWorkspace'
+import { CoachLeadsOverviewWidget } from '@/components/dashboard/CoachLeadsOverviewWidget'
+import { SectionErrorBoundary } from '@/components/dashboard/SectionErrorBoundary'
+import { getCoachLeadsData } from '@/lib/coach-leads'
 
 export const dynamic = 'force-dynamic'
 
 import { Suspense, cache } from 'react'
+
+/** JST（UTC+9h）基準で指定年月の開始・終了UTC時刻とランク計算用基準日を算出する */
+function getJstMonthBounds(year: number, monthIndex: number) {
+    const jstOffsetMs = 9 * 60 * 60 * 1000
+    const startUtc = new Date(Date.UTC(year, monthIndex, 1, 0, 0, 0, 0) - jstOffsetMs)
+    const nextMonthStartUtc = new Date(Date.UTC(year, monthIndex + 1, 1, 0, 0, 0, 0) - jstOffsetMs)
+    const endUtc = new Date(nextMonthStartUtc.getTime() - 1)
+    const referenceDate = new Date(Date.UTC(year, monthIndex, 15, 0, 0, 0, 0))
+    return { startUtc, endUtc, referenceDate }
+}
+
+/** JST（UTC+9h）基準で当月キー（YYYY-MM）を算出する */
+function getJstMonthKey(): string {
+    const nowJst = new Date(Date.now() + 9 * 60 * 60 * 1000)
+    const year = nowJst.getUTCFullYear()
+    const month = String(nowJst.getUTCMonth() + 1).padStart(2, '0')
+    return `${year}-${month}`
+}
 
 export default async function CoachDashboard() {
     const { user, profile } = await getCachedProfile()
@@ -30,49 +51,69 @@ export default async function CoachDashboard() {
         redirect('/login')
     }
 
+    const currentMonthKey = getJstMonthKey()
+
     return (
         <div className="space-y-3 sm:space-y-4 md:space-y-6 animate-fade-in-up pb-6 md:pb-10 min-w-0 overflow-x-clip">
             {/* Manual Banner (スリム1行バー) */}
             <ManualBanner />
 
             {/* Bank Info Alert Banner（メイン描画をブロックしないよう Suspense 化） */}
-            <Suspense fallback={null}>
-                <BankAlertBanner userId={user.id} />
-            </Suspense>
+            <SectionErrorBoundary sectionTitle="振込先口座の確認">
+                <Suspense fallback={null}>
+                    <BankAlertBanner userId={user.id} />
+                </Suspense>
+            </SectionErrorBoundary>
 
             {/* 今月の実績 KPI（モバイルは報酬全幅＋2列コンパクトグリッド） */}
-            <Suspense fallback={<CoachKpiSkeleton />}>
-                <CoachKpiSection
-                    userId={user.id}
-                    role={profile?.role}
-                    overrideCoachRank={profile?.override_coach_rank}
-                    fullName={profile?.full_name}
-                    avatarUrl={profile?.avatar_url}
-                />
-            </Suspense>
+            <SectionErrorBoundary sectionTitle="今月の実績">
+                <Suspense fallback={<CoachKpiSkeleton />}>
+                    <CoachKpiSection
+                        userId={user.id}
+                        role={profile?.role}
+                        overrideCoachRank={profile?.override_coach_rank}
+                        fullName={profile?.full_name}
+                        avatarUrl={profile?.avatar_url}
+                        currentMonthKey={currentMonthKey}
+                    />
+                </Suspense>
+            </SectionErrorBoundary>
 
-            {/* メインエリア：モバイルは Sticky 3タブ切替、PCは2カラム構成 */}
+            {/* メインエリア：モバイルは Sticky 4タブ切替、PCは2カラム構成 */}
             <CoachDashboardWorkspace
                 todaySlot={
-                    <Suspense fallback={<TodayScheduleSkeleton />}>
-                        <TodayScheduleWidget coachId={user.id} />
-                    </Suspense>
+                    <SectionErrorBoundary sectionTitle="本日のスケジュール">
+                        <Suspense fallback={<TodayScheduleSkeleton />}>
+                            <TodayScheduleWidget coachId={user.id} />
+                        </Suspense>
+                    </SectionErrorBoundary>
+                }
+                leadsSlot={
+                    <SectionErrorBoundary sectionTitle="案件・体験対応">
+                        <Suspense fallback={<CoachLeadsSkeleton />}>
+                            <CoachLeadsSection userId={user.id} />
+                        </Suspense>
+                    </SectionErrorBoundary>
                 }
                 activitySlot={
-                    <Suspense fallback={<CoachActivitySkeleton />}>
-                        <CoachActivitySection
-                            userId={user.id}
-                            role={profile?.role}
-                            overrideCoachRank={profile?.override_coach_rank}
-                            fullName={profile?.full_name}
-                            avatarUrl={profile?.avatar_url}
-                        />
-                    </Suspense>
+                    <SectionErrorBoundary sectionTitle="今後の予定・最新のメモ">
+                        <Suspense fallback={<CoachActivitySkeleton />}>
+                            <CoachActivitySection
+                                userId={user.id}
+                                role={profile?.role}
+                                overrideCoachRank={profile?.override_coach_rank}
+                                fullName={profile?.full_name}
+                                avatarUrl={profile?.avatar_url}
+                            />
+                        </Suspense>
+                    </SectionErrorBoundary>
                 }
                 announcementsSlot={
-                    <Suspense fallback={<AnnouncementsSkeleton />}>
-                        <AnnouncementsWidget />
-                    </Suspense>
+                    <SectionErrorBoundary sectionTitle="事務局からのお知らせ">
+                        <Suspense fallback={<AnnouncementsSkeleton />}>
+                            <AnnouncementsWidget />
+                        </Suspense>
+                    </SectionErrorBoundary>
                 }
             />
         </div>
@@ -90,15 +131,32 @@ function CoachKpiSkeleton() {
 }
 
 function TodayScheduleSkeleton() {
+    // 空状態の1行バー（高さ約74px）に近づけてCLSを抑制
+    return (
+        <div className="bg-white rounded-2xl md:rounded-3xl border border-slate-200/70 p-4 sm:p-5 animate-pulse flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+                <div className="w-10 h-10 rounded-xl bg-sky-100/80 shrink-0" />
+                <div className="space-y-1.5 flex-1 max-w-[200px]">
+                    <div className="h-4 w-3/4 rounded-md bg-slate-200/80" />
+                    <div className="h-3 w-1/2 rounded-md bg-slate-100" />
+                </div>
+            </div>
+            <div className="h-11 w-24 rounded-xl bg-sky-100/70 shrink-0" />
+        </div>
+    )
+}
+
+function CoachLeadsSkeleton() {
     return (
         <div className="bg-white rounded-2xl md:rounded-3xl border border-slate-200/70 p-4 sm:p-5 animate-pulse space-y-3">
-            <div className="flex items-center justify-between gap-3">
-                <div className="h-5 w-36 rounded-lg bg-slate-200/80" />
-                <div className="h-6 w-20 rounded-full bg-sky-100/80" />
+            <div className="flex items-center justify-between gap-2">
+                <div className="h-5 w-36 rounded-lg bg-amber-100/80" />
+                <div className="h-5 w-16 rounded-full bg-amber-100/60" />
             </div>
+            <div className="h-11 w-full rounded-xl bg-slate-100" />
             <div className="space-y-2">
-                <div className="h-14 w-full rounded-xl bg-slate-100/80" />
-                <div className="h-14 w-full rounded-xl bg-slate-100/60" />
+                <div className="h-20 w-full rounded-2xl bg-slate-100/80" />
+                <div className="h-20 w-full rounded-2xl bg-slate-100/60" />
             </div>
         </div>
     )
@@ -137,8 +195,16 @@ const getCoachDashboardData = cache(async (
     avatarUrl?: string | null
 ) => {
     const supabase = await createClient()
-    const today = new Date()
-    const now = today.toISOString()
+    const now = new Date().toISOString()
+    const nowJst = new Date(Date.now() + 9 * 60 * 60 * 1000)
+    const jstYear = nowJst.getUTCFullYear()
+    const jstMonth = nowJst.getUTCMonth()
+
+    const { startUtc: thisMonthStart, endUtc: thisMonthEnd, referenceDate: thisMonthRef } =
+        getJstMonthBounds(jstYear, jstMonth)
+    const { startUtc: lastMonthStart, endUtc: lastMonthEnd, referenceDate: lastMonthRef } =
+        getJstMonthBounds(jstYear, jstMonth - 1)
+    const { startUtc: fourMonthsStart } = getJstMonthBounds(jstYear, jstMonth - 4)
 
     // 1. 依存関係のないクエリ（担当生徒一覧＋件数・今後の予定・源泉徴収設定）を最初から並列取得
     const [
@@ -154,9 +220,17 @@ const getCoachDashboardData = cache(async (
             .from('lesson_schedules')
             .select(`
                 id, title, start_time, end_time, location,
-                students ( full_name )
+                student_id, coach_id, notes, status, attendance_type,
+                students (
+                    id,
+                    full_name,
+                    second_student_name,
+                    is_default_distant_option,
+                    default_transport_option_fee
+                )
             `)
             .eq('coach_id', userId)
+            .not('student_id', 'is', null)
             .gte('start_time', now)
             .order('start_time', { ascending: true })
             .limit(5),
@@ -164,13 +238,12 @@ const getCoachDashboardData = cache(async (
             .from('app_configs')
             .select('value')
             .eq('key', `coach_tax:${userId}`)
-            .single()
+            .maybeSingle()
     ])
 
     const assignedIds = assignedStudents?.map(a => a.student_id) || []
 
-    // 2. レッスンデータ取得（今月・先月のランク計算[各過去3ヶ月]と実績集計に必要な4ヶ月前〜に限定）
-    const fourMonthsStart = startOfMonth(subMonths(today, 4))
+    // 2. レッスンデータ取得（今月・先月のランク計算[各過去3ヶ月]と実績集計に必要なJST 4ヶ月前〜に限定）
     let lessonsQuery = supabase
         .from('lessons')
         .select(`
@@ -199,43 +272,56 @@ const getCoachDashboardData = cache(async (
 
     // DATA PROCESSING AFTER FETCH
 
-    // 2. Calculate Stats for this month and past months
+    // 2. Calculate Stats for this month and past months (すべてJST月境界で統一)
     const isAdmin = role === 'admin'
-    const currentRate = isAdmin ? 1.0 : calculateCoachRate(userId, allLessons as any || [], today, overrideCoachRank)
-    const thisMonthStart = startOfMonth(today)
-    const thisMonthEnd = endOfMonth(today)
+    const typedLessons = (allLessons ?? []) as unknown as LessonData[]
+    const currentRate = isAdmin ? 1.0 : calculateCoachRate(userId, typedLessons, thisMonthRef, overrideCoachRank)
 
-    const thisMonthLessons = allLessons?.filter(l => {
+    const thisMonthLessons = typedLessons.filter(l => {
         const d = new Date(l.lesson_date)
         return d >= thisMonthStart && d <= thisMonthEnd
-    }) || []
+    })
 
-    const thisMonthStats = calculateMonthlyStats(userId, thisMonthLessons as any[], currentRate)
+    const thisMonthStats = calculateMonthlyStats(userId, thisMonthLessons, currentRate)
 
     // Calculate Last Month Stats for KPI Diff
-    const lastMonthDate = subMonths(today, 1)
-    const lastMonthStart = startOfMonth(lastMonthDate)
-    const lastMonthEnd = endOfMonth(lastMonthDate)
-    const lastMonthRate = isAdmin ? 1.0 : calculateCoachRate(userId, allLessons as any || [], lastMonthDate, overrideCoachRank)
-    const lastMonthLessons = allLessons?.filter(l => {
+    const lastMonthRate = isAdmin ? 1.0 : calculateCoachRate(userId, typedLessons, lastMonthRef, overrideCoachRank)
+    const lastMonthLessons = typedLessons.filter(l => {
         const d = new Date(l.lesson_date)
         return d >= lastMonthStart && d <= lastMonthEnd
-    }) || []
-    const lastMonthStats = calculateMonthlyStats(userId, lastMonthLessons as any[], lastMonthRate)
+    })
+    const lastMonthStats = calculateMonthlyStats(userId, lastMonthLessons, lastMonthRate)
 
-    const upcomingSchedules = upcomingSchedulesRaw?.map(s => ({
-        id: s.id,
-        title: s.title || 'レッスン',
-        start_time: s.start_time,
-        end_time: s.end_time,
-        location: s.location,
-        // @ts-ignore
-        student_name: Array.isArray(s.students) ? s.students[0]?.full_name : s.students?.full_name,
-        coach: {
-            full_name: fullName || '名称未設定',
-            avatar_url: avatarUrl
+    const upcomingSchedules = upcomingSchedulesRaw?.map(s => {
+        const studentObj = Array.isArray(s.students) ? s.students[0] : s.students
+        const displayStudentName = studentObj?.second_student_name
+            ? s.attendance_type === 'student2'
+                ? studentObj.second_student_name
+                : s.attendance_type === 'student1'
+                ? studentObj.full_name
+                : `${studentObj.full_name} & ${studentObj.second_student_name}`
+            : studentObj?.full_name
+
+        return {
+            id: s.id,
+            title: s.title || 'レッスン',
+            start_time: s.start_time,
+            end_time: s.end_time,
+            location: s.location,
+            student_id: s.student_id || studentObj?.id,
+            coach_id: s.coach_id,
+            notes: s.notes,
+            status: s.status,
+            attendance_type: s.attendance_type,
+            student: studentObj || undefined,
+            students: studentObj || undefined,
+            student_name: displayStudentName,
+            coach: {
+                full_name: fullName || '名称未設定',
+                avatar_url: avatarUrl
+            }
         }
-    })) || []
+    }) || []
 
     // Calculate Active & New Students
     // Note: activeStudents is now replaced by registered students count (studentCount)
@@ -297,7 +383,17 @@ const getCoachDashboardData = cache(async (
     const netReward = thisMonthStats.totalReward - withholdingTax
 
     // Recent Lessons for Activity Widget
-    const recentLessons = allLessons?.slice(0, 5) || []
+    const recentLessons: RecentReport[] = (allLessons?.slice(0, 5) || []).map((r) => {
+        const profileObj = Array.isArray(r.profiles) ? r.profiles[0] ?? null : r.profiles ?? null
+        return {
+            id: r.id,
+            coach_id: r.coach_id,
+            lesson_date: r.lesson_date,
+            student_name: r.student_name,
+            menu_description: r.menu_description,
+            profiles: profileObj ? { full_name: profileObj.full_name ?? null, avatar_url: profileObj.avatar_url ?? null } : null,
+        }
+    })
 
     return {
         netReward,
@@ -316,12 +412,14 @@ async function CoachKpiSection({
     overrideCoachRank,
     fullName,
     avatarUrl,
+    currentMonthKey,
 }: {
     userId: string
     role?: string | null
     overrideCoachRank?: number | null
     fullName?: string | null
     avatarUrl?: string | null
+    currentMonthKey: string
 }) {
     const data = await getCoachDashboardData(userId, role, overrideCoachRank, fullName, avatarUrl)
 
@@ -332,8 +430,15 @@ async function CoachKpiSection({
             lessonDiff={data.lessonDiff}
             studentCount={data.studentCount}
             newStudentsCount={data.newStudentsCount}
+            currentMonthKey={currentMonthKey}
         />
     )
+}
+
+async function CoachLeadsSection({ userId }: { userId: string }) {
+    const leadsData = await getCoachLeadsData(userId)
+
+    return <CoachLeadsOverviewWidget data={leadsData} />
 }
 
 async function CoachActivitySection({
@@ -353,9 +458,7 @@ async function CoachActivitySection({
 
     return (
         <CoachActivityWidget
-            // @ts-ignore
             schedules={data.upcomingSchedules || []}
-            // @ts-ignore
             reports={data.recentLessons || []}
             coachId={userId}
         />

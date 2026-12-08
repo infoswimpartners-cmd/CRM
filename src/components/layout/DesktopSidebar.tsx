@@ -6,6 +6,7 @@ import Image from 'next/image'
 import { LogOut, ExternalLink } from 'lucide-react'
 import { usePathname, useRouter } from 'next/navigation'
 import { navigationConfig, type NavItem as NavItemType } from '@/config/navigation'
+import { PortalSwitchButton } from '@/components/layout/PortalSwitchButton'
 // ナビゲーション集約リンク参照: /customers, /admin/masters (マスタ管理)
 
 
@@ -20,9 +21,11 @@ const HEAVY_PREFETCH_DISABLED_PATHS = new Set([
 
 interface DesktopSidebarProps {
     role: string
+    canSwitchToCoach?: boolean
+    canReturnToAdmin?: boolean
 }
 
-export function DesktopSidebar({ role }: DesktopSidebarProps) {
+export function DesktopSidebar({ role, canSwitchToCoach = false, canReturnToAdmin = false }: DesktopSidebarProps) {
     const pathname = usePathname()
     const router = useRouter()
     const prefetchedRef = useRef<Set<string>>(new Set())
@@ -167,8 +170,14 @@ export function DesktopSidebar({ role }: DesktopSidebarProps) {
                 ))}
             </nav>
 
-            {/* フッター固定部（設定・マニュアル・ログアウト） */}
+            {/* フッター固定部（ポータル切替・設定・マニュアル・ログアウト） */}
             <div className="flex-shrink-0 p-2.5 border-t border-slate-200/80 bg-white/70 backdrop-blur-md space-y-0.5">
+                {(canReturnToAdmin || canSwitchToCoach) && (
+                    <PortalSwitchButton
+                        mode={canReturnToAdmin ? 'to-admin' : 'to-coach'}
+                        variant="sidebar-desktop"
+                    />
+                )}
                 {config.footerNav.map((item) => (
                     <NavItem key={item.href} item={item} />
                 ))}

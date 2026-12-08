@@ -12,7 +12,7 @@ export async function BankAlertBanner({ userId }: { userId: string }) {
         .from('app_configs')
         .select('value')
         .eq('key', key)
-        .single();
+        .maybeSingle();
 
     let hasBankInfo = false;
     if (config?.value) {
@@ -45,7 +45,7 @@ export async function BankAlertBanner({ userId }: { userId: string }) {
                     </p>
                 </div>
             </div>
-            <Button asChild className="w-full sm:w-auto min-h-[40px] bg-red-600 hover:bg-red-700 text-white border-none shadow-sm shadow-red-200 rounded-xl text-xs font-bold whitespace-nowrap shrink-0">
+            <Button asChild className="w-full sm:w-auto min-h-[44px] bg-red-600 hover:bg-red-700 text-white border-none shadow-sm shadow-red-200 rounded-xl text-xs font-bold whitespace-nowrap shrink-0">
                 <Link href="/settings#bank-info">
                     口座情報を登録する
                 </Link>

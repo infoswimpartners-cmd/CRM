@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useMemo } from 'react'
+import { useSearchParams, useRouter, usePathname } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -110,8 +111,44 @@ export function StudentListClient({
     initialStudents,
     statuses,
 }: StudentListClientProps) {
+    const searchParams = useSearchParams()
+    const router = useRouter()
+    const pathname = usePathname()
+    const studentIdParam = searchParams.get('studentId')
+
     const [selectedStudent, setSelectedStudent] = useState<StudentListItem | null>(null)
     const [isModalOpen, setIsModalOpen] = useState(false)
+    const [prevStudentIdParam, setPrevStudentIdParam] = useState<string | null>(studentIdParam)
+    const [isDismissedFromParam, setIsDismissedFromParam] = useState(false)
+
+    // URLクエリ（?studentId=...）が変化またはクリアされたときに閉じ状態をリセットし、同一生徒の2回目オープンを可能にする
+    if (studentIdParam !== prevStudentIdParam) {
+        setPrevStudentIdParam(studentIdParam)
+        setIsDismissedFromParam(false)
+    }
+
+    // URLクエリ（?studentId=...）指定時はレンダー時の派生状態として該当生徒のモーダルを開く
+    const queryTargetStudent = useMemo(() => {
+        if (!studentIdParam || isDismissedFromParam) return null
+        return initialStudents.find((s) => s.id === studentIdParam) || null
+    }, [studentIdParam, isDismissedFromParam, initialStudents])
+
+    const effectiveModalOpen = isModalOpen || Boolean(queryTargetStudent)
+    const effectiveSelectedStudent = isModalOpen ? selectedStudent : queryTargetStudent
+
+    const handleModalOpenChange = (open: boolean) => {
+        setIsModalOpen(open)
+        if (!open) {
+            setSelectedStudent(null)
+            if (studentIdParam) {
+                setIsDismissedFromParam(true)
+                const nextParams = new URLSearchParams(searchParams.toString())
+                nextParams.delete('studentId')
+                const nextQuery = nextParams.toString()
+                router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, { scroll: false })
+            }
+        }
+    }
 
     // 検索・絞り込み・ページネーション用ステート
     const [searchQuery, setSearchQuery] = useState('')
@@ -588,9 +625,9 @@ export function StudentListClient({
             </div>
 
             <StudentDetailModal
-                student={selectedStudent}
-                isOpen={isModalOpen}
-                onOpenChange={setIsModalOpen}
+                student={effectiveSelectedStudent}
+                isOpen={effectiveModalOpen}
+                onOpenChange={handleModalOpenChange}
             />
         </div>
     )
