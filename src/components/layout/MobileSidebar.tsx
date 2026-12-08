@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { Menu, X, LogOut } from 'lucide-react'
+import { Menu, X, LogOut, ExternalLink } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { usePathname, useRouter } from 'next/navigation'
 import Image from 'next/image'
@@ -64,6 +64,33 @@ export function MobileSidebar({ userProfile }: { userProfile: any }) {
     // ナビアイテム：min-h-[44px] でタップターゲット確保
     const NavItem = ({ item }: { item: NavItemType }) => {
         const Icon = item.icon
+
+        // 外部リンク・静的PDFなどは新規タブで開きドロワーを閉じる
+        if (item.external) {
+            return (
+                <a
+                    href={item.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setIsOpen(false)}
+                    className="relative flex items-center gap-3 min-h-[44px] px-3.5 py-2.5 rounded-xl transition-colors duration-150 group min-w-0 touch-manipulation text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 active:bg-sky-50/80"
+                >
+                    <Icon className="h-5 w-5 shrink-0 transition-colors text-slate-400 group-hover:text-slate-600" />
+                    <span className="tracking-wide text-sm truncate min-w-0 flex-1 font-medium">
+                        {item.title}
+                    </span>
+                    <span className="ml-auto flex items-center gap-1.5 shrink-0">
+                        {item.badge && (
+                            <span className="whitespace-nowrap text-[10px] px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-700 font-semibold">
+                                {item.badge}
+                            </span>
+                        )}
+                        <ExternalLink className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-slate-600" aria-hidden="true" />
+                    </span>
+                </a>
+            )
+        }
+
         const isActive = checkIsActive(item)
         const isPending = pendingHref === item.href
         const shouldDisablePrefetch = HEAVY_PREFETCH_DISABLED_PATHS.has(item.href)

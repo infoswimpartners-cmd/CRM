@@ -17,6 +17,7 @@ import {
     Receipt,
     Database,
     Share2,
+    FileText,
     type LucideIcon,
 } from 'lucide-react'
 
@@ -26,6 +27,7 @@ export interface NavItem {
     icon: LucideIcon
     badge?: string
     exact?: boolean
+    external?: boolean
     description?: string
 }
 
@@ -249,6 +251,14 @@ export const navigationConfig: NavigationConfig = {
                 title: 'コーチマニュアル',
                 href: '/coach/manual',
                 icon: BookOpen,
+            },
+            {
+                title: '手続きマニュアル',
+                href: '/manuals/coach-onboarding-manual.pdf',
+                icon: FileText,
+                badge: 'PDF',
+                external: true,
+                description: '新規コーチ手続きマニュアル（PDF）',
             },
         ],
     },
