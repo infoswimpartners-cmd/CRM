@@ -93,31 +93,32 @@ export function TodayScheduleTimeline({
     }
 
     return (
-        <div className="bg-white rounded-2xl md:rounded-3xl p-4 sm:p-5 md:p-7 border border-slate-200/70 shadow-[0_2px_12px_rgba(0,0,0,0.03)] flex flex-col overflow-hidden">
+        <div className="bg-white rounded-2xl md:rounded-3xl p-4 sm:p-5 md:p-6 border border-slate-200/70 shadow-[0_2px_12px_rgba(0,0,0,0.03)] flex flex-col overflow-hidden">
             {/* ヘッダー（スマホ幅での衝突を防ぐため flex-wrap ＋ min-w-0 flex-1） */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5 pb-4 border-b border-slate-100">
+            <div className="flex items-center justify-between gap-2 pb-3 sm:pb-4 border-b border-slate-100">
                 <div className="flex items-center gap-2.5 min-w-0 flex-1">
                     <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 ring-1 ring-emerald-100 flex items-center justify-center shrink-0">
-                        <Clock className="w-5 h-5 shrink-0" />
+                        <Clock className="w-5 h-5 shrink-0" aria-hidden="true" />
                     </div>
                     <div className="min-w-0 flex-1">
                         <h3 className="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight truncate">
                             本日のレッスンスケジュール
                         </h3>
-                        <p className="text-xs text-slate-400 font-medium tabular-nums truncate">
+                        <p className="text-[11px] sm:text-xs text-slate-400 font-medium tabular-nums truncate">
                             {dateStr || format(new Date(), 'yyyy年M月d日(E)', { locale: ja })}
                         </p>
                     </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-xs font-bold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-full whitespace-nowrap shrink-0 tabular-nums">
+                    <span className="text-[11px] sm:text-xs font-bold text-slate-600 bg-slate-100 px-2.5 py-0.5 sm:py-1 rounded-full whitespace-nowrap shrink-0 tabular-nums">
                         本日 {sortedSchedules.length.toLocaleString()} 件
                     </span>
                     <Link
                         href="/coach/schedule"
-                        className="text-xs font-bold text-blue-600 hover:text-blue-700 hover:underline hidden sm:inline-flex items-center whitespace-nowrap shrink-0"
+                        className="text-xs font-bold text-blue-600 hover:text-blue-700 hover:underline inline-flex items-center whitespace-nowrap shrink-0"
                     >
-                        全体スケジュール ➔
+                        <span className="sm:hidden">全体 ➔</span>
+                        <span className="hidden sm:inline">全体スケジュール ➔</span>
                     </Link>
                 </div>
             </div>
@@ -125,20 +126,20 @@ export function TodayScheduleTimeline({
             {/* タイムラインコンテンツ */}
             {sortedSchedules.length === 0 ? (
                 !hideEmptyState && (
-                    <div className="py-10 sm:py-12 px-3 sm:px-4 text-center flex flex-col items-center justify-center space-y-3">
-                        <div className="w-12 h-12 rounded-2xl bg-slate-50 border border-slate-200/70 flex items-center justify-center text-slate-400">
-                            <Calendar className="w-6 h-6 shrink-0" />
+                    <div className="py-6 sm:py-10 px-3 sm:px-4 text-center flex flex-col items-center justify-center space-y-2.5">
+                        <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-slate-50 border border-slate-200/70 flex items-center justify-center text-slate-400">
+                            <Calendar className="w-5 h-5 sm:w-6 sm:h-6 shrink-0" aria-hidden="true" />
                         </div>
                         <div className="space-y-1 max-w-sm">
                             <p className="text-sm font-bold text-slate-700">本日の予定はありません</p>
                             <p className="text-xs text-slate-400 leading-relaxed">
-                                <span className="inline-block">スケジュール追加は「全体スケジュール」または</span>
-                                <span className="inline-block">クイックアクションから行えます。</span>
+                                <span className="inline-block">スケジュール追加は「全体」または</span>
+                                <span className="inline-block">クイック操作から行えます。</span>
                             </p>
                         </div>
                         <Link
                             href="/coach/schedule"
-                            className="mt-1 w-full sm:w-auto inline-flex items-center justify-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/70 px-4 py-2.5 sm:py-2 rounded-xl whitespace-nowrap transition-colors"
+                            className="mt-1 w-full sm:w-auto inline-flex items-center justify-center gap-1.5 min-h-[40px] text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/70 px-4 py-2 rounded-xl whitespace-nowrap transition-colors"
                         >
                             スケジュールを確認・追加する
                         </Link>
@@ -146,7 +147,7 @@ export function TodayScheduleTimeline({
                 )
             ) : (
                 <>
-                    <div className="mt-4 max-h-[460px] overflow-y-auto pr-1 space-y-2.5">
+                    <div className="mt-3 max-h-[340px] sm:max-h-[440px] overflow-y-auto pr-1 space-y-2.5">
                         {sortedSchedules.map((item, index) => {
                             const studentTargetHref = item.student_id ? `/customers/${item.student_id}` : '#'
                             return (

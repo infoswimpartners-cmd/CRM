@@ -31,6 +31,8 @@ import { TodayScheduleTimeline } from '@/components/admin/dashboard/TodaySchedul
 import { NewLeadsWidget } from '@/components/admin/dashboard/NewLeadsWidget'
 import { PendingApprovalsWidget } from '@/components/admin/dashboard/PendingApprovalsWidget'
 import { QuickActionsWidget } from '@/components/admin/dashboard/QuickActionsWidget'
+import { AdminDashboardWorkspace } from '@/components/admin/dashboard/AdminDashboardWorkspace'
+import { DashboardRankingsWidget } from '@/components/admin/dashboard/DashboardRankingsWidget'
 import { Crown, Timer } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -43,25 +45,24 @@ export default async function AdminDashboard(props: {
     const monthParam = typeof searchParams.month === 'string' ? searchParams.month : format(new Date(), 'yyyy-MM')
 
     return (
-        <div className="relative space-y-6 md:space-y-8 pb-12 overflow-x-hidden">
-            {/* ページヘッダー行（スマホ幅では縦積み・月切替セレクタを中央整列） */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 md:gap-6">
-                <div className="min-w-0 flex-1 flex flex-col gap-1.5">
-                    <div className="flex items-center gap-2">
+        <div className="relative space-y-3 sm:space-y-5 md:space-y-6 pb-8 md:pb-12 overflow-x-clip">
+            {/* ページヘッダー行（モバイル1行集約＋月切替セレクタ右寄せ） */}
+            <div className="flex items-center justify-between gap-2 sm:gap-4">
+                <div className="min-w-0 flex-1 flex flex-col gap-1">
+                    <div className="hidden md:flex items-center gap-2">
                         <span className="h-1.5 w-8 bg-blue-600 rounded-full shrink-0" />
                         <span className="text-xs font-black text-blue-600 tracking-widest uppercase whitespace-nowrap">
                             Overview
                         </span>
                     </div>
-                    <h1 className="text-2xl md:text-3xl font-black tracking-tight text-slate-900 leading-tight">
+                    <h1 className="text-lg sm:text-2xl md:text-3xl font-black tracking-tight text-slate-900 leading-tight truncate">
                         管理者ダッシュボード
                     </h1>
-                    <p className="text-slate-500 text-xs sm:text-sm md:text-base font-medium leading-relaxed">
-                        <span className="inline-block">ビジネスの現在地を</span>
-                        <span className="inline-block">リアルタイムに把握</span>
+                    <p className="hidden md:block text-slate-500 text-sm md:text-base font-medium leading-relaxed">
+                        ビジネスの現在地をリアルタイムに把握
                     </p>
                 </div>
-                <div className="w-full md:w-auto flex justify-center md:justify-end shrink-0">
+                <div className="shrink-0">
                     <MonthSelector currentMonth={monthParam} />
                 </div>
             </div>
@@ -78,23 +79,23 @@ export default async function AdminDashboard(props: {
  */
 function AdminDashboardSkeleton() {
     return (
-        <div className="space-y-6 md:space-y-8 animate-pulse">
+        <div className="space-y-3 sm:space-y-5 md:space-y-6 animate-pulse">
             {/* 4大KPIカード スケルトン */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4 md:gap-5">
                 {[...Array(4)].map((_, i) => (
                     <div
                         key={i}
-                        className="bg-white rounded-2xl md:rounded-3xl p-5 md:p-6 border border-slate-200/70 shadow-[0_2px_12px_rgba(0,0,0,0.03)] flex flex-col justify-between min-h-[168px]"
+                        className="bg-white rounded-2xl md:rounded-3xl p-3 sm:p-5 md:p-6 border border-slate-200/70 shadow-[0_2px_12px_rgba(0,0,0,0.03)] flex flex-col justify-between min-h-[108px] sm:min-h-[156px]"
                     >
                         <div>
-                            <div className="flex items-center justify-between gap-2 mb-4">
-                                <div className="h-11 w-11 bg-slate-100 rounded-2xl shrink-0" />
-                                <div className="h-6 w-16 bg-slate-100 rounded-full shrink-0" />
+                            <div className="flex items-center justify-between gap-2 mb-2.5 sm:mb-4">
+                                <div className="h-8 w-8 sm:h-11 sm:w-11 bg-slate-100 rounded-xl sm:rounded-2xl shrink-0" />
+                                <div className="h-5 w-14 bg-slate-100 rounded-full shrink-0" />
                             </div>
-                            <div className="h-3 w-20 bg-slate-100 rounded mb-2" />
-                            <div className="h-8 w-28 bg-slate-100 rounded-lg" />
+                            <div className="h-3 w-16 sm:w-20 bg-slate-100 rounded mb-1.5 sm:mb-2" />
+                            <div className="h-6 sm:h-8 w-20 sm:w-28 bg-slate-100 rounded-lg" />
                         </div>
-                        <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                        <div className="hidden sm:flex mt-5 pt-3 border-t border-slate-100 items-center justify-between gap-2">
                             <div className="h-3 w-20 bg-slate-100 rounded" />
                             <div className="h-3 w-12 bg-slate-100 rounded" />
                         </div>
@@ -102,32 +103,35 @@ function AdminDashboardSkeleton() {
                 ))}
             </div>
 
+            {/* モバイルタブバー スケルトン */}
+            <div className="lg:hidden h-11 bg-slate-200/70 rounded-xl" />
+
             {/* 2カラムメインエリア スケルトン */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                <div className="lg:col-span-8 space-y-6">
-                    <div className="bg-white rounded-2xl md:rounded-3xl p-5 md:p-7 border border-slate-200/70 shadow-[0_2px_12px_rgba(0,0,0,0.03)] space-y-4">
-                        <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start">
+                <div className="lg:col-span-8 space-y-4 lg:space-y-6">
+                    <div className="bg-white rounded-2xl md:rounded-3xl p-4 sm:p-5 md:p-7 border border-slate-200/70 shadow-[0_2px_12px_rgba(0,0,0,0.03)] space-y-4">
+                        <div className="flex items-center justify-between pb-3 sm:pb-4 border-b border-slate-100">
                             <div className="flex items-center gap-2.5">
                                 <div className="w-9 h-9 bg-slate-100 rounded-xl" />
                                 <div className="space-y-1.5">
-                                    <div className="h-4 w-40 bg-slate-100 rounded" />
+                                    <div className="h-4 w-36 bg-slate-100 rounded" />
                                     <div className="h-3 w-24 bg-slate-100 rounded" />
                                 </div>
                             </div>
                             <div className="h-6 w-16 bg-slate-100 rounded-full" />
                         </div>
-                        <div className="space-y-3">
+                        <div className="space-y-2.5">
                             {[...Array(3)].map((_, i) => (
-                                <div key={i} className="h-16 bg-slate-50 rounded-2xl border border-slate-100" />
+                                <div key={i} className="h-14 bg-slate-50 rounded-2xl border border-slate-100" />
                             ))}
                         </div>
                     </div>
-                    <div className="bg-white rounded-2xl md:rounded-3xl p-5 md:p-7 border border-slate-200/70 shadow-[0_2px_12px_rgba(0,0,0,0.03)] h-72" />
+                    <div className="hidden lg:block bg-white rounded-3xl p-7 border border-slate-200/70 shadow-[0_2px_12px_rgba(0,0,0,0.03)] h-72" />
                 </div>
 
-                <div className="lg:col-span-4 space-y-6">
-                    <div className="bg-white rounded-2xl md:rounded-3xl p-5 md:p-6 border border-slate-200/70 shadow-[0_2px_12px_rgba(0,0,0,0.03)] h-64" />
-                    <div className="bg-white rounded-2xl md:rounded-3xl p-5 md:p-6 border border-slate-200/70 shadow-[0_2px_12px_rgba(0,0,0,0.03)] h-56" />
+                <div className="hidden lg:block lg:col-span-4 space-y-6">
+                    <div className="bg-white rounded-3xl p-6 border border-slate-200/70 shadow-[0_2px_12px_rgba(0,0,0,0.03)] h-64" />
+                    <div className="bg-white rounded-3xl p-6 border border-slate-200/70 shadow-[0_2px_12px_rgba(0,0,0,0.03)] h-56" />
                 </div>
             </div>
         </div>
@@ -491,8 +495,14 @@ async function AdminDashboardContent({ monthParam }: { monthParam: string }) {
         .sort((a, b) => b.total - a.total)
         .slice(0, 5) // Dashboard shows top 5
 
+    const pendingLeadsCount = (leadsData || []).filter(
+        (l: { assigned_coach_id?: string | null; status?: string | null }) =>
+            !l.assigned_coach_id || l.status === '新規' || l.status === 'pending'
+    ).length
+    const pendingApprovalsCount = (pendingChangeRequests || []).length
+
     return (
-        <div className="space-y-6 md:space-y-8 animate-fade-in-up">
+        <div className="space-y-3 sm:space-y-5 md:space-y-6 animate-fade-in-up">
             {/* 最上部 SchoolHub 4大KPI統計カード */}
             <AdminKpiCards
                 totalStudents={totalStudents || 0}
@@ -508,55 +518,46 @@ async function AdminDashboardContent({ monthParam }: { monthParam: string }) {
                 targetMonth={format(targetDate, 'yyyy年M月')}
             />
 
-            {/* メインエリア SchoolHub 2カラム構成 */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                {/* メイン列（左: 8 cols） */}
-                <div className="lg:col-span-8 space-y-6">
-                    {/* ① 本日のレッスンスケジュールタイムライン */}
+            {/* メインエリア：モバイルはタブ＋折りたたみ、PCは2カラム構成 */}
+            <AdminDashboardWorkspace
+                todayCount={todayLessonsCount}
+                pendingLeadsCount={pendingLeadsCount}
+                pendingApprovalsCount={pendingApprovalsCount}
+                todayScheduleSlot={
                     <TodayScheduleTimeline
                         schedules={todayFormattedSchedules}
                         dateStr={format(new Date(), 'yyyy年M月d日')}
                     />
-
-                    {/* ② 直近レッスン状況・カルテ報告 */}
+                }
+                activitySlot={
                     <div className="bg-white rounded-2xl md:rounded-3xl p-4 sm:p-5 md:p-7 shadow-[0_2px_12px_rgba(0,0,0,0.03)] border border-slate-200/70 overflow-hidden">
                         {/* @ts-ignore */}
                         <AdminActivityWidget schedules={formattedSchedules} reports={recentReports || []} />
                     </div>
+                }
+                analyticsSlot={
+                    <>
+                        {/* 年間売上推移グラフ（独立 Suspense でストリーミング表示） */}
+                        <Suspense fallback={<RevenueChartSectionSkeleton targetYear={targetYear} />}>
+                            <AdminRevenueChartSection targetYear={targetYear} />
+                        </Suspense>
 
-                    {/* ③ 年間売上推移グラフ（独立 Suspense でストリーミング表示） */}
-                    <Suspense fallback={<RevenueChartSectionSkeleton targetYear={targetYear} />}>
-                        <AdminRevenueChartSection targetYear={targetYear} />
-                    </Suspense>
-
-                    {/* ④ コーチ別・優良顧客ランキング */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        <div className="bg-white rounded-2xl md:rounded-3xl overflow-hidden shadow-[0_2px_12px_rgba(0,0,0,0.03)] border border-slate-200/70">
-                            <CoachRankingTable data={coachRanking} limit={5} title="コーチ別売上ランキング (TOP5)" />
-                        </div>
-                        <div className="bg-white rounded-2xl md:rounded-3xl overflow-hidden shadow-[0_2px_12px_rgba(0,0,0,0.03)] border border-slate-200/70">
-                            <CustomerRankingTable data={topCustomers} limit={5} title="優良顧客ランキング (TOP5)" />
-                        </div>
-                    </div>
-                </div>
-
-                {/* サブ列（右: 4 cols） */}
-                <div className="lg:col-span-4 space-y-6">
-                    {/* ① 新着体験申込リード */}
-                    <NewLeadsWidget leads={leadsData || []} />
-
-                    {/* ② 未承認請求・プラン変更申請 */}
-                    <PendingApprovalsWidget pendingRequests={pendingChangeRequests || []} />
-
-                    {/* ③ 実務クイックアクション */}
-                    <QuickActionsWidget />
-
-                    {/* ④⑤ LINE予約配信 & THE TRIO 稼働ミニカード（独立 Suspense + Promise.allSettled で並列ストリーミング表示） */}
+                        {/* コーチ別・優良顧客ランキング */}
+                        <DashboardRankingsWidget
+                            coachRanking={coachRanking}
+                            topCustomers={topCustomers}
+                        />
+                    </>
+                }
+                leadsSlot={<NewLeadsWidget leads={leadsData || []} collapsibleWhenEmpty />}
+                approvalsSlot={<PendingApprovalsWidget pendingRequests={pendingChangeRequests || []} collapsibleWhenEmpty />}
+                quickActionsSlot={<QuickActionsWidget />}
+                broadcastSlot={
                     <Suspense fallback={<SidebarExternalWidgetsSkeleton />}>
                         <AdminSidebarExternalWidgets />
                     </Suspense>
-                </div>
-            </div>
+                }
+            />
         </div>
     )
     } catch (e) {
@@ -580,16 +581,16 @@ async function AdminDashboardContent({ monthParam }: { monthParam: string }) {
 function RevenueChartSectionSkeleton({ targetYear }: { targetYear: number }) {
     return (
         <div className="bg-white rounded-2xl md:rounded-3xl p-4 sm:p-5 md:p-7 shadow-[0_2px_12px_rgba(0,0,0,0.03)] border border-slate-200/70 flex flex-col overflow-hidden">
-            <div className="mb-5 md:mb-6">
+            <div className="mb-3 sm:mb-5">
                 <h3 className="text-base sm:text-lg font-black text-slate-800 flex items-center gap-2">
-                    <span className="w-2 h-6 bg-blue-600 rounded-full shrink-0" />
+                    <span className="w-1.5 sm:w-2 h-5 sm:h-6 bg-blue-600 rounded-full shrink-0" />
                     <span className="min-w-0 truncate">売上推移</span>
                 </h3>
-                <p className="text-xs font-bold text-slate-400 mt-1 uppercase tracking-widest tabular-nums">
+                <p className="text-[11px] sm:text-xs font-bold text-slate-400 mt-0.5 uppercase tracking-widest tabular-nums">
                     {targetYear}年 月別売上統計
                 </p>
             </div>
-            <div className="min-h-[300px] bg-slate-50 rounded-2xl animate-pulse" />
+            <div className="h-[270px] sm:h-[320px] md:h-[350px] bg-slate-50 rounded-2xl animate-pulse" />
         </div>
     )
 }
@@ -602,16 +603,16 @@ async function AdminRevenueChartSection({ targetYear }: { targetYear: number }) 
 
     return (
         <div className="bg-white rounded-2xl md:rounded-3xl p-4 sm:p-5 md:p-7 shadow-[0_2px_12px_rgba(0,0,0,0.03)] border border-slate-200/70 flex flex-col overflow-hidden">
-            <div className="mb-5 md:mb-6">
+            <div className="mb-3 sm:mb-5">
                 <h3 className="text-base sm:text-lg font-black text-slate-800 flex items-center gap-2">
-                    <span className="w-2 h-6 bg-blue-600 rounded-full shrink-0" />
+                    <span className="w-1.5 sm:w-2 h-5 sm:h-6 bg-blue-600 rounded-full shrink-0" />
                     <span className="min-w-0 truncate">売上推移</span>
                 </h3>
-                <p className="text-xs font-bold text-slate-400 mt-1 uppercase tracking-widest tabular-nums">
+                <p className="text-[11px] sm:text-xs font-bold text-slate-400 mt-0.5 uppercase tracking-widest tabular-nums">
                     {targetYear}年 月別売上統計
                 </p>
             </div>
-            <div className="min-h-[300px]">
+            <div className="h-[270px] sm:h-[320px] md:h-[350px]">
                 <RevenueChart data={yearlyRevenueData} />
             </div>
         </div>
