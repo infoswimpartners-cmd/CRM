@@ -50,7 +50,9 @@ export async function AllReportsTable() {
                 apply_pair_pricing,
                 membership_types!students_membership_type_id_fkey (
                     id,
-                    fee
+                    name,
+                    fee,
+                    is_package
                 )
             )
         `)

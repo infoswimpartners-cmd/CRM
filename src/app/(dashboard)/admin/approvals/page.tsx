@@ -36,7 +36,12 @@ function ApprovalsContentSkeleton() {
 
 export default async function ApprovalsPage({ searchParams }: ApprovalsPageProps) {
     const resolvedSearchParams = await searchParams
-    const initialTab = resolvedSearchParams?.tab === 'plans' ? 'plans' : 'billing'
+    const initialTab =
+        resolvedSearchParams?.tab === 'plans'
+            ? 'plans'
+            : resolvedSearchParams?.tab === 'single'
+                ? 'single'
+                : 'billing'
     const initialQuery = resolvedSearchParams?.q || ''
 
     return (

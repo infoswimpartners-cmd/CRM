@@ -1,6 +1,6 @@
-
 import { createAdminClient } from '@/lib/supabase/admin'
 import { processLessonBilling } from '@/actions/billing'
+import { runSingleMemberMonthlyBilling } from '@/lib/single-monthly-billing'
 import { NextResponse } from 'next/server'
 
 export const dynamic = 'force-dynamic'
@@ -50,7 +50,18 @@ export async function GET(request: Request) {
             }
         }
 
-        return NextResponse.json({ success: true, processed: results.length, details: results })
+        // 2. 単発会員（年額サブスク／非サブスク）の毎月5日まとめ請求（5日〜末日の間、未請求の前月分を処理）
+        const singleMonthlyBilling = await runSingleMemberMonthlyBilling({ now })
+        console.log(
+            `[Cron:Billing] Single monthly billing finished. processedStudents=${singleMonthlyBilling.processedStudents}, skippedReason=${singleMonthlyBilling.skippedReason || 'none'}`
+        )
+
+        return NextResponse.json({
+            success: true,
+            processed: results.length,
+            details: results,
+            singleMonthlyBilling,
+        })
 
     } catch (error: any) {
         console.error('[Cron:Billing] Error:', error)

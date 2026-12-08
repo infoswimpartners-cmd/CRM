@@ -1,6 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { ApprovalsTabsClient } from './ApprovalsTabsClient'
 import { getStripeInvoices, StripeInvoiceSummary } from '@/actions/stripe'
+import { getSingleMemberPendingBillingPreview, type SingleMemberPendingBillingPreview } from '@/lib/single-monthly-billing'
 
 interface ApprovalsContentProps {
     initialTab: string
@@ -15,12 +16,13 @@ export async function ApprovalsContent({ initialTab, initialQuery }: ApprovalsCo
     let initialInvoices: StripeInvoiceSummary[] = []
     let initialHasMore = false
     let pendingRequests: any[] = []
+    let singlePendingPreview: SingleMemberPendingBillingPreview | null = null
 
     try {
         const supabase = createAdminClient()
 
-        // Stripe 外部API取得と DB（プラン変更・解約申請）取得を並列実行して直列ブロックを解消
-        const [invoicesResult, planRequestsResult] = await Promise.all([
+        // Stripe 外部API取得・DB（プラン変更申請）・単発未請求プレビューを並列実行して直列ブロックを解消
+        const [invoicesResult, planRequestsResult, singlePreviewResult] = await Promise.all([
             getStripeInvoices({ limit: 50 }).catch((err) => {
                 console.error('ApprovalsContent getStripeInvoices error:', err)
                 return { success: false as const, data: [] as StripeInvoiceSummary[], hasMore: false }
@@ -42,7 +44,13 @@ export async function ApprovalsContent({ initialTab, initialQuery }: ApprovalsCo
                 `)
                 .eq('status', 'pending')
                 .order('created_at', { ascending: false }),
+            getSingleMemberPendingBillingPreview().catch((err) => {
+                console.error('ApprovalsContent getSingleMemberPendingBillingPreview error:', err)
+                return null
+            }),
         ])
+
+        singlePendingPreview = singlePreviewResult
 
         if (invoicesResult && invoicesResult.success) {
             initialInvoices = invoicesResult.data || []
@@ -65,6 +73,7 @@ export async function ApprovalsContent({ initialTab, initialQuery }: ApprovalsCo
             initialHasMore={initialHasMore}
             initialSearchQuery={initialQuery}
             pendingRequests={(pendingRequests as any) || []}
+            singlePendingPreview={singlePendingPreview ? JSON.parse(JSON.stringify(singlePendingPreview)) : null}
         />
     )
 }
