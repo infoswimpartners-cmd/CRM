@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import { Toaster } from "@/components/ui/sonner";
 import { NavigationProgressBar } from "@/components/layout/NavigationProgressBar";
+import { AttributionCapture } from "@/components/analytics/AttributionCapture";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -31,6 +32,7 @@ export default function RootLayout({
       >
         <Suspense fallback={null}>
           <NavigationProgressBar />
+          <AttributionCapture />
         </Suspense>
         {children}
         <Toaster />

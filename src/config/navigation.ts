@@ -142,6 +142,12 @@ export const navigationConfig: NavigationConfig = {
                         description: 'Instagram/TikTok/YouTube/X 一括同時投稿・予約',
                     },
                     {
+                        title: 'AIO指導事例管理',
+                        href: '/admin/aio-cases',
+                        icon: FileCheck,
+                        description: '一次情報AIO指導事例のドラフト確認・公開',
+                    },
+                    {
                         title: 'LINEマーケティング',
                         href: '/admin/line-marketing',
                         icon: MessageSquare,

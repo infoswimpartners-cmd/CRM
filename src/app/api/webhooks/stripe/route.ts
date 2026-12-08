@@ -460,15 +460,16 @@ ${slotsListText}
                     console.log(`[Stripe Webhook] Processing Membership Enrollment. studentId: ${studentId}, LINE User: ${lineUserId}, Plan: ${planId}`)
 
                     if ((studentId || lineUserId) && planId) {
-                        // DBからプランのis_package / ticket_countを取得
+                        // DBからプランのis_package / ticket_count / feeを取得
                         const { data: planData } = await supabaseAdmin
                             .from('membership_types')
-                            .select('is_package, ticket_count, name')
+                            .select('is_package, ticket_count, name, fee')
                             .eq('id', planId)
                             .maybeSingle()
 
                         const isPackage = planData?.is_package ?? false
                         const ticketCount = planData?.ticket_count ?? 0
+                        const planFee = typeof planData?.fee === 'number' ? planData.fee : null
                         const planDisplayName = planData?.name || (isPackage ? 'パッケージプラン（一括）入会' : 'Swim Partners 月謝プラン入会')
 
                         // 適用開始日（翌月1日）の文字列を計算（パッケージの場合は本日）
@@ -593,6 +594,22 @@ ${slotsListText}
                                     console.error('[Stripe Webhook] Failed to link member rich menu:', rmErr)
                                 }
                             }
+
+                            // Google広告オフラインCV連携: 月謝/パッケージ契約完了をリードへ反映（非ブロッキング）
+                            if (!isSingle) {
+                                try {
+                                    const { markLeadMonthlyContractConfirmed } = await import('@/lib/google-ads-offline-cv')
+                                    await markLeadMonthlyContractConfirmed(supabaseAdmin, {
+                                        lineUserId: lineUserId || student.line_user_id,
+                                        email: student.contact_email || checkoutEmail,
+                                        phone: student.contact_phone || checkoutPhone,
+                                        planFee,
+                                        isPackage,
+                                    })
+                                } catch (adsCvErr) {
+                                    console.warn('[Stripe Webhook] Failed to update lead for Google Ads offline CV:', adsCvErr)
+                                }
+                            }
                         } else {
                             console.log(`[Stripe Webhook] Student not found for LINE User: ${lineUserId}. Creating a new student record...`)
                             const customerName = session.customer_details?.name || '新規LINEユーザー'
@@ -657,6 +674,22 @@ ${slotsListText}
                                     await linkMemberRichMenuToUser(lineUserId)
                                 } catch (rmErr) {
                                     console.error('[Stripe Webhook] Failed to link member rich menu for new student:', rmErr)
+                                }
+                            }
+
+                            // Google広告オフラインCV連携: 月謝/パッケージ契約完了をリードへ反映（非ブロッキング）
+                            if (!isSingle) {
+                                try {
+                                    const { markLeadMonthlyContractConfirmed } = await import('@/lib/google-ads-offline-cv')
+                                    await markLeadMonthlyContractConfirmed(supabaseAdmin, {
+                                        lineUserId,
+                                        email: customerEmail || checkoutEmail,
+                                        phone: customerPhone || checkoutPhone,
+                                        planFee,
+                                        isPackage,
+                                    })
+                                } catch (adsCvErr) {
+                                    console.warn('[Stripe Webhook] Failed to update lead for Google Ads offline CV (new student):', adsCvErr)
                                 }
                             }
                         }
