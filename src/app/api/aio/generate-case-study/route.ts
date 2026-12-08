@@ -1,13 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { createClient } from '@/lib/supabase/server';
+import {
+  isAuthorizedAioApiRequest,
+  resolveUniqueCaseStudySlug,
+  revalidateAioCaseStudyPaths,
+} from '@/lib/aio-api-auth';
 import {
   generateAioCaseStudyDraft,
-  resolveAreaLpPath,
-  sanitizeSlug,
-  verifyCronBearerToken,
+  normalizeStudioUrl,
+  parseExternalAioCaseStudyInput,
   type AioCaseStudyRecord,
 } from '@/lib/aio-case-studies';
 
@@ -17,6 +19,7 @@ const requestBodySchema = z
   .object({
     lesson_id: z.string().uuid().optional(),
     memo: z.string().min(5).max(4000).optional(),
+    raw_text: z.string().min(5).max(20000).optional(),
     source_record_id: z.string().min(1).max(200).optional(),
     area_slug: z.string().min(1).max(64).optional(),
     area_label: z.string().min(1).max(64).optional(),
@@ -24,10 +27,11 @@ const requestBodySchema = z
     sessions_count: z.string().min(1).max(64).optional(),
     period: z.string().min(1).max(64).optional(),
     facility_type: z.string().min(1).max(100).optional(),
+    studio_url: z.string().max(500).nullable().optional(),
     auto_publish: z.boolean().optional().default(false),
   })
-  .refine((data) => Boolean(data.lesson_id || data.memo?.trim()), {
-    message: 'lesson_id または memo のいずれかを指定してください',
+  .refine((data) => Boolean(data.lesson_id || data.memo?.trim() || data.raw_text?.trim()), {
+    message: 'lesson_id、memo、または raw_text のいずれかを指定してください',
   });
 
 /**
@@ -97,37 +101,12 @@ function inferAreaFromLocationText(locationText?: string | null): {
   return {};
 }
 
-async function isAuthorizedRequest(request: NextRequest): Promise<boolean> {
-  if (verifyCronBearerToken(request.headers.get('authorization'))) {
-    return true;
-  }
-
-  try {
-    const supabaseServer = await createClient();
-    const {
-      data: { user },
-    } = await supabaseServer.auth.getUser();
-    if (!user) return false;
-
-    const supabaseAdmin = createAdminClient();
-    const { data: profile } = await supabaseAdmin
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .maybeSingle();
-
-    return profile?.role === 'admin';
-  } catch {
-    return false;
-  }
-}
-
 /**
  * POST /api/aio/generate-case-study
- * レッスン報告・カルテIDまたは3行指導メモから完全匿名化済み一次情報AIO指導事例を生成・保存する
+ * レッスン報告・カルテIDまたは3行指導メモ（あるいは外部生成済み raw_text）から一次情報AIO指導事例を登録する
  */
 export async function POST(request: NextRequest) {
-  if (!(await isAuthorizedRequest(request))) {
+  if (!(await isAuthorizedAioApiRequest(request))) {
     return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
   }
 
@@ -147,6 +126,14 @@ export async function POST(request: NextRequest) {
     }
 
     const input = parsed.data;
+    const normalizedStudio = normalizeStudioUrl(input.studio_url);
+    if (normalizedStudio.error) {
+      return NextResponse.json(
+        { success: false, error: normalizedStudio.error },
+        { status: 400 }
+      );
+    }
+
     const supabaseAdmin = createAdminClient();
 
     let sourceRecordId = input.source_record_id?.trim() || null;
@@ -255,7 +242,7 @@ export async function POST(request: NextRequest) {
     }
 
     const combinedMemo = memoParts.join('\n').trim();
-    if (!combinedMemo) {
+    if (!combinedMemo && !input.raw_text?.trim()) {
       return NextResponse.json(
         { success: false, error: '事例生成に利用できる指導内容が空です' },
         { status: 400 }
@@ -282,29 +269,41 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const generated = await generateAioCaseStudyDraft({
-      anonymizedMemo: combinedMemo,
-      areaSlug: input.area_slug?.trim() || inferredArea.areaSlug,
-      areaLabel: input.area_label?.trim() || inferredArea.areaLabel,
-      targetProfile: input.target_profile?.trim() || inferredProfile,
-      sessionsCountHint,
-      periodHint,
-      facilityTypeHint,
-      forbiddenNames,
-    });
+    // 外部生成済み raw_text が渡された場合は Gemini API を呼ばずに直接パース・匿名化する
+    const generated = input.raw_text?.trim()
+      ? (() => {
+          const parsedExternal = parseExternalAioCaseStudyInput({
+            rawText: input.raw_text,
+            areaSlug: input.area_slug?.trim() || inferredArea.areaSlug,
+            areaLabel: input.area_label?.trim() || inferredArea.areaLabel,
+            targetProfile: input.target_profile?.trim() || inferredProfile,
+            factSummary: {
+              ...(sessionsCountHint ? { sessions_count: sessionsCountHint } : {}),
+              ...(periodHint ? { period: periodHint } : {}),
+              ...(facilityTypeHint ? { facility_type: facilityTypeHint } : {}),
+            },
+            forbiddenNames,
+          });
+          return {
+            draft: parsedExternal.draft,
+            generationSource: 'external_import' as const,
+            modelUsed: undefined,
+            qualityWarnings: parsedExternal.qualityWarnings,
+          };
+        })()
+      : await generateAioCaseStudyDraft({
+          anonymizedMemo: combinedMemo,
+          areaSlug: input.area_slug?.trim() || inferredArea.areaSlug,
+          areaLabel: input.area_label?.trim() || inferredArea.areaLabel,
+          targetProfile: input.target_profile?.trim() || inferredProfile,
+          sessionsCountHint,
+          periodHint,
+          facilityTypeHint,
+          forbiddenNames,
+        });
 
     // slug 重複を回避（重複時は連番付与）
-    const baseSlug = sanitizeSlug(generated.draft.slug);
-    let finalSlug = baseSlug;
-    for (let suffix = 2; suffix <= 20; suffix++) {
-      const { data: existingSlug } = await supabaseAdmin
-        .from('aio_case_studies')
-        .select('id')
-        .eq('slug', finalSlug)
-        .maybeSingle();
-      if (!existingSlug) break;
-      finalSlug = sanitizeSlug(`${baseSlug}-${suffix}`);
-    }
+    const finalSlug = await resolveUniqueCaseStudySlug(supabaseAdmin, generated.draft.slug);
 
     const nowIso = new Date().toISOString();
     const shouldPublish = Boolean(input.auto_publish);
@@ -319,6 +318,7 @@ export async function POST(request: NextRequest) {
       fact_summary: generated.draft.fact_summary,
       body_sections: generated.draft.body_sections,
       faq_items: generated.draft.faq_items,
+      studio_url: normalizedStudio.url,
       status: shouldPublish ? 'published' : 'draft',
       published_at: shouldPublish ? nowIso : null,
     };
@@ -339,15 +339,9 @@ export async function POST(request: NextRequest) {
 
     const savedRecord = savedRow as AioCaseStudyRecord;
 
-    // 公開状態の場合は公開ページ・エリアLP・サイトマップを再生成
+    // 公開状態の場合は確認ページ・エリアLPを再生成（sitemapは対象外）
     if (savedRecord.status === 'published') {
-      revalidatePath('/cases');
-      revalidatePath(`/cases/${savedRecord.slug}`);
-      revalidatePath('/sitemap.xml');
-      const lpPath = resolveAreaLpPath(savedRecord.area_slug);
-      if (lpPath) {
-        revalidatePath(lpPath);
-      }
+      revalidateAioCaseStudyPaths(savedRecord);
     }
 
     return NextResponse.json(

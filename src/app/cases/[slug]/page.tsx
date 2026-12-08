@@ -41,6 +41,10 @@ export async function generateMetadata({ params }: CaseDetailPageProps): Promise
   if (!record) {
     return {
       title: '指導事例が見つかりません｜Swim Partners',
+      robots: {
+        index: false,
+        follow: false,
+      },
     };
   }
 
@@ -48,6 +52,10 @@ export async function generateMetadata({ params }: CaseDetailPageProps): Promise
   return {
     title: `${record.title}｜Swim Partners 指導事例`,
     description: record.meta_description,
+    robots: {
+      index: false,
+      follow: false,
+    },
     alternates: {
       canonical: canonicalUrl,
     },

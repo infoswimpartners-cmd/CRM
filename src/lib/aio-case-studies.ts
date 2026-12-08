@@ -41,6 +41,7 @@ export interface AioGeneratedDraft {
 export interface AioCaseStudyRecord extends AioGeneratedDraft {
   id: string;
   source_record_id: string | null;
+  studio_url: string | null;
   status: AioCaseStudyStatus;
   published_at: string | null;
   created_at: string;
@@ -788,6 +789,426 @@ ${cleanInput.anonymizedMemo}`;
     generationSource: 'gemini',
     modelUsed,
     qualityWarnings,
+  };
+}
+
+// ==============================================================================
+// 外部生成済み（Gemini Ultra / うみ）記事テキストの登録・STUDIO URL検証ヘルパー
+// ==============================================================================
+
+/**
+ * STUDIO公開URLの正規化・バリデーションを行う
+ */
+export function normalizeStudioUrl(raw?: string | null): {
+  url: string | null;
+  error?: string;
+} {
+  if (raw === undefined || raw === null) {
+    return { url: null };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { url: null };
+  }
+  if (!/^https?:\/\//i.test(trimmed)) {
+    return {
+      url: null,
+      error: 'STUDIO公開URLは http:// または https:// から始まる有効なURLを指定してください',
+    };
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return { url: parsed.toString() };
+  } catch {
+    return {
+      url: null,
+      error: 'STUDIO公開URLは http:// または https:// から始まる有効なURLを指定してください',
+    };
+  }
+}
+
+export interface ExternalAioCaseStudyInput {
+  rawText?: string;
+  title?: string;
+  slug?: string;
+  areaSlug?: string;
+  areaLabel?: string;
+  targetProfile?: string;
+  metaDescription?: string;
+  factSummary?: Partial<AioFactSummary>;
+  bodySections?: Partial<AioBodySections>;
+  faqItems?: AioFaqItem[];
+  forbiddenNames?: string[];
+}
+
+function tryParseJsonBlock(rawText: string): Record<string, unknown> | null {
+  const trimmed = rawText.trim();
+  if (!trimmed) return null;
+
+  const fencedMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  const candidate = fencedMatch?.[1]?.trim() || trimmed;
+  if (!candidate.startsWith('{')) return null;
+
+  try {
+    const parsed = JSON.parse(candidate);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function parseFaqLines(text: string): AioFaqItem[] {
+  const items: AioFaqItem[] = [];
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  let currentQ = '';
+  let currentALines: string[] = [];
+
+  const flush = () => {
+    if (currentQ.trim() && currentALines.join('\n').trim()) {
+      items.push({
+        question: currentQ.trim(),
+        answer: currentALines.join('\n').trim(),
+      });
+    }
+    currentQ = '';
+    currentALines = [];
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    const qMatch = line.match(/^(?:###\s*)?(?:Q\d*[\.:：]\s*|質問\d*[\.:：]\s*)(.+)$/i);
+    if (qMatch) {
+      flush();
+      currentQ = qMatch[1].trim();
+      continue;
+    }
+
+    const aMatch = line.match(/^(?:A\d*[\.:：]\s*|回答\d*[\.:：]\s*)(.+)$/i);
+    if (aMatch && currentQ) {
+      currentALines.push(aMatch[1].trim());
+      continue;
+    }
+
+    if (currentQ && currentALines.length > 0) {
+      currentALines.push(line);
+    }
+  }
+  flush();
+  return items;
+}
+
+function parseMarkdownCaseStudy(rawText: string): {
+  title?: string;
+  metaDescription?: string;
+  factSummary: Partial<AioFactSummary>;
+  bodySections: Partial<AioBodySections>;
+  faqItems: AioFaqItem[];
+} {
+  const lines = rawText.replace(/\r\n/g, '\n').split('\n');
+  let title: string | undefined;
+  let metaDescription: string | undefined;
+  const factSummary: Partial<AioFactSummary> = {};
+  const bodySections: Partial<AioBodySections> = {};
+  let faqItems: AioFaqItem[] = [];
+
+  type SectionKey =
+    | 'intro'
+    | 'summary'
+    | 'before'
+    | 'approach'
+    | 'after'
+    | 'voice'
+    | 'faq';
+
+  let currentSection: SectionKey = 'intro';
+  const buckets: Record<SectionKey, string[]> = {
+    intro: [],
+    summary: [],
+    before: [],
+    approach: [],
+    after: [],
+    voice: [],
+    faq: [],
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trimEnd();
+    const trimmed = line.trim();
+
+    if (!title && /^#\s+(.+)$/.test(trimmed)) {
+      title = trimmed.replace(/^#\s+/, '').trim();
+      continue;
+    }
+
+    const headingMatch = trimmed.match(/^#{2,3}\s+(.+)$/);
+    if (headingMatch) {
+      const heading = headingMatch[1];
+      if (/サマリー|概要|ファクト/.test(heading)) {
+        currentSection = 'summary';
+        continue;
+      }
+      if (/課題|before|ビフォー|悩み/i.test(heading)) {
+        currentSection = 'before';
+        continue;
+      }
+      if (/分析|アプローチ|指導|修正|対策|メニュー/.test(heading)) {
+        currentSection = 'approach';
+        continue;
+      }
+      if (/変化|成果|after|アフター|結果|改善/i.test(heading)) {
+        currentSection = 'after';
+        continue;
+      }
+      if (/保護者|受講者|声|コメント|感想/.test(heading)) {
+        currentSection = 'voice';
+        continue;
+      }
+      if (/faq|よくある質問|q&a|q＆a/i.test(heading)) {
+        currentSection = 'faq';
+        continue;
+      }
+      // FAQセクション内の Q 見出し（例: ### Q1. ...）は本文として残す
+      if (currentSection === 'faq') {
+        buckets.faq.push(trimmed);
+        continue;
+      }
+    }
+
+    // ファクト用キー:値行を抽出（例: 受講回数: 全4回）
+    const kvMatch = trimmed.match(
+      /^(?:[-*・]\s*)?(対象者|受講前の課題|課題|受講回数|回数|達成期間|期間|受講場所|施設|指導成果|成果)\s*[：:]\s*(.+)$/
+    );
+    if (kvMatch) {
+      const key = kvMatch[1];
+      const val = kvMatch[2].trim();
+      if (key === '対象者') factSummary.age_grade = val;
+      else if (key === '受講前の課題' || key === '課題') factSummary.before_issue = val;
+      else if (key === '受講回数' || key === '回数') factSummary.sessions_count = val;
+      else if (key === '達成期間' || key === '期間') factSummary.period = val;
+      else if (key === '受講場所' || key === '施設') factSummary.facility_type = val;
+      else if (key === '指導成果' || key === '成果') factSummary.after_result = val;
+      if (currentSection === 'summary' || currentSection === 'intro') {
+        continue;
+      }
+    }
+
+    buckets[currentSection].push(line);
+  }
+
+  const introText = buckets.intro.join('\n').trim();
+  if (!title && introText) {
+    const firstNonEmpty = introText.split('\n').find((l) => l.trim().length > 0)?.trim() || '';
+    if (firstNonEmpty && firstNonEmpty.length <= 80) {
+      title = firstNonEmpty.replace(/^[【\[]?/, '').length > 0 ? firstNonEmpty : undefined;
+      const restIntro = introText
+        .split('\n')
+        .slice(1)
+        .join('\n')
+        .trim();
+      if (restIntro && restIntro.length <= 220) {
+        metaDescription = restIntro;
+      } else if (restIntro) {
+        buckets.before.unshift(restIntro);
+      }
+    }
+  } else if (introText && introText.length <= 220) {
+    metaDescription = introText;
+  } else if (introText) {
+    buckets.before.unshift(introText);
+  }
+
+  const beforeText = buckets.before.join('\n').trim();
+  const approachText = buckets.approach.join('\n').trim();
+  const afterText = buckets.after.join('\n').trim();
+  const voiceText = buckets.voice.join('\n').trim();
+  const faqText = buckets.faq.join('\n').trim();
+
+  if (beforeText) bodySections.before_challenge = beforeText;
+  if (approachText) bodySections.coach_analysis_and_approach = approachText;
+  if (afterText) bodySections.after_change = afterText;
+  if (voiceText) bodySections.parent_voice = voiceText;
+  if (faqText) {
+    faqItems = parseFaqLines(faqText);
+  } else {
+    // 本文末尾などに書かれた Q./A. も拾う
+    const fallbackFaqs = parseFaqLines(rawText);
+    if (fallbackFaqs.length > 0) {
+      faqItems = fallbackFaqs;
+    }
+  }
+
+  // 見出しなしのプレーンテキストの場合は安全なセクションへ割り振る
+  if (!beforeText && !approachText && !afterText && rawText.trim()) {
+    bodySections.before_challenge = rawText.trim();
+  }
+
+  return {
+    title,
+    metaDescription,
+    factSummary,
+    bodySections,
+    faqItems,
+  };
+}
+
+/**
+ * Gemini Ultra / うみ等で生成済みの記事テキストやJSONをパース・匿名化・品質チェックする（外部Gemini API課金なし）
+ */
+export function parseExternalAioCaseStudyInput(input: ExternalAioCaseStudyInput): {
+  draft: AioGeneratedDraft;
+  qualityWarnings: string[];
+} {
+  const rawText = (input.rawText || '').trim();
+  const jsonObj = rawText ? tryParseJsonBlock(rawText) : null;
+  const mdParsed = !jsonObj && rawText ? parseMarkdownCaseStudy(rawText) : null;
+
+  const jsonFact =
+    jsonObj?.fact_summary && typeof jsonObj.fact_summary === 'object'
+      ? (jsonObj.fact_summary as Partial<AioFactSummary>)
+      : {};
+  const jsonBody =
+    jsonObj?.body_sections && typeof jsonObj.body_sections === 'object'
+      ? (jsonObj.body_sections as Partial<AioBodySections>)
+      : {};
+  const jsonFaqs = Array.isArray(jsonObj?.faq_items)
+    ? (jsonObj.faq_items as AioFaqItem[]).filter((item) => item?.question && item?.answer)
+    : [];
+
+  const areaSlug = sanitizeSlug(
+    input.areaSlug || (typeof jsonObj?.area_slug === 'string' ? jsonObj.area_slug : '') || 'minato',
+    'minato'
+  );
+  const matchedOption = AREA_SLUG_OPTIONS.find((opt) => opt.slug === areaSlug);
+  const areaLabel =
+    input.areaLabel?.trim() ||
+    (typeof jsonObj?.area_label === 'string' ? jsonObj.area_label.trim() : '') ||
+    matchedOption?.label ||
+    '東京都内';
+  const targetProfile =
+    input.targetProfile?.trim() ||
+    (typeof jsonObj?.target_profile === 'string' ? jsonObj.target_profile.trim() : '') ||
+    mdParsed?.factSummary.age_grade?.trim() ||
+    '小学生のお子様';
+
+  const title =
+    input.title?.trim() ||
+    (typeof jsonObj?.title === 'string' ? jsonObj.title.trim() : '') ||
+    mdParsed?.title?.trim() ||
+    `${areaLabel} ${targetProfile} 水泳指導事例`;
+
+  const mergedFactSummary: AioFactSummary = {
+    age_grade:
+      input.factSummary?.age_grade?.trim() ||
+      jsonFact.age_grade?.trim() ||
+      mdParsed?.factSummary.age_grade?.trim() ||
+      targetProfile,
+    before_issue:
+      input.factSummary?.before_issue?.trim() ||
+      jsonFact.before_issue?.trim() ||
+      mdParsed?.factSummary.before_issue?.trim() ||
+      '課題の言語化とフォーム基礎の習得',
+    facility_type:
+      input.factSummary?.facility_type?.trim() ||
+      jsonFact.facility_type?.trim() ||
+      mdParsed?.factSummary.facility_type?.trim() ||
+      '公営温水プール',
+    sessions_count:
+      input.factSummary?.sessions_count?.trim() ||
+      jsonFact.sessions_count?.trim() ||
+      mdParsed?.factSummary.sessions_count?.trim() ||
+      '複数回（各60分）',
+    period:
+      input.factSummary?.period?.trim() ||
+      jsonFact.period?.trim() ||
+      mdParsed?.factSummary.period?.trim() ||
+      '計画的な受講期間',
+    after_result:
+      input.factSummary?.after_result?.trim() ||
+      jsonFact.after_result?.trim() ||
+      mdParsed?.factSummary.after_result?.trim() ||
+      title,
+  };
+
+  const beforeChallenge =
+    input.bodySections?.before_challenge?.trim() ||
+    jsonBody.before_challenge?.trim() ||
+    mdParsed?.bodySections.before_challenge?.trim() ||
+    mergedFactSummary.before_issue;
+
+  const coachApproach =
+    input.bodySections?.coach_analysis_and_approach?.trim() ||
+    jsonBody.coach_analysis_and_approach?.trim() ||
+    mdParsed?.bodySections.coach_analysis_and_approach?.trim() ||
+    rawText ||
+    '専任コーチによるフォーム分析と段階的なマンツーマン指導を実施しました。';
+
+  const afterChange =
+    input.bodySections?.after_change?.trim() ||
+    jsonBody.after_change?.trim() ||
+    mdParsed?.bodySections.after_change?.trim() ||
+    mergedFactSummary.after_result;
+
+  const parentVoice =
+    input.bodySections?.parent_voice?.trim() ||
+    jsonBody.parent_voice?.trim() ||
+    mdParsed?.bodySections.parent_voice?.trim() ||
+    '「マンツーマンで課題を的確に修正してもらい、納得しながら上達できました。」';
+
+  const metaDescription =
+    input.metaDescription?.trim() ||
+    (typeof jsonObj?.meta_description === 'string' ? jsonObj.meta_description.trim() : '') ||
+    mdParsed?.metaDescription?.trim() ||
+    `${areaLabel}（${mergedFactSummary.facility_type}）での${targetProfile}マンツーマン指導事例。${mergedFactSummary.sessions_count}・${mergedFactSummary.period}で「${mergedFactSummary.after_result}」を達成。`.slice(
+      0,
+      140
+    );
+
+  const faqItems =
+    input.faqItems && input.faqItems.length > 0
+      ? input.faqItems
+      : jsonFaqs.length > 0
+        ? jsonFaqs
+        : mdParsed?.faqItems || [];
+
+  const candidateSlug =
+    input.slug?.trim() ||
+    (typeof jsonObj?.slug === 'string' ? jsonObj.slug.trim() : '') ||
+    `${areaSlug}-swim-case-${crypto.randomBytes(2).toString('hex')}`;
+
+  const rawDraft: AioGeneratedDraft = {
+    slug: sanitizeSlug(candidateSlug, areaSlug),
+    area_slug: areaSlug,
+    area_label: areaLabel,
+    target_profile: targetProfile,
+    title,
+    meta_description: metaDescription,
+    fact_summary: mergedFactSummary,
+    body_sections: {
+      before_challenge: beforeChallenge,
+      coach_analysis_and_approach: coachApproach,
+      after_change: afterChange,
+      parent_voice: parentVoice,
+    },
+    faq_items: faqItems,
+  };
+
+  const sanitized = sanitizeGeneratedDraft(rawDraft, input.forbiddenNames);
+  // フォーム等で明示された area_slug は fallbackPrefix を崩さず保持する
+  sanitized.area_slug = sanitizeSlug(areaSlug, areaSlug);
+
+  const piiViolations = detectPiiViolations(sanitized, input.forbiddenNames).map(
+    (msg) => `[要確認・個人情報] ${msg}`
+  );
+  const abstractWarnings = detectAbstractExpressions(sanitized);
+
+  return {
+    draft: sanitized,
+    qualityWarnings: Array.from(new Set([...piiViolations, ...abstractWarnings])),
   };
 }
 

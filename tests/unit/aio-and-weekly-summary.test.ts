@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   buildAioCaseStudyJsonLd,
   detectAbstractExpressions,
   detectPiiViolations,
   getMatchingAreaSlugsForLp,
+  normalizeStudioUrl,
+  parseExternalAioCaseStudyInput,
   resolveAreaLpPath,
   sanitizeSlug,
   scrubPiiFromInput,
@@ -12,6 +16,7 @@ import {
   type AioCaseStudyRecord,
   type AioGeneratedDraft,
 } from '../../src/lib/aio-case-studies';
+import { buildAioCaseStudyStudioHtml, escapeHtml } from '../../src/lib/aio-studio-html';
 import {
   buildWeeklyAnalyticsSummary,
   classifyAreaSlugFromText,
@@ -84,6 +89,7 @@ function runTests() {
       const record: AioCaseStudyRecord = {
         id: '11111111-1111-4111-8111-111111111111',
         source_record_id: 'memo:test-1',
+        studio_url: null,
         slug: 'minato-shibaura-grade3-crawl-25m',
         area_slug: 'minato',
         area_label: '港区芝浦',
@@ -249,6 +255,200 @@ function runTests() {
       assert.equal(summary.aio_assets.published_count, 1);
       assert.equal(summary.aio_assets.draft_count, 1);
       assert.deepEqual(summary.aio_assets.recent_published_slugs, ['minato-case-1']);
+    }
+
+    // 6. STUDIO用HTML生成 & HTMLエスケープ & JSON-LD検証
+    {
+      assert.equal(
+        escapeHtml('<script>alert("x&y")</script>'),
+        '&lt;script&gt;alert(&quot;x&amp;y&quot;)&lt;/script&gt;'
+      );
+
+      const sampleRecord: AioCaseStudyRecord = {
+        id: 'case-studio-1',
+        source_record_id: null,
+        studio_url: null,
+        slug: 'minato-shibaura-crawl-25m',
+        area_slug: 'minato',
+        area_label: '港区芝浦',
+        target_profile: '小学3年生・男児',
+        title: '【港区芝浦・小3】息継ぎ苦手から全4回でクロール25m完泳<script>alert(1)</script>',
+        meta_description: '港区芝浦の公営プールで全4回・約1ヶ月の指導によりクロール25m完泳を達成。',
+        fact_summary: {
+          age_grade: '小学3年生・男児',
+          before_issue: '息継ぎ時に頭が上がり5mで失速',
+          facility_type: '港区内の公営温水プール',
+          sessions_count: '全4回（各60分）',
+          period: '約1ヶ月',
+          after_result: '息継ぎ付きクロール25mを余裕を持って完泳',
+        },
+        body_sections: {
+          before_challenge: '1段目の課題説明\n2行目 <img src=x onerror=alert(1)>\n\n2段目の補足',
+          coach_analysis_and_approach: '片手クロールと呼吸タイミングを修正。',
+          after_change: '4回目終了時に25m完泳を達成。',
+          parent_voice: '親御様の声テスト </script><script>alert(2)</script>',
+        },
+        faq_items: [
+          {
+            question: '何回で25m泳げるようになりますか？',
+            answer: '本事例では全4回（約1ヶ月）で25m完泳に至りました。',
+          },
+        ],
+        status: 'published',
+        published_at: '2026-12-08T00:00:00Z',
+        created_at: '2026-12-08T00:00:00Z',
+        updated_at: '2026-12-08T00:00:00Z',
+      };
+
+      const html = buildAioCaseStudyStudioHtml(sampleRecord);
+      assert.ok(html.includes('30秒ファクトサマリー'), '30秒ファクトサマリーが含まれること');
+      assert.ok(html.includes('受講前の課題（Before）'), 'Before見出しが含まれること');
+      assert.ok(html.includes('プロコーチのフォーム分析と指導アプローチ'), '分析見出しが含まれること');
+      assert.ok(html.includes('受講後の変化と成果（After）'), 'After見出しが含まれること');
+      assert.ok(html.includes('受講者・保護者の声'), '保護者の声見出しが含まれること');
+      assert.ok(html.includes('よくある質問（Q&amp;A）'), 'FAQ見出しが含まれること');
+      assert.ok(
+        html.includes('https://manager.swim-partners.com/trial?area=minato'),
+        '体験申込URLが含まれること'
+      );
+      assert.ok(html.includes('https://lin.ee/qBxQj0v'), '公式LINE URLが含まれること');
+      assert.ok(!html.includes('<script>alert'), '生の<script>タグが混入しないこと');
+      assert.ok(!html.includes('<img src=x'), '生のHTMLタグが混入しないこと');
+      assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'), 'タイトル内scriptがエスケープされること');
+      assert.ok(html.includes('<p style="margin: 0 0 1em;">1段目の課題説明<br>'), '単一改行が<br>に変換されること');
+
+      // JSON-LD scriptタグが末尾1つのみで安全にパース可能であること
+      const scriptMatches = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g) || [];
+      assert.equal(scriptMatches.length, 1, 'JSON-LD scriptタグが1つのみ出力されること');
+      const jsonText = scriptMatches[0]
+        .replace('<script type="application/ld+json">', '')
+        .replace('</script>', '');
+      const parsedJsonLd = JSON.parse(jsonText) as { '@graph': Array<Record<string, unknown>> };
+      const types = parsedJsonLd['@graph'].map((node) => node['@type']);
+      assert.ok(types.includes('Article'), 'Articleスキーマが含まれること');
+      assert.ok(types.includes('Service'), 'Serviceスキーマが含まれること');
+      assert.ok(types.includes('FAQPage'), 'FAQPageスキーマが含まれること');
+      assert.ok(
+        jsonText.includes('https://swim-partners.com/cases/minato-shibaura-crawl-25m'),
+        'STUDIO公式サイトURLがJSON-LDに含まれること'
+      );
+
+      // studio_url 設定時は JSON-LD の正規 URL が studio_url に優先されること
+      const customStudioHtml = buildAioCaseStudyStudioHtml({
+        ...sampleRecord,
+        studio_url: 'https://swim-partners.com/voice/minato-custom',
+      });
+      assert.ok(
+        customStudioHtml.includes('https://swim-partners.com/voice/minato-custom'),
+        '保存済みstudio_urlがJSON-LDの正規URLとして出力されること'
+      );
+    }
+
+    // 7. /cases の noindex 設定および sitemap.ts からの除外検証
+    {
+      const repoRoot = path.resolve(__dirname, '../..');
+      const casesIndexSrc = fs.readFileSync(path.join(repoRoot, 'src/app/cases/page.tsx'), 'utf8');
+      const casesSlugSrc = fs.readFileSync(
+        path.join(repoRoot, 'src/app/cases/[slug]/page.tsx'),
+        'utf8'
+      );
+      const sitemapSrc = fs.readFileSync(path.join(repoRoot, 'src/app/sitemap.ts'), 'utf8');
+
+      assert.match(casesIndexSrc, /robots:\s*\{\s*index:\s*false,\s*follow:\s*false/, '/cases に noindex/nofollow が設定されていること');
+
+      const indexFalseMatches = casesSlugSrc.match(/index:\s*false/g) || [];
+      const followFalseMatches = casesSlugSrc.match(/follow:\s*false/g) || [];
+      assert.equal(indexFalseMatches.length, 2, '/cases/[slug] の両方の metadata 返却箇所に index: false があること');
+      assert.equal(followFalseMatches.length, 2, '/cases/[slug] の両方の metadata 返却箇所に follow: false があること');
+
+      assert.ok(!sitemapSrc.includes('/cases'), 'sitemap.ts に /cases が含まれないこと');
+      assert.ok(
+        !sitemapSrc.includes('getPublishedCaseStudies'),
+        'sitemap.ts が getPublishedCaseStudies を参照しないこと'
+      );
+    }
+
+    // 8. normalizeStudioUrl & parseExternalAioCaseStudyInput（外部生成済み記事の直接登録）
+    {
+      assert.deepEqual(normalizeStudioUrl(''), { url: null });
+      assert.deepEqual(normalizeStudioUrl(null), { url: null });
+      assert.deepEqual(normalizeStudioUrl(' https://swim-partners.com/cases/a '), {
+        url: 'https://swim-partners.com/cases/a',
+      });
+      const badUrl = normalizeStudioUrl('javascript:alert(1)');
+      assert.ok(badUrl.error, 'http/https以外はエラーになること');
+
+      // JSONコードブロック貼り付け + PII自動マスキング
+      const jsonInput = parseExternalAioCaseStudyInput({
+        rawText: `\`\`\`json
+{
+  "title": "【目黒区・小2】鈴木花子ちゃんの顔つけ克服と全3回でバタ足10m",
+  "slug": "meguro-grade2-kick-10m",
+  "fact_summary": {
+    "age_grade": "小学2年生・女児",
+    "before_issue": "水に顔をつけることが苦手",
+    "facility_type": "目黒区内の公営プール",
+    "sessions_count": "全3回（各60分）",
+    "period": "3週間",
+    "after_result": "バタ足10mを笑顔で完泳"
+  },
+  "body_sections": {
+    "before_challenge": "鈴木花子ちゃん（連絡先: 090-1111-2222）は水への恐怖がありました。",
+    "coach_analysis_and_approach": "段階的な水中呼吸と姿勢修正を行いました。",
+    "after_change": "3回目終了時に10m完泳を達成。",
+    "parent_voice": "すぐに効果が出て嬉しいです。"
+  },
+  "faq_items": [
+    { "question": "何回で慣れますか？", "answer": "本事例では全3回（3週間）で10m完泳しました。" }
+  ]
+}
+\`\`\``,
+        areaSlug: 'meguro',
+        areaLabel: '目黒区',
+        forbiddenNames: ['鈴木 花子'],
+      });
+      assert.equal(jsonInput.draft.area_slug, 'meguro');
+      assert.equal(jsonInput.draft.slug, 'meguro-grade2-kick-10m');
+      assert.ok(!jsonInput.draft.title.includes('鈴木花子'), 'タイトル内の氏名がマスクされること');
+      assert.ok(!jsonInput.draft.body_sections.before_challenge.includes('090-1111-2222'), '電話番号がマスクされること');
+      assert.ok(!jsonInput.draft.body_sections.parent_voice.includes('すぐに'), '抽象語が置換されること');
+      assert.equal(jsonInput.draft.faq_items.length, 1);
+
+      // Markdownテキスト貼り付け
+      const mdInput = parseExternalAioCaseStudyInput({
+        rawText: `# 【世田谷区・小4】呼吸時の沈み込み改善から全5回で25m完泳
+
+受講回数: 全5回（各60分）
+達成期間: 約1ヶ月半
+受講場所: 世田谷区の公営温水プール
+
+## 受講前の課題
+息継ぎのたびに足が止まり、10mで苦しくなっていました。
+
+## プロコーチの指導アプローチ
+ローリング角度と吐く息のリズムを修正しました。
+
+## 受講後の変化
+5回目でクロール25m完泳を達成しました。
+
+## 保護者の声
+「原因がはっきり分かりました。」
+
+## よくある質問
+Q. 体験レッスンだけでも受けられますか？
+A. はい、初回60分の体験レッスンをご案内しています。`,
+        areaSlug: 'setagaya',
+        areaLabel: '世田谷区',
+        targetProfile: '小学4年生',
+      });
+      assert.equal(mdInput.draft.title, '【世田谷区・小4】呼吸時の沈み込み改善から全5回で25m完泳');
+      assert.equal(mdInput.draft.fact_summary.sessions_count, '全5回（各60分）');
+      assert.equal(mdInput.draft.fact_summary.period, '約1ヶ月半');
+      assert.ok(mdInput.draft.body_sections.before_challenge.includes('10mで苦しく'));
+      assert.ok(mdInput.draft.body_sections.coach_analysis_and_approach.includes('ローリング角度'));
+      assert.ok(mdInput.draft.body_sections.after_change.includes('25m完泳'));
+      assert.ok(mdInput.draft.body_sections.parent_voice.includes('原因がはっきり'));
+      assert.equal(mdInput.draft.faq_items.length, 1);
     }
 
     console.log('✅ All AIO case study & weekly analytics summary tests passed!');

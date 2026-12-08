@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import {
+  normalizeStudioUrl,
   resolveAreaLpPath,
   type AioCaseStudyRecord,
   type AioCaseStudyStatus,
@@ -37,7 +38,6 @@ function revalidateCasePaths(record: { slug: string; area_slug: string }) {
   revalidatePath('/admin/aio-cases');
   revalidatePath('/cases');
   revalidatePath(`/cases/${record.slug}`);
-  revalidatePath('/sitemap.xml');
   const lpPath = resolveAreaLpPath(record.area_slug);
   if (lpPath) {
     revalidatePath(lpPath);
@@ -88,6 +88,38 @@ export async function unpublishAioCaseStudyAction(id: string) {
 
 export async function archiveAioCaseStudyAction(id: string) {
   return updateCaseStudyStatus(id, 'archived');
+}
+
+export async function updateAioCaseStudyStudioUrlAction(
+  id: string,
+  studioUrl: string | null
+): Promise<{ success: boolean; caseStudy?: AioCaseStudyRecord; error?: string }> {
+  const auth = await requireAdminUser();
+  if ('error' in auth) {
+    return { success: false, error: auth.error };
+  }
+
+  const normalized = normalizeStudioUrl(studioUrl);
+  if (normalized.error) {
+    return { success: false, error: normalized.error };
+  }
+
+  const supabaseAdmin = createAdminClient();
+  const { data, error } = await supabaseAdmin
+    .from('aio_case_studies')
+    .update({ studio_url: normalized.url })
+    .eq('id', id)
+    .select('*')
+    .single();
+
+  if (error || !data) {
+    return { success: false, error: error?.message || 'STUDIO公開URLの更新に失敗しました' };
+  }
+
+  const updated = data as AioCaseStudyRecord;
+  revalidateCasePaths(updated);
+
+  return { success: true, caseStudy: updated };
 }
 
 export async function deleteAioCaseStudyAction(

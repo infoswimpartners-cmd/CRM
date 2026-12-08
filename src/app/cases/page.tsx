@@ -10,6 +10,10 @@ export const metadata: Metadata = {
   title: '水泳マンツーマン指導事例・上達実績一覧｜Swim Partners',
   description:
     'Swim Partnersの専任コーチが公営温水プールへの出張マンツーマン指導で導いた一次情報の指導事例集。受講回数・期間・フォーム改善のアプローチを定量データで公開しています。',
+  robots: {
+    index: false,
+    follow: false,
+  },
   alternates: {
     canonical: 'https://swim-partners.com/cases',
   },

@@ -789,12 +789,23 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
                                                 </span>
                                             </div>
                                             <h3 className="text-base font-extrabold text-slate-900 leading-snug mb-3">
-                                                <Link
-                                                    href={`/cases/${item.slug}`}
-                                                    className="hover:text-[#0284c7] transition-colors"
-                                                >
-                                                    {item.title}
-                                                </Link>
+                                                {item.studio_url ? (
+                                                    <a
+                                                        href={item.studio_url}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        className="hover:text-[#0284c7] transition-colors"
+                                                    >
+                                                        {item.title}
+                                                    </a>
+                                                ) : (
+                                                    <Link
+                                                        href={`/cases/${item.slug}`}
+                                                        className="hover:text-[#0284c7] transition-colors"
+                                                    >
+                                                        {item.title}
+                                                    </Link>
+                                                )}
                                             </h3>
                                             <div className="p-3 rounded-xl bg-slate-50 text-xs space-y-1 mb-3">
                                                 <div className="text-slate-600">
@@ -806,13 +817,25 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
                                                 </div>
                                             </div>
                                         </div>
-                                        <Link
-                                            href={`/cases/${item.slug}`}
-                                            className="inline-flex items-center gap-1 text-xs font-bold text-[#0284c7] hover:underline whitespace-nowrap"
-                                        >
-                                            <span>指導の詳細を見る</span>
-                                            <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                                        </Link>
+                                        {item.studio_url ? (
+                                            <a
+                                                href={item.studio_url}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="inline-flex items-center gap-1 text-xs font-bold text-[#0284c7] hover:underline whitespace-nowrap"
+                                            >
+                                                <span>指導の詳細を見る</span>
+                                                <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                            </a>
+                                        ) : (
+                                            <Link
+                                                href={`/cases/${item.slug}`}
+                                                className="inline-flex items-center gap-1 text-xs font-bold text-[#0284c7] hover:underline whitespace-nowrap"
+                                            >
+                                                <span>指導の詳細を見る</span>
+                                                <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                            </Link>
+                                        )}
                                     </article>
                                 ))}
                             </div>

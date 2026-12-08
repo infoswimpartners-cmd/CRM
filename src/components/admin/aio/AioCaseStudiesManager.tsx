@@ -1,16 +1,20 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import {
   Archive,
+  Check,
   CheckCircle2,
+  Copy,
   ExternalLink,
   Eye,
   FileText,
+  Globe,
   Loader2,
   Plus,
   RotateCcw,
+  Save,
   Sparkles,
   Trash2,
 } from 'lucide-react';
@@ -41,11 +45,13 @@ import {
   type AioCaseStudyRecord,
   type AioCaseStudyStatus,
 } from '@/lib/aio-case-studies';
+import { buildAioCaseStudyStudioHtml } from '@/lib/aio-studio-html';
 import {
   archiveAioCaseStudyAction,
   deleteAioCaseStudyAction,
   publishAioCaseStudyAction,
   unpublishAioCaseStudyAction,
+  updateAioCaseStudyStudioUrlAction,
 } from '@/actions/aio-case-studies';
 
 export interface LessonCandidateSummary {
@@ -77,23 +83,125 @@ const STATUS_BADGE: Record<AioCaseStudyStatus, { label: string; className: strin
   },
 };
 
+const SAMPLE_EXTERNAL_JSON = JSON.stringify(
+  {
+    title: '【港区芝浦・小3】息継ぎ苦手から全4回（約1ヶ月）でクロール25m完泳',
+    meta_description:
+      '港区芝浦の公営温水プールで全4回・約1ヶ月の指導により、息継ぎ時の頭上がり癖を修正しクロール25m完泳を達成した指導事例です。',
+    fact_summary: {
+      age_grade: '小学3年生・男児',
+      before_issue: '息継ぎ時に頭が上がり5m付近で失速していた',
+      facility_type: '港区内の公営温水プール',
+      sessions_count: '全4回（各60分）',
+      period: '約1ヶ月',
+      after_result: '息継ぎ付きクロール25mを安定して完泳',
+    },
+    body_sections: {
+      before_challenge:
+        '受講前は顔を上げる意識が強く、息継ぎのたびに腰が沈んで5mほどで足をついてしまう状態でした。',
+      coach_analysis_and_approach:
+        '水中での鼻からの息吐きと片手クロールのローリング姿勢を分解練習し、水面と平行な呼吸ポジションを習得しました。',
+      after_change:
+        '4回目（約1ヶ月）終了時点で呼吸リズムが安定し、25mを余裕を持って完泳できるようになりました。',
+      parent_voice:
+        '「毎回60分で課題が明確になり、親子ともに納得しながら25m完泳まで到達できました。」',
+    },
+    faq_items: [
+      {
+        question: 'どのくらいの回数で25m完泳できましたか？',
+        answer: '本事例では全4回（約1ヶ月・各60分）のマンツーマン指導で25m完泳を達成しました。',
+      },
+    ],
+  },
+  null,
+  2
+);
+
 export function AioCaseStudiesManager({
   initialCases,
-  recentLessons,
+  recentLessons: _recentLessons,
 }: AioCaseStudiesManagerProps) {
   const [cases, setCases] = useState<AioCaseStudyRecord[]>(initialCases);
   const [activeTab, setActiveTab] = useState<'draft' | 'published' | 'archived' | 'all'>('draft');
   const [previewTarget, setPreviewTarget] = useState<AioCaseStudyRecord | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [studioUrlDrafts, setStudioUrlDrafts] = useState<Record<string, string>>(() => {
+    const initial: Record<string, string> = {};
+    for (const item of initialCases) {
+      initial[item.id] = item.studio_url || '';
+    }
+    return initial;
+  });
+  const [savingStudioUrlId, setSavingStudioUrlId] = useState<string | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  // 新規生成フォーム状態
-  const [memo, setMemo] = useState('');
-  const [selectedLessonId, setSelectedLessonId] = useState<string>('none');
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  /**
+   * 選択した事例のSTUDIO貼り付け用HTMLをクリップボードへコピーする
+   */
+  const handleCopyStudioHtml = async (item: AioCaseStudyRecord) => {
+    const html = buildAioCaseStudyStudioHtml(item);
+    let copied = false;
+
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(html);
+        copied = true;
+      } catch {
+        // Clipboard API が制限される環境では textarea フォールバックへ進む
+      }
+    }
+
+    if (!copied && typeof document !== 'undefined') {
+      const textarea = document.createElement('textarea');
+      textarea.value = html;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.top = '-9999px';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        copied = document.execCommand('copy');
+      } catch {
+        copied = false;
+      } finally {
+        document.body.removeChild(textarea);
+      }
+    }
+
+    if (!copied) {
+      toast.error('HTMLのコピーに失敗しました');
+      return;
+    }
+
+    setCopiedId(item.id);
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = setTimeout(() => {
+      setCopiedId((current) => (current === item.id ? null : current));
+    }, 2000);
+    toast.success('STUDIO用HTMLをコピーしました');
+  };
+
+  // 外部生成済み記事の直接登録フォーム状態（Gemini API課金なし）
+  const [rawText, setRawText] = useState('');
+  const [title, setTitle] = useState('');
   const [areaSlug, setAreaSlug] = useState<string>('minato');
   const [areaLabel, setAreaLabel] = useState<string>('港区');
   const [targetProfile, setTargetProfile] = useState<string>('');
-  const [autoPublish, setAutoPublish] = useState<boolean>(false);
-  const [isGenerating, setIsGenerating] = useState(false);
+  const [initialStatus, setInitialStatus] = useState<'draft' | 'published'>('draft');
+  const [studioUrl, setStudioUrl] = useState<string>('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const counts = {
     all: cases.length,
@@ -113,43 +221,49 @@ export function AioCaseStudiesManager({
     }
   };
 
-  const handleGenerate = async (e: React.FormEvent) => {
+  const handleRegisterExternal = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (selectedLessonId === 'none' && memo.trim().length < 5) {
-      toast.error('レッスン報告を選択するか、5文字以上の指導メモを入力してください');
+    if (!rawText.trim() && !title.trim()) {
+      toast.error('生成済み記事テキスト / JSON またはタイトルを入力してください');
       return;
     }
 
-    setIsGenerating(true);
+    setIsSubmitting(true);
     try {
-      const res = await fetch('/api/aio/generate-case-study', {
+      const res = await fetch('/api/aio/case-studies', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          ...(selectedLessonId !== 'none' ? { lesson_id: selectedLessonId } : {}),
-          ...(memo.trim() ? { memo: memo.trim() } : {}),
+          raw_text: rawText.trim() || undefined,
+          title: title.trim() || undefined,
           area_slug: areaSlug,
           area_label: areaLabel.trim() || undefined,
           target_profile: targetProfile.trim() || undefined,
-          auto_publish: autoPublish,
+          studio_url: studioUrl.trim() || undefined,
+          status: initialStatus,
         }),
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        toast.error(json.error || '事例の生成に失敗しました');
+        toast.error(json.error || '事例の登録に失敗しました');
         return;
       }
 
       const created = json.caseStudy as AioCaseStudyRecord;
       setCases((prev) => [created, ...prev]);
-      setMemo('');
-      setSelectedLessonId('none');
+      setStudioUrlDrafts((prev) => ({
+        ...prev,
+        [created.id]: created.studio_url || '',
+      }));
+      setRawText('');
+      setTitle('');
       setTargetProfile('');
+      setStudioUrl('');
       setActiveTab(created.status === 'published' ? 'published' : 'draft');
       toast.success(
         created.status === 'published'
-          ? 'AIO指導事例を生成し、そのまま公開しました'
-          : 'AIO指導事例のドラフトを生成しました'
+          ? '外部生成済みAIO事例を「公開中」として登録しました'
+          : '外部生成済みAIO事例を「下書き」として登録しました'
       );
       if (Array.isArray(json.qualityWarnings) && json.qualityWarnings.length > 0) {
         toast.info(`確認メモ: ${json.qualityWarnings.join(' / ')}`);
@@ -157,7 +271,30 @@ export function AioCaseStudiesManager({
     } catch {
       toast.error('通信エラーが発生しました');
     } finally {
-      setIsGenerating(false);
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleSaveStudioUrl = async (id: string) => {
+    const draftUrl = studioUrlDrafts[id] ?? '';
+    setSavingStudioUrlId(id);
+    try {
+      const res = await updateAioCaseStudyStudioUrlAction(id, draftUrl.trim() || null);
+      if (!res.success || !res.caseStudy) {
+        toast.error(res.error || 'STUDIO公開URLの保存に失敗しました');
+        return;
+      }
+      const updated = res.caseStudy;
+      setCases((prev) => prev.map((c) => (c.id === id ? updated : c)));
+      setStudioUrlDrafts((prev) => ({ ...prev, [id]: updated.studio_url || '' }));
+      setPreviewTarget((prev) => (prev?.id === id ? updated : prev));
+      toast.success(
+        updated.studio_url
+          ? 'STUDIO公開URLを保存しました'
+          : 'STUDIO公開URLをクリアしました'
+      );
+    } finally {
+      setSavingStudioUrlId(null);
     }
   };
 
@@ -169,7 +306,7 @@ export function AioCaseStudiesManager({
         return;
       }
       setCases((prev) => prev.map((c) => (c.id === id ? res.caseStudy! : c)));
-      toast.success('事例を公開しました（/cases・エリアLP・サイトマップを再生成）');
+      toast.success('事例を公開しました（確認ページ・エリアLPを再生成）');
     });
   };
 
@@ -218,7 +355,7 @@ export function AioCaseStudiesManager({
             一次情報 AIO指導事例管理
           </h1>
           <p className="text-sm text-slate-600 mt-1">
-            レッスン報告や指導メモを完全匿名化し、AI検索向けの指導事例として確認・ワンクリック公開できます。
+            Gemini Ultra / うみで生成した記事を登録・管理し、STUDIO公式サイトへ公開（HTMLコピー・公開URL保存）できます。
           </p>
         </div>
         <Link
@@ -226,7 +363,7 @@ export function AioCaseStudiesManager({
           target="_blank"
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold text-[#0284c7] bg-sky-50 hover:bg-sky-100 border border-sky-200 whitespace-nowrap shrink-0 self-start sm:self-auto"
         >
-          <span>公開事例一覧を開く</span>
+          <span>ポータル確認一覧（noindex）</span>
           <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />
         </Link>
       </div>
@@ -253,37 +390,20 @@ export function AioCaseStudiesManager({
         </Card>
       </div>
 
-      {/* 新規生成フォーム */}
+      {/* 外部生成済み記事の直接登録フォーム（Gemini Ultra / うみ連携） */}
       <Card className="border-sky-200/80">
         <CardHeader>
           <CardTitle className="text-base sm:text-lg flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-[#0284c7] shrink-0" />
-            <span>一次情報から AIO事例ドラフトを生成</span>
+            <span>外部生成済み AIO事例を直接登録（Gemini Ultra / うみ連携）</span>
           </CardTitle>
           <CardDescription>
-            直近のレッスン報告を選択するか、3行の指導メモを入力してください（氏名・連絡先等の個人情報は自動マスキングされます）。
+            Gemini Ultra やうみで作成した記事テキストまたは JSON を貼り付けて登録できます（外部 Gemini API 課金は発生しません／PII自動マスキング付き）。
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleGenerate} className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="aio-lesson-select">元レッスン報告（任意）</Label>
-                <Select value={selectedLessonId} onValueChange={setSelectedLessonId}>
-                  <SelectTrigger id="aio-lesson-select">
-                    <SelectValue placeholder="メモのみから生成" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">メモのみから生成</SelectItem>
-                    {recentLessons.map((l) => (
-                      <SelectItem key={l.id} value={l.id}>
-                        {new Date(l.lesson_date).toLocaleDateString('ja-JP')} / {l.location}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
+          <form onSubmit={handleRegisterExternal} className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div className="space-y-1.5">
                 <Label htmlFor="aio-area-slug">エリア区分</Label>
                 <Select value={areaSlug} onValueChange={handleAreaChange}>
@@ -301,7 +421,7 @@ export function AioCaseStudiesManager({
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="aio-area-label">表示用エリア名（詳細地名可）</Label>
+                <Label htmlFor="aio-area-label">表示用エリア名</Label>
                 <Input
                   id="aio-area-label"
                   value={areaLabel}
@@ -309,56 +429,95 @@ export function AioCaseStudiesManager({
                   placeholder="例: 港区芝浦"
                 />
               </div>
-            </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <Label htmlFor="aio-target-profile">匿名属性（任意）</Label>
                 <Input
                   id="aio-target-profile"
                   value={targetProfile}
                   onChange={(e) => setTargetProfile(e.target.value)}
-                  placeholder="例: 小学3年生・男児（空欄時はメモから自動推定）"
+                  placeholder="例: 小学3年生・男児"
                 />
               </div>
-              <div className="flex items-end pb-2">
-                <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={autoPublish}
-                    onChange={(e) => setAutoPublish(e.target.checked)}
-                    className="rounded border-slate-300"
-                  />
-                  <span>生成後にそのまま公開する（チェックなしは下書き保存）</span>
-                </label>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="aio-initial-status">初期ステータス</Label>
+                <Select
+                  value={initialStatus}
+                  onValueChange={(v) => setInitialStatus(v as 'draft' | 'published')}
+                >
+                  <SelectTrigger id="aio-initial-status">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="draft">下書き（確認待ち）</SelectItem>
+                    <SelectItem value="published">公開中</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="aio-title">タイトル（任意・JSON/本文から自動抽出可）</Label>
+                <Input
+                  id="aio-title"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="例: 【港区芝浦・小3】息継ぎ苦手から全4回でクロール25m完泳"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="aio-studio-url">STUDIO公開URL（任意）</Label>
+                <Input
+                  id="aio-studio-url"
+                  type="url"
+                  value={studioUrl}
+                  onChange={(e) => setStudioUrl(e.target.value)}
+                  placeholder="https://swim-partners.com/cases/..."
+                />
               </div>
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="aio-memo">3行指導メモ・補足情報</Label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor="aio-raw-text">
+                  生成済み記事テキスト / JSON（Gemini Ultra・うみ出力をそのまま貼り付け）
+                </Label>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setRawText(SAMPLE_EXTERNAL_JSON)}
+                  className="text-xs text-[#0284c7] hover:bg-sky-50 whitespace-nowrap shrink-0 h-7 px-2"
+                >
+                  JSONサンプルを挿入
+                </Button>
+              </div>
               <Textarea
-                id="aio-memo"
-                rows={4}
-                value={memo}
-                onChange={(e) => setMemo(e.target.value)}
-                placeholder="例：&#10;・港区の公営プールで全4回（約1ヶ月）実施。顔つけが怖くクロール5mで止まっていた小学3年生。&#10;・息継ぎ時に頭が上がり腰が沈む癖を修正し、水面での鼻から息吐き＋片手クロールを反復。&#10;・4回目終了時に息継ぎ付きクロール25mを完泳し、保護者からも満足の声をいただいた。"
+                id="aio-raw-text"
+                rows={6}
+                value={rawText}
+                onChange={(e) => setRawText(e.target.value)}
+                placeholder="Gemini Ultra やうみが出力した JSON（{ ... }）または Markdown（# タイトル / ## 受講前の課題 / ## 指導アプローチ ...）をそのまま貼り付けてください。"
               />
             </div>
 
             <Button
               type="submit"
-              disabled={isGenerating}
-              className="bg-[#0284c7] hover:bg-sky-700 text-white"
+              disabled={isSubmitting}
+              className="bg-[#0284c7] hover:bg-sky-700 text-white whitespace-nowrap shrink-0"
             >
-              {isGenerating ? (
+              {isSubmitting ? (
                 <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  生成中...
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin shrink-0" />
+                  登録中...
                 </>
               ) : (
                 <>
-                  <Plus className="w-4 h-4 mr-2" />
-                  AIO指導事例を生成する
+                  <Plus className="w-4 h-4 mr-2 shrink-0" />
+                  AIO事例を登録する
                 </>
               )}
             </Button>
@@ -402,6 +561,15 @@ export function AioCaseStudiesManager({
                           <Badge variant="outline" className={badge.className}>
                             {badge.label}
                           </Badge>
+                          {item.studio_url && (
+                            <Badge
+                              variant="outline"
+                              className="bg-sky-50 text-[#0284c7] border-sky-200"
+                            >
+                              <Globe className="w-3 h-3 mr-1 shrink-0" />
+                              STUDIO公開済み
+                            </Badge>
+                          )}
                           <Badge variant="secondary">{item.area_label}</Badge>
                           <Badge variant="outline">{item.target_profile}</Badge>
                           <span className="text-xs text-slate-500 font-mono">
@@ -420,9 +588,30 @@ export function AioCaseStudiesManager({
                           variant="outline"
                           size="sm"
                           onClick={() => setPreviewTarget(item)}
+                          className="whitespace-nowrap shrink-0"
                         >
-                          <Eye className="w-4 h-4 mr-1" />
+                          <Eye className="w-4 h-4 mr-1 shrink-0" />
                           内容確認
+                        </Button>
+
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleCopyStudioHtml(item)}
+                          className="whitespace-nowrap shrink-0 border-sky-200 text-[#0284c7] hover:bg-sky-50 hover:text-sky-700"
+                        >
+                          {copiedId === item.id ? (
+                            <>
+                              <Check className="w-4 h-4 mr-1 shrink-0" />
+                              コピー済
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-4 h-4 mr-1 shrink-0" />
+                              STUDIO用HTMLコピー
+                            </>
+                          )}
                         </Button>
 
                         {item.status !== 'published' && (
@@ -507,6 +696,57 @@ export function AioCaseStudiesManager({
                         </span>
                       </div>
                     </div>
+
+                    {/* STUDIO公開URLの編集・保存欄 */}
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-slate-100">
+                      <Label
+                        htmlFor={`studio-url-${item.id}`}
+                        className="text-xs font-bold text-slate-600 whitespace-nowrap shrink-0"
+                      >
+                        STUDIO公開URL
+                      </Label>
+                      <div className="flex flex-1 items-center gap-2 min-w-0">
+                        <Input
+                          id={`studio-url-${item.id}`}
+                          type="url"
+                          value={studioUrlDrafts[item.id] ?? item.studio_url ?? ''}
+                          onChange={(e) =>
+                            setStudioUrlDrafts((prev) => ({
+                              ...prev,
+                              [item.id]: e.target.value,
+                            }))
+                          }
+                          placeholder="https://swim-partners.com/cases/..."
+                          className="h-8 text-xs min-w-0 flex-1"
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={savingStudioUrlId === item.id}
+                          onClick={() => handleSaveStudioUrl(item.id)}
+                          className="h-8 whitespace-nowrap shrink-0"
+                        >
+                          {savingStudioUrlId === item.id ? (
+                            <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin shrink-0" />
+                          ) : (
+                            <Save className="w-3.5 h-3.5 mr-1 shrink-0" />
+                          )}
+                          URL保存
+                        </Button>
+                        {item.studio_url && (
+                          <a
+                            href={item.studio_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 h-8 px-2.5 rounded-md text-xs font-bold border border-sky-200 text-[#0284c7] hover:bg-sky-50 whitespace-nowrap shrink-0"
+                          >
+                            <span>STUDIO記事を開く</span>
+                            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                          </a>
+                        )}
+                      </div>
+                    </div>
                   </CardContent>
                 </Card>
               );
@@ -535,6 +775,30 @@ export function AioCaseStudiesManager({
                   {previewTarget.slug}
                 </DialogDescription>
               </DialogHeader>
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                <span className="text-xs text-slate-500">
+                  ポータル側プレビューは noindex 設定済みです（正規公開先：STUDIO公式サイト）
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleCopyStudioHtml(previewTarget)}
+                  className="whitespace-nowrap shrink-0 border-sky-200 text-[#0284c7] hover:bg-sky-50 hover:text-sky-700"
+                >
+                  {copiedId === previewTarget.id ? (
+                    <>
+                      <Check className="w-4 h-4 mr-1 shrink-0" />
+                      コピー済
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-4 h-4 mr-1 shrink-0" />
+                      STUDIO用HTMLコピー
+                    </>
+                  )}
+                </Button>
+              </div>
               <div className="space-y-4 text-sm">
                 <div className="p-3 rounded-lg bg-sky-50 border border-sky-100 space-y-1">
                   <p className="font-bold text-[#0284c7]">30秒ファクトサマリー</p>
