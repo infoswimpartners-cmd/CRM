@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
-import { LogOut } from 'lucide-react'
+import { LogOut, ExternalLink } from 'lucide-react'
 import { usePathname, useRouter } from 'next/navigation'
 import { navigationConfig, type NavItem as NavItemType } from '@/config/navigation'
 // ナビゲーション集約リンク参照: /customers, /admin/masters (マスタ管理)
@@ -55,6 +55,32 @@ export function DesktopSidebar({ role }: DesktopSidebarProps) {
 
     const NavItem = ({ item }: { item: NavItemType }) => {
         const Icon = item.icon
+
+        // 外部リンク・静的PDFなどは新規タブで開く
+        if (item.external) {
+            return (
+                <a
+                    href={item.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="relative flex items-center gap-2.5 px-3 py-2 rounded-lg transition-colors duration-150 group min-w-0 text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
+                >
+                    <Icon className="h-4 w-4 shrink-0 transition-colors text-slate-400 group-hover:text-slate-600" />
+                    <span className="tracking-normal text-xs truncate min-w-0 flex-1 font-medium">
+                        {item.title}
+                    </span>
+                    <span className="ml-auto flex items-center gap-1.5 shrink-0">
+                        {item.badge && (
+                            <span className="whitespace-nowrap text-[10px] px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-700 font-semibold">
+                                {item.badge}
+                            </span>
+                        )}
+                        <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400 group-hover:text-slate-600" aria-hidden="true" />
+                    </span>
+                </a>
+            )
+        }
+
         const isActive = checkIsActive(item)
         const isPending = pendingHref === item.href
         const shouldDisablePrefetch = HEAVY_PREFETCH_DISABLED_PATHS.has(item.href)

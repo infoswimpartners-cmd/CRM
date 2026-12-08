@@ -754,6 +754,33 @@ export function CoachOnboardingWizard({
                 </div>
             </div>
 
+            {/* 手続きマニュアル（PDF）常設導線 */}
+            <div className="rounded-2xl bg-blue-50/70 border border-blue-200/80 px-3.5 py-3 sm:px-4 sm:py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-2xs">
+                <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
+                    <div className="w-9 h-9 rounded-xl bg-white border border-blue-200/80 text-blue-600 flex items-center justify-center shrink-0">
+                        <FileText className="h-4 w-4 shrink-0" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                        <p className="text-xs sm:text-sm font-bold text-slate-900 leading-snug">
+                            手続きで迷ったときはマニュアルを確認
+                        </p>
+                        <p className="text-[11px] sm:text-xs text-slate-600 leading-relaxed mt-0.5">
+                            全6ステップの手順と画面例をまとめたガイド（全11ページ）です。
+                        </p>
+                    </div>
+                </div>
+                <a
+                    href="/manuals/coach-onboarding-manual.pdf"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full sm:w-auto min-h-[44px] px-4 sm:px-5 py-2.5 rounded-xl bg-white hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-300 hover:border-blue-600 shadow-2xs transition-colors text-xs sm:text-sm font-bold whitespace-nowrap inline-flex items-center justify-center gap-1.5 shrink-0 touch-manipulation"
+                >
+                    <FileText className="h-4 w-4 shrink-0" />
+                    <span>手続きマニュアルを見る（PDF）</span>
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                </a>
+            </div>
+
             {/* ステップカード一覧（6ステップ） */}
             {showStepCards && (
                 <div className="space-y-2.5" aria-label="オンボーディングステップ一覧">
