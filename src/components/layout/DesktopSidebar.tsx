@@ -14,7 +14,6 @@ const HEAVY_PREFETCH_DISABLED_PATHS = new Set([
     '/admin',
     '/admin/approvals',
     '/admin/analytics',
-    '/admin/quest',
     '/admin/geo-seo',
     '/admin/reports',
 ])
