@@ -138,13 +138,34 @@ export async function POST(req: NextRequest) {
             start_date: `${anchorDate.getFullYear()}年${anchorDate.getMonth() + 1}月1日`
         })
 
-        // 6. LINE会員用リッチメニューの自動適用
+        // 6. LINE会員用リッチメニューの自動適用 & 表示名変更リスト同期
         if (student.line_user_id) {
             try {
                 const { linkMemberRichMenuToUser } = await import('@/lib/line-richmenu')
                 await linkMemberRichMenuToUser(student.line_user_id)
             } catch (rmErr) {
                 console.error('[Enrollment Webhook] Failed to link member rich menu:', rmErr)
+            }
+
+            try {
+                const { syncLineDisplayNameForStudent } = await import('@/lib/line-display-name-service')
+                await syncLineDisplayNameForStudent({
+                    studentId: student.id,
+                    prev: {
+                        name: student.full_name,
+                        lineUserId: student.line_user_id,
+                        status: student.status,
+                        coachId: student.coach_id || null,
+                    },
+                    next: {
+                        name: student.full_name,
+                        lineUserId: student.line_user_id,
+                        status: 'active',
+                        coachId: student.coach_id || null,
+                    },
+                })
+            } catch (dnErr) {
+                console.error('[Enrollment Webhook] Failed to sync LINE display name task:', dnErr)
             }
         }
 

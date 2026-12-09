@@ -6,6 +6,7 @@ import { emailService } from '@/lib/email';
 import { lineService } from '@/lib/line';
 import { revalidatePath } from 'next/cache';
 import { StudentLeaveSetting, SaveStudentLeaveParams } from '@/types/leave';
+import { syncLineDisplayNameForStudent } from '@/lib/line-display-name-service';
 import {
   getJstDateString,
   getMonthFirstDate,
@@ -157,6 +158,24 @@ export async function saveStudentLeaveSetting(
         .from('students')
         .update({ status: 'resting' })
         .eq('id', studentId);
+
+      if (student.line_user_id) {
+        await syncLineDisplayNameForStudent({
+          studentId,
+          prev: {
+            name: student.full_name,
+            lineUserId: student.line_user_id,
+            status: student.status,
+            coachId: student.coach_id || null,
+          },
+          next: {
+            name: student.full_name,
+            lineUserId: student.line_user_id,
+            status: 'resting',
+            coachId: student.coach_id || null,
+          },
+        });
+      }
     } else {
       // 未来の休会予定に変更された場合:
       // 以前休会中(resting)だった場合は active に戻し、Stripeの停止も解除
@@ -165,6 +184,24 @@ export async function saveStudentLeaveSetting(
           .from('students')
           .update({ status: 'active' })
           .eq('id', studentId);
+
+        if (student.line_user_id) {
+          await syncLineDisplayNameForStudent({
+            studentId,
+            prev: {
+              name: student.full_name,
+              lineUserId: student.line_user_id,
+              status: student.status,
+              coachId: student.coach_id || null,
+            },
+            next: {
+              name: student.full_name,
+              lineUserId: student.line_user_id,
+              status: 'active',
+              coachId: student.coach_id || null,
+            },
+          });
+        }
       }
       if (existing?.stripe_subscription_paused && student.stripe_subscription_id) {
         try {
@@ -252,7 +289,7 @@ export async function cancelStudentLeaveSetting(
     // 生徒データの取得
     const { data: student } = await supabaseAdmin
       .from('students')
-      .select('id, full_name, status, stripe_subscription_id')
+      .select('id, full_name, status, stripe_subscription_id, coach_id, line_user_id')
       .eq('id', studentId)
       .single();
 
@@ -278,6 +315,24 @@ export async function cancelStudentLeaveSetting(
         .from('students')
         .update({ status: 'active' })
         .eq('id', studentId);
+
+      if (student.line_user_id) {
+        await syncLineDisplayNameForStudent({
+          studentId,
+          prev: {
+            name: student.full_name,
+            lineUserId: student.line_user_id,
+            status: student.status,
+            coachId: student.coach_id || null,
+          },
+          next: {
+            name: student.full_name,
+            lineUserId: student.line_user_id,
+            status: 'active',
+            coachId: student.coach_id || null,
+          },
+        });
+      }
     }
 
     // 3. app_configs の設定ステータスを cancelled に更新
@@ -567,7 +622,7 @@ export async function processLeaveManagement(options: {
         // 生徒データ取得
         const { data: student } = await supabaseAdmin
           .from('students')
-          .select('id, full_name, stripe_subscription_id')
+          .select('id, full_name, status, stripe_subscription_id, coach_id, line_user_id')
           .eq('id', setting.student_id)
           .single();
 
@@ -587,6 +642,24 @@ export async function processLeaveManagement(options: {
           .from('students')
           .update({ status: 'resting' })
           .eq('id', setting.student_id);
+
+        if (student?.line_user_id) {
+          await syncLineDisplayNameForStudent({
+            studentId: setting.student_id,
+            prev: {
+              name: student.full_name,
+              lineUserId: student.line_user_id,
+              status: student.status,
+              coachId: student.coach_id || null,
+            },
+            next: {
+              name: student.full_name,
+              lineUserId: student.line_user_id,
+              status: 'resting',
+              coachId: student.coach_id || null,
+            },
+          });
+        }
 
         setting.status = 'active';
         setting.stripe_subscription_paused = stripePaused || !!student?.stripe_subscription_id;
@@ -634,7 +707,7 @@ export async function processLeaveManagement(options: {
       if (!dryRun) {
         const { data: student } = await supabaseAdmin
           .from('students')
-          .select('id, full_name, stripe_subscription_id, status')
+          .select('id, full_name, stripe_subscription_id, status, coach_id, line_user_id')
           .eq('id', setting.student_id)
           .single();
 
@@ -656,6 +729,24 @@ export async function processLeaveManagement(options: {
             .from('students')
             .update({ status: 'active' })
             .eq('id', setting.student_id);
+
+          if (student.line_user_id) {
+            await syncLineDisplayNameForStudent({
+              studentId: setting.student_id,
+              prev: {
+                name: student.full_name,
+                lineUserId: student.line_user_id,
+                status: student.status,
+                coachId: student.coach_id || null,
+              },
+              next: {
+                name: student.full_name,
+                lineUserId: student.line_user_id,
+                status: 'active',
+                coachId: student.coach_id || null,
+              },
+            });
+          }
         }
 
         // 3. 設定ステータスを completed に更新

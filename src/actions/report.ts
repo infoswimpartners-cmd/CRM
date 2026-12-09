@@ -7,6 +7,7 @@ import { emailService } from '@/lib/email'
 import { stripe } from '@/lib/stripe'
 import { calculateCoachRate, LessonData } from '@/lib/reward-system'
 import { startOfMonth, endOfMonth, subMonths } from 'date-fns'
+import { syncLineDisplayNameForStudent } from '@/lib/line-display-name-service'
 
 // 施設名から施設利用料と精算方式（報酬込 vs 立替経費精算）を安全に解決するヘルパー
 async function getFacilityFeeInfo(supabaseClient: any, locationName: string): Promise<{
@@ -479,7 +480,7 @@ export async function submitLessonReport(values: FormValues) {
             if (masterInfo?.is_trial) {
                 const { data: student } = await supabaseAdmin
                     .from('students')
-                    .select('status')
+                    .select('full_name, status, coach_id, line_user_id')
                     .eq('id', data.student_id)
                     .single()
 
@@ -489,6 +490,24 @@ export async function submitLessonReport(values: FormValues) {
                         .update({ status: 'trial_done' })
                         .eq('id', data.student_id)
                     console.log(`[Status Update] Student ${data.student_id} status updated to trial_done`)
+
+                    if (student.line_user_id) {
+                        await syncLineDisplayNameForStudent({
+                            studentId: data.student_id,
+                            prev: {
+                                name: student.full_name,
+                                lineUserId: student.line_user_id,
+                                status: student.status,
+                                coachId: student.coach_id || null,
+                            },
+                            next: {
+                                name: student.full_name,
+                                lineUserId: student.line_user_id,
+                                status: 'trial_done',
+                                coachId: student.coach_id || null,
+                            },
+                        })
+                    }
 
                     // Make Webhookをトリガー
                     await triggerMakeTrialDoneWebhook(data.student_id, user.id, {
@@ -846,7 +865,7 @@ export async function submitPublicLessonReport(values: PublicFormValues) {
             if (lessonMaster?.is_trial) {
                 const { data: student } = await supabaseAdmin
                     .from('students')
-                    .select('status')
+                    .select('full_name, status, coach_id, line_user_id')
                     .eq('id', data.student_id)
                     .single()
 
@@ -856,6 +875,24 @@ export async function submitPublicLessonReport(values: PublicFormValues) {
                         .update({ status: 'trial_done' })
                         .eq('id', data.student_id)
                     console.log(`[Public Status Update] Student ${data.student_id} status updated to trial_done`)
+
+                    if (student.line_user_id) {
+                        await syncLineDisplayNameForStudent({
+                            studentId: data.student_id,
+                            prev: {
+                                name: student.full_name,
+                                lineUserId: student.line_user_id,
+                                status: student.status,
+                                coachId: student.coach_id || null,
+                            },
+                            next: {
+                                name: student.full_name,
+                                lineUserId: student.line_user_id,
+                                status: 'trial_done',
+                                coachId: student.coach_id || null,
+                            },
+                        })
+                    }
 
                     // Make Webhookをトリガー
                     await triggerMakeTrialDoneWebhook(data.student_id, data.coach_id, {
@@ -1160,7 +1197,7 @@ export async function submitAdminProxyReport(values: AdminProxyValues) {
         if (data.student_id && master?.is_trial) {
             const { data: student } = await supabaseAdmin
                 .from('students')
-                .select('status')
+                .select('full_name, status, coach_id, line_user_id')
                 .eq('id', data.student_id)
                 .single()
 
@@ -1170,6 +1207,24 @@ export async function submitAdminProxyReport(values: AdminProxyValues) {
                     .update({ status: 'trial_done' })
                     .eq('id', data.student_id)
                 console.log(`[Admin Proxy Status Update] Student ${data.student_id} status updated to trial_done`)
+
+                if (student.line_user_id) {
+                    await syncLineDisplayNameForStudent({
+                        studentId: data.student_id,
+                        prev: {
+                            name: student.full_name,
+                            lineUserId: student.line_user_id,
+                            status: student.status,
+                            coachId: student.coach_id || null,
+                        },
+                        next: {
+                            name: student.full_name,
+                            lineUserId: student.line_user_id,
+                            status: 'trial_done',
+                            coachId: student.coach_id || null,
+                        },
+                    })
+                }
 
                 // Make Webhookをトリガー
                 await triggerMakeTrialDoneWebhook(data.student_id, data.coach_id, {
@@ -1799,7 +1854,7 @@ export async function submitQuickLessonReport(values: QuickReportFormValues): Pr
         if (schedule.student_id && lessonMaster.is_trial) {
             const { data: studentStatusRow } = await supabaseAdmin
                 .from('students')
-                .select('status')
+                .select('full_name, status, coach_id, line_user_id')
                 .eq('id', schedule.student_id)
                 .maybeSingle()
 
@@ -1812,6 +1867,24 @@ export async function submitQuickLessonReport(values: QuickReportFormValues): Pr
                     .from('students')
                     .update({ status: 'trial_done' })
                     .eq('id', schedule.student_id)
+
+                if (studentStatusRow.line_user_id) {
+                    await syncLineDisplayNameForStudent({
+                        studentId: schedule.student_id,
+                        prev: {
+                            name: studentStatusRow.full_name,
+                            lineUserId: studentStatusRow.line_user_id,
+                            status: studentStatusRow.status,
+                            coachId: studentStatusRow.coach_id || null,
+                        },
+                        next: {
+                            name: studentStatusRow.full_name,
+                            lineUserId: studentStatusRow.line_user_id,
+                            status: 'trial_done',
+                            coachId: studentStatusRow.coach_id || null,
+                        },
+                    })
+                }
 
                 await triggerMakeTrialDoneWebhook(schedule.student_id, verified.coachId, {
                     student_name: studentName,

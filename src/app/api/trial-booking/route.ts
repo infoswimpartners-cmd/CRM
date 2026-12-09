@@ -24,6 +24,10 @@ import {
 } from "@/lib/ga4-attribution";
 import { buildStudentNotesFromApplication } from "@/lib/student-notes";
 import { TRIAL_REFERRAL_PRICE, TRIAL_REGULAR_PRICE } from "@/lib/constants/pricing";
+import {
+  syncLineDisplayNameForLead,
+  syncLineDisplayNameForStudent,
+} from "@/lib/line-display-name-service";
 
 export async function POST(req: Request) {
   try {
@@ -253,13 +257,19 @@ export async function POST(req: Request) {
 
     // 2. students テーブルとの連動（status: 'applied' へ更新または作成）
     let targetStudent: any = null;
+    let prevStudentSnapshot: {
+      name?: string | null;
+      lineUserId?: string | null;
+      status?: string | null;
+      coachId?: string | null;
+    } | null = null;
     try {
 
       // 2.1. LINE ID での既存生徒検索（複数レコード存在時も最新かつfriend_only優先で取得）
       if (payload.userId) {
         const { data: studentsByLine } = await supabase
           .from('students')
-          .select('id, status, full_name, contact_email, contact_phone, line_user_id, notes')
+          .select('id, status, full_name, contact_email, contact_phone, line_user_id, coach_id, notes')
           .eq('line_user_id', payload.userId)
           .order('created_at', { ascending: false });
 
@@ -272,7 +282,7 @@ export async function POST(req: Request) {
       if (!targetStudent && payload.email) {
         const { data: studentsByEmail } = await supabase
           .from('students')
-          .select('id, status, full_name, contact_email, contact_phone, line_user_id, notes')
+          .select('id, status, full_name, contact_email, contact_phone, line_user_id, coach_id, notes')
           .ilike('contact_email', payload.email.trim())
           .order('created_at', { ascending: false });
 
@@ -286,7 +296,7 @@ export async function POST(req: Request) {
         const cleanPhone = payload.phone.replace(/[-]/g, '').trim();
         const { data: studentsByPhone } = await supabase
           .from('students')
-          .select('id, status, full_name, contact_email, contact_phone, line_user_id, notes')
+          .select('id, status, full_name, contact_email, contact_phone, line_user_id, coach_id, notes')
           .order('created_at', { ascending: false });
 
         if (studentsByPhone && studentsByPhone.length > 0) {
@@ -305,7 +315,7 @@ export async function POST(req: Request) {
         if (cleanApplicantName) {
           const { data: lineLeadStudents } = await supabase
             .from('students')
-            .select('id, status, full_name, contact_email, contact_phone, line_user_id, notes')
+            .select('id, status, full_name, contact_email, contact_phone, line_user_id, coach_id, notes')
             .in('status', ['friend_only', 'inquired'])
             .not('line_user_id', 'is', null)
             .order('created_at', { ascending: false })
@@ -325,6 +335,13 @@ export async function POST(req: Request) {
       const applicantKana = (payload.kana || '').trim();
 
       if (targetStudent) {
+        prevStudentSnapshot = {
+          name: targetStudent.full_name,
+          lineUserId: targetStudent.line_user_id,
+          status: targetStudent.status,
+          coachId: targetStudent.coach_id ?? null,
+        };
+
         // 既存生徒が存在する場合、氏名や連絡先、ステータスを確実に更新
         const updateData: any = {
           status: 'applied',
@@ -465,6 +482,41 @@ export async function POST(req: Request) {
         await stopStepReminderForUser(effectiveLineUserId, 'applied', payload.name || undefined);
       } catch (stepErr) {
         console.error('[Trial Booking] Failed to stop step reminder:', stepErr);
+      }
+
+      // 3.1.5 公式LINE（@607ekntf）友だち表示名変更リストの生成（非ブロッキング）
+      try {
+        const confirmedApplicantName = (payload.name || '').trim();
+        if (targetStudent?.id) {
+          await syncLineDisplayNameForStudent({
+            studentId: targetStudent.id,
+            leadId: savedLeadId,
+            prev: prevStudentSnapshot,
+            next: {
+              name: confirmedApplicantName || targetStudent.full_name,
+              lineUserId: effectiveLineUserId,
+              status: 'applied',
+              coachId: prevStudentSnapshot?.coachId ?? null,
+            },
+            explicitNameConfirmed: Boolean(confirmedApplicantName),
+            dedupeAgainstLatestCompleted: true,
+          });
+        } else if (savedLeadId) {
+          await syncLineDisplayNameForLead({
+            leadId: savedLeadId,
+            prev: null,
+            next: {
+              name: confirmedApplicantName,
+              lineUserId: effectiveLineUserId,
+              status: '新規',
+              coachId: null,
+            },
+            explicitNameConfirmed: Boolean(confirmedApplicantName),
+            dedupeAgainstLatestCompleted: true,
+          });
+        }
+      } catch (displayNameErr) {
+        console.error('[Trial Booking] Failed to enqueue display name task:', displayNameErr);
       }
 
       // 3.2. トラッキングログのコンバージョン（CV）更新＆タグ付与（trial_applied）

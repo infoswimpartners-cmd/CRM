@@ -82,6 +82,22 @@ export default async function MemberDashboard({
                     .eq('id', student.id);
 
                 if (!updateError) {
+                    const { syncLineDisplayNameForStudent } = await import('@/lib/line-display-name-service');
+                    await syncLineDisplayNameForStudent({
+                        studentId: student.id,
+                        prev: {
+                            name: student.full_name,
+                            lineUserId: null,
+                            status: student.status,
+                            coachId: student.coach_id || null,
+                        },
+                        next: {
+                            name: student.full_name,
+                            lineUserId,
+                            status: student.status,
+                            coachId: student.coach_id || null,
+                        },
+                    });
                     student.line_user_id = lineUserId;
                     lineLinkedJustNow = true;
                 }
