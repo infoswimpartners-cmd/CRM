@@ -8,6 +8,7 @@ import { emailService } from '@/lib/email'
 import { autoDetectLocationForLead } from '@/lib/location-matcher'
 import { buildStudentNotesFromApplication } from '@/lib/student-notes'
 import { formatFlexibleLocationChatNotice } from '@/lib/lead-location-proposal'
+import { syncLineDisplayNameForLead, syncLineDisplayNameForStudent } from '@/lib/line-display-name-service'
 
 // 年齢を計算するヘルパー関数
 function calculateAge(birthDateString: string | null | undefined): number | null {
@@ -636,7 +637,7 @@ async function sendCoachDetailNotification(params: {
         }
 
         const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://manager.swim-partners.com'
-        const studentUrl = studentId ? `${siteUrl}/students/${studentId}` : `${siteUrl}/coach/schedule`
+        const studentUrl = studentId ? `${siteUrl}/customers/${studentId}` : `${siteUrl}/coach/schedule`
         const scheduleUrl = `${siteUrl}/coach/schedule`
 
         const defaultCoachTemplate = `🏊‍♂️ *【体験レッスンアサイン確定・案件詳細】*
@@ -743,7 +744,7 @@ async function sendCoachDetailNotification(params: {
             ]
 
             console.log(`[Coach Detail Notification] Sending card notification to coach space: ${targetSpaceName}`)
-            await sendGoogleChatMessage(webhookUrl, coachMessage, undefined, cardsV2)
+            await sendGoogleChatMessage(webhookUrl, undefined, undefined, cardsV2)
         } else {
             console.log(`[Coach Detail Notification] No Google Chat webhook found for coach: ${coachName} (${coachId})`)
         }
@@ -1063,6 +1064,7 @@ export async function assignLeadAction(
         const supabaseAdmin = createAdminClient()
         let studentId: string | null = null
         let studentEmail: string | null = lead.email || null
+        let wasNewStudent = false
 
         // 既存生徒をLINE / メール / 電話番号 / 氏名から安全に照合（100件制限撤廃・電話番号照合対応）
         const matchedStudent = await findStudentForLead(supabaseAdmin, lead)
@@ -1103,6 +1105,7 @@ export async function assignLeadAction(
 
             if (!createStudentErr && newStudent) {
                 studentId = newStudent.id
+                wasNewStudent = true
                 if (newStudent.contact_email) studentEmail = newStudent.contact_email
             } else {
                 console.error('Failed to auto-create student from lead in confirmLeadCoachAction:', createStudentErr)
@@ -1116,7 +1119,7 @@ export async function assignLeadAction(
             // Stripe Customer ID の確認・自動作成
             const { data: currentStd } = await supabaseAdmin
                 .from('students')
-                .select('stripe_customer_id, full_name, contact_email, line_user_id, notes')
+                .select('stripe_customer_id, full_name, contact_email, line_user_id, status, coach_id, notes')
                 .eq('id', studentId)
                 .single()
 
@@ -1208,6 +1211,31 @@ export async function assignLeadAction(
 
             if (relError) {
                 console.error('Failed to upsert student_coaches relation:', relError)
+            }
+
+            // 公式LINE表示名変更リスト同期（非ブロッキング）
+            if (resolvedStudentLineUserId) {
+                const resolvedStudentName = (updatePayload.full_name || currentStd?.full_name || lead.name || '').trim()
+                await syncLineDisplayNameForStudent({
+                    studentId,
+                    leadId,
+                    prev: wasNewStudent
+                        ? null
+                        : {
+                              name: currentStd?.full_name,
+                              lineUserId: currentStd?.line_user_id,
+                              status: currentStd?.status,
+                              coachId: currentStd?.coach_id || null,
+                          },
+                    next: {
+                        name: resolvedStudentName,
+                        lineUserId: resolvedStudentLineUserId,
+                        status: 'trial_billed',
+                        coachId: profile.id,
+                        coachName: profile.full_name,
+                    },
+                    explicitNameConfirmed: Boolean(lead.name && lead.name.trim()),
+                })
             }
 
             // 関連画面のキャッシュ再検証
@@ -1523,6 +1551,7 @@ export async function adminAssignLeadAction(
         // 3.5. 顧客マスタ（students）および紐付けテーブル（student_coaches）へのアサインコーチ紐付け
         let studentId: string | null = null
         let studentEmail: string | null = lead.email || null
+        let wasNewStudent = false
 
         // 既存生徒をLINE / メール / 電話番号 / 氏名から安全に照合（100件制限撤廃・電話番号照合対応）
         const matchedStudent = await findStudentForLead(supabaseAdmin, lead)
@@ -1563,6 +1592,7 @@ export async function adminAssignLeadAction(
 
             if (!createStudentErr && newStudent) {
                 studentId = newStudent.id
+                wasNewStudent = true
                 if (newStudent.contact_email) studentEmail = newStudent.contact_email
             } else {
                 console.error('Failed to auto-create student from lead in adminAssignLeadAction:', createStudentErr)
@@ -1576,7 +1606,7 @@ export async function adminAssignLeadAction(
             // Stripe Customer ID の確認・自動作成
             const { data: currentStd } = await supabaseAdmin
                 .from('students')
-                .select('stripe_customer_id, full_name, contact_email, line_user_id, notes')
+                .select('stripe_customer_id, full_name, contact_email, line_user_id, status, coach_id, notes')
                 .eq('id', studentId)
                 .single()
 
@@ -1681,6 +1711,31 @@ export async function adminAssignLeadAction(
 
             if (relError) {
                 console.error('Failed to upsert student_coaches relation:', relError)
+            }
+
+            // 公式LINE表示名変更リスト同期（非ブロッキング）
+            if (resolvedStudentLineUserId) {
+                const resolvedStudentName = (updatePayload.full_name || currentStd?.full_name || lead.name || '').trim()
+                await syncLineDisplayNameForStudent({
+                    studentId,
+                    leadId,
+                    prev: wasNewStudent
+                        ? null
+                        : {
+                              name: currentStd?.full_name,
+                              lineUserId: currentStd?.line_user_id,
+                              status: currentStd?.status,
+                              coachId: currentStd?.coach_id || null,
+                          },
+                    next: {
+                        name: resolvedStudentName,
+                        lineUserId: resolvedStudentLineUserId,
+                        status: 'trial_billed',
+                        coachId: targetCoach.id,
+                        coachName: targetCoach.full_name,
+                    },
+                    explicitNameConfirmed: Boolean(lead.name && lead.name.trim()),
+                })
             }
 
             // 関連画面のキャッシュ再検証
@@ -2625,6 +2680,20 @@ export async function createLeadManuallyAction(leadData: {
 
         if (error) throw error
 
+        if (data?.line_user_id) {
+            await syncLineDisplayNameForLead({
+                leadId: data.id,
+                prev: null,
+                next: {
+                    name: data.name,
+                    lineUserId: data.line_user_id,
+                    status: data.status || '新規',
+                    coachId: data.assigned_coach_id || null,
+                },
+                explicitNameConfirmed: true,
+            })
+        }
+
         revalidatePath('/admin/leads')
         return { success: true, lead: data }
     } catch (error: any) {
@@ -2685,6 +2754,12 @@ export async function updateLeadAction(leadId: string, leadData: {
             }
         }
 
+        const { data: prevLead } = await supabase
+            .from('leads')
+            .select('id, name, line_user_id, status, assigned_coach_id')
+            .eq('id', leadId)
+            .maybeSingle()
+
         // leadsを更新
         const { data, error } = await supabase
             .from('leads')
@@ -2696,6 +2771,31 @@ export async function updateLeadAction(leadId: string, leadData: {
             .single()
 
         if (error) throw error
+
+        if (data?.line_user_id && data?.status !== '手動完了') {
+            const nameChanged = Boolean(
+                data.name &&
+                data.name.trim() !== (prevLead?.name || '').trim()
+            )
+            await syncLineDisplayNameForLead({
+                leadId,
+                prev: prevLead
+                    ? {
+                          name: prevLead.name,
+                          lineUserId: prevLead.line_user_id,
+                          status: prevLead.status,
+                          coachId: prevLead.assigned_coach_id || null,
+                      }
+                    : null,
+                next: {
+                    name: data.name,
+                    lineUserId: data.line_user_id,
+                    status: data.status,
+                    coachId: data.assigned_coach_id || null,
+                },
+                explicitNameConfirmed: nameChanged,
+            })
+        }
 
         revalidatePath('/admin/leads')
         return { success: true, lead: data }
@@ -2764,16 +2864,18 @@ export async function cancelLeadAssignmentAction(leadId: string) {
 
         // 4. 紐付けられている生徒（students）と student_coaches の関係を解除
         let studentId: string | null = null
+        let matchedStudent: { id: string; full_name: string | null; status: string | null; coach_id: string | null; line_user_id: string | null } | null = null
 
         // LINE ID での生徒検索
         if (lead.line_user_id) {
             const { data: stdByLine } = await supabase
                 .from('students')
-                .select('id')
+                .select('id, full_name, status, coach_id, line_user_id')
                 .eq('line_user_id', lead.line_user_id)
                 .maybeSingle()
             if (stdByLine) {
                 studentId = stdByLine.id
+                matchedStudent = stdByLine
             }
         }
 
@@ -2781,11 +2883,12 @@ export async function cancelLeadAssignmentAction(leadId: string) {
         if (!studentId && lead.email) {
             const { data: stdByEmail } = await supabase
                 .from('students')
-                .select('id')
+                .select('id, full_name, status, coach_id, line_user_id')
                 .eq('contact_email', lead.email)
                 .maybeSingle()
             if (stdByEmail) {
                 studentId = stdByEmail.id
+                matchedStudent = stdByEmail
             }
         }
 
@@ -2793,11 +2896,12 @@ export async function cancelLeadAssignmentAction(leadId: string) {
         if (!studentId && lead.name) {
             const { data: stdByName } = await supabase
                 .from('students')
-                .select('id')
+                .select('id, full_name, status, coach_id, line_user_id')
                 .eq('full_name', lead.name)
                 .maybeSingle()
             if (stdByName) {
                 studentId = stdByName.id
+                matchedStudent = stdByName
             }
         }
 
@@ -2826,7 +2930,45 @@ export async function cancelLeadAssignmentAction(leadId: string) {
                 console.error('Failed to delete student_coaches relation:', relDeleteError)
             }
 
+            const targetLineUserId = matchedStudent?.line_user_id || lead.line_user_id
+            if (targetLineUserId) {
+                await syncLineDisplayNameForStudent({
+                    studentId,
+                    leadId,
+                    prev: {
+                        name: matchedStudent?.full_name || lead.name,
+                        lineUserId: targetLineUserId,
+                        status: matchedStudent?.status || 'trial_billed',
+                        coachId: matchedStudent?.coach_id || prevCoachId,
+                    },
+                    next: {
+                        name: matchedStudent?.full_name || lead.name,
+                        lineUserId: targetLineUserId,
+                        status: 'trial_pending',
+                        coachId: null,
+                        coachName: null,
+                    },
+                })
+            }
+
             revalidatePath(`/customers/${studentId}`)
+        } else if (lead.line_user_id) {
+            await syncLineDisplayNameForLead({
+                leadId,
+                prev: {
+                    name: lead.name,
+                    lineUserId: lead.line_user_id,
+                    status: lead.status,
+                    coachId: prevCoachId,
+                },
+                next: {
+                    name: lead.name,
+                    lineUserId: lead.line_user_id,
+                    status: '募集開始',
+                    coachId: null,
+                    coachName: null,
+                },
+            })
         }
 
         // 4.5. 該当リード/生徒の未実施の体験仮スケジュール（status: 'pending'）を削除
@@ -2989,9 +3131,24 @@ export async function getOrCreateTrialPaymentUrlAction(leadId: string): Promise<
 
         // 4. 生徒マスタの検索・自動作成（LINE / メール / 電話番号 / 氏名から安全に照合、100件制限撤廃）
         let studentId: string | null = null
+        let wasNewStudent = false
+        let prevStudentSnapshot: {
+            full_name?: string | null
+            line_user_id?: string | null
+            status?: string | null
+            coach_id?: string | null
+        } | null = null
         const matchedStudent = await findStudentForLead(supabaseAdmin, lead)
         if (matchedStudent) {
             studentId = matchedStudent.id
+            const { data: prevStd } = await supabaseAdmin
+                .from('students')
+                .select('full_name, line_user_id, status, coach_id')
+                .eq('id', studentId)
+                .maybeSingle()
+            if (prevStd) {
+                prevStudentSnapshot = prevStd
+            }
         }
 
         if (!studentId) {
@@ -3025,6 +3182,7 @@ export async function getOrCreateTrialPaymentUrlAction(leadId: string): Promise<
 
             if (!createStudentErr && newStudent) {
                 studentId = newStudent.id
+                wasNewStudent = true
             }
         } else {
             // 既存生徒の氏名・フリガナ・連絡先を申し込み情報で確実に更新
@@ -3044,6 +3202,34 @@ export async function getOrCreateTrialPaymentUrlAction(leadId: string): Promise<
             if (lead.second_student_gender) updatePayload.second_student_gender = lead.second_student_gender
 
             await supabaseAdmin.from('students').update(updatePayload).eq('id', studentId)
+        }
+
+        const effectiveLineUserId = prevStudentSnapshot?.line_user_id || lead.line_user_id || null
+        if (studentId && effectiveLineUserId) {
+            const resolvedName = (
+                (lead.name && lead.name.trim()) ||
+                prevStudentSnapshot?.full_name ||
+                ''
+            ).trim()
+            await syncLineDisplayNameForStudent({
+                studentId,
+                leadId: lead.id,
+                prev: wasNewStudent || !prevStudentSnapshot
+                    ? null
+                    : {
+                          name: prevStudentSnapshot.full_name,
+                          lineUserId: prevStudentSnapshot.line_user_id,
+                          status: prevStudentSnapshot.status,
+                          coachId: prevStudentSnapshot.coach_id || null,
+                      },
+                next: {
+                    name: resolvedName,
+                    lineUserId: effectiveLineUserId,
+                    status: 'trial_billed',
+                    coachId,
+                },
+                explicitNameConfirmed: Boolean(lead.name && lead.name.trim()),
+            })
         }
 
         // 5. 体験レッスンスケジュールを作成
@@ -3121,10 +3307,14 @@ export async function dispatchLeadToMatchingCoachesAction(leadId: string) {
  * 事務局による案件承認・一斉案内配信 Server Action
  * （マスタ施設からの自動場所補完＋マッチングコーチ個別スペース＋全体スペースへ送信）
  */
-export async function approveAndDispatchLeadAction(leadId: string, customLocation?: string) {
+export async function approveAndDispatchLeadAction(
+    leadId: string,
+    customLocation?: string,
+    durationMinutes?: 60 | 90
+) {
     try {
         const { approveAndDispatchLead } = await import('@/lib/lead-approval')
-        const result = await approveAndDispatchLead(leadId, { customLocation })
+        const result = await approveAndDispatchLead(leadId, { customLocation, durationMinutes })
         revalidatePath('/admin/leads')
         return result
     } catch (error: any) {
@@ -3200,83 +3390,26 @@ export async function testSendLeadApprovalMessageAction(webhookId: string) {
             return { success: false, error: '指定されたスペース（Webhook）が見つかりません' }
         }
 
-        const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://crm.swim-partners.com'
-        const testMessage = 
-            `━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-            `🏊‍♂️ *【体験申込・承認通知テスト（接続確認）】*\n` +
-            `━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-            `これは「*${webhook.space_name}*」への接続テスト通知です。\n\n` +
-            `お客様から体験レッスンのお申し込みが入ると、このスペースに以下の内容確認およびワンクリック承認ボタンが届きます。\n\n` +
-            `*■ 顧客基本情報（サンプル）*\n` +
-            `・氏名: *テスト 太郎* 様（テスト タロウ）\n` +
-            `・性別 / 年齢: 男性 / 30歳\n` +
-            `・希望エリア / 駅: 渋谷駅\n` +
-            `・予定プール: 渋谷区立代々木西原温水プール\n` +
-            `・第1希望日時: 今週土曜日 10:00〜11:00\n` +
-            `・【備考・ご要望】: *※女性コーチ希望などの特記事項がここに表示されます*\n\n` +
-            `━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-            `*▼ Google Chatからワンクリックで承認・操作できます*\n` +
-            `━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
-            `【1】この内容で承認してコーチ全員へ一斉配信（ワンクリック）:\n👉 <${siteUrl}/admin/leads|✅ 【ワンクリック承認】全コーチへ一斉案内を配信する>\n\n` +
-            `【2】女性コーチ指名やレッスン場所・条件を調整してアサイン:\n👉 <${siteUrl}/admin/leads|🔍 【内容確認・調整して直接アサイン】>\n\n` +
-            `────────────────────────\n` +
-            `※このスペースで承認メッセージを受信できることが正常に確認できました。`
-
-        const testCardsV2 = [
-            {
-                cardId: `test-card-${Date.now()}`,
-                card: {
-                    header: {
-                        title: '🏊‍♂️ 体験レッスンお申込・承認通知テスト',
-                        subtitle: `${webhook.space_name} 接続テスト`,
-                        imageUrl: 'https://cdn-icons-png.flaticon.com/512/3048/3048384.png',
-                        imageType: 'CIRCLE'
-                    },
-                    sections: [
-                        {
-                            header: '接続テスト結果',
-                            widgets: [
-                                {
-                                    decoratedText: {
-                                        topLabel: 'ステータス',
-                                        text: '✅ 承認通知先スペースとして正常に接続されています'
-                                    }
-                                }
-                            ]
-                        },
-                        {
-                            widgets: [
-                                {
-                                    buttonList: {
-                                        buttons: [
-                                            {
-                                                text: '✅ ワンクリック承認（動作確認）',
-                                                onClick: {
-                                                    openLink: {
-                                                        url: `${siteUrl}/admin/leads`
-                                                    }
-                                                }
-                                            },
-                                            {
-                                                text: '🔍 条件確認・調整画面',
-                                                onClick: {
-                                                    openLink: {
-                                                        url: `${siteUrl}/admin/leads`
-                                                    }
-                                                }
-                                            }
-                                        ]
-                                    }
-                                }
-                            ]
-                        }
-                    ]
-                }
-            }
-        ]
+        const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://crm.swim-partners.com').trim().replace(/\/$/, '')
+        const { buildTrialBookingApprovalGChatCard } = await import('@/lib/trial-booking-gchat-card')
+        const testCardsV2 = buildTrialBookingApprovalGChatCard({
+            customerName: 'テスト 太郎',
+            customerKana: 'テスト タロウ',
+            gender: '男性',
+            ageText: '30歳',
+            station: '渋谷駅',
+            autoCandidateLocation: '渋谷区立代々木西原温水プール',
+            datetime1: '今週土曜日 10:00〜11:00',
+            skillLevel: 'クロールで25m泳げるようになりたい',
+            notes: '※女性コーチ希望などの特記事項がここに表示されます',
+            approveUrl: `${siteUrl}/admin/leads`,
+            adjustUrl: `${siteUrl}/admin/leads`,
+            isTest: true,
+            testSpaceName: webhook.space_name,
+        })
 
         const { sendGoogleChatMessage } = await import('@/lib/google-chat')
-        const sent = await sendGoogleChatMessage(webhook.webhook_url, testMessage, undefined, testCardsV2)
+        const sent = await sendGoogleChatMessage(webhook.webhook_url, undefined, undefined, testCardsV2)
 
         if (!sent) {
             return { success: false, error: 'Google Chatへの送信に失敗しました。Webhook URLが正しいかご確認ください。' }

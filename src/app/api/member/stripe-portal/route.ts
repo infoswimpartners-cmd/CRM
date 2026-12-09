@@ -1,18 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { stripe } from '@/lib/stripe'
-import { createClient } from '@/lib/supabase/server'
+import { getCachedMemberData } from '@/lib/member-data'
 
 export const dynamic = 'force-dynamic'
 
 /**
  * Stripe Billing Portal（カード変更・支払い情報画面）セッションURLを発行
- * - LIFFからの lineUserId パラメータ、または認証済みログインセッションに対応
+ * - セキュリティ対策: 無検証の studentId クエリによる参照（IDOR）を排除し、
+ *   ログインセッション（Supabase Auth / NextAuth LINE）優先、または LIFF の lineUserId 経路のみ許可
  */
 export async function GET(request: NextRequest) {
     const searchParams = request.nextUrl.searchParams
     const lineUserId = searchParams.get('lineUserId')?.trim()
-    const studentId = searchParams.get('studentId')?.trim()
 
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://manager.swim-partners.com'
     const returnUrl = `${appUrl}/member/billing`
@@ -21,8 +21,19 @@ export async function GET(request: NextRequest) {
     let stripeCustomerId: string | null = null
     let studentName = ''
 
-    // 1. lineUserId が指定されている場合（LIFF / LINE内ブラウザ経由）
-    if (lineUserId && /^U[0-9a-f]{32}$/i.test(lineUserId)) {
+    // 1. 認証済みログインセッション（Supabase Auth / NextAuth LINE）から優先取得
+    try {
+        const { student } = await getCachedMemberData()
+        if (student?.stripe_customer_id) {
+            stripeCustomerId = student.stripe_customer_id
+            studentName = student.full_name || ''
+        }
+    } catch {
+        // セッション未確立時は LIFF 経路へフォールバック
+    }
+
+    // 2. セッション未確立の場合のみ、LIFF 経由の lineUserId（形式検証済み）を許可
+    if (!stripeCustomerId && lineUserId && /^U[0-9a-f]{32}$/i.test(lineUserId)) {
         const { data: student } = await supabaseAdmin
             .from('students')
             .select('id, full_name, stripe_customer_id')
@@ -31,43 +42,7 @@ export async function GET(request: NextRequest) {
 
         if (student?.stripe_customer_id) {
             stripeCustomerId = student.stripe_customer_id
-            studentName = student.full_name
-        }
-    }
-
-    // 2. studentId が指定されている場合（署名付きリンクや管理画面からの個別案内）
-    if (!stripeCustomerId && studentId) {
-        const { data: student } = await supabaseAdmin
-            .from('students')
-            .select('id, full_name, stripe_customer_id')
-            .eq('id', studentId)
-            .maybeSingle()
-
-        if (student?.stripe_customer_id) {
-            stripeCustomerId = student.stripe_customer_id
-            studentName = student.full_name
-        }
-    }
-
-    // 3. ログイン中のセッションから取得
-    if (!stripeCustomerId) {
-        try {
-            const supabase = await createClient()
-            const { data: authData } = await supabase.auth.getUser()
-            if (authData?.user?.id) {
-                const { data: student } = await supabaseAdmin
-                    .from('students')
-                    .select('id, full_name, stripe_customer_id')
-                    .eq('auth_user_id', authData.user.id)
-                    .maybeSingle()
-
-                if (student?.stripe_customer_id) {
-                    stripeCustomerId = student.stripe_customer_id
-                    studentName = student.full_name
-                }
-            }
-        } catch (e) {
-            // セッションなし
+            studentName = student.full_name || ''
         }
     }
 

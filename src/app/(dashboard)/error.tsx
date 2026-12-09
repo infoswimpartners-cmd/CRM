@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { AlertCircle, RotateCcw, Home } from 'lucide-react';
 
 export default function DashboardErrorBoundary({
@@ -11,6 +12,14 @@ export default function DashboardErrorBoundary({
     error: Error & { digest?: string };
     reset: () => void;
 }) {
+    const pathname = usePathname() || '';
+    const isCoachRoute =
+        pathname.startsWith('/coach') ||
+        pathname.startsWith('/students') ||
+        pathname.startsWith('/finance');
+    const homeHref = isCoachRoute ? '/coach' : '/admin';
+    const homeLabel = isCoachRoute ? 'ホームへ戻る' : '管理画面トップ';
+
     useEffect(() => {
         console.error('Unhandled Dashboard Server Component render error:', error);
     }, [error]);
@@ -38,18 +47,19 @@ export default function DashboardErrorBoundary({
 
                 <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
                     <button
+                        type="button"
                         onClick={() => reset()}
-                        className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-sm transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+                        className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-sm transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
                     >
-                        <RotateCcw className="w-4 h-4" />
+                        <RotateCcw className="w-4 h-4 shrink-0" />
                         再試行する
                     </button>
                     <Link
-                        href="/admin"
-                        className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-slate-800 font-medium text-sm transition-all flex items-center justify-center gap-2"
+                        href={homeHref}
+                        className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-slate-800 font-medium text-sm transition-all flex items-center justify-center gap-2 whitespace-nowrap"
                     >
-                        <Home className="w-4 h-4" />
-                        管理画面トップ
+                        <Home className="w-4 h-4 shrink-0" />
+                        {homeLabel}
                     </Link>
                 </div>
             </div>

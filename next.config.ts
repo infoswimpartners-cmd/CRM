@@ -20,6 +20,11 @@ const nextConfig: NextConfig = {
     ];
   },
   experimental: {
+    // 動的ルートのクライアントルーターキャッシュを有効化し、画面往復時の体感速度を大幅向上
+    staleTimes: {
+      dynamic: 30,
+      static: 180,
+    },
     // パッケージの分割読み込みを最適化し、バンドルサイズを削減
     optimizePackageImports: [
       'lucide-react',
@@ -27,7 +32,16 @@ const nextConfig: NextConfig = {
       'recharts',
       '@radix-ui/react-icons',
       'clsx',
-      'tailwind-merge'
+      'tailwind-merge',
+      'framer-motion',
+      'cmdk',
+      '@radix-ui/react-dialog',
+      '@radix-ui/react-select',
+      '@radix-ui/react-popover',
+      '@radix-ui/react-dropdown-menu',
+      '@radix-ui/react-tabs',
+      '@radix-ui/react-alert-dialog',
+      '@radix-ui/react-checkbox',
     ],
   },
   // 本番環境での不要なログ削除とコード圧縮の最適化
@@ -45,6 +59,10 @@ const nextConfig: NextConfig = {
       {
         protocol: 'https',
         hostname: '*.supabase.co',
+      },
+      {
+        protocol: 'https',
+        hostname: 'img.youtube.com',
       },
     ],
   },

@@ -3,6 +3,7 @@ import { stripe } from '@/lib/stripe'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { emailService } from '@/lib/email'
 import { lineService } from '@/lib/line'
+import { syncLineDisplayNameForStudent } from '@/lib/line-display-name-service'
 import Stripe from 'stripe'
 
 export async function POST(req: NextRequest) {
@@ -40,6 +41,12 @@ export async function POST(req: NextRequest) {
                     const { scheduleId } = session.metadata || {}
                     console.log(`[Stripe Webhook] Processing Trial Confirmation for Student: ${studentId}, Schedule: ${scheduleId}`)
 
+                    const { data: prevStudent } = await supabaseAdmin
+                        .from('students')
+                        .select('full_name, status, coach_id, line_user_id')
+                        .eq('id', studentId)
+                        .maybeSingle()
+
                     // 1. Update Student Status
                     const { error: dbError } = await supabaseAdmin
                         .from('students')
@@ -50,6 +57,23 @@ export async function POST(req: NextRequest) {
                         console.error('[Stripe Webhook] Student Status Update Failed:', dbError)
                     } else {
                         console.log(`[Stripe Webhook] Student ${studentId} status updated to trial_confirmed`)
+                        if (prevStudent?.line_user_id) {
+                            await syncLineDisplayNameForStudent({
+                                studentId,
+                                prev: {
+                                    name: prevStudent.full_name,
+                                    lineUserId: prevStudent.line_user_id,
+                                    status: prevStudent.status,
+                                    coachId: prevStudent.coach_id || null,
+                                },
+                                next: {
+                                    name: prevStudent.full_name,
+                                    lineUserId: prevStudent.line_user_id,
+                                    status: 'trial_confirmed',
+                                    coachId: prevStudent.coach_id || null,
+                                },
+                            })
+                        }
                     }
 
                     // 2. Update Lesson Schedule Status
@@ -460,15 +484,16 @@ ${slotsListText}
                     console.log(`[Stripe Webhook] Processing Membership Enrollment. studentId: ${studentId}, LINE User: ${lineUserId}, Plan: ${planId}`)
 
                     if ((studentId || lineUserId) && planId) {
-                        // DBからプランのis_package / ticket_countを取得
+                        // DBからプランのis_package / ticket_count / feeを取得
                         const { data: planData } = await supabaseAdmin
                             .from('membership_types')
-                            .select('is_package, ticket_count, name')
+                            .select('is_package, ticket_count, name, fee')
                             .eq('id', planId)
                             .maybeSingle()
 
                         const isPackage = planData?.is_package ?? false
                         const ticketCount = planData?.ticket_count ?? 0
+                        const planFee = typeof planData?.fee === 'number' ? planData.fee : null
                         const planDisplayName = planData?.name || (isPackage ? 'パッケージプラン（一括）入会' : 'Swim Partners 月謝プラン入会')
 
                         // 適用開始日（翌月1日）の文字列を計算（パッケージの場合は本日）
@@ -584,13 +609,47 @@ ${slotsListText}
                                 }
                             }
 
-                            // LINE会員用リッチメニューの自動適用
-                            if (lineUserId) {
+                            // LINE会員用リッチメニューの自動適用 & 表示名変更リスト同期
+                            const resolvedLineId = student.line_user_id || lineUserId
+                            if (resolvedLineId) {
                                 try {
                                     const { linkMemberRichMenuToUser } = await import('@/lib/line-richmenu')
-                                    await linkMemberRichMenuToUser(lineUserId)
+                                    await linkMemberRichMenuToUser(resolvedLineId)
                                 } catch (rmErr) {
                                     console.error('[Stripe Webhook] Failed to link member rich menu:', rmErr)
+                                }
+
+                                await syncLineDisplayNameForStudent({
+                                    studentId: student.id,
+                                    prev: {
+                                        name: student.full_name,
+                                        lineUserId: student.line_user_id,
+                                        status: student.status,
+                                        coachId: student.coach_id || null,
+                                    },
+                                    next: {
+                                        name: updateData.full_name || student.full_name,
+                                        lineUserId: resolvedLineId,
+                                        status: 'active',
+                                        coachId: student.coach_id || null,
+                                    },
+                                    explicitNameConfirmed: Boolean(updateData.full_name),
+                                })
+                            }
+
+                            // Google広告オフラインCV連携: 月謝/パッケージ契約完了をリードへ反映（非ブロッキング）
+                            if (!isSingle) {
+                                try {
+                                    const { markLeadMonthlyContractConfirmed } = await import('@/lib/google-ads-offline-cv')
+                                    await markLeadMonthlyContractConfirmed(supabaseAdmin, {
+                                        lineUserId: lineUserId || student.line_user_id,
+                                        email: student.contact_email || checkoutEmail,
+                                        phone: student.contact_phone || checkoutPhone,
+                                        planFee,
+                                        isPackage,
+                                    })
+                                } catch (adsCvErr) {
+                                    console.warn('[Stripe Webhook] Failed to update lead for Google Ads offline CV:', adsCvErr)
                                 }
                             }
                         } else {
@@ -621,6 +680,19 @@ ${slotsListText}
                             if (insertError) {
                                 console.error('[Stripe Webhook] Failed to insert new student details:', insertError)
                                 throw insertError
+                            }
+
+                            if (newStudent && lineUserId) {
+                                await syncLineDisplayNameForStudent({
+                                    studentId: newStudent.id,
+                                    prev: null,
+                                    next: {
+                                        name: customerName,
+                                        lineUserId,
+                                        status: 'active',
+                                        coachId: null,
+                                    },
+                                })
                             }
 
                             // 新規作成時もチケットトランザクション記録
@@ -657,6 +729,22 @@ ${slotsListText}
                                     await linkMemberRichMenuToUser(lineUserId)
                                 } catch (rmErr) {
                                     console.error('[Stripe Webhook] Failed to link member rich menu for new student:', rmErr)
+                                }
+                            }
+
+                            // Google広告オフラインCV連携: 月謝/パッケージ契約完了をリードへ反映（非ブロッキング）
+                            if (!isSingle) {
+                                try {
+                                    const { markLeadMonthlyContractConfirmed } = await import('@/lib/google-ads-offline-cv')
+                                    await markLeadMonthlyContractConfirmed(supabaseAdmin, {
+                                        lineUserId,
+                                        email: customerEmail || checkoutEmail,
+                                        phone: customerPhone || checkoutPhone,
+                                        planFee,
+                                        isPackage,
+                                    })
+                                } catch (adsCvErr) {
+                                    console.warn('[Stripe Webhook] Failed to update lead for Google Ads offline CV (new student):', adsCvErr)
                                 }
                             }
                         }

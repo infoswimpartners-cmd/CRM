@@ -44,6 +44,7 @@ import {
 import { toast } from 'sonner'
 import {
     COACH_ONBOARDING_STEPS,
+    formatOnboardingDateTime,
     type AdminCoachOnboardingRow,
 } from '@/lib/coach-onboarding'
 import { updateCoachOnboardingLinksByAdmin } from '@/actions/coach-onboarding'
@@ -80,8 +81,8 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
 
         if (query.trim()) {
             const q = query.toLowerCase()
-            const matchName = row.fullName.toLowerCase().includes(q)
-            const matchEmail = row.email.toLowerCase().includes(q)
+            const matchName = (row.fullName || '').toLowerCase().includes(q)
+            const matchEmail = (row.email || '').toLowerCase().includes(q)
             if (!matchName && !matchEmail) return false
         }
         return true
@@ -127,19 +128,7 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
         }
     }
 
-    const formatDateTime = (iso?: string | null) => {
-        if (!iso) return null
-        try {
-            return new Date(iso).toLocaleString('ja-JP', {
-                month: '2-digit',
-                day: '2-digit',
-                hour: '2-digit',
-                minute: '2-digit',
-            })
-        } catch {
-            return null
-        }
-    }
+    const formatDateTime = (iso?: string | null) => formatOnboardingDateTime(iso)
 
     return (
         <div className="space-y-6">

@@ -19,6 +19,14 @@ import {
     LineUserActivity,
     ActivityKpiSummary,
 } from '@/types/line-tracking';
+import {
+    GA4AttributionData,
+    mergeAttribution,
+    parseGaClientId,
+    parseGaSessionId,
+    parseGoogleAdsClickId,
+    sanitizeLandingPage,
+} from '@/lib/ga4-attribution';
 
 // 定数: デフォルト標準タグ
 export const STANDARD_TAGS = {
@@ -1010,4 +1018,114 @@ export async function getActivityKpiSummary(): Promise<ActivityKpiSummary> {
         postbackCount,
     };
 }
+
+// ==============================================================================
+// GA4 client_id / UTM アトリビューション連携（/go/line → LINE follow → 予約完了）
+// ==============================================================================
+
+/**
+ * LINE 友だち追加（follow）直前の未紐付け `/go/line` クリックログに line_user_id を紐付ける
+ * （ブラウザ → LINE アプリ遷移時に Cookie が切れるため、直近15分以内のクリックを関連付け）
+ */
+export async function linkRecentLineCtaClickToUser(
+    lineUserId: string,
+    windowMinutes = 15
+): Promise<boolean> {
+    if (!lineUserId) return false;
+    const supabase = createAdminClient();
+    const sinceIso = new Date(Date.now() - windowMinutes * 60 * 1000).toISOString();
+
+    try {
+        const { data: recentClicks, error } = await supabase
+            .from('line_access_logs')
+            .select('id, metadata')
+            .eq('form_type', 'line_cta')
+            .is('line_user_id', null)
+            .gte('created_at', sinceIso)
+            .order('created_at', { ascending: false })
+            .limit(1);
+
+        if (error || !recentClicks || recentClicks.length === 0) {
+            return false;
+        }
+
+        const target = recentClicks[0];
+        const { error: updateErr } = await supabase
+            .from('line_access_logs')
+            .update({
+                line_user_id: lineUserId,
+                metadata: {
+                    ...(target.metadata && typeof target.metadata === 'object' ? target.metadata : {}),
+                    linked_on_follow_at: new Date().toISOString(),
+                },
+            })
+            .eq('id', target.id);
+
+        if (updateErr) {
+            console.warn('[LineTrackingService] Failed to link line_cta click to user:', updateErr);
+            return false;
+        }
+
+        return true;
+    } catch (err) {
+        console.warn('[LineTrackingService] Exception linking line_cta click:', err);
+        return false;
+    }
+}
+
+/**
+ * LINE ユーザー ID に紐づく最新の GA4 アトリビューション情報（client_id / session_id / UTM / LP）を取得する
+ * line_access_logs のカラムと metadata JSONB の両方から安全に復元する
+ */
+export async function getLatestAttributionForLineUser(
+    lineUserId: string
+): Promise<GA4AttributionData> {
+    if (!lineUserId) return {};
+    const supabase = createAdminClient();
+
+    try {
+        const { data: logs, error } = await supabase
+            .from('line_access_logs')
+            .select('created_at, form_type, page_url, utm_source, utm_medium, utm_campaign, metadata')
+            .eq('line_user_id', lineUserId)
+            .order('created_at', { ascending: false })
+            .limit(20);
+
+        if (error || !logs || logs.length === 0) {
+            return {};
+        }
+
+        const extractedList: GA4AttributionData[] = logs.map((row: {
+            created_at?: string | null;
+            page_url?: string | null;
+            utm_source?: string | null;
+            utm_medium?: string | null;
+            utm_campaign?: string | null;
+            metadata?: Record<string, unknown> | null;
+        }) => {
+            const meta = (row.metadata && typeof row.metadata === 'object' ? row.metadata : {}) as Record<string, string | undefined>;
+            return {
+                gaClientId: parseGaClientId(meta.ga_client_id || meta.client_id),
+                gaSessionId: parseGaSessionId(meta.ga_session_id || meta.session_id),
+                gclid: parseGoogleAdsClickId(meta.gclid),
+                wbraid: parseGoogleAdsClickId(meta.wbraid),
+                gbraid: parseGoogleAdsClickId(meta.gbraid),
+                utmSource: row.utm_source || meta.utm_source || undefined,
+                utmMedium: row.utm_medium || meta.utm_medium || undefined,
+                utmCampaign: row.utm_campaign || meta.utm_campaign || undefined,
+                utmTerm: meta.utm_term || undefined,
+                utmContent: meta.utm_content || undefined,
+                landingPage: sanitizeLandingPage(meta.landing_page || meta.page_path || row.page_url),
+                capturedAt: row.created_at || undefined,
+            };
+        });
+
+        // 最新の値から優先して各フィールドを補完マージ
+        return mergeAttribution(...extractedList);
+    } catch (err) {
+        console.warn('[LineTrackingService] Failed to fetch attribution for line user:', err);
+        return {};
+    }
+}
+
 

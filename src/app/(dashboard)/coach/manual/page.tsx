@@ -20,13 +20,13 @@ export default function CoachManualPage() {
             </div>
 
             <Tabs defaultValue="dashboard" className="w-full">
-                <TabsList className="grid w-full grid-cols-3 lg:grid-cols-6 h-auto p-1 bg-slate-100/50">
-                    <TabsTrigger value="dashboard" className="py-2.5">ダッシュボード</TabsTrigger>
-                    <TabsTrigger value="leads" className="py-2.5">案件アサイン</TabsTrigger>
-                    <TabsTrigger value="schedule" className="py-2.5">予定管理</TabsTrigger>
-                    <TabsTrigger value="report" className="py-2.5">レッスン報告</TabsTrigger>
-                    <TabsTrigger value="students" className="py-2.5">生徒一覧</TabsTrigger>
-                    <TabsTrigger value="finance" className="py-2.5">売上・報酬</TabsTrigger>
+                <TabsList className="grid w-full grid-cols-3 lg:grid-cols-6 gap-1 h-auto p-1 bg-slate-100/80 rounded-xl">
+                    <TabsTrigger value="dashboard" className="min-h-[44px] py-2 px-1.5 text-xs sm:text-sm whitespace-nowrap rounded-lg">ダッシュボード</TabsTrigger>
+                    <TabsTrigger value="leads" className="min-h-[44px] py-2 px-1.5 text-xs sm:text-sm whitespace-nowrap rounded-lg">案件アサイン</TabsTrigger>
+                    <TabsTrigger value="schedule" className="min-h-[44px] py-2 px-1.5 text-xs sm:text-sm whitespace-nowrap rounded-lg">予定管理</TabsTrigger>
+                    <TabsTrigger value="report" className="min-h-[44px] py-2 px-1.5 text-xs sm:text-sm whitespace-nowrap rounded-lg">レッスン報告</TabsTrigger>
+                    <TabsTrigger value="students" className="min-h-[44px] py-2 px-1.5 text-xs sm:text-sm whitespace-nowrap rounded-lg">生徒一覧</TabsTrigger>
+                    <TabsTrigger value="finance" className="min-h-[44px] py-2 px-1.5 text-xs sm:text-sm whitespace-nowrap rounded-lg">売上・報酬</TabsTrigger>
                 </TabsList>
 
                 {/* Leads (Assignment) Section */}
@@ -60,8 +60,8 @@ export default function CoachManualPage() {
                                         <ol className="list-decimal list-inside text-slate-700 space-y-1.5">
                                             <li><strong>案件申し込み（顧客）:</strong> お客様がWEBから体験希望を送信。</li>
                                             <li><strong>場所の選定提案（管理者）:</strong> 管理者が適切なプール等を選定。</li>
-                                            <li><strong>案件通知（システム）:</strong> Google Chatの案件通知スペースへ自動配信。</li>
-                                            <li><strong>案件アサイン（コーチ）:</strong> あなたが「アサインする」ボタンをクリックして確定。</li>
+                                            <li><strong>案件通知・配信（システム）:</strong> Google Chatの案内通知に加え、ダッシュボードの「案件」タブ・案件一覧の「募集中」にエリア適合マーク付きで表示。</li>
+                                            <li><strong>案件アサイン（コーチ）:</strong> 「アサインする」ボタンから日時・場所を確定し、以降は「担当確定」タブで状況を確認可能。</li>
                                         </ol>
                                     </div>
                                     <div className="bg-slate-50 p-4 rounded-lg text-sm space-y-2">
@@ -78,10 +78,10 @@ export default function CoachManualPage() {
 
                             <Alert className="border-amber-200 bg-amber-50/20">
                                 <Info className="h-4 w-4 text-amber-600" />
-                                <AlertTitle className="text-amber-800">重要：アサイン前の絶対ルール</AlertTitle>
+                                <AlertTitle className="text-amber-800">重要：アサイン前の事前設定</AlertTitle>
                                 <AlertDescription className="text-xs text-amber-700">
-                                    案件をアサインする前に,必ず「設定」→「プロフィール」または管理者を通じて,ご自身の<b>「LINE友達追加用URL」が正しく登録されていること</b>を確認してください。
-                                    これが登録されていない,または誤っている場合,生徒へ送信されるアサイン通知にURLが反映されず,生徒からの連絡を受けることができません。
+                                    案件をアサインする前に、必ず<strong>「プロフィール設定」</strong>からご自身の<b>「LINE友達追加用URL」および「対応可能エリア・施設」が正しく登録されていること</b>を確認してください。
+                                    LINE URLが未登録または誤っていると生徒への連絡案内が正しく届かず、対応エリアを設定することであなたに合った募集案件が優先表示されます。
                                 </AlertDescription>
                             </Alert>
                         </CardContent>
@@ -103,29 +103,29 @@ export default function CoachManualPage() {
                                         KPIカード (重要指標)
                                     </h3>
                                     <ul className="list-disc list-inside text-sm text-slate-600 space-y-1 ml-2">
-                                        <li><strong>今月の報酬 (見込):</strong> 当月のレッスン実施状況に基づいた報酬見込み額です。確定ではありません。</li>
-                                        <li><strong>アクティブ生徒:</strong> 直近3ヶ月以内にレッスンの受講履歴がある生徒数です。</li>
-                                        <li><strong>実施レッスン:</strong> 当月に実施済みのレッスン回数です（前月比も表示）。</li>
+                                        <li><strong>今月の報酬（振込予定）:</strong> 当月のレッスン実施状況に基づいた源泉徴収後の報酬見込み額です（タップで報酬明細へ移動）。</li>
+                                        <li><strong>実施レッスン:</strong> 当月に実施済みのレッスン回数と前月比です（タップで当月のレッスン履歴へ移動）。</li>
+                                        <li><strong>担当生徒数:</strong> 担当している生徒の登録数です（タップで生徒一覧へ移動）。</li>
                                     </ul>
                                 </section>
                                 <section className="space-y-2">
                                     <h3 className="font-bold text-slate-800 flex items-center gap-2">
                                         <div className="w-6 h-6 rounded bg-cyan-100 flex items-center justify-center text-cyan-600 text-xs text-center font-bold">2</div>
-                                        クイックアクション
+                                        画面構成とナビゲーション
                                     </h3>
                                     <ul className="list-disc list-inside text-sm text-slate-600 space-y-1 ml-2">
-                                        <li><strong>予定を登録:</strong> カレンダー画面へ移動し、レッスン可能な日時を登録します。</li>
-                                        <li><strong>レッスン報告:</strong> レッスン終了後の報告フォームへ直接移動します。</li>
+                                        <li><strong>スマホ上部の4タブ:</strong> 「今日」「案件」「予定」「連絡」を1タップで切り替えられます。</li>
+                                        <li><strong>スマホ下部の5枠ナビ:</strong> どの画面からでも「ホーム / 案件 / 報告 / 予定 / 生徒」へすぐ移動できます。</li>
+                                        <li><strong>PCクイックアクション:</strong> 右下パネルから「レッスン報告」「スケジュール」「案件紹介・担当」「担当生徒」へ移動できます。</li>
                                     </ul>
                                 </section>
                                 <section className="space-y-2">
                                     <h3 className="font-bold text-slate-800 flex items-center gap-2">
                                         <div className="w-6 h-6 rounded bg-cyan-100 flex items-center justify-center text-cyan-600 text-xs text-center font-bold">3</div>
-                                        今後の予定 / 最新のメモ
+                                        案件・予定・お知らせ
                                     </h3>
                                     <p className="text-sm text-slate-600 ml-2">
-                                        画面右側（または下部）には、直近のレッスン予定と、最近提出したレッスンメモが表示されます。
-                                        タブで切り替えが可能です。
+                                        「案件」では募集中の適合案件と担当確定案件（未報告優先）を即座に確認でき、「予定」では今後のレッスン予定と最新のメモ、「連絡」では事務局からのお知らせ（未読NEW表示）を確認できます。
                                     </p>
                                 </section>
                             </div>
@@ -198,12 +198,12 @@ export default function CoachManualPage() {
                             <div className="bg-yellow-50 border border-yellow-200 p-4 rounded-lg">
                                 <h3 className="font-bold text-yellow-800 text-sm mb-2">報告の流れ</h3>
                                 <ol className="list-decimal list-inside text-sm text-yellow-900 space-y-1">
-                                    <li>サイドバーの<strong>「レッスン報告」</strong>をクリックします。</li>
-                                    <li><strong>生徒を選択</strong>します。</li>
-                                    <li>コース（会員種別）を選択します。</li>
+                                    <li>ホームの「本日のスケジュール」や「担当確定」案件の<strong>「報告を入力」</strong>ボタン、または下部ナビ・メニューの<strong>「報告（レッスン報告）」</strong>を開きます。</li>
+                                    <li><strong>生徒・予定を選択</strong>します（予定の「報告を入力」から開いた場合は自動でセットされます）。</li>
+                                    <li>コース（会員種別）を確認します。</li>
                                     <li>実施した<strong>レッスンメニュー</strong>（60分、90分など）を選択します。</li>
                                     <li>レッスン内容や生徒の様子（メモ）を記入します。これは生徒にも共有される場合があります。</li>
-                                    <li>「送信する」を押して完了です。</li>
+                                    <li>「送信する」を押して完了です（本日のスケジュールも「報告済み ✓」に更新されます）。</li>
                                 </ol>
                             </div>
                             <p className="text-xs text-slate-500 mt-2">
@@ -442,7 +442,7 @@ export default function CoachManualPage() {
                     設定・その他
                 </h3>
                 <p className="text-sm text-slate-600">
-                    パスワードの変更やプロフィールの確認は、サイドバーの<strong>「設定」</strong>（またはアカウント設定）から行えます。
+                    対応エリアやLINE URLの更新は<strong>「プロフィール設定」</strong>から、振込先口座やパスワードの変更はメニューの<strong>「設定」</strong>から行えます。
                     システムに関する不明点がある場合は、管理者へ直接お問い合わせください。
                 </p>
             </div>

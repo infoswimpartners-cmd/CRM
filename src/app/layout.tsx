@@ -1,5 +1,8 @@
 import type { Metadata, Viewport } from "next";
+import { Suspense } from "react";
 import { Toaster } from "@/components/ui/sonner";
+import { NavigationProgressBar } from "@/components/layout/NavigationProgressBar";
+import { AttributionCapture } from "@/components/analytics/AttributionCapture";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -16,8 +19,6 @@ export const viewport: Viewport = {
   interactiveWidget: "resizes-content", // ソフトキーボード展開時のレイアウトシフト防止
 };
 
-import AuthProvider from "@/components/providers/AuthProvider";
-
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -29,9 +30,11 @@ export default function RootLayout({
         className="antialiased font-sans relative min-h-screen bg-background text-foreground selection:bg-sky-100"
         suppressHydrationWarning
       >
-        <AuthProvider>
-          {children}
-        </AuthProvider>
+        <Suspense fallback={null}>
+          <NavigationProgressBar />
+          <AttributionCapture />
+        </Suspense>
+        {children}
         <Toaster />
       </body>
     </html>

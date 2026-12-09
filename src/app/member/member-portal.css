@@ -1,0 +1,112 @@
+/* 会員マイページ専用デザイン基盤スタイル（最新LP準拠：清潔感・温かみ・SOELU式編集デザイン） */
+
+.member-portal-root {
+  --member-bg-base: #faf9f6;
+  --member-bg-surface: #ffffff;
+  --member-bg-sand: #f3efea;
+  --member-text-primary: #2d3748;
+  --member-text-secondary: #64748b;
+  --member-accent-primary: #0e4d64;
+  --member-accent-soft: #a5d8e8;
+  --member-accent-line: #06c755;
+  --member-border: #e6e2dc;
+  --member-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  font-family: var(--font-plus-jakarta), var(--font-zen-kaku), "Hiragino Kaku Gothic ProN", "Hiragino Sans", Meiryo, sans-serif;
+  background-color: var(--member-bg-base);
+  color: var(--member-text-primary);
+  font-size: 15px;
+  line-height: 1.85;
+  letter-spacing: 0.02em;
+  overflow-x: clip;
+}
+
+@media (min-width: 640px) {
+  .member-portal-root {
+    font-size: 16px;
+  }
+}
+
+/* 見出し用タイポグラフィ */
+.member-portal-root .member-heading {
+  font-feature-settings: "palt";
+  letter-spacing: -0.02em;
+  line-height: 1.35;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* 数値（回数・料金・日付）用等幅数字 */
+.member-portal-root .member-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* LP準拠の上品なカードホバー反応（枠線ティール＋2px軽浮上） */
+.member-portal-root .member-card-hover {
+  transition: border-color 0.4s var(--member-ease), transform 0.4s var(--member-ease);
+}
+
+.member-portal-root .member-card-hover:hover {
+  border-color: var(--member-accent-primary);
+  transform: translateY(-2px);
+}
+
+/* ボタン・リンク内の矢印スライド（4px） */
+.member-portal-root .member-arrow-shift {
+  transition: transform 0.4s var(--member-ease);
+}
+
+.member-portal-root .group:hover .member-arrow-shift {
+  transform: translateX(4px);
+}
+
+/* アコーディオン開閉トランジション（CSS grid-rows方式） */
+.member-portal-root .member-accordion-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.45s var(--member-ease);
+}
+
+.member-portal-root .member-accordion-panel[data-open="true"] {
+  grid-template-rows: 1fr;
+}
+
+.member-portal-root .member-accordion-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.member-portal-root .member-accordion-icon {
+  transition: transform 0.4s var(--member-ease);
+}
+
+.member-portal-root .member-accordion-icon[data-open="true"] {
+  transform: rotate(45deg);
+}
+
+/* タブ・ナビゲーションのスライドインジケーター */
+.member-portal-root .member-tab-indicator {
+  transition: transform 0.4s var(--member-ease), width 0.4s var(--member-ease);
+}
+
+/* 縦型進捗ラインの伸長アニメーション */
+.member-portal-root .member-step-line-fill {
+  transition: height 0.55s var(--member-ease);
+}
+
+/* 認証画面などボトムナビ非表示時は下余白を最小化 */
+.member-portal-root:not(:has([data-member-bottom-nav])) .member-portal-main {
+  padding-bottom: 1.5rem;
+}
+
+/* モーション低減設定時はアニメーション・トランジションを無効化 */
+@media (prefers-reduced-motion: reduce) {
+  .member-portal-root *,
+  .member-portal-root *::before,
+  .member-portal-root *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

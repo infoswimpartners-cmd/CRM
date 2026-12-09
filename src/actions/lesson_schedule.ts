@@ -728,7 +728,7 @@ export async function approveLessonSchedule(scheduleId: string, forceManualEmail
                 }
                 
                 revalidatePath('/admin/billing')
-                return { success: true, message: '承認完了：翌月1日にまとめて請求されます' }
+                return { success: true, message: '承認完了：翌月5日にまとめて請求されます' }
             }
         }
 

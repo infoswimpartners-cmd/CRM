@@ -1,16 +1,18 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
+import { toast } from 'sonner';
+import { Loader2, Mail, ArrowLeft, Send } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { toast } from 'sonner';
-import Link from 'next/link';
-import Image from 'next/image';
-import { Loader2, Mail, ArrowLeft, Send } from 'lucide-react';
+import { MemberBrandLogo } from '@/components/member/MemberBrandLogo';
 
+/**
+ * パスワード再設定メール送信画面
+ */
 export default function ForgotPasswordPage() {
     const [loading, setLoading] = useState(false);
     const [success, setSuccess] = useState(false);
@@ -32,12 +34,13 @@ export default function ForgotPasswordPage() {
 
             setSuccess(true);
             toast.success('パスワード再設定メールを送信しました');
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error('Reset password error:', error);
-            if (error.message?.includes('rate limit exceeded')) {
+            const message = error instanceof Error ? error.message : '送信に失敗しました';
+            if (message.includes('rate limit exceeded')) {
                 toast.error('送信制限を超えました。数分待ってから再度お試しください。');
             } else {
-                toast.error(error.message || '送信に失敗しました');
+                toast.error(message);
             }
         } finally {
             setLoading(false);
@@ -46,76 +49,108 @@ export default function ForgotPasswordPage() {
 
     if (success) {
         return (
-            <div className="min-h-screen bg-gradient-to-b from-blue-50 to-white flex items-center justify-center p-4">
-                <Card className="w-full max-w-md shadow-2xl border-none rounded-[2.5rem] overflow-hidden bg-white/80 backdrop-blur-md text-center p-8">
-                    <CardHeader className="space-y-6 pt-6">
-                        <div className="w-20 h-20 bg-blue-100 rounded-full flex items-center justify-center mx-auto border-4 border-white shadow-lg">
-                            <Send className="h-10 w-10 text-blue-600" />
-                        </div>
-                        <div className="space-y-2">
-                            <h1 className="text-2xl font-black text-blue-900 tracking-tight">送信完了</h1>
-                            <CardDescription className="text-blue-400 font-medium leading-relaxed">
-                                パスワード再設定用のリンクを送信いたしました。<br />
-                                メール内の指示に従って再設定を行ってください。
-                            </CardDescription>
-                        </div>
-                    </CardHeader>
-                    <CardContent className="space-y-6 pb-10">
-                        <Button asChild className="w-full bg-blue-900 hover:bg-black text-white font-black h-16 rounded-2xl text-lg shadow-xl active:scale-[0.98] transition-all">
-                            <Link href="/member/login">ログイン画面に戻る</Link>
-                        </Button>
-                        <p className="text-[10px] text-blue-200 font-bold bg-blue-50 p-3 rounded-xl">
-                            ※メールが届かない場合は、迷惑メールフォルダをご確認いただくか、入力したメールアドレスにお間違いがないかお確かめください。
+            <div className="min-h-[calc(100dvh-3rem)] flex flex-col items-center justify-center py-6">
+                <div className="w-full max-w-md bg-white border border-[#E6E2DC] rounded-2xl p-6 sm:p-8 text-center space-y-6">
+                    <div className="flex justify-center">
+                        <MemberBrandLogo imgClassName="h-7 sm:h-8 w-auto" />
+                    </div>
+
+                    <div className="w-14 h-14 bg-[#F3EFEA] border border-[#E6E2DC] rounded-2xl flex items-center justify-center mx-auto text-[#0E4D64]">
+                        <Send className="h-6 w-6" aria-hidden="true" />
+                    </div>
+
+                    <div className="space-y-2">
+                        <h1 className="member-heading text-xl sm:text-2xl font-bold text-[#2D3748]">
+                            送信完了
+                        </h1>
+                        <p className="text-sm text-[#64748B] leading-relaxed">
+                            パスワード再設定用のリンクを送信いたしました。メール内の案内に従って再設定を行ってください。
                         </p>
-                    </CardContent>
-                </Card>
+                    </div>
+
+                    <Button
+                        asChild
+                        className="w-full h-12 px-5 bg-[#0E4D64] hover:bg-[#0B3D50] text-white font-bold text-sm sm:text-base rounded-full whitespace-nowrap inline-flex items-center justify-center"
+                    >
+                        <Link href="/member/login">ログイン画面に戻る</Link>
+                    </Button>
+
+                    <p className="text-xs text-[#64748B] bg-[#FAF9F6] border border-[#E6E2DC] rounded-xl p-3.5 leading-relaxed text-left">
+                        メールが届かない場合は、迷惑メールフォルダをご確認いただくか、入力したメールアドレスに誤りがないかお確かめください。
+                    </p>
+                </div>
             </div>
         );
     }
 
     return (
-        <div className="min-h-screen bg-gradient-to-b from-blue-50 to-white flex items-center justify-center p-4">
-            <Card className="w-full max-w-md shadow-2xl border-none rounded-[2.5rem] overflow-hidden bg-white/80 backdrop-blur-md">
-                <CardHeader className="text-center pt-10 pb-6 space-y-4">
-                    <div className="relative w-48 h-12 mx-auto mb-2 opacity-50 grayscale">
-                        <Image src="/logo.png" alt="Swim Partners" fill className="object-contain" />
+        <div className="min-h-[calc(100dvh-3rem)] flex flex-col items-center justify-center py-6">
+            <div className="w-full max-w-md bg-white border border-[#E6E2DC] rounded-2xl p-6 sm:p-8 space-y-6">
+                <div className="text-center space-y-4">
+                    <div className="flex justify-center">
+                        <MemberBrandLogo imgClassName="h-7 sm:h-8 w-auto" />
                     </div>
                     <div className="space-y-1">
-                        <h1 className="text-2xl font-black text-blue-900 tracking-tight lowercase">パスワードの再設定</h1>
-                        <CardDescription className="text-blue-400 font-medium">パスワードをお忘れの方</CardDescription>
+                        <p className="text-xs font-semibold uppercase tracking-widest text-[#0E4D64]">
+                            Password Reset
+                        </p>
+                        <h1 className="member-heading text-xl sm:text-2xl font-bold text-[#2D3748]">
+                            パスワードの再設定
+                        </h1>
+                        <p className="text-sm text-[#64748B]">
+                            ご登録のメールアドレスに再設定リンクをお送りします
+                        </p>
                     </div>
-                </CardHeader>
-                <CardContent className="px-8 pb-10 space-y-8">
-                    <form onSubmit={handleResetPassword} className="space-y-6">
-                        <div className="space-y-2">
-                            <Label htmlFor="email" className="text-xs font-bold text-blue-900/40 ml-1 uppercase tracking-widest">メールアドレス</Label>
-                            <div className="relative">
-                                <Mail className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-blue-300" />
-                                <Input
-                                    id="email"
-                                    name="email"
-                                    type="email"
-                                    placeholder="example@mail.com"
-                                    required
-                                    className="bg-blue-50/50 border-none h-14 pl-12 rounded-2xl focus-visible:ring-2 focus-visible:ring-blue-400 transition-all font-medium placeholder:text-blue-100"
-                                />
-                            </div>
-                        </div>
+                </div>
 
-                        <Button type="submit" className="w-full bg-blue-600 hover:bg-blue-700 text-white font-black h-14 rounded-2xl text-lg shadow-lg shadow-blue-200 active:scale-[0.98] transition-all mt-4" disabled={loading}>
-                            {loading ? <Loader2 className="animate-spin h-6 w-6" /> : "再設定リンクを送信"}
-                        </Button>
-
-                        <div className="text-center">
-                            <Button asChild variant="link" className="text-xs text-blue-300 font-bold hover:text-blue-500 transition-colors">
-                                <Link href="/member/login">
-                                    <ArrowLeft className="mr-2 h-4 w-4" /> ログイン画面に戻る
-                                </Link>
-                            </Button>
+                <form onSubmit={handleResetPassword} className="space-y-5">
+                    <div className="space-y-2">
+                        <Label
+                            htmlFor="email"
+                            className="text-xs font-bold text-[#64748B] block"
+                        >
+                            メールアドレス
+                        </Label>
+                        <div className="relative">
+                            <Mail
+                                className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#64748B] shrink-0"
+                                aria-hidden="true"
+                            />
+                            <Input
+                                id="email"
+                                name="email"
+                                type="email"
+                                autoComplete="email"
+                                placeholder="example@mail.com"
+                                required
+                                className="h-12 pl-10 pr-3.5 bg-white border border-[#E6E2DC] rounded-xl text-[#2D3748] placeholder:text-[#64748B]/60 focus-visible:border-[#0E4D64] focus-visible:ring-[#0E4D64]/20"
+                            />
                         </div>
-                    </form>
-                </CardContent>
-            </Card>
+                    </div>
+
+                    <Button
+                        type="submit"
+                        disabled={loading}
+                        className="w-full h-12 px-5 bg-[#0E4D64] hover:bg-[#0B3D50] text-white font-bold text-sm sm:text-base rounded-full whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors"
+                    >
+                        {loading ? (
+                            <Loader2 className="animate-spin h-5 w-5 shrink-0" />
+                        ) : (
+                            '再設定リンクを送信'
+                        )}
+                    </Button>
+
+                    <div className="text-center pt-1">
+                        <Link
+                            href="/member/login"
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0E4D64] hover:underline underline-offset-4 whitespace-nowrap"
+                        >
+                            <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            <span>ログイン画面に戻る</span>
+                        </Link>
+                    </div>
+                </form>
+            </div>
         </div>
     );
 }

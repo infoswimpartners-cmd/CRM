@@ -306,12 +306,44 @@ export async function sendTestEmail(key: string, subject: string, body: string, 
         if (chatTriggers.length > 0) {
             hasChatChannels = true
             const { sendGoogleChatMessage, replaceVariables } = await import('@/lib/google-chat')
+            const { buildCoachLessonReminderGChatPayload } = await import('@/lib/coach-lesson-reminder-card')
+            const appUrl = (process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://manager.swim-partners.com').replace(/\/$/, '')
+
             for (const trigger of chatTriggers) {
                 try {
-                    const msgTemplate = trigger.google_chat_message_template
-                        ? replaceVariables(trigger.google_chat_message_template, { ...variables, to: recipient })
-                        : `🧪 *[TEST] ${testSubject}*\n\n${testBody}`
-                    await sendGoogleChatMessage(trigger.google_chat_webhook_url, msgTemplate)
+                    if (key === 'lesson_reminder_coach') {
+                        const coachPayload = buildCoachLessonReminderGChatPayload({
+                            scheduleId: 'test-schedule',
+                            coachName: variables.coach_name || '鈴木 コーチ',
+                            studentId: null,
+                            studentDisplayName: `${variables.student_name || variables.name} 様`,
+                            studentDisplayNamePlain: variables.student_name || variables.name,
+                            dateStr: variables.date || '12月6日(日)',
+                            timeStr: variables.time || '10:00〜11:00',
+                            location: variables.location || '東京体育館プール',
+                            notes: '開始10分前に正面入口へお越しください',
+                            previousLesson: {
+                                dateStr: '11/29(日)',
+                                menuDescription: 'クロール呼吸練習',
+                                feedbackNext: 'キックの安定',
+                            },
+                            reportUrl: variables.report_url || `${appUrl}/report?scheduleId=test-schedule`,
+                            studentUrl: `${appUrl}/coach/schedule`,
+                            scheduleUrl: `${appUrl}/coach/schedule`,
+                            customBodyTemplate: body || trigger.google_chat_message_template || undefined,
+                        })
+                        await sendGoogleChatMessage(
+                            trigger.google_chat_webhook_url,
+                            '',
+                            undefined,
+                            coachPayload.cardsV2
+                        )
+                    } else {
+                        const msgTemplate = trigger.google_chat_message_template
+                            ? replaceVariables(trigger.google_chat_message_template, { ...variables, to: recipient })
+                            : `🧪 *[TEST] ${testSubject}*\n\n${testBody}`
+                        await sendGoogleChatMessage(trigger.google_chat_webhook_url, msgTemplate)
+                    }
                     results.push(`Google Chat (${trigger.name})`)
                     console.log(`[sendTestEmail] sent to Google Chat: ${trigger.name}`)
                 } catch (chatErr) {
@@ -326,16 +358,31 @@ export async function sendTestEmail(key: string, subject: string, body: string, 
 
     // 3-b. メール送信またはLINE優先送信のシミュレート
     let isLineSent = false
+    const isReminderLineKey = key === 'lesson_reminder_line' || key === 'lesson_reminder'
     if (sendToTestTaroLine) {
         try {
             // テスト太郎のLINE IDへ直接送信
             const testTaroLineUserId = 'U0e5a7654874369ca5e38deb47fd783aa'
             const { lineService } = await import('@/lib/line')
-            
-            // ユーザー設定のメッセージ本文そのものを送信（余計な絵文字やヘッダーを追加しない）
-            const lineMessage = testBody
 
-            const success = await lineService.pushMessage(testTaroLineUserId, lineMessage)
+            let success = false
+            if (isReminderLineKey) {
+                const { buildLessonReminderLineMessages } = await import('@/lib/line-lesson-reminder-card')
+                const linePayload = buildLessonReminderLineMessages({
+                    studentName: variables.student_name || variables.name,
+                    coachName: variables.coach_name || '鈴木 コーチ',
+                    dateStr: variables.date || '12月6日(日)',
+                    timeStr: variables.time || '10:00〜11:00',
+                    location: variables.location || '東京体育館プール',
+                    notes: '開始10分前に正面入口へお越しください',
+                })
+                success = await lineService.pushMessages(testTaroLineUserId, linePayload.messages)
+            } else {
+                // ユーザー設定のメッセージ本文そのものを送信（余計な絵文字やヘッダーを追加しない）
+                const lineMessage = testBody
+                success = await lineService.pushMessage(testTaroLineUserId, lineMessage)
+            }
+
             if (success) {
                 results.push('LINE')
                 isLineSent = true
@@ -368,10 +415,24 @@ export async function sendTestEmail(key: string, subject: string, body: string, 
 
             if (student?.line_user_id && isLineTargetTemplate) {
                 const { lineService } = await import('@/lib/line')
-                // ユーザー設定のメッセージ本文そのものを送信
-                const lineMessage = testBody
+                let success = false
+                if (isReminderLineKey) {
+                    const { buildLessonReminderLineMessages } = await import('@/lib/line-lesson-reminder-card')
+                    const linePayload = buildLessonReminderLineMessages({
+                        studentName: variables.student_name || variables.name,
+                        coachName: variables.coach_name || '鈴木 コーチ',
+                        dateStr: variables.date || '12月6日(日)',
+                        timeStr: variables.time || '10:00〜11:00',
+                        location: variables.location || '東京体育館プール',
+                        notes: '開始10分前に正面入口へお越しください',
+                    })
+                    success = await lineService.pushMessages(student.line_user_id, linePayload.messages)
+                } else {
+                    // ユーザー設定のメッセージ本文そのものを送信
+                    const lineMessage = testBody
+                    success = await lineService.pushMessage(student.line_user_id, lineMessage)
+                }
 
-                const success = await lineService.pushMessage(student.line_user_id, lineMessage)
                 if (success) {
                     results.push('LINE')
                     isLineSent = true
@@ -384,11 +445,36 @@ export async function sendTestEmail(key: string, subject: string, body: string, 
 
     if (recipient && !isLineSent) {
         try {
-            const ok = await emailService.sendEmail({
-                to: recipient,
-                subject: `[TEST] ${testSubject}`,
-                text: testBody
-            })
+            let ok = false
+            if (key === 'lesson_reminder_email' || key === 'lesson_reminder') {
+                const { buildLessonReminderEmailContent } = await import('@/lib/line-lesson-reminder-card')
+                const emailContent = buildLessonReminderEmailContent(
+                    {
+                        studentName: variables.student_name || variables.name,
+                        coachName: variables.coach_name || '鈴木 コーチ',
+                        dateStr: variables.date || '12月6日(日)',
+                        timeStr: variables.time || '10:00〜11:00',
+                        location: variables.location || '東京体育館プール',
+                        notes: '開始10分前に正面入口へお越しください',
+                    },
+                    {
+                        customSubjectTemplate: subject || undefined,
+                        customBodyTemplate: body || undefined,
+                    }
+                )
+                ok = await emailService.sendEmail({
+                    to: recipient,
+                    subject: `[TEST] ${emailContent.subject}`,
+                    text: emailContent.text,
+                    html: emailContent.html,
+                })
+            } else {
+                ok = await emailService.sendEmail({
+                    to: recipient,
+                    subject: `[TEST] ${testSubject}`,
+                    text: testBody
+                })
+            }
             if (ok) results.push('メール')
         } catch (error: any) {
             console.error('Test Email Failed:', error)
@@ -471,12 +557,21 @@ function getMockVariables(key: string): Record<string, string> {
                 start_date: '2024年2月1日'
             }
         case 'lesson_reminder':
+        case 'lesson_reminder_line':
+        case 'lesson_reminder_email':
+        case 'lesson_reminder_coach':
         case 'trial_reminder':
             return {
                 ...common,
-                lesson_date: '明日 10:00',
+                student_name: 'テスト 太郎',
+                date: '12月6日(日)',
+                time: '10:00〜11:00',
+                lesson_date: '12月6日(日) 10:00〜11:00',
                 location: '東京体育館プール',
-                coach_name: '鈴木 コーチ'
+                coach_name: '鈴木 コーチ',
+                notes: '・連絡事項: 「開始10分前に正面入口へお越しください」',
+                previous_lesson: '・前回の練習 (11/29(日)): メニュー: クロール呼吸練習 / 次回課題: キックの安定',
+                report_url: 'https://manager.swim-partners.com/report?scheduleId=test-schedule'
             }
         case 'trial_confirmed':
             return {

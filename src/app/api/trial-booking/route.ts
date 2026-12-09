@@ -3,15 +3,31 @@ import https from "https";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { stopStepReminderForUser } from "@/lib/line-step-reminders";
 import { sendGoogleChatMessage } from "@/lib/google-chat";
-import { markConversionForUser } from "@/lib/line-tracking-service";
+import { buildTrialBookingApprovalGChatCard } from "@/lib/trial-booking-gchat-card";
+import { markConversionForUser, getLatestAttributionForLineUser } from "@/lib/line-tracking-service";
 import { appendTrialBookingToSpreadsheet, appendTrialBookingToMasterSpreadsheet } from "@/lib/google-sheets";
 import { emailService } from "@/lib/email";
 import { lineService } from "@/lib/line";
 import { dispatchNewLeadToMatchingCoaches } from "@/lib/coach-matching";
 import { autoDetectLocationForLead } from "@/lib/location-matcher";
 import { sendGA4ConversionEvent } from "@/lib/ga4-measurement-protocol";
+import {
+  buildGA4AttributionEventParams,
+  extractAttributionFromCookieMap,
+  mergeAttribution,
+  parseCookieHeader,
+  parseGaClientId,
+  parseGaSessionId,
+  parseGoogleAdsClickId,
+  sanitizeLandingPage,
+  type GA4AttributionData,
+} from "@/lib/ga4-attribution";
 import { buildStudentNotesFromApplication } from "@/lib/student-notes";
 import { TRIAL_REFERRAL_PRICE, TRIAL_REGULAR_PRICE } from "@/lib/constants/pricing";
+import {
+  syncLineDisplayNameForLead,
+  syncLineDisplayNameForStudent,
+} from "@/lib/line-display-name-service";
 
 export async function POST(req: Request) {
   try {
@@ -25,12 +41,70 @@ export async function POST(req: Request) {
     const referrerNote = referrer ? `【ご紹介者様】${referrer} 様（お友達紹介キャンペーン対象: 特別価格3,500円）` : "";
     const combinedNotes = [referrerNote, payload.notes].filter(Boolean).join("\n\n") || null;
 
+    // 0. GA4 client_id / session_id / Google広告クリックID / UTM / ランディングページのアトリビューション解決
+    const initialLineUserId = (payload.userId || '').trim();
+    const skipExternalNotifications =
+      process.env.NODE_ENV !== 'production' && process.env.SKIP_EXTERNAL_NOTIFICATIONS === 'true';
+    const fromPayloadAttribution: GA4AttributionData = {
+      gaClientId: parseGaClientId(
+        payload.gaClientId || payload.ga_client_id || payload.clientId || payload.client_id
+      ),
+      gaSessionId: parseGaSessionId(
+        payload.gaSessionId || payload.ga_session_id || payload.sessionId || payload.session_id
+      ),
+      gclid: parseGoogleAdsClickId(payload.gclid),
+      wbraid: parseGoogleAdsClickId(payload.wbraid),
+      gbraid: parseGoogleAdsClickId(payload.gbraid),
+      utmSource: (payload.utmSource || payload.utm_source || '').trim() || undefined,
+      utmMedium: (payload.utmMedium || payload.utm_medium || '').trim() || undefined,
+      utmCampaign: (payload.utmCampaign || payload.utm_campaign || '').trim() || undefined,
+      utmTerm: (payload.utmTerm || payload.utm_term || '').trim() || undefined,
+      utmContent: (payload.utmContent || payload.utm_content || '').trim() || undefined,
+      landingPage: sanitizeLandingPage(
+        payload.landingPage || payload.landing_page || payload.lp
+      ),
+    };
+    const fromCookieAttribution = extractAttributionFromCookieMap(
+      parseCookieHeader(req.headers.get('cookie')),
+      process.env.GA4_MEASUREMENT_ID
+    );
+    const fromLineLogAttribution = initialLineUserId
+      ? await getLatestAttributionForLineUser(initialLineUserId).catch(() => ({} as GA4AttributionData))
+      : {};
+
+    let resolvedAttribution: GA4AttributionData = mergeAttribution(
+      fromPayloadAttribution,
+      fromCookieAttribution,
+      fromLineLogAttribution
+    );
+
+    const buildLeadAttributionColumns = (attr: GA4AttributionData) => ({
+      ...(attr.gaClientId ? { ga_client_id: attr.gaClientId } : {}),
+      ...(attr.gaSessionId ? { ga_session_id: attr.gaSessionId } : {}),
+      ...(attr.gclid ? { gclid: attr.gclid } : {}),
+      ...(attr.wbraid ? { wbraid: attr.wbraid } : {}),
+      ...(attr.gbraid ? { gbraid: attr.gbraid } : {}),
+      ...(attr.utmSource ? { utm_source: attr.utmSource } : {}),
+      ...(attr.utmMedium ? { utm_medium: attr.utmMedium } : {}),
+      ...(attr.utmCampaign ? { utm_campaign: attr.utmCampaign } : {}),
+      ...(attr.utmTerm ? { utm_term: attr.utmTerm } : {}),
+      ...(attr.utmContent ? { utm_content: attr.utmContent } : {}),
+      ...(attr.landingPage ? { landing_page: attr.landingPage } : {}),
+      ads_cv_value: referrer ? TRIAL_REFERRAL_PRICE : TRIAL_REGULAR_PRICE,
+    });
+
+    const isMissingColumnError = (err: { code?: unknown; message?: unknown } | null | undefined) => {
+      const code = String(err?.code || '');
+      const msg = String(err?.message || '').toLowerCase();
+      return code === 'PGRST204' || code === '42703' || msg.includes('column') || msg.includes('schema cache');
+    };
+
     // 1. Supabaseの leads テーブルへの重複防止付き保存（同一人物の重複登録・連打防止）
     let isDuplicateSubmission = false;
     try {
       const cleanPhone = (payload.phone || '').replace(/[-\s]/g, '').trim();
       const applicantEmail = (payload.email || '').trim().toLowerCase();
-      const applicantLineId = (payload.userId || '').trim();
+      const applicantLineId = initialLineUserId;
 
       // 既存リードの検索（未完了または直近24時間以内の同一人物）
       let existingLead: any = null;
@@ -105,6 +179,7 @@ export async function POST(req: Request) {
         notes: combinedNotes,
         line_user_id: payload.userId || null,
       };
+      const attributionColumns = buildLeadAttributionColumns(resolvedAttribution);
 
       // 直近の二重送信判定（同一人物が120秒以内に送信したか）
       const nowMs = Date.now();
@@ -117,28 +192,57 @@ export async function POST(req: Request) {
         isDuplicateSubmission = isRapidResubmission;
         console.log(`[Trial Booking] Found existing active/recent lead (${existingLead.id}, rapid=${isRapidResubmission}). Updating instead of creating duplicate.`);
 
-        const { error: updateLeadErr } = await supabase
+        let { error: updateLeadErr } = await supabase
           .from('leads')
           .update({
             ...leadDataToSave,
+            ...attributionColumns,
             updated_at: new Date().toISOString()
           })
           .eq('id', existingLead.id);
+
+        if (updateLeadErr && Object.keys(attributionColumns).length > 0 && isMissingColumnError(updateLeadErr)) {
+          console.warn('[Trial Booking] Attribution columns not yet migrated on leads; retrying update without them.');
+          const retryRes = await supabase
+            .from('leads')
+            .update({
+              ...leadDataToSave,
+              updated_at: new Date().toISOString()
+            })
+            .eq('id', existingLead.id);
+          updateLeadErr = retryRes.error;
+        }
 
         if (updateLeadErr) {
           console.error('[Trial Booking] Failed to update existing lead:', updateLeadErr);
         }
       } else {
         // 新規作成
-        const { data: newLead, error: leadError } = await supabase
+        let { data: newLead, error: leadError } = await supabase
           .from('leads')
           .insert({
             ...leadDataToSave,
+            ...attributionColumns,
             status: '新規',
             created_at: new Date().toISOString()
           })
           .select()
           .maybeSingle();
+
+        if (leadError && Object.keys(attributionColumns).length > 0 && isMissingColumnError(leadError)) {
+          console.warn('[Trial Booking] Attribution columns not yet migrated on leads; retrying insert without them.');
+          const retryRes = await supabase
+            .from('leads')
+            .insert({
+              ...leadDataToSave,
+              status: '新規',
+              created_at: new Date().toISOString()
+            })
+            .select()
+            .maybeSingle();
+          newLead = retryRes.data;
+          leadError = retryRes.error;
+        }
 
         if (leadError) {
           console.error('[Trial Booking] Failed to save lead to DB:', leadError);
@@ -153,13 +257,19 @@ export async function POST(req: Request) {
 
     // 2. students テーブルとの連動（status: 'applied' へ更新または作成）
     let targetStudent: any = null;
+    let prevStudentSnapshot: {
+      name?: string | null;
+      lineUserId?: string | null;
+      status?: string | null;
+      coachId?: string | null;
+    } | null = null;
     try {
 
       // 2.1. LINE ID での既存生徒検索（複数レコード存在時も最新かつfriend_only優先で取得）
       if (payload.userId) {
         const { data: studentsByLine } = await supabase
           .from('students')
-          .select('id, status, full_name, contact_email, contact_phone, line_user_id, notes')
+          .select('id, status, full_name, contact_email, contact_phone, line_user_id, coach_id, notes')
           .eq('line_user_id', payload.userId)
           .order('created_at', { ascending: false });
 
@@ -172,7 +282,7 @@ export async function POST(req: Request) {
       if (!targetStudent && payload.email) {
         const { data: studentsByEmail } = await supabase
           .from('students')
-          .select('id, status, full_name, contact_email, contact_phone, line_user_id, notes')
+          .select('id, status, full_name, contact_email, contact_phone, line_user_id, coach_id, notes')
           .ilike('contact_email', payload.email.trim())
           .order('created_at', { ascending: false });
 
@@ -186,7 +296,7 @@ export async function POST(req: Request) {
         const cleanPhone = payload.phone.replace(/[-]/g, '').trim();
         const { data: studentsByPhone } = await supabase
           .from('students')
-          .select('id, status, full_name, contact_email, contact_phone, line_user_id, notes')
+          .select('id, status, full_name, contact_email, contact_phone, line_user_id, coach_id, notes')
           .order('created_at', { ascending: false });
 
         if (studentsByPhone && studentsByPhone.length > 0) {
@@ -205,7 +315,7 @@ export async function POST(req: Request) {
         if (cleanApplicantName) {
           const { data: lineLeadStudents } = await supabase
             .from('students')
-            .select('id, status, full_name, contact_email, contact_phone, line_user_id, notes')
+            .select('id, status, full_name, contact_email, contact_phone, line_user_id, coach_id, notes')
             .in('status', ['friend_only', 'inquired'])
             .not('line_user_id', 'is', null)
             .order('created_at', { ascending: false })
@@ -225,6 +335,13 @@ export async function POST(req: Request) {
       const applicantKana = (payload.kana || '').trim();
 
       if (targetStudent) {
+        prevStudentSnapshot = {
+          name: targetStudent.full_name,
+          lineUserId: targetStudent.line_user_id,
+          status: targetStudent.status,
+          coachId: targetStudent.coach_id ?? null,
+        };
+
         // 既存生徒が存在する場合、氏名や連絡先、ステータスを確実に更新
         const updateData: any = {
           status: 'applied',
@@ -339,11 +456,67 @@ export async function POST(req: Request) {
     // 3. 公式LINEステップ配信を停止（申込済ステータスへ移行＆表示名を申込氏名に更新）
     // ※ payload.userId が空でも、紐付けられた既存生徒に line_user_id があれば補完利用
     const effectiveLineUserId = payload.userId || targetStudent?.line_user_id || null;
-    if (effectiveLineUserId) {
+    if (effectiveLineUserId && effectiveLineUserId !== initialLineUserId) {
+      try {
+        const matchedLineAttr = await getLatestAttributionForLineUser(effectiveLineUserId);
+        const enriched = mergeAttribution(resolvedAttribution, matchedLineAttr);
+        resolvedAttribution = enriched;
+        if (savedLeadId) {
+          const backfillCols = buildLeadAttributionColumns(resolvedAttribution);
+          if (Object.keys(backfillCols).length > 0) {
+            const { error: backfillErr } = await supabase
+              .from('leads')
+              .update(backfillCols)
+              .eq('id', savedLeadId);
+            if (backfillErr && !isMissingColumnError(backfillErr)) {
+              console.warn('[Trial Booking] Failed to backfill attribution on lead:', backfillErr);
+            }
+          }
+        }
+      } catch (attrErr) {
+        console.warn('[Trial Booking] Failed to enrich attribution from matched line user:', attrErr);
+      }
+    }
+    if (effectiveLineUserId && !skipExternalNotifications) {
       try {
         await stopStepReminderForUser(effectiveLineUserId, 'applied', payload.name || undefined);
       } catch (stepErr) {
         console.error('[Trial Booking] Failed to stop step reminder:', stepErr);
+      }
+
+      // 3.1.5 公式LINE（@607ekntf）友だち表示名変更リストの生成（非ブロッキング）
+      try {
+        const confirmedApplicantName = (payload.name || '').trim();
+        if (targetStudent?.id) {
+          await syncLineDisplayNameForStudent({
+            studentId: targetStudent.id,
+            leadId: savedLeadId,
+            prev: prevStudentSnapshot,
+            next: {
+              name: confirmedApplicantName || targetStudent.full_name,
+              lineUserId: effectiveLineUserId,
+              status: 'applied',
+              coachId: prevStudentSnapshot?.coachId ?? null,
+            },
+            explicitNameConfirmed: Boolean(confirmedApplicantName),
+            dedupeAgainstLatestCompleted: true,
+          });
+        } else if (savedLeadId) {
+          await syncLineDisplayNameForLead({
+            leadId: savedLeadId,
+            prev: null,
+            next: {
+              name: confirmedApplicantName,
+              lineUserId: effectiveLineUserId,
+              status: '新規',
+              coachId: null,
+            },
+            explicitNameConfirmed: Boolean(confirmedApplicantName),
+            dedupeAgainstLatestCompleted: true,
+          });
+        }
+      } catch (displayNameErr) {
+        console.error('[Trial Booking] Failed to enqueue display name task:', displayNameErr);
       }
 
       // 3.2. トラッキングログのコンバージョン（CV）更新＆タグ付与（trial_applied）
@@ -458,8 +631,8 @@ export async function POST(req: Request) {
         gchatWebhookUrl = process.env.GOOGLE_CHAT_WEBHOOK_URL || null;
       }
 
-      if (gchatWebhookUrl && !isDuplicateSubmission) {
-        const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://crm.swim-partners.com';
+      if (gchatWebhookUrl && !isDuplicateSubmission && !skipExternalNotifications) {
+        const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://crm.swim-partners.com').trim().replace(/\/$/, '');
         const adjustUrl = savedLeadId ? `${siteUrl}/admin/leads?adjust_lead=${savedLeadId}` : `${siteUrl}/admin/leads`;
         const approveUrl = savedLeadId ? `${siteUrl}/api/leads/approve?id=${savedLeadId}` : '';
 
@@ -491,107 +664,36 @@ export async function POST(req: Request) {
           }
         }
 
-        // 女性コーチ希望などの特定要件検知
+        // 備考・ご要望（女性コーチ希望などの特定要件は Card v2 側で自動アラート化）
         const notesContent = combinedNotes || payload.notes || '特になし';
-        const hasFemaleCoachRequest = /女性|女の方|女性コーチ|指名/i.test(notesContent);
 
-        const gchatMessage = 
-          `━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-          `🏊‍♂️ *【体験レッスンお申し込み・承認リクエスト】*\n` +
-          `━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-          (hasFemaleCoachRequest 
-            ? `🚨 *【要確認】ご要望に「女性コーチ」または「指名」が含まれています！*\n※全コーチへの一括配信ではなく、個別アサイン（調整）を推奨します。\n\n` 
-            : '') +
-          `*■ 顧客基本情報*\n` +
-          `・氏名: *${payload.name || '未入力'}* 様（${payload.kana || '未入力'}）\n` +
-          `・性別 / 年齢: ${payload.gender || '未選択'} / ${ageText}\n` +
-          (referrer ? `・🎁 *ご紹介者様*: *${referrer}* 様（お友達紹介特別価格 3,500円適用）\n` : '') +
-          `・電話番号: ${payload.phone || '未入力'}\n` +
-          `・メール: ${payload.email || '未入力'}\n` +
-          (payload.name2 ? `・2人目生徒: ${payload.name2} 様（${payload.gender2 || ''} / ${ageText2 || payload.dob2 || ''}）\n` : '') +
-          `\n` +
-          `*■ 希望レッスン条件*\n` +
-          `・希望エリア / 駅: *${payload.station || '未指定'}*\n` +
-          `・予定プール（自動選定候補）: *${autoCandidateLocation || '近隣施設より選定'}*\n` +
-          `・第1希望日時: *${payload.datetime1 || '未指定'}*\n` +
-          `・第2希望日時: ${payload.datetime2 || '未指定'}\n` +
-          `・第3希望日時: ${payload.datetime3 || '未指定'}\n` +
-          (payload.availableTimes ? `・可能な曜日・時間帯: ${payload.availableTimes}\n` : '') +
-          (payload.frequency ? `・希望頻度: ${payload.frequency}\n` : '') +
-          `\n` +
-          `*■ 泳力・目標・ご要望*\n` +
-          `・泳力・目標: ${payload.skillLevel || '未入力'}\n` +
-          `・【備考・ご要望】:\n` +
-          `👉 *${notesContent}*\n` +
-          `\n` +
-          `━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-          `*▼ Google Chatからワンクリックで承認・操作できます*\n` +
-          `━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
-          (approveUrl ? `【1】この内容で承認してコーチ全員へ一斉配信（ワンクリック）:\n👉 <${approveUrl}|✅ 【ワンクリック承認】全コーチへ一斉案内を配信する>\n\n` : '') +
-          `【2】女性コーチ指名やレッスン場所・条件を調整してアサイン:\n👉 <${adjustUrl}|🔍 【内容確認・調整して直接アサイン】>\n\n` +
-          `────────────────────────`;
+        // 1枚完結の Card v2（ボックスUI）のみを送信し、長文テキストとの二重送信を解消
+        const cardsV2 = buildTrialBookingApprovalGChatCard({
+          leadId: savedLeadId,
+          customerName: payload.name || '未入力',
+          customerKana: payload.kana || null,
+          gender: payload.gender || null,
+          ageText,
+          referrer: referrer || null,
+          phone: payload.phone || null,
+          email: payload.email || null,
+          secondStudentName: payload.name2 || null,
+          secondStudentGender: payload.gender2 || null,
+          secondStudentAgeText: ageText2 || payload.dob2 || null,
+          station: payload.station || null,
+          autoCandidateLocation: autoCandidateLocation || null,
+          datetime1: payload.datetime1 || null,
+          datetime2: payload.datetime2 || null,
+          datetime3: payload.datetime3 || null,
+          availableTimes: payload.availableTimes || null,
+          frequency: payload.frequency || null,
+          skillLevel: payload.skillLevel || null,
+          notes: notesContent,
+          approveUrl: approveUrl || null,
+          adjustUrl,
+        });
 
-        // Card v2（ボタン付きカード）
-        const cardsV2 = [
-          {
-            cardId: `trial-lead-${savedLeadId || 'new'}`,
-            card: {
-              header: {
-                title: `🏊‍♂️ 体験レッスンお申込（${payload.name || 'お客様'} 様）`,
-                subtitle: `${payload.station || 'エリア未指定'} / ${autoCandidateLocation || 'プール選定中'}`,
-                imageUrl: 'https://cdn-icons-png.flaticon.com/512/3048/3048384.png',
-                imageType: 'CIRCLE'
-              },
-              sections: [
-                {
-                  header: '申込内容の確認',
-                  widgets: [
-                    {
-                      decoratedText: {
-                        topLabel: '第1希望日時',
-                        text: payload.datetime1 || '未指定'
-                      }
-                    },
-                    {
-                      decoratedText: {
-                        topLabel: '備考・ご要望（女性コーチ希望など）',
-                        text: notesContent
-                      }
-                    }
-                  ]
-                },
-                {
-                  widgets: [
-                    {
-                      buttonList: {
-                        buttons: [
-                          ...(approveUrl ? [{
-                            text: '✅ ワンクリック承認して配信',
-                            onClick: {
-                              openLink: {
-                                url: approveUrl
-                              }
-                            }
-                          }] : []),
-                          {
-                            text: '🔍 条件確認・直接アサイン',
-                            onClick: {
-                              openLink: {
-                                url: adjustUrl
-                              }
-                            }
-                          }
-                        ]
-                      }
-                    }
-                  ]
-                }
-              ]
-            }
-          }
-        ];
-
-        await sendGoogleChatMessage(gchatWebhookUrl, gchatMessage, undefined, cardsV2);
+        await sendGoogleChatMessage(gchatWebhookUrl, undefined, undefined, cardsV2);
       }
     } catch (chatErr) {
       console.error('[Trial Booking] Failed to send Google Chat notification:', chatErr);
@@ -602,7 +704,7 @@ export async function POST(req: Request) {
 
     // 5. Make Webhook へ転送（既存連携を完全維持）
     const webhookUrl = process.env.NEXT_PUBLIC_MAKE_WEBHOOK_URL;
-    if (webhookUrl) {
+    if (webhookUrl && !skipExternalNotifications) {
       try {
         const cleanPayload = Object.fromEntries(
           Object.entries(payload)
@@ -663,57 +765,59 @@ export async function POST(req: Request) {
     }
 
     // 6. Googleスプレッドシート（分析用ファネルシート）への自動追記
-    try {
-      await appendTrialBookingToSpreadsheet({
-        customerName: payload.name || '未入力',
-        channel: referrer ? 'ご紹介' : (payload.channel || 'WEB申込'),
-        searchIntent: payload.notes || '',
-        targetCategory: payload.gender || '小学生',
-        concernPurpose: payload.skillLevel || '',
-        preferredArea: payload.station || '',
-        trialStatus: '申込済',
-        trialDate: payload.datetime1 || '',
-        enrollmentStatus: '検討中',
-        notes: combinedNotes || '',
-      });
-    } catch (sheetErr) {
-      console.warn('[Trial Booking] Google Sheets append failed (non-blocking):', sheetErr);
-    }
+    if (!skipExternalNotifications) {
+      try {
+        await appendTrialBookingToSpreadsheet({
+          customerName: payload.name || '未入力',
+          channel: referrer ? 'ご紹介' : (payload.channel || 'WEB申込'),
+          searchIntent: payload.notes || '',
+          targetCategory: payload.gender || '小学生',
+          concernPurpose: payload.skillLevel || '',
+          preferredArea: payload.station || '',
+          trialStatus: '申込済',
+          trialDate: payload.datetime1 || '',
+          enrollmentStatus: '検討中',
+          notes: combinedNotes || '',
+        });
+      } catch (sheetErr) {
+        console.warn('[Trial Booking] Google Sheets append failed (non-blocking):', sheetErr);
+      }
 
-    // 6.2. 申し込みマスターシート（Make移行先スプレッドシート）への直接自動追記
-    try {
-      await appendTrialBookingToMasterSpreadsheet({
-        conversionDateTime: new Date().toISOString(),
-        name: payload.name || '',
-        kana: payload.kana || '',
-        birthDate: payload.dob || '',
-        name2: payload.name2 || '',
-        kana2: payload.kana2 || '',
-        birthDate2: payload.dob2 || '',
-        station: payload.station || '',
-        date1: payload.date1 || (payload.datetime1 ? payload.datetime1.split(' ')[0] : ''),
-        time1Start: payload.time1Start || '',
-        time1End: payload.time1End || '',
-        date2: payload.date2 || (payload.datetime2 ? payload.datetime2.split(' ')[0] : ''),
-        time2Start: payload.time2Start || '',
-        time2End: payload.time2End || '',
-        date3: payload.date3 || (payload.datetime3 ? payload.datetime3.split(' ')[0] : ''),
-        time3Start: payload.time3Start || '',
-        time3End: payload.time3End || '',
-        skillLevel: payload.skillLevel || '',
-        notes: combinedNotes || '',
-        frequency: payload.frequency || '',
-        availableTimes: payload.availableTimes || '',
-        email: payload.email || '',
-        phone: payload.phone || '',
-        transactionId: payload.userId || '',
-      });
-    } catch (masterSheetErr) {
-      console.warn('[Trial Booking] Master Booking Spreadsheet append failed (non-blocking):', masterSheetErr);
+      // 6.2. 申し込みマスターシート（Make移行先スプレッドシート）への直接自動追記
+      try {
+        await appendTrialBookingToMasterSpreadsheet({
+          conversionDateTime: new Date().toISOString(),
+          name: payload.name || '',
+          kana: payload.kana || '',
+          birthDate: payload.dob || '',
+          name2: payload.name2 || '',
+          kana2: payload.kana2 || '',
+          birthDate2: payload.dob2 || '',
+          station: payload.station || '',
+          date1: payload.date1 || (payload.datetime1 ? payload.datetime1.split(' ')[0] : ''),
+          time1Start: payload.time1Start || '',
+          time1End: payload.time1End || '',
+          date2: payload.date2 || (payload.datetime2 ? payload.datetime2.split(' ')[0] : ''),
+          time2Start: payload.time2Start || '',
+          time2End: payload.time2End || '',
+          date3: payload.date3 || (payload.datetime3 ? payload.datetime3.split(' ')[0] : ''),
+          time3Start: payload.time3Start || '',
+          time3End: payload.time3End || '',
+          skillLevel: payload.skillLevel || '',
+          notes: combinedNotes || '',
+          frequency: payload.frequency || '',
+          availableTimes: payload.availableTimes || '',
+          email: payload.email || '',
+          phone: payload.phone || '',
+          transactionId: payload.userId || '',
+        });
+      } catch (masterSheetErr) {
+        console.warn('[Trial Booking] Master Booking Spreadsheet append failed (non-blocking):', masterSheetErr);
+      }
     }
 
     // 7. 顧客への自動返信メール（reception_completed）送信
-    if (payload.email) {
+    if (payload.email && !skipExternalNotifications) {
       try {
         const formattedName = payload.name2 ? `${payload.name}・${payload.name2}` : (payload.name || 'お客様');
         await emailService.sendTriggerEmail('reception_completed', payload.email, {
@@ -736,29 +840,37 @@ export async function POST(req: Request) {
       }
     }
 
-    // 8. GA4 Measurement Protocol へのコンバージョン送信（非ブロッキング）
-    try {
-      const reservationId = savedLeadId ? String(savedLeadId) : `temp-${Date.now()}`;
-      await sendGA4ConversionEvent({
-        eventName: 'reserve_complete',
-        clientId: `crm-${reservationId}`,
-        userId: payload.userId || undefined,
-        params: {
-          engagement_time_msec: 100,
-          reservation_id: reservationId,
-          event_category: 'booking',
-          event_label: 'trial_lesson',
-          currency: 'JPY',
-          value: referrer ? TRIAL_REFERRAL_PRICE : TRIAL_REGULAR_PRICE,
-          source: payload.source || 'LINE/LIFF体験予約フォーム',
-          lesson_area: payload.station || '',
-        },
-      });
-    } catch (ga4Err) {
-      console.warn('[Trial Booking] GA4 Measurement Protocol failed (non-blocking):', ga4Err);
+    // 8. GA4 Measurement Protocol へのコンバージョン送信（非ブロッキング・既存の送信条件を維持）
+    if (!skipExternalNotifications) {
+      try {
+        const reservationId = savedLeadId ? String(savedLeadId) : `temp-${Date.now()}`;
+        const attributionParams = buildGA4AttributionEventParams(resolvedAttribution, {
+          fallbackPath: '/trial',
+        });
+        await sendGA4ConversionEvent({
+          eventName: 'reserve_complete',
+          clientId: resolvedAttribution.gaClientId || `crm-${reservationId}`,
+          sessionId: resolvedAttribution.gaSessionId,
+          userId: payload.userId || undefined,
+          debugMode: payload.debugMode === true || payload.debug_mode === true,
+          params: {
+            engagement_time_msec: 100,
+            reservation_id: reservationId,
+            event_category: 'booking',
+            event_label: 'trial_lesson',
+            currency: 'JPY',
+            value: referrer ? TRIAL_REFERRAL_PRICE : TRIAL_REGULAR_PRICE,
+            booking_source: payload.source || 'LINE/LIFF体験予約フォーム',
+            lesson_area: payload.station || '',
+            ...attributionParams,
+          },
+        });
+      } catch (ga4Err) {
+        console.warn('[Trial Booking] GA4 Measurement Protocol failed (non-blocking):', ga4Err);
+      }
     }
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, leadId: savedLeadId });
   } catch (error) {
     console.error("API Route Error:", error);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });

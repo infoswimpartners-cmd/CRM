@@ -1,46 +1,58 @@
-import { ReactNode } from "react";
-import MemberHeader from "@/components/layout/MemberHeader";
-import MemberBottomNav from "@/components/layout/MemberBottomNav";
-import MemberDesktopSidebar from "@/components/layout/MemberDesktopSidebar";
-import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { ReactNode } from 'react';
+import { Plus_Jakarta_Sans, Zen_Kaku_Gothic_New } from 'next/font/google';
+import MemberHeader from '@/components/layout/MemberHeader';
+import MemberBottomNav from '@/components/layout/MemberBottomNav';
+import MemberDesktopSidebar from '@/components/layout/MemberDesktopSidebar';
+import { getCachedMemberData } from '@/lib/member-data';
+import './member-portal.css';
 
-import { getCachedMemberData } from "@/lib/member-data";
+// 会員マイページ専用Googleフォント設定
+const plusJakartaSans = Plus_Jakarta_Sans({
+    subsets: ['latin'],
+    weight: ['400', '500', '600', '700'],
+    variable: '--font-plus-jakarta',
+    display: 'swap',
+});
+
+const zenKakuGothicNew = Zen_Kaku_Gothic_New({
+    subsets: ['latin'],
+    weight: ['400', '500', '700'],
+    variable: '--font-zen-kaku',
+    display: 'swap',
+});
 
 export default async function MembersLayout({ children }: { children: ReactNode }) {
     const { user, student, isTrioMember, isPersonalMember } = await getCachedMemberData();
-    const supabase = await createClient();
 
-    let unreadCount = 0;
-    let studentName = "";
-    let planName = "";
+    let studentName = '';
+    let planName = '';
 
     if (user && student) {
-        studentName = student.full_name || "";
-        planName = student.membership_types?.name || "";
-
-        // 通知カウントのみ別途取得（状況により変化するため）
-        const { count } = await supabase
-            .from('notifications')
-            .select('*', { count: 'exact', head: true })
-            .eq('student_id', student.id)
-            .eq('is_read', false);
-        unreadCount = count || 0;
+        studentName = student.full_name || '';
+        planName = student.membership_types?.name || '';
     }
 
-    // トリオグループレッスン機能は現在全体で非表示
-    const showTrio = false;
     const isMember = isPersonalMember || isTrioMember;
 
     return (
-        <div className="min-h-screen flex w-full bg-blue-50/20 text-slate-900 selection:bg-sky-100 selection:text-sky-900">
-            <MemberDesktopSidebar studentName={studentName} isTrioMember={showTrio} isMember={isMember} />
+        <div
+            className={`${plusJakartaSans.variable} ${zenKakuGothicNew.variable} member-portal-root min-h-screen flex w-full bg-[#FAF9F6] text-[#2D3748] selection:bg-[#0E4D64]/10 selection:text-[#0E4D64]`}
+        >
+            <MemberDesktopSidebar
+                studentName={studentName}
+                planName={planName}
+                isMember={isMember}
+            />
             <div className="flex-1 flex flex-col min-w-0">
-                <MemberHeader unreadCount={unreadCount} studentName={studentName} planName={planName} isTrioMember={showTrio} isMember={isMember} />
-                <main className="flex-1 container mx-auto px-4 py-8 max-w-5xl">
+                <MemberHeader
+                    studentName={studentName}
+                    planName={planName}
+                    isMember={isMember}
+                />
+                <main className="member-portal-main flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-5 pb-24 lg:py-8">
                     {children}
                 </main>
-                <MemberBottomNav isTrioMember={showTrio} isMember={isMember} />
+                <MemberBottomNav isMember={isMember} />
             </div>
         </div>
     );

@@ -1,147 +1,219 @@
-'use client'
+'use client';
 
-import { useState } from 'react'
-import { Play, Image as ImageIcon, X, ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react'
-
-interface MediaItem {
-    id: string
-    media_type: 'video' | 'image' | 'youtube'
-    storage_path: string | null
-    youtube_video_id: string | null
-    caption: string | null
-    display_order: number
-}
+import { useEffect, useState } from 'react';
+import {
+    ChevronLeft,
+    ChevronRight,
+    ExternalLink,
+    Image as ImageIcon,
+    Play,
+    X,
+} from 'lucide-react';
+import type { PortalLessonMediaItem } from '@/lib/member-portal-data';
 
 interface LessonMediaGalleryProps {
-    mediaItems: MediaItem[]
+    mediaItems: PortalLessonMediaItem[];
 }
 
-export function LessonMediaGallery({ mediaItems }: LessonMediaGalleryProps) {
-    const [selectedIndex, setSelectedIndex] = useState<number | null>(null)
+const MEDIA_TAG_LABELS: Record<PortalLessonMediaItem['tag'], string> = {
+    before: 'Before',
+    after: 'After',
+    progress: '経過',
+};
 
-    const selectedItem = selectedIndex !== null ? mediaItems[selectedIndex] : null
+/**
+ * レッスン詳細ページの動画・写真ギャラリーコンポーネント
+ */
+export function LessonMediaGallery({ mediaItems }: LessonMediaGalleryProps) {
+    const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+
+    const selectedItem = selectedIndex !== null ? mediaItems[selectedIndex] ?? null : null;
 
     const handlePrev = () => {
-        if (selectedIndex === null) return
-        setSelectedIndex((selectedIndex - 1 + mediaItems.length) % mediaItems.length)
-    }
+        if (selectedIndex === null) return;
+        setSelectedIndex((selectedIndex - 1 + mediaItems.length) % mediaItems.length);
+    };
 
     const handleNext = () => {
-        if (selectedIndex === null) return
-        setSelectedIndex((selectedIndex + 1) % mediaItems.length)
-    }
+        if (selectedIndex === null) return;
+        setSelectedIndex((selectedIndex + 1) % mediaItems.length);
+    };
+
+    // キーボード操作（Escape / 左右矢印）
+    useEffect(() => {
+        if (selectedIndex === null) return;
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                setSelectedIndex(null);
+            } else if (event.key === 'ArrowLeft' && mediaItems.length > 1) {
+                setSelectedIndex((prev) =>
+                    prev === null ? null : (prev - 1 + mediaItems.length) % mediaItems.length
+                );
+            } else if (event.key === 'ArrowRight' && mediaItems.length > 1) {
+                setSelectedIndex((prev) =>
+                    prev === null ? null : (prev + 1) % mediaItems.length
+                );
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [selectedIndex, mediaItems.length]);
 
     return (
         <>
-            {/* グリッドギャラリー */}
-            <div className="grid grid-cols-2 gap-3">
-                {mediaItems.map((item, index) => (
-                    <button
-                        key={item.id}
-                        onClick={() => setSelectedIndex(index)}
-                        className="aspect-video relative rounded-2xl overflow-hidden bg-gray-100 group shadow-md hover:shadow-xl transition-all duration-300 active:scale-95"
-                    >
-                        {item.media_type === 'youtube' && item.youtube_video_id ? (
-                            <>
-                                {/* YouTube サムネイル */}
-                                <img
-                                    src={`https://img.youtube.com/vi/${item.youtube_video_id}/mqdefault.jpg`}
-                                    alt={item.caption || 'レッスン動画'}
-                                    className="w-full h-full object-cover"
-                                />
-                                {/* 再生ボタンオーバーレイ */}
-                                <div className="absolute inset-0 flex items-center justify-center bg-black/30 group-hover:bg-black/20 transition-colors">
-                                    <div className="w-12 h-12 rounded-full bg-white/90 flex items-center justify-center shadow-lg">
-                                        <Play className="w-5 h-5 text-gray-800 fill-current ml-0.5" />
-                                    </div>
-                                </div>
-                            </>
-                        ) : item.media_type === 'video' ? (
-                            <>
-                                <div className="absolute inset-0 bg-gradient-to-br from-blue-600 to-blue-800 flex items-center justify-center">
-                                    <Play className="w-10 h-10 text-white/80 fill-current" />
-                                </div>
-                                <div className="absolute bottom-2 right-2">
-                                    <span className="text-[10px] font-bold text-white/80 bg-black/30 px-1.5 py-0.5 rounded">
-                                        動画
-                                    </span>
-                                </div>
-                            </>
-                        ) : item.storage_path ? (
-                            <img
-                                src={item.storage_path}
-                                alt={item.caption || 'レッスン写真'}
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                            />
-                        ) : (
-                            <div className="absolute inset-0 flex items-center justify-center bg-gray-100">
-                                <ImageIcon className="w-8 h-8 text-gray-300" />
-                            </div>
-                        )}
+            {/* メディア一覧グリッド */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {mediaItems.map((item, index) => {
+                    const displayTitle =
+                        item.title || item.caption || (item.media_type === 'image' ? 'レッスン写真' : 'レッスン動画');
+                    const youtubeThumb =
+                        item.media_type === 'youtube' && item.youtube_video_id
+                            ? item.thumbnail_url || `https://img.youtube.com/vi/${item.youtube_video_id}/mqdefault.jpg`
+                            : null;
 
-                        {/* キャプション */}
-                        {item.caption && (
-                            <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/60 to-transparent p-3">
-                                <p className="text-white text-xs font-medium line-clamp-1">{item.caption}</p>
+                    return (
+                        <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => setSelectedIndex(index)}
+                            aria-label={`${displayTitle} を開く`}
+                            className="group text-left bg-white border border-[#E6E2DC] rounded-2xl overflow-hidden member-card-hover"
+                        >
+                            <div className="aspect-video relative bg-[#2D3748] overflow-hidden">
+                                {youtubeThumb ? (
+                                    <>
+                                        <img
+                                            src={youtubeThumb}
+                                            alt={displayTitle}
+                                            className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03]"
+                                        />
+                                        <div className="absolute inset-0 bg-slate-900/25 group-hover:bg-slate-900/15 transition-colors flex items-center justify-center">
+                                            <span className="w-11 h-11 rounded-md bg-white border border-slate-200 flex items-center justify-center text-[#0E4D64]">
+                                                <Play className="w-5 h-5 fill-current ml-0.5 shrink-0" aria-hidden="true" />
+                                            </span>
+                                        </div>
+                                    </>
+                                ) : item.media_type === 'video' ? (
+                                    <>
+                                        {item.thumbnail_url ? (
+                                            <img
+                                                src={item.thumbnail_url}
+                                                alt={displayTitle}
+                                                className="w-full h-full object-cover"
+                                            />
+                                        ) : item.storage_path ? (
+                                            <video
+                                                src={item.storage_path}
+                                                preload="metadata"
+                                                muted
+                                                playsInline
+                                                className="w-full h-full object-cover"
+                                            />
+                                        ) : null}
+                                        <div className="absolute inset-0 bg-slate-900/30 group-hover:bg-slate-900/20 transition-colors flex items-center justify-center">
+                                            <span className="w-11 h-11 rounded-full bg-white border border-[#E6E2DC] flex items-center justify-center text-[#0E4D64]">
+                                                <Play className="w-5 h-5 fill-current ml-0.5 shrink-0" aria-hidden="true" />
+                                            </span>
+                                        </div>
+                                    </>
+                                ) : item.storage_path ? (
+                                    <img
+                                        src={item.storage_path}
+                                        alt={displayTitle}
+                                        className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03]"
+                                    />
+                                ) : (
+                                    <div className="w-full h-full flex items-center justify-center bg-[#F3EFEA]">
+                                        <ImageIcon className="w-8 h-8 text-[#64748B] shrink-0" aria-hidden="true" />
+                                    </div>
+                                )}
+
+                                <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-white border border-[#E6E2DC] text-[11px] font-bold text-[#0E4D64] whitespace-nowrap">
+                                    {MEDIA_TAG_LABELS[item.tag]}
+                                </span>
                             </div>
-                        )}
-                    </button>
-                ))}
+
+                            <div className="p-3.5 space-y-1">
+                                <p className="text-sm font-bold text-[#2D3748] line-clamp-1">
+                                    {displayTitle}
+                                </p>
+                                {item.caption && item.caption !== displayTitle && (
+                                    <p className="text-xs text-[#64748B] line-clamp-2 leading-relaxed">
+                                        {item.caption}
+                                    </p>
+                                )}
+                            </div>
+                        </button>
+                    );
+                })}
             </div>
 
-            {/* フルスクリーンモーダル */}
+            {/* 拡大・再生モーダル */}
             {selectedItem && (
-                <div className="fixed inset-0 z-50 bg-black/90 flex flex-col">
-                    {/* 上部コントロール */}
-                    <div className="flex items-center justify-between p-4 text-white">
-                        <span className="text-sm font-medium text-white/60">
-                            {selectedIndex! + 1} / {mediaItems.length}
-                        </span>
-                        {selectedItem.media_type === 'youtube' && selectedItem.youtube_video_id && (
-                            <a
-                                href={`https://www.youtube.com/watch?v=${selectedItem.youtube_video_id}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="flex items-center gap-1.5 text-xs text-white/70 hover:text-white transition-colors"
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label={selectedItem.title || selectedItem.caption || 'レッスンメディア'}
+                    className="fixed inset-0 z-50 bg-slate-950/90 flex flex-col"
+                >
+                    <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-800 text-white">
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <span className="px-2.5 py-0.5 rounded-full bg-white text-[#0E4D64] text-xs font-bold whitespace-nowrap shrink-0">
+                                {MEDIA_TAG_LABELS[selectedItem.tag]}
+                            </span>
+                            <span className="text-xs sm:text-sm text-slate-300 member-tabular tabular-nums whitespace-nowrap shrink-0">
+                                {selectedIndex! + 1} / {mediaItems.length}
+                            </span>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                            {selectedItem.media_type === 'youtube' && selectedItem.youtube_video_id && (
+                                <a
+                                    href={`https://www.youtube.com/watch?v=${selectedItem.youtube_video_id}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-700 text-xs text-slate-200 hover:bg-slate-800 whitespace-nowrap"
+                                >
+                                    <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                    <span>YouTubeで開く</span>
+                                </a>
+                            )}
+                            <button
+                                type="button"
+                                onClick={() => setSelectedIndex(null)}
+                                aria-label="閉じる"
+                                className="p-2 rounded-full border border-slate-700 text-white hover:bg-slate-800 transition-colors"
                             >
-                                <ExternalLink className="w-4 h-4" />
-                                YouTubeで開く
-                            </a>
-                        )}
-                        <button
-                            onClick={() => setSelectedIndex(null)}
-                            className="p-2 hover:bg-white/10 rounded-full transition-colors"
-                        >
-                            <X className="w-6 h-6 text-white" />
-                        </button>
+                                <X className="w-5 h-5 shrink-0" aria-hidden="true" />
+                            </button>
+                        </div>
                     </div>
 
-                    {/* メインコンテンツ */}
-                    <div className="flex-1 flex items-center justify-center relative px-12">
-                        {/* 前へ */}
+                    <div className="flex-1 flex items-center justify-center relative px-3 sm:px-14 py-4 overflow-y-auto">
                         {mediaItems.length > 1 && (
                             <button
+                                type="button"
                                 onClick={handlePrev}
-                                className="absolute left-2 p-2 hover:bg-white/10 rounded-full transition-colors"
+                                aria-label="前のメディアへ"
+                                className="hidden sm:flex absolute left-3 p-2.5 rounded-full border border-slate-700 bg-slate-900/80 text-white hover:bg-slate-800 transition-colors"
                             >
-                                <ChevronLeft className="w-8 h-8 text-white" />
+                                <ChevronLeft className="w-6 h-6 shrink-0" aria-hidden="true" />
                             </button>
                         )}
 
-                        {/* コンテンツ */}
-                        <div className="w-full max-w-lg">
+                        <div className="w-full max-w-3xl space-y-4">
                             {selectedItem.media_type === 'youtube' && selectedItem.youtube_video_id ? (
-                                <div className="aspect-video w-full rounded-2xl overflow-hidden bg-black">
+                                <div className="aspect-video w-full rounded-2xl overflow-hidden bg-black border border-slate-800">
                                     <iframe
                                         src={`https://www.youtube.com/embed/${selectedItem.youtube_video_id}?autoplay=1&rel=0`}
-                                        title={selectedItem.caption || 'レッスン動画'}
+                                        title={selectedItem.title || selectedItem.caption || 'レッスン動画'}
                                         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                                         allowFullScreen
                                         className="w-full h-full"
                                     />
                                 </div>
                             ) : selectedItem.media_type === 'video' && selectedItem.storage_path ? (
-                                <div className="aspect-video w-full rounded-2xl overflow-hidden bg-black">
+                                <div className="aspect-video w-full rounded-2xl overflow-hidden bg-black border border-slate-800">
                                     <video
                                         src={selectedItem.storage_path}
                                         controls
@@ -151,51 +223,67 @@ export function LessonMediaGallery({ mediaItems }: LessonMediaGalleryProps) {
                                     />
                                 </div>
                             ) : selectedItem.storage_path ? (
-                                <img
-                                    src={selectedItem.storage_path}
-                                    alt={selectedItem.caption || 'レッスン写真'}
-                                    className="w-full rounded-2xl object-contain max-h-[60vh]"
-                                />
+                                <div className="w-full rounded-2xl overflow-hidden bg-black border border-slate-800 flex items-center justify-center">
+                                    <img
+                                        src={selectedItem.storage_path}
+                                        alt={selectedItem.title || selectedItem.caption || 'レッスン写真'}
+                                        className="w-full max-h-[65vh] object-contain"
+                                    />
+                                </div>
                             ) : (
-                                <div className="aspect-video flex items-center justify-center bg-gray-800 rounded-2xl">
-                                    <p className="text-white/50 text-sm">メディアを表示できません</p>
+                                <div className="aspect-video w-full flex items-center justify-center bg-slate-900 border border-slate-800 rounded-2xl">
+                                    <p className="text-slate-400 text-sm">メディアを表示できません</p>
                                 </div>
                             )}
 
-                            {/* キャプション */}
-                            {selectedItem.caption && (
-                                <p className="text-white/80 text-sm text-center mt-4 px-4">
-                                    {selectedItem.caption}
-                                </p>
+                            {(selectedItem.title || selectedItem.caption) && (
+                                <div className="rounded-2xl bg-slate-900 border border-slate-800 p-4 text-white space-y-1">
+                                    {selectedItem.title && (
+                                        <p className="text-sm font-bold text-white">{selectedItem.title}</p>
+                                    )}
+                                    {selectedItem.caption && (
+                                        <p className="text-[15px] leading-[1.85] tracking-[0.02em] text-slate-200 whitespace-pre-wrap">
+                                            {selectedItem.caption}
+                                        </p>
+                                    )}
+                                </div>
+                            )}
+
+                            {mediaItems.length > 1 && (
+                                <div className="grid grid-cols-2 gap-2 sm:hidden">
+                                    <button
+                                        type="button"
+                                        onClick={handlePrev}
+                                        className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-full border border-slate-700 bg-slate-900 text-xs font-bold text-white whitespace-nowrap"
+                                    >
+                                        <ChevronLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                        <span>前へ</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={handleNext}
+                                        className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-full border border-slate-700 bg-slate-900 text-xs font-bold text-white whitespace-nowrap"
+                                    >
+                                        <span>次へ</span>
+                                        <ChevronRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                    </button>
+                                </div>
                             )}
                         </div>
 
-                        {/* 次へ */}
                         {mediaItems.length > 1 && (
                             <button
+                                type="button"
                                 onClick={handleNext}
-                                className="absolute right-2 p-2 hover:bg-white/10 rounded-full transition-colors"
+                                aria-label="次のメディアへ"
+                                className="hidden sm:flex absolute right-3 p-2.5 rounded-full border border-slate-700 bg-slate-900/80 text-white hover:bg-slate-800 transition-colors"
                             >
-                                <ChevronRight className="w-8 h-8 text-white" />
+                                <ChevronRight className="w-6 h-6 shrink-0" aria-hidden="true" />
                             </button>
                         )}
                     </div>
-
-                    {/* ドットインジケーター */}
-                    {mediaItems.length > 1 && (
-                        <div className="flex justify-center gap-2 p-6">
-                            {mediaItems.map((_, i) => (
-                                <button
-                                    key={i}
-                                    onClick={() => setSelectedIndex(i)}
-                                    className={`w-2 h-2 rounded-full transition-all ${i === selectedIndex ? 'bg-white w-6' : 'bg-white/30'
-                                        }`}
-                                />
-                            ))}
-                        </div>
-                    )}
                 </div>
             )}
         </>
-    )
+    );
 }

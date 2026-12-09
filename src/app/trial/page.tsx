@@ -33,6 +33,7 @@ import { sanitizeErrorMessage } from "@/lib/error-formatter";
 import { getAreaBySlugOrId } from "@/lib/area-seo-audit";
 import { TRIAL_REFERRAL_PRICE, TRIAL_REGULAR_PRICE } from "@/lib/constants/pricing";
 import { sendFormTrackingEvent } from "@/lib/form-tracking-client";
+import { captureAndPersistClientAttribution } from "@/lib/ga4-attribution";
 
 // 項目別フォーカス離脱計測の対象フィールドIDセット
 const TRACKED_TRIAL_FIELDS = new Set([
@@ -379,7 +380,8 @@ export default function BookingForm() {
         const urlParams = new URLSearchParams(window.location.search);
         const refFromUrl = urlParams.get("ref") || urlParams.get("referrer") || "";
 
-        // アクセストラッキング送信用ヘルパー関数（Web匿名セッションIDも含める）
+        // アクセストラッキング送信用ヘルパー関数（Web匿名セッションID・GA4/Google広告アトリビューションも含める）
+        const capturedAttribution = captureAndPersistClientAttribution();
         const trackViewAccess = (uid?: string, dName?: string) => {
           try {
             const webSessionId = getOrCreateWebSessionId();
@@ -392,10 +394,20 @@ export default function BookingForm() {
                 displayName: dName || undefined,
                 formType: "trial",
                 pageUrl: window.location.href,
-                utmSource: urlParams.get("utm_source") || undefined,
-                utmMedium: urlParams.get("utm_medium") || undefined,
-                utmCampaign: urlParams.get("utm_campaign") || undefined,
+                utmSource: capturedAttribution.utmSource || urlParams.get("utm_source") || undefined,
+                utmMedium: capturedAttribution.utmMedium || urlParams.get("utm_medium") || undefined,
+                utmCampaign: capturedAttribution.utmCampaign || urlParams.get("utm_campaign") || undefined,
                 referrerName: refFromUrl || undefined,
+                metadata: {
+                  ga_client_id: capturedAttribution.gaClientId || undefined,
+                  ga_session_id: capturedAttribution.gaSessionId || undefined,
+                  gclid: capturedAttribution.gclid || undefined,
+                  wbraid: capturedAttribution.wbraid || undefined,
+                  gbraid: capturedAttribution.gbraid || undefined,
+                  utm_term: capturedAttribution.utmTerm || undefined,
+                  utm_content: capturedAttribution.utmContent || undefined,
+                  landing_page: capturedAttribution.landingPage || undefined,
+                },
               }),
             }).catch(() => {});
           } catch (_) {}
@@ -473,6 +485,7 @@ export default function BookingForm() {
           }
 
           // 初期化エラー時もトラッキング記録
+          const fallbackAttribution = captureAndPersistClientAttribution();
           fetch("/api/liff-tracking", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -481,10 +494,20 @@ export default function BookingForm() {
               sessionId: getOrCreateWebSessionId() || undefined,
               formType: "trial",
               pageUrl: window.location.href,
-              utmSource: urlParams.get("utm_source") || undefined,
-              utmMedium: urlParams.get("utm_medium") || undefined,
-              utmCampaign: urlParams.get("utm_campaign") || undefined,
+              utmSource: fallbackAttribution.utmSource || urlParams.get("utm_source") || undefined,
+              utmMedium: fallbackAttribution.utmMedium || urlParams.get("utm_medium") || undefined,
+              utmCampaign: fallbackAttribution.utmCampaign || urlParams.get("utm_campaign") || undefined,
               referrerName: refFromUrl || undefined,
+              metadata: {
+                ga_client_id: fallbackAttribution.gaClientId || undefined,
+                ga_session_id: fallbackAttribution.gaSessionId || undefined,
+                gclid: fallbackAttribution.gclid || undefined,
+                wbraid: fallbackAttribution.wbraid || undefined,
+                gbraid: fallbackAttribution.gbraid || undefined,
+                utm_term: fallbackAttribution.utmTerm || undefined,
+                utm_content: fallbackAttribution.utmContent || undefined,
+                landing_page: fallbackAttribution.landingPage || undefined,
+              },
             }),
           }).catch(() => {});
         } catch (_) {}
@@ -884,6 +907,8 @@ export default function BookingForm() {
       formData.availableTimes.trim()
     ].filter(Boolean).join("\n");
 
+    const attribution = captureAndPersistClientAttribution();
+
     const payload = {
       userId: userId || null, // Webブラウザ時はnull許容
       name: formData.name.trim(),
@@ -914,7 +939,18 @@ export default function BookingForm() {
       date3: formData.date3,
       time3Start: formData.time3Start || (formData.time3Slot ? formData.time3Slot : ""),
       time3End: formData.time3End,
-      source: isLiffEnvironment ? "LINE/LIFF体験予約フォーム" : "Web体験予約フォーム"
+      source: isLiffEnvironment ? "LINE/LIFF体験予約フォーム" : "Web体験予約フォーム",
+      gaClientId: attribution.gaClientId || undefined,
+      gaSessionId: attribution.gaSessionId || undefined,
+      gclid: attribution.gclid || undefined,
+      wbraid: attribution.wbraid || undefined,
+      gbraid: attribution.gbraid || undefined,
+      utmSource: attribution.utmSource || undefined,
+      utmMedium: attribution.utmMedium || undefined,
+      utmCampaign: attribution.utmCampaign || undefined,
+      utmTerm: attribution.utmTerm || undefined,
+      utmContent: attribution.utmContent || undefined,
+      landingPage: attribution.landingPage || undefined,
     };
 
     try {

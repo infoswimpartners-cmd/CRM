@@ -6,9 +6,11 @@ import {
     isOfficialBotDestination, 
     handleOfficialLineFollow, 
     handleOfficialLineUnfollow, 
-    handleOfficialLineMessage 
+    handleOfficialLineMessage,
+    getStepLeadState,
+    stopStepReminderForUser
 } from '@/lib/line-step-reminders'
-import { scheduleLazyConfirm30MinFollowup } from '@/lib/line-marketing-service'
+import { scheduleLazyConfirm30MinFollowup, stopTrialStepProgressForUser } from '@/lib/line-marketing-service'
 
 const CHANNEL_SECRET = process.env.LINE_CHANNEL_SECRET || process.env.LINE_CLIENT_SECRET || ''
 const CHANNEL_ACCESS_TOKEN = process.env.LINE_CHANNEL_ACCESS_TOKEN || ''
@@ -187,7 +189,12 @@ export async function POST(req: NextRequest) {
                     const displayName = await getLineUserProfile(lineUserId, activeAccessToken)
                     
                     // 1. 行動アクティビティログへ記録
-                    const { recordUserActivity, addTagToUser, STANDARD_TAGS } = await import('@/lib/line-tracking-service')
+                    const {
+                        recordUserActivity,
+                        addTagToUser,
+                        linkRecentLineCtaClickToUser,
+                        STANDARD_TAGS,
+                    } = await import('@/lib/line-tracking-service')
                     await recordUserActivity({
                         lineUserId,
                         displayName,
@@ -195,6 +202,11 @@ export async function POST(req: NextRequest) {
                         activityTitle: '公式LINEを友だち追加しました',
                         activityDetail: `ボット: ${botName} (${destination || '公式'})`,
                         metadata: { destination, bot_name: botName }
+                    })
+
+                    // 1.5. 直前の /go/line クリック（GA4 client_id / UTM / LP）をこの LINE ユーザーに紐付け（非ブロッキング）
+                    await linkRecentLineCtaClickToUser(lineUserId).catch((linkErr) => {
+                        console.warn('[LINE Webhook] Failed to link recent line_cta attribution:', linkErr)
                     })
 
                     // 2. 友だち追加のみタグ (friend_only) を付与
@@ -344,7 +356,32 @@ export async function POST(req: NextRequest) {
                         senderLabel: nonTextSenderLabel,
                         isRead: false,
                         status: 'received',
+                        metadata: {
+                            is_official_bot: isOfficialBot,
+                            bot_name: botName,
+                            messageType: event.message.type,
+                        },
                     })
+
+                    // 公式LINE宛にスタンプ・画像等が送られた場合もやり取り開始とみなしステップ配信を即時停止する
+                    if (isOfficialBot) {
+                        try {
+                            await stopTrialStepProgressForUser({
+                                lineUserId,
+                                reason: 'stopped_by_user_reply',
+                            })
+                        } catch (trialStopErr) {
+                            console.warn('[LINE Webhook] Failed to stop trial step progress on non-text message:', trialStopErr)
+                        }
+                        try {
+                            const stepState = await getStepLeadState(lineUserId)
+                            if (stepState && (stepState.step_stage >= 0 || stepState.status === 'friend_only')) {
+                                await stopStepReminderForUser(lineUserId, 'inquired')
+                            }
+                        } catch (leadStopErr) {
+                            console.warn('[LINE Webhook] Failed to stop lead step reminder on non-text message:', leadStopErr)
+                        }
+                    }
                 } catch (nonTextErr) {
                     console.warn('[LINE Webhook] Non-text chat history record warning:', nonTextErr)
                 }
@@ -395,6 +432,10 @@ export async function POST(req: NextRequest) {
                             senderLabel: displayName ? `${displayName} (${botName})` : `顧客 (${botName})`,
                             isRead: false,
                             status: 'received',
+                            metadata: {
+                                is_official_bot: false,
+                                bot_name: botName,
+                            },
                         })
                     } catch (chatRecErr) {
                         console.warn('[LINE Webhook] Chat history record warning:', chatRecErr)

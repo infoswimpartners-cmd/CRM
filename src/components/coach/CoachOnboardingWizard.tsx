@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
@@ -62,8 +62,11 @@ import {
     deleteCoachAvailability,
 } from '@/actions/coach-availability'
 import { AreaStationPicker } from '@/components/forms/AreaStationPicker'
+import { ProfileImageCropperDialog } from '@/components/forms/ProfileImageCropperDialog'
+import { validateAvatarSourceFile } from '@/lib/avatar-crop'
 import {
     COACH_ONBOARDING_STEPS,
+    formatOnboardingDateTime,
     type CoachAvailabilityItem,
     type CoachBankInfoData,
     type CoachTaxInfoData,
@@ -146,6 +149,10 @@ export function CoachOnboardingWizard({
         base_area: profile.base_area || '',
     })
     const [uploadingAvatar, setUploadingAvatar] = useState(false)
+    const [cropDialogOpen, setCropDialogOpen] = useState(false)
+    const [pendingImageSrc, setPendingImageSrc] = useState<string | null>(null)
+    const pendingImageSrcRef = useRef<string | null>(null)
+    const demoAvatarUrlRef = useRef<string | null>(null)
 
     // --- STEP 2: 契約書・覚書・NDA ---
     const [signerName, setSignerName] = useState(profile.full_name || '')
@@ -171,6 +178,9 @@ export function CoachOnboardingWizard({
 
     // --- STEP 4: 公式LINE管理者承認 ---
     const [lineAdminConfirmed, setLineAdminConfirmed] = useState(completedSteps.includes(4))
+    const [step4NotifiedAt, setStep4NotifiedAt] = useState<string | null>(
+        initialSummary?.step4NotifiedAt ?? null
+    )
     const serverLineUrl = sanitizeHttpUrl(
         initialSummary?.effectiveLineAdminUrl ?? profile.line_admin_invite_url ?? null
     )
@@ -183,19 +193,18 @@ export function CoachOnboardingWizard({
     const lineUrlUpdatedAt = initialSummary?.lineUrlUpdatedAt ?? null
 
     // --- STEP 5: Google Chatスペース参加 ---
-    const defaultIsGmail = (profile.email || '').toLowerCase().trim().endsWith('@gmail.com')
+    const normalizedAccountEmail = (profile.email || '').toLowerCase().trim()
+    const normalizedChatEmail = (profile.google_chat_email || '').toLowerCase().trim()
+    const defaultIsGmail = normalizedAccountEmail.endsWith('@gmail.com')
     const [useAccountEmail, setUseAccountEmail] = useState<boolean>(
-        !profile.google_chat_email
+        !normalizedChatEmail
             ? defaultIsGmail
-            : profile.google_chat_email.toLowerCase().trim() === profile.email.toLowerCase().trim()
+            : normalizedChatEmail === normalizedAccountEmail
     )
     const [customGmail, setCustomGmail] = useState<string>(
-        profile.google_chat_email &&
-            profile.google_chat_email.toLowerCase().trim() !== profile.email.toLowerCase().trim()
+        profile.google_chat_email && normalizedChatEmail !== normalizedAccountEmail
             ? profile.google_chat_email
-            : !defaultIsGmail
-                ? ''
-                : ''
+            : ''
     )
     const [googleChatJoinedConfirmed, setGoogleChatJoinedConfirmed] = useState(completedSteps.includes(5))
     const serverChatSpaceUrl = sanitizeHttpUrl(initialSummary?.effectiveGoogleChatSpaceUrl ?? null)
@@ -255,22 +264,70 @@ export function CoachOnboardingWizard({
         }, 600)
     }
 
+    // トリミング用Object URLおよびデモ用プレビューURLを解放するヘルパー
+    const clearPendingImage = () => {
+        if (pendingImageSrcRef.current) {
+            URL.revokeObjectURL(pendingImageSrcRef.current)
+            pendingImageSrcRef.current = null
+        }
+        setPendingImageSrc(null)
+    }
+
+    useEffect(() => {
+        return () => {
+            if (pendingImageSrcRef.current) {
+                URL.revokeObjectURL(pendingImageSrcRef.current)
+                pendingImageSrcRef.current = null
+            }
+            if (demoAvatarUrlRef.current) {
+                URL.revokeObjectURL(demoAvatarUrlRef.current)
+                demoAvatarUrlRef.current = null
+            }
+        }
+    }, [])
+
+    const openCropperWithFile = (file: File) => {
+        const validationError = validateAvatarSourceFile(file)
+        if (validationError) {
+            toast.error(validationError)
+            return
+        }
+        clearPendingImage()
+        const objectUrl = URL.createObjectURL(file)
+        pendingImageSrcRef.current = objectUrl
+        setPendingImageSrc(objectUrl)
+        setCropDialogOpen(true)
+    }
+
     // --- STEP 1 ハンドラ ---
-    const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const handleAvatarFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0]
+        // 同じファイルを再度選択できるように入力値をリセットする
+        e.target.value = ''
+        if (!file) return
+        openCropperWithFile(file)
+    }
+
+    const handleCroppedAvatarConfirm = async (croppedFile: File) => {
         try {
-            if (!e.target.files || e.target.files.length === 0) return
             if (isDemo) {
-                toast.success('【デモ】顔写真のアップロードをシミュレーションしました')
+                if (demoAvatarUrlRef.current) {
+                    URL.revokeObjectURL(demoAvatarUrlRef.current)
+                }
+                const previewUrl = URL.createObjectURL(croppedFile)
+                demoAvatarUrlRef.current = previewUrl
+                setProfileData((prev) => ({ ...prev, avatar_url: previewUrl }))
+                toast.success('【デモ】調整した顔写真を反映しました')
+                setCropDialogOpen(false)
+                clearPendingImage()
                 return
             }
             setUploadingAvatar(true)
-            const file = e.target.files[0]
-            const fileExt = file.name.split('.').pop()
-            const filePath = `${profile.id}-${Math.random()}.${fileExt}`
+            const filePath = `${profile.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`
 
             const { error: uploadError } = await supabase.storage
                 .from('avatars')
-                .upload(filePath, file)
+                .upload(filePath, croppedFile, { contentType: 'image/jpeg' })
 
             if (uploadError) throw uploadError
 
@@ -280,8 +337,16 @@ export function CoachOnboardingWizard({
 
             setProfileData((prev) => ({ ...prev, avatar_url: publicUrl }))
             toast.success('写真をアップロードしました')
-        } catch (error: any) {
-            toast.error('写真のアップロードに失敗しました: ' + error.message)
+            setCropDialogOpen(false)
+            clearPendingImage()
+        } catch (error: unknown) {
+            const errorMessage =
+                error instanceof Error
+                    ? error.message
+                    : typeof error === 'object' && error !== null && 'message' in error
+                        ? String((error as { message?: unknown }).message ?? '')
+                        : '不明なエラー'
+            toast.error('写真のアップロードに失敗しました: ' + errorMessage)
         } finally {
             setUploadingAvatar(false)
         }
@@ -403,7 +468,14 @@ export function CoachOnboardingWizard({
                 toast.error(res.error || '口座・税務情報の保存に失敗しました')
                 return
             }
-            toast.success('ステップ3: 振込先口座と源泉徴収設定を保存しました')
+            if (res.step4NotifiedAt) {
+                setStep4NotifiedAt(res.step4NotifiedAt)
+            }
+            if (res.step4Notified) {
+                toast.success('ステップ3を保存し、本部へLINE管理者招待URLの発行を依頼しました')
+            } else {
+                toast.success('ステップ3: 振込先口座と源泉徴収設定を保存しました')
+            }
             markStepCompleted(3, 4)
         } catch (err: any) {
             toast.error('エラーが発生しました: ' + err.message)
@@ -448,7 +520,7 @@ export function CoachOnboardingWizard({
     // --- STEP 5 ハンドラ ---
     const getEffectiveGoogleChatEmail = () => {
         if (defaultIsGmail && useAccountEmail) {
-            return profile.email.trim()
+            return (profile.email || '').trim()
         }
         return customGmail.trim()
     }
@@ -637,19 +709,7 @@ export function CoachOnboardingWizard({
         }
     }
 
-    const formatShortDateTime = (iso?: string | null) => {
-        if (!iso) return null
-        try {
-            return new Date(iso).toLocaleString('ja-JP', {
-                month: '2-digit',
-                day: '2-digit',
-                hour: '2-digit',
-                minute: '2-digit',
-            })
-        } catch {
-            return null
-        }
-    }
+    const formatShortDateTime = (iso?: string | null) => formatOnboardingDateTime(iso)
 
     const getStepCardStatus = (step: OnboardingStepNumber) => {
         if (completedSteps.includes(step)) return 'completed' as const
@@ -754,6 +814,33 @@ export function CoachOnboardingWizard({
                         style={{ width: `${progressPercent}%` }}
                     />
                 </div>
+            </div>
+
+            {/* 手続きマニュアル（PDF）常設導線 */}
+            <div className="rounded-2xl bg-blue-50/70 border border-blue-200/80 px-3.5 py-3 sm:px-4 sm:py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-2xs">
+                <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
+                    <div className="w-9 h-9 rounded-xl bg-white border border-blue-200/80 text-blue-600 flex items-center justify-center shrink-0">
+                        <FileText className="h-4 w-4 shrink-0" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                        <p className="text-xs sm:text-sm font-bold text-slate-900 leading-snug">
+                            手続きで迷ったときはマニュアルを確認
+                        </p>
+                        <p className="text-[11px] sm:text-xs text-slate-600 leading-relaxed mt-0.5">
+                            全6ステップの手順と画面例をまとめたガイド（全11ページ）です。
+                        </p>
+                    </div>
+                </div>
+                <a
+                    href="/manuals/coach-onboarding-manual.pdf"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full sm:w-auto min-h-[44px] px-4 sm:px-5 py-2.5 rounded-xl bg-white hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-300 hover:border-blue-600 shadow-2xs transition-colors text-xs sm:text-sm font-bold whitespace-nowrap inline-flex items-center justify-center gap-1.5 shrink-0 touch-manipulation"
+                >
+                    <FileText className="h-4 w-4 shrink-0" />
+                    <span>手続きマニュアルを見る（PDF）</span>
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                </a>
             </div>
 
             {/* ステップカード一覧（6ステップ） */}
@@ -907,7 +994,7 @@ export function CoachOnboardingWizard({
                                             プロフィール写真（顔写真）
                                         </Label>
                                         <p className="text-xs text-slate-500">
-                                            生徒や保護者に安心感を与える明るい笑顔の写真を推奨します。
+                                            生徒や保護者に安心感を与える明るい笑顔の写真を推奨します（選択後に丸枠の位置・大きさを調整できます）。
                                         </p>
                                         <div className="pt-1">
                                             <Button
@@ -915,20 +1002,24 @@ export function CoachOnboardingWizard({
                                                 variant="outline"
                                                 size="sm"
                                                 disabled={uploadingAvatar}
-                                                className="relative bg-white h-9"
+                                                className="relative bg-white h-9 whitespace-nowrap inline-flex items-center"
                                             >
                                                 <input
                                                     type="file"
                                                     accept="image/*"
-                                                    onChange={handleAvatarUpload}
+                                                    onChange={handleAvatarFileSelect}
                                                     className="absolute inset-0 opacity-0 cursor-pointer"
                                                 />
                                                 {uploadingAvatar ? (
-                                                    <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                                                    <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin shrink-0" />
                                                 ) : (
-                                                    <Camera className="mr-2 h-3.5 w-3.5" />
+                                                    <Camera className="mr-2 h-3.5 w-3.5 shrink-0" />
                                                 )}
-                                                {uploadingAvatar ? 'アップロード中...' : '写真を選択する'}
+                                                {uploadingAvatar
+                                                    ? 'アップロード中...'
+                                                    : profileData.avatar_url
+                                                        ? '写真を変更・調整する'
+                                                        : '写真を選択する'}
                                             </Button>
                                         </div>
                                     </div>
@@ -1619,6 +1710,15 @@ export function CoachOnboardingWizard({
                                             <p className="text-xs text-slate-600 leading-relaxed">
                                                 公式LINEの管理者招待URLは<strong>24時間で失効</strong>するため、このステップに到達したタイミングで本部が発行・登録いたします。登録が完了すると下のボタンが有効になります。
                                             </p>
+                                            {!isDemo && step4NotifiedAt && (
+                                                <p className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1 pt-0.5">
+                                                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                                                    本部へ招待URLの発行依頼を自動通知済みです
+                                                    {formatShortDateTime(step4NotifiedAt)
+                                                        ? `（${formatShortDateTime(step4NotifiedAt)}）`
+                                                        : ''}
+                                                </p>
+                                            )}
                                         </div>
                                     </div>
 
@@ -2298,6 +2398,19 @@ export function CoachOnboardingWizard({
                     </Card>
                 )}
             </div>
+            <ProfileImageCropperDialog
+                open={cropDialogOpen}
+                imageSrc={pendingImageSrc}
+                onOpenChange={(nextOpen) => {
+                    setCropDialogOpen(nextOpen)
+                    if (!nextOpen) {
+                        clearPendingImage()
+                    }
+                }}
+                onConfirm={handleCroppedAvatarConfirm}
+                onReselectFile={openCropperWithFile}
+                saving={uploadingAvatar}
+            />
         </div>
     )
 }

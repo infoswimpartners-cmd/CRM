@@ -780,10 +780,36 @@ export async function updateStepLeadStatusAction(lineUserId: string, newStatus: 
 
         // students テーブルも更新
         const supabase = await createClient()
+        const { data: prevStudents } = await supabase
+            .from('students')
+            .select('id, full_name, status, coach_id, line_user_id')
+            .eq('line_user_id', lineUserId)
+
         await supabase
             .from('students')
             .update({ status: newStatus })
             .eq('line_user_id', lineUserId)
+
+        if (prevStudents && prevStudents.length > 0) {
+            const { syncLineDisplayNameForStudent } = await import('@/lib/line-display-name-service')
+            for (const prevStd of prevStudents) {
+                await syncLineDisplayNameForStudent({
+                    studentId: prevStd.id,
+                    prev: {
+                        name: prevStd.full_name,
+                        lineUserId: prevStd.line_user_id,
+                        status: prevStd.status,
+                        coachId: prevStd.coach_id || null,
+                    },
+                    next: {
+                        name: prevStd.full_name,
+                        lineUserId: prevStd.line_user_id,
+                        status: newStatus,
+                        coachId: prevStd.coach_id || null,
+                    },
+                })
+            }
+        }
 
         revalidatePath('/admin/line-monitoring')
         revalidatePath('/customers')

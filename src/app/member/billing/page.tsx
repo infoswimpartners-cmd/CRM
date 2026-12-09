@@ -1,129 +1,168 @@
-import { createClient } from '@/lib/supabase/server'
-import { redirect } from 'next/navigation'
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
-import { CreditCard } from 'lucide-react'
-import StripePortalButton from '@/app/member/profile/StripePortalButton'
-import MembershipBillingCard from '@/components/member/MembershipBillingCard'
-import { getAppConfig } from '@/actions/app_configs'
-import { DEFAULT_CANCEL_CONSENT_TEXT } from '@/lib/constants/pricing'
-
-import { getCachedMemberData } from '@/lib/member-data'
+import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import { ArrowLeft, FileText, Settings, User } from 'lucide-react';
+import { getCachedMemberData } from '@/lib/member-data';
+import { getMemberBillingData } from '@/lib/member-portal-data';
+import MembershipBillingCard, {
+    MemberLogoutButton,
+} from '@/components/member/MembershipBillingCard';
+import StripePortalButton from '@/app/member/profile/StripePortalButton';
+import ProfileForm from '@/app/member/profile/ProfileForm';
+import { LineOfficialIcon } from '@/components/member/MemberBrandLogo';
 
 export default async function MemberBillingPage() {
     const { user, student } = await getCachedMemberData();
 
     if (!user) {
-        redirect('/member/login')
+        redirect('/member/login');
     }
 
     if (!student) {
-        console.error('Failed to fetch student profile')
-        redirect('/member/dashboard')
+        redirect('/member/dashboard');
     }
 
-    // 会員区分がいずれも設定されていない（入会していない）場合はアクセス拒否
-    if (!student.membership_type_id && !student.is_trio) {
-        redirect('/member/dashboard')
-    }
-
-    const supabase = await createClient()
-
-    // データの並列取得 (未請求レッスン、有効なプライベートプラン、進行中のプラン変更・追加申請、利用規約/同意事項設定、利用規約本文)
-    const [pendingSchedulesRes, activePlansRes, pendingRequestRes, consentTerms, consentRules, termsOfService] = await Promise.all([
-        supabase
-            .from('lesson_schedules')
-            .select('id, start_time, title, price')
-            .eq('student_id', student.id)
-            .in('billing_status', ['future_billing', 'pending'])
-            .order('start_time', { ascending: true }),
-        supabase
-            .from('membership_types')
-            .select('id, name, fee, active, is_package, description, rules')
-            .eq('active', true)
-            .eq('is_package', false)
-            .not('name', 'ilike', '%trio%') // Trioプランは除外
-            .order('display_order', { ascending: true }),
-        supabase
-            .from('membership_change_requests')
-            .select('*, requested:membership_types!requested_membership_type_id(name)')
-            .eq('student_id', student.id)
-            .eq('status', 'pending')
-            .limit(1),
-        getAppConfig('enroll_consent_terms'),
-        getAppConfig('enroll_rules_terms'),
-        getAppConfig('terms_of_service_trial')
-    ])
-
-    const pendingSchedules = pendingSchedulesRes.data || []
-    const activePlans = activePlansRes.data || []
-    const pendingRequest = pendingRequestRes.data && pendingRequestRes.data.length > 0 ? pendingRequestRes.data[0] : null
-
-    // デフォルトの同意事項 (フォールバック用)
-    const defaultTerms = [
-        {
-            id: "billing-monthly",
-            label: "クレジットカード決済の同意",
-            text: "利用規約およびプライバシーポリシーに同意し、クレジットカード決済による毎月の月謝の自動引き落とし（継続課金）を承諾します。",
-            target: "monthly"
-        },
-        {
-            id: "cancel",
-            label: "キャンセル規定の同意",
-            text: DEFAULT_CANCEL_CONSENT_TEXT,
-            target: "all"
-        }
-    ]
-
-    const consentTermsJson = consentTerms || JSON.stringify(defaultTerms)
-    const consentRulesJson = consentRules || '[]'
-    const termsOfServiceText = termsOfService || '利用規約が設定されていません。'
-
-    // Trio（月2回）プランの情報を別途DBから取得（Trio追加申請時にIDが必要になるため）
-    const { data: trioPlan } = await supabase
-        .from('membership_types')
-        .select('id, name, fee')
-        .eq('active', true)
-        .ilike('name', '%trio%')
-        .limit(1)
-        .single()
+    const { quota, hasStripeCustomer, officeLineUrl } = await getMemberBillingData(student);
 
     return (
-        <div className="container mx-auto px-4 py-8 pb-32 max-w-4xl min-h-screen">
-            <div className="flex items-center gap-4 mb-8">
-                <div className="w-14 h-14 rounded-2xl bg-sky-500 shadow-md shadow-sky-100 flex items-center justify-center text-white transform rotate-3">
-                    <CreditCard className="w-7 h-7" />
-                </div>
-                <div>
-                    <h1 className="text-3xl font-black text-slate-900 tracking-tight">ご契約・お支払い</h1>
-                    <p className="text-sm font-bold text-sky-500 mt-1 uppercase tracking-widest">Billing & Payments</p>
-                </div>
-            </div>
+        <div className="space-y-6 pb-8">
+            {/* ページヘッダー */}
+            <header className="space-y-3">
+                <Link
+                    href="/member/dashboard"
+                    className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-[#64748B] hover:text-[#0E4D64] whitespace-nowrap transition-colors"
+                >
+                    <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>ホームへ戻る</span>
+                </Link>
 
-            <MembershipBillingCard
-                student={student}
-                activePlans={activePlans}
-                pendingSchedules={pendingSchedules}
-                pendingRequest={pendingRequest}
-                trioPlanId={trioPlan?.id || null}
-                consentTermsJson={consentTermsJson}
-                consentRulesJson={consentRulesJson}
-                termsOfServiceText={termsOfServiceText}
-            />
+                <div className="space-y-1.5">
+                    <p className="text-xs font-semibold tracking-widest uppercase text-[#0E4D64]">
+                        Contract & Billing
+                    </p>
+                    <h1 className="member-heading text-xl sm:text-2xl font-bold text-[#2D3748]">
+                        ご契約・お支払い・設定
+                    </h1>
+                    <p className="text-[15px] sm:text-base leading-[1.85] tracking-[0.02em] text-[#64748B]">
+                        現在のご契約プラン、お支払い方法の確認・変更、ご登録情報の編集を行えます。
+                    </p>
+                </div>
+            </header>
 
-            <Card className="rounded-[2.5rem] border border-sky-100 shadow-sm bg-white overflow-hidden mt-8">
-                <CardHeader className="bg-gradient-to-br from-sky-50/50 to-white border-b border-sky-50 p-8">
-                    <div className="flex items-center gap-3">
-                        <CreditCard className="w-5 h-5 text-sky-500" />
-                        <CardTitle className="text-xl font-black text-slate-800">クレジットカード情報</CardTitle>
+            {/* 1. ご契約プラン・今月の受講枠 */}
+            <MembershipBillingCard quota={quota} />
+
+            {/* 2. お支払い方法・領収書・請求履歴 */}
+            <section
+                aria-labelledby="billing-stripe-heading"
+                className="bg-white border border-[#E6E2DC] rounded-2xl p-5 sm:p-6 space-y-4"
+            >
+                <div className="flex items-center gap-2.5 pb-4 border-b border-[#E6E2DC]">
+                    <div className="w-9 h-9 rounded-xl bg-[#F3EFEA] border border-[#E6E2DC] flex items-center justify-center shrink-0 text-[#0E4D64]">
+                        <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />
                     </div>
-                    <CardDescription className="text-slate-500 font-medium">
-                        お支払い用のクレジットカードの登録・変更・確認を安全に行えます。
-                    </CardDescription>
-                </CardHeader>
-                <CardContent className="p-8 md:p-10 flex justify-center">
-                    <StripePortalButton />
-                </CardContent>
-            </Card>
+                    <div>
+                        <p className="text-[11px] font-semibold tracking-widest uppercase text-[#0E4D64]">
+                            Billing
+                        </p>
+                        <h2
+                            id="billing-stripe-heading"
+                            className="member-heading text-lg font-bold text-[#2D3748]"
+                        >
+                            お支払い方法・領収書・請求履歴
+                        </h2>
+                    </div>
+                </div>
+
+                <p className="text-[15px] sm:text-base leading-[1.85] tracking-[0.02em] text-[#64748B]">
+                    クレジットカードの変更、過去のご請求履歴・領収書のダウンロードはStripeの専用画面よりいつでもお手続きいただけます。
+                </p>
+
+                <div>
+                    <StripePortalButton hasStripeCustomer={hasStripeCustomer} />
+                </div>
+            </section>
+
+            {/* 3. ご登録情報の確認・変更 */}
+            <section
+                id="profile"
+                aria-labelledby="billing-profile-heading"
+                className="scroll-mt-24 bg-white border border-[#E6E2DC] rounded-2xl p-5 sm:p-6 space-y-5"
+            >
+                <div className="flex items-center gap-2.5 pb-4 border-b border-[#E6E2DC]">
+                    <div className="w-9 h-9 rounded-xl bg-[#F3EFEA] border border-[#E6E2DC] flex items-center justify-center shrink-0 text-[#0E4D64]">
+                        <User className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    </div>
+                    <div>
+                        <p className="text-[11px] font-semibold tracking-widest uppercase text-[#0E4D64]">
+                            Profile
+                        </p>
+                        <h2
+                            id="billing-profile-heading"
+                            className="member-heading text-lg font-bold text-[#2D3748]"
+                        >
+                            ご登録情報の確認・変更
+                        </h2>
+                    </div>
+                </div>
+
+                <ProfileForm student={student} officeLineUrl={officeLineUrl} />
+            </section>
+
+            {/* 4. プラン変更・その他のお手続き */}
+            <section
+                aria-labelledby="billing-other-heading"
+                className="bg-white border border-[#E6E2DC] rounded-2xl p-5 sm:p-6 space-y-5"
+            >
+                <div className="flex items-center gap-2.5 pb-4 border-b border-[#E6E2DC]">
+                    <div className="w-9 h-9 rounded-xl bg-[#F3EFEA] border border-[#E6E2DC] flex items-center justify-center shrink-0 text-[#0E4D64]">
+                        <Settings className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    </div>
+                    <div>
+                        <p className="text-[11px] font-semibold tracking-widest uppercase text-[#0E4D64]">
+                            Support
+                        </p>
+                        <h2
+                            id="billing-other-heading"
+                            className="member-heading text-lg font-bold text-[#2D3748]"
+                        >
+                            プラン変更・その他のお手続き
+                        </h2>
+                    </div>
+                </div>
+
+                <div className="rounded-xl border border-[#E6E2DC] bg-[#F3EFEA] p-4 sm:p-5 space-y-3">
+                    <div className="space-y-1">
+                        <h3 className="text-sm font-bold text-[#2D3748]">
+                            プラン変更・休会等のご相談
+                        </h3>
+                        <p className="text-[15px] leading-[1.85] tracking-[0.02em] text-[#64748B]">
+                            コースの変更や休会のご相談は、事務局公式LINEよりお気軽にお問い合わせください。担当スタッフが順次ご案内いたします。
+                        </p>
+                    </div>
+
+                    <a
+                        href={officeLineUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-[#06C755] hover:bg-[#05B34C] text-white text-sm font-bold whitespace-nowrap transition-colors duration-300"
+                    >
+                        <LineOfficialIcon className="w-5 h-5 shrink-0" />
+                        <span>事務局公式LINEで相談する</span>
+                    </a>
+                </div>
+
+                {/* ログアウト・退会リンク */}
+                <div className="pt-2 border-t border-[#E6E2DC] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <MemberLogoutButton />
+
+                    <Link
+                        href="/withdraw"
+                        className="inline-flex items-center justify-center sm:justify-end text-xs text-[#64748B] hover:text-[#2D3748] underline underline-offset-4 whitespace-nowrap"
+                    >
+                        退会のお手続きはこちら
+                    </Link>
+                </div>
+            </section>
         </div>
-    )
+    );
 }
