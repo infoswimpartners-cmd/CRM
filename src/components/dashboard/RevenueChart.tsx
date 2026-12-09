@@ -44,9 +44,9 @@ const DynamicRevenueAreaChart = dynamic<RevenueAreaChartInnerProps>(
                         <AreaChart
                             data={data}
                             margin={{
-                                top: 10,
-                                right: 30,
-                                left: 0,
+                                top: 8,
+                                right: 12,
+                                left: -12,
                                 bottom: 0,
                             }}
                         >
@@ -72,13 +72,13 @@ const DynamicRevenueAreaChart = dynamic<RevenueAreaChartInnerProps>(
                             <XAxis
                                 dataKey="name"
                                 stroke="oklch(0.45 0.04 240)"
-                                fontSize={12}
+                                fontSize={11}
                                 tickLine={false}
                                 axisLine={false}
                             />
                             <YAxis
                                 stroke="oklch(0.45 0.04 240)"
-                                fontSize={12}
+                                fontSize={11}
                                 tickLine={false}
                                 axisLine={false}
                                 tickFormatter={(value) => `¥${(value / 1000).toLocaleString()}k`}
@@ -176,7 +176,7 @@ const DynamicRevenueAreaChart = dynamic<RevenueAreaChartInnerProps>(
     {
         ssr: false,
         loading: () => (
-            <div className="w-full h-full min-h-[300px] rounded-2xl bg-slate-100/70 animate-pulse flex items-center justify-center">
+            <div className="w-full h-full min-h-[210px] sm:min-h-[260px] rounded-2xl bg-slate-100/70 animate-pulse flex items-center justify-center">
                 <span className="text-xs font-medium text-slate-400">チャートを読み込み中...</span>
             </div>
         ),
@@ -190,9 +190,9 @@ export function RevenueChart({ data = defaultData as any }: RevenueChartProps) {
     const [showForecast, setShowForecast] = useState(true)
 
     return (
-        <div className="w-full h-full flex flex-col gap-4">
-            <div className="flex flex-wrap items-center gap-6 px-2">
-                <div className="flex items-center space-x-2">
+        <div className="w-full h-full flex flex-col gap-3 sm:gap-4">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-1">
+                <div className="flex items-center space-x-1.5">
                     <Checkbox
                         id="showRevenue"
                         checked={showRevenue}
@@ -200,13 +200,13 @@ export function RevenueChart({ data = defaultData as any }: RevenueChartProps) {
                     />
                     <Label
                         htmlFor="showRevenue"
-                        className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer flex items-center gap-2"
+                        className="text-xs sm:text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
                     >
-                        <div className="w-3 h-3 rounded-full bg-[oklch(0.55_0.16_230)]" />
+                        <div className="w-2.5 h-2.5 rounded-full bg-[oklch(0.55_0.16_230)] shrink-0" />
                         売上実績
                     </Label>
                 </div>
-                <div className="flex items-center space-x-2">
+                <div className="flex items-center space-x-1.5">
                     <Checkbox
                         id="showGrossProfit"
                         checked={showGrossProfit}
@@ -214,13 +214,13 @@ export function RevenueChart({ data = defaultData as any }: RevenueChartProps) {
                     />
                     <Label
                         htmlFor="showGrossProfit"
-                        className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer flex items-center gap-2"
+                        className="text-xs sm:text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
                     >
-                        <div className="w-3 h-3 rounded-full bg-[oklch(0.6_0.18_150)]" />
+                        <div className="w-2.5 h-2.5 rounded-full bg-[oklch(0.6_0.18_150)] shrink-0" />
                         粗利実績
                     </Label>
                 </div>
-                <div className="flex items-center space-x-2">
+                <div className="flex items-center space-x-1.5">
                     <Checkbox
                         id="showTarget"
                         checked={showTarget}
@@ -228,13 +228,13 @@ export function RevenueChart({ data = defaultData as any }: RevenueChartProps) {
                     />
                     <Label
                         htmlFor="showTarget"
-                        className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer flex items-center gap-2"
+                        className="text-xs sm:text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
                     >
-                        <div className="w-3 h-3 rounded-full bg-[oklch(0.6_0.16_30)]" />
+                        <div className="w-2.5 h-2.5 rounded-full bg-[oklch(0.6_0.16_30)] shrink-0" />
                         売上目標
                     </Label>
                 </div>
-                <div className="flex items-center space-x-2">
+                <div className="flex items-center space-x-1.5">
                     <Checkbox
                         id="showForecast"
                         checked={showForecast}
@@ -242,15 +242,15 @@ export function RevenueChart({ data = defaultData as any }: RevenueChartProps) {
                     />
                     <Label
                         htmlFor="showForecast"
-                        className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer flex items-center gap-2"
+                        className="text-xs sm:text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
                     >
-                        <div className="w-3 h-3 rounded-full bg-[oklch(0.7_0.1_230)]" />
+                        <div className="w-2.5 h-2.5 rounded-full bg-[oklch(0.7_0.1_230)] shrink-0" />
                         着地予測
                     </Label>
                 </div>
             </div>
 
-            <div className="flex-1 min-h-[300px]">
+            <div className="flex-1 min-h-[210px] sm:min-h-[260px] w-full">
                 <DynamicRevenueAreaChart
                     data={data}
                     showRevenue={showRevenue}

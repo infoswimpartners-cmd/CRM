@@ -174,10 +174,10 @@ export function StepEditorModal({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+            <DialogContent className="max-w-2xl max-h-[90dvh] overflow-y-auto p-4 sm:p-6">
                 <form onSubmit={handleSave}>
-                    <DialogHeader>
-                        <DialogTitle className="text-lg font-bold text-slate-900">
+                    <DialogHeader className="text-left pr-6">
+                        <DialogTitle className="text-base sm:text-lg font-bold text-slate-900">
                             {ruleToEdit ? 'ステップ配信ルールの編集' : '新しいステップ配信の追加'}
                         </DialogTitle>
                         <DialogDescription className="text-xs text-slate-500">
@@ -189,32 +189,32 @@ export function StepEditorModal({
                         {/* 対象タグ・配信シナリオ */}
                         <div className="space-y-1.5">
                             <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                                <Tag className="w-3.5 h-3.5 text-indigo-600" />
+                                <Tag className="w-3.5 h-3.5 text-indigo-600 shrink-0" aria-hidden="true" />
                                 配信対象タグ・シナリオ種別 <span className="text-rose-500">*</span>
                             </Label>
                             <Select value={targetTag} onValueChange={setTargetTag}>
-                                <SelectTrigger className="h-9 text-xs">
+                                <SelectTrigger className="h-11 sm:h-9 text-sm sm:text-xs">
                                     <SelectValue placeholder="対象タグを選択" />
                                 </SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value="trial_done">
-                                        🏊‍♂️ 体験レッスン受講済フォロー (trial_done)
+                                        体験レッスン受講済フォロー (trial_done)
                                     </SelectItem>
                                     <SelectItem value="trial_form_viewed">
-                                        ⚡ フォーム閲覧・未申込離脱フォロー (trial_form_viewed)
+                                        フォーム閲覧・未申込離脱フォロー (trial_form_viewed)
                                     </SelectItem>
                                     <SelectItem value="trial_form_confirmed">
-                                        🔥 フォーム確認済・未申込即時フォロー (trial_form_confirmed)
+                                        フォーム確認済・未申込即時フォロー (trial_form_confirmed)
                                     </SelectItem>
                                     <SelectItem value="friend_only">
-                                        💬 友だち追加リード初期案内 (friend_only)
+                                        友だち追加リード初期案内 (friend_only)
                                     </SelectItem>
                                     <SelectItem value="referral_lead">
-                                        🎁 お友達紹介キャンペーン案内 (referral_lead)
+                                        お友達紹介キャンペーン案内 (referral_lead)
                                     </SelectItem>
                                 </SelectContent>
                             </Select>
-                            <p className="text-[11px] text-slate-500">
+                            <p className="text-[11px] text-slate-500 leading-relaxed">
                                 {targetTag === 'trial_done' && '体験受講完了日を起点として、フォローや本会員入会促進メッセージを配信します。'}
                                 {targetTag === 'trial_form_viewed' && '体験予約フォーム（LIFF）を開いた日を起点として、未申込の離脱者に再案内を配信します。'}
                                 {targetTag === 'trial_form_confirmed' && '体験予約フォームで入力内容の確認画面まで進んだ未申込者に、離脱後すぐの親身なフォローを配信します。'}
@@ -233,7 +233,7 @@ export function StepEditorModal({
                                 placeholder="例: 体験レッスン翌日のお礼 & 次回ご案内"
                                 value={title}
                                 onChange={(e) => setTitle(e.target.value)}
-                                className="text-sm"
+                                className="h-11 sm:h-10 text-base sm:text-sm"
                                 disabled={isSubmitting}
                             />
                         </div>
@@ -242,7 +242,7 @@ export function StepEditorModal({
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                             <div className="space-y-1.5">
                                 <Label htmlFor="delay-days" className="text-xs font-semibold text-slate-700 flex items-center gap-1">
-                                    <Calendar className="w-3.5 h-3.5 text-slate-500" />
+                                    <Calendar className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
                                     経過日数（日後） <span className="text-rose-500">*</span>
                                 </Label>
                                 <div className="flex items-center gap-2">
@@ -253,7 +253,7 @@ export function StepEditorModal({
                                         max={365}
                                         value={delayDays}
                                         onChange={(e) => setDelayDays(parseInt(e.target.value, 10) || 0)}
-                                        className="text-sm"
+                                        className="h-11 sm:h-10 text-base sm:text-sm"
                                         disabled={isSubmitting}
                                     />
                                     <span className="text-xs text-slate-500 whitespace-nowrap">日後</span>
@@ -263,7 +263,7 @@ export function StepEditorModal({
 
                             <div className="space-y-1.5">
                                 <Label htmlFor="send-time" className="text-xs font-semibold text-slate-700 flex items-center gap-1">
-                                    <Clock className="w-3.5 h-3.5 text-slate-500" />
+                                    <Clock className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
                                     配信時刻（HH:mm） <span className="text-rose-500">*</span>
                                 </Label>
                                 <Input
@@ -271,7 +271,7 @@ export function StepEditorModal({
                                     type="time"
                                     value={sendTime}
                                     onChange={(e) => setSendTime(e.target.value)}
-                                    className="text-sm"
+                                    className="h-11 sm:h-10 text-base sm:text-sm"
                                     disabled={isSubmitting}
                                 />
                                 <p className="text-[11px] text-slate-400">指定時刻のCron実行時に自動判定・配信</p>
@@ -281,7 +281,7 @@ export function StepEditorModal({
                         {/* 変数チップ挿入エリア */}
                         <div className="space-y-1.5 bg-slate-50 p-3 rounded-lg border border-slate-200">
                             <div className="flex items-center gap-1.5 mb-1 text-xs font-semibold text-slate-700">
-                                <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                                <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" aria-hidden="true" />
                                 <span>利用可能な変数（クリックでカーソル位置に挿入）</span>
                             </div>
                             <div className="flex flex-wrap gap-1.5">
@@ -290,7 +290,7 @@ export function StepEditorModal({
                                         key={v.tag}
                                         type="button"
                                         onClick={() => handleInsertVariable(v.tag)}
-                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-xs text-slate-700 hover:text-blue-700 font-mono transition-colors shadow-2xs"
+                                        className="min-h-[38px] sm:min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-xs text-slate-700 hover:text-blue-700 font-mono transition-colors shadow-2xs"
                                     >
                                         <span className="font-bold text-blue-600">{v.tag}</span>
                                         <span className="text-[11px] text-slate-500">({v.label})</span>
@@ -305,7 +305,7 @@ export function StepEditorModal({
                                 <Label htmlFor="message-text" className="text-xs font-semibold text-slate-700">
                                     メッセージ本文 <span className="text-rose-500">*</span>
                                 </Label>
-                                <span className="text-[11px] text-slate-400 font-mono">
+                                <span className="text-[11px] text-slate-400 font-mono tabular-nums">
                                     {messageText.length} 文字
                                 </span>
                             </div>
@@ -316,14 +316,14 @@ export function StepEditorModal({
                                 placeholder="例: {{name}} 様、昨日は体験レッスンへのご参加誠にありがとうございました！担当の {{coach_name}} です。"
                                 value={messageText}
                                 onChange={(e) => setMessageText(e.target.value)}
-                                className="text-sm font-sans"
+                                className="text-base sm:text-sm font-sans"
                                 disabled={isSubmitting}
                             />
                         </div>
 
                         {/* 有効状態スイッチ */}
-                        <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50 border border-slate-200">
-                            <div>
+                        <div className="flex items-center justify-between gap-3 p-3 rounded-lg bg-slate-50 border border-slate-200">
+                            <div className="min-w-0">
                                 <Label htmlFor="is-active" className="text-xs font-semibold text-slate-800 cursor-pointer">
                                     このステップを有効にする
                                 </Label>
@@ -340,23 +340,24 @@ export function StepEditorModal({
                         </div>
                     </div>
 
-                    <DialogFooter className="gap-2 sm:gap-0">
+                    <DialogFooter className="flex-col-reverse sm:flex-row gap-2 pt-2">
                         <Button
                             type="button"
                             variant="outline"
                             onClick={() => onOpenChange(false)}
                             disabled={isSubmitting}
+                            className="w-full sm:w-auto min-h-[44px] sm:h-9"
                         >
                             キャンセル
                         </Button>
                         <Button
                             type="submit"
-                            className="bg-blue-600 hover:bg-blue-700 text-white"
+                            className="w-full sm:w-auto min-h-[44px] sm:h-9 bg-blue-600 hover:bg-blue-700 text-white"
                             disabled={isSubmitting}
                         >
                             {isSubmitting ? (
                                 <>
-                                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                    <Loader2 className="w-4 h-4 mr-2 animate-spin shrink-0" aria-hidden="true" />
                                     保存中...
                                 </>
                             ) : (

@@ -15,10 +15,10 @@ import {
     History,
     PlusCircle,
     Receipt,
-    Sparkles,
     Database,
     Share2,
     UserCog,
+    FileText,
     type LucideIcon,
 } from 'lucide-react'
 
@@ -28,6 +28,7 @@ export interface NavItem {
     icon: LucideIcon
     badge?: string
     exact?: boolean
+    external?: boolean
     description?: string
 }
 
@@ -66,13 +67,6 @@ export const navigationConfig: NavigationConfig = {
                         icon: LayoutDashboard,
                         exact: true,
                         description: '全体KPI・アラート・最新状況',
-                    },
-                    {
-                        title: 'SwimPartners Quest',
-                        href: '/admin/quest',
-                        icon: Sparkles,
-                        badge: 'ERP・RPG',
-                        description: '総合経営P/L・投資計算機・ギルド評価',
                     },
                 ],
             },
@@ -147,6 +141,12 @@ export const navigationConfig: NavigationConfig = {
                         icon: Share2,
                         badge: 'New',
                         description: 'Instagram/TikTok/YouTube/X 一括同時投稿・予約',
+                    },
+                    {
+                        title: 'AIO指導事例管理',
+                        href: '/admin/aio-cases',
+                        icon: FileCheck,
+                        description: '一次情報AIO指導事例のドラフト確認・公開',
                     },
                     {
                         title: 'LINEマーケティング',
@@ -264,6 +264,14 @@ export const navigationConfig: NavigationConfig = {
                 title: 'コーチマニュアル',
                 href: '/coach/manual',
                 icon: BookOpen,
+            },
+            {
+                title: '手続きマニュアル',
+                href: '/manuals/coach-onboarding-manual.pdf',
+                icon: FileText,
+                badge: 'PDF',
+                external: true,
+                description: '新規コーチ手続きマニュアル（PDF）',
             },
         ],
     },

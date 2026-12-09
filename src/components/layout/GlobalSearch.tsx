@@ -58,6 +58,7 @@ interface GlobalSearchProps {
         full_name_kana: string | null
         email: string | null
         phone: string | null
+        isAssigned?: boolean
     }[]
     announcements?: {
         id: string
@@ -261,7 +262,7 @@ export function GlobalSearch({
                         {students.map((student) => (
                             <CommandItem
                                 key={student.id}
-                                onSelect={() => runCommand(() => router.push(isAdmin ? `/customers/${student.id}` : `/students/${student.id}`))}
+                                onSelect={() => runCommand(() => router.push(isAdmin ? `/customers/${student.id}` : `/students?studentId=${student.id}`))}
                                 value={`${student.full_name} ${student.full_name_kana || ''} ${student.student_number || ''} ${student.contact_email || ''} ${student.contact_phone || ''}`}
                             >
                                 <Avatar className="mr-2 h-6 w-6 shrink-0">
@@ -290,19 +291,39 @@ export function GlobalSearch({
 
                     {leads.length > 0 && (
                         <>
-                            <CommandGroup heading="体験申込リード（見込み顧客）">
+                            <CommandGroup heading="体験申込リード（案件・見込み顧客）">
                                 {leads.map((lead) => (
                                     <CommandItem
                                         key={lead.id}
-                                        onSelect={() => runCommand(() => router.push(isAdmin ? `/admin/leads?search=${encodeURIComponent(lead.name || '')}` : `/coach/leads`))}
-                                        value={`${lead.name || ''} ${lead.full_name_kana || ''} ${lead.email || ''} ${lead.phone || ''}`}
+                                        onSelect={() =>
+                                            runCommand(() => {
+                                                if (isAdmin) {
+                                                    router.push(`/admin/leads?search=${encodeURIComponent(lead.name || '')}`)
+                                                } else {
+                                                    const tab = lead.isAssigned ? 'assigned' : 'open'
+                                                    router.push(`/coach/leads?tab=${tab}&leadId=${lead.id}`)
+                                                }
+                                            })
+                                        }
+                                        value={`${lead.name || ''} ${lead.full_name_kana || ''} ${lead.email || ''} ${lead.phone || ''} ${lead.id}`}
                                     >
                                         <UserPlus className="mr-2 h-4 w-4 text-emerald-500 shrink-0" />
                                         <div className="flex flex-col min-w-0 flex-1">
                                             <span className="font-medium truncate flex items-center gap-2">
-                                                {lead.name || '名前未設定'}
+                                                <span className="truncate">{lead.name || '名前未設定'}</span>
                                                 {lead.full_name_kana && (
-                                                    <span className="text-[10px] text-slate-400 font-normal">({lead.full_name_kana})</span>
+                                                    <span className="text-[10px] text-slate-400 font-normal shrink-0">({lead.full_name_kana})</span>
+                                                )}
+                                                {!isAdmin && (
+                                                    <span
+                                                        className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold shrink-0 ${
+                                                            lead.isAssigned
+                                                                ? 'bg-sky-50 text-sky-700 border border-sky-200/80'
+                                                                : 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
+                                                        }`}
+                                                    >
+                                                        {lead.isAssigned ? '担当確定' : '募集中'}
+                                                    </span>
                                                 )}
                                             </span>
                                             {(lead.email || lead.phone) && (

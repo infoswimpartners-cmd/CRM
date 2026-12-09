@@ -20,8 +20,8 @@ export const config = {
          * - _next/static (静的ファイル)
          * - _next/image (画像最適化)
          * - favicon.ico (ファビコン)
-         * - publicフォルダ内の画像、manifest.jsonなど
+         * - publicフォルダ内の画像、PDF、manifest.jsonなど
          */
-        '/((?!_next/static|_next/image|favicon.ico|manifest.json|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+        '/((?!_next/static|_next/image|favicon.ico|manifest.json|.*\\.(?:svg|png|jpg|jpeg|gif|webp|pdf)$).*)',
     ],
 }

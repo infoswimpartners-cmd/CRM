@@ -1,29 +1,31 @@
-import { AlertTriangle, BookOpen } from "lucide-react";
+import { BookOpen } from "lucide-react";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
 
 export function ManualBanner() {
     return (
-        <div className="bg-gradient-to-r from-orange-50 to-amber-50 border border-orange-200 rounded-xl p-4 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-sm animate-fade-in-up">
-            <div className="flex items-start gap-3 min-w-0 w-full sm:w-auto">
-                <div className="p-2.5 bg-orange-100 rounded-lg text-orange-600 shrink-0 mt-0.5">
-                    <BookOpen className="h-5 w-5" />
+        <Link
+            href="/coach/manual"
+            className="group min-h-[48px] flex items-center justify-between gap-2 bg-gradient-to-r from-orange-50 to-amber-50 border border-orange-200/90 hover:border-orange-300 rounded-2xl px-3 py-2 sm:px-4 sm:py-2.5 shadow-2xs transition-all animate-fade-in-up"
+        >
+            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
+                <div className="w-8 h-8 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center shrink-0">
+                    <BookOpen className="h-4 w-4" aria-hidden="true" />
                 </div>
-                <div className="min-w-0 flex-1">
-                    <h3 className="font-bold text-orange-900 text-base flex items-center gap-2 flex-wrap">
-                        【必読】コーチ運用マニュアル
-                        <span className="text-xs bg-red-100 text-red-600 px-2 py-0.5 rounded-full border border-red-200 font-medium shrink-0">重要</span>
-                    </h3>
-                    <p className="text-sm text-orange-700 mt-1 break-words">
-                        振替ルールや指導報告の入力方法は<br className="hidden sm:block" />こちらをご確認ください
-                    </p>
+                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                    <span className="text-[11px] bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full border border-red-200 font-bold whitespace-nowrap shrink-0">
+                        重要
+                    </span>
+                    <span className="text-xs sm:text-sm font-bold text-orange-950 truncate">
+                        コーチ運用マニュアル
+                    </span>
+                    <span className="hidden md:inline text-xs text-orange-800/80 truncate">
+                        振替ルール・指導報告の入力方法
+                    </span>
                 </div>
             </div>
-            <Button asChild className="w-full sm:w-auto bg-orange-600 hover:bg-orange-700 text-white border-none shadow-md shadow-orange-200 shrink-0">
-                <Link href="/coach/manual" target="_blank">
-                    マニュアルを確認する
-                </Link>
-            </Button>
-        </div>
+            <span className="shrink-0 inline-flex items-center px-2.5 sm:px-3.5 py-1.5 rounded-xl bg-orange-600 group-hover:bg-orange-700 text-white text-[11px] sm:text-xs font-bold shadow-xs whitespace-nowrap transition-colors">
+                確認する →
+            </span>
+        </Link>
     );
 }

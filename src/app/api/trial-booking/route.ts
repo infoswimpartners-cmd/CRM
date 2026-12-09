@@ -18,6 +18,7 @@ import {
   parseCookieHeader,
   parseGaClientId,
   parseGaSessionId,
+  parseGoogleAdsClickId,
   sanitizeLandingPage,
   type GA4AttributionData,
 } from "@/lib/ga4-attribution";
@@ -40,8 +41,10 @@ export async function POST(req: Request) {
     const referrerNote = referrer ? `【ご紹介者様】${referrer} 様（お友達紹介キャンペーン対象: 特別価格3,500円）` : "";
     const combinedNotes = [referrerNote, payload.notes].filter(Boolean).join("\n\n") || null;
 
-    // 0. GA4 client_id / session_id / UTM / ランディングページのアトリビューション解決
+    // 0. GA4 client_id / session_id / Google広告クリックID / UTM / ランディングページのアトリビューション解決
     const initialLineUserId = (payload.userId || '').trim();
+    const skipExternalNotifications =
+      process.env.NODE_ENV !== 'production' && process.env.SKIP_EXTERNAL_NOTIFICATIONS === 'true';
     const fromPayloadAttribution: GA4AttributionData = {
       gaClientId: parseGaClientId(
         payload.gaClientId || payload.ga_client_id || payload.clientId || payload.client_id
@@ -49,6 +52,9 @@ export async function POST(req: Request) {
       gaSessionId: parseGaSessionId(
         payload.gaSessionId || payload.ga_session_id || payload.sessionId || payload.session_id
       ),
+      gclid: parseGoogleAdsClickId(payload.gclid),
+      wbraid: parseGoogleAdsClickId(payload.wbraid),
+      gbraid: parseGoogleAdsClickId(payload.gbraid),
       utmSource: (payload.utmSource || payload.utm_source || '').trim() || undefined,
       utmMedium: (payload.utmMedium || payload.utm_medium || '').trim() || undefined,
       utmCampaign: (payload.utmCampaign || payload.utm_campaign || '').trim() || undefined,
@@ -75,12 +81,16 @@ export async function POST(req: Request) {
     const buildLeadAttributionColumns = (attr: GA4AttributionData) => ({
       ...(attr.gaClientId ? { ga_client_id: attr.gaClientId } : {}),
       ...(attr.gaSessionId ? { ga_session_id: attr.gaSessionId } : {}),
+      ...(attr.gclid ? { gclid: attr.gclid } : {}),
+      ...(attr.wbraid ? { wbraid: attr.wbraid } : {}),
+      ...(attr.gbraid ? { gbraid: attr.gbraid } : {}),
       ...(attr.utmSource ? { utm_source: attr.utmSource } : {}),
       ...(attr.utmMedium ? { utm_medium: attr.utmMedium } : {}),
       ...(attr.utmCampaign ? { utm_campaign: attr.utmCampaign } : {}),
       ...(attr.utmTerm ? { utm_term: attr.utmTerm } : {}),
       ...(attr.utmContent ? { utm_content: attr.utmContent } : {}),
       ...(attr.landingPage ? { landing_page: attr.landingPage } : {}),
+      ads_cv_value: referrer ? TRIAL_REFERRAL_PRICE : TRIAL_REGULAR_PRICE,
     });
 
     const isMissingColumnError = (err: { code?: unknown; message?: unknown } | null | undefined) => {
@@ -467,7 +477,7 @@ export async function POST(req: Request) {
         console.warn('[Trial Booking] Failed to enrich attribution from matched line user:', attrErr);
       }
     }
-    if (effectiveLineUserId) {
+    if (effectiveLineUserId && !skipExternalNotifications) {
       try {
         await stopStepReminderForUser(effectiveLineUserId, 'applied', payload.name || undefined);
       } catch (stepErr) {
@@ -621,7 +631,7 @@ export async function POST(req: Request) {
         gchatWebhookUrl = process.env.GOOGLE_CHAT_WEBHOOK_URL || null;
       }
 
-      if (gchatWebhookUrl && !isDuplicateSubmission) {
+      if (gchatWebhookUrl && !isDuplicateSubmission && !skipExternalNotifications) {
         const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://crm.swim-partners.com').trim().replace(/\/$/, '');
         const adjustUrl = savedLeadId ? `${siteUrl}/admin/leads?adjust_lead=${savedLeadId}` : `${siteUrl}/admin/leads`;
         const approveUrl = savedLeadId ? `${siteUrl}/api/leads/approve?id=${savedLeadId}` : '';
@@ -694,7 +704,7 @@ export async function POST(req: Request) {
 
     // 5. Make Webhook へ転送（既存連携を完全維持）
     const webhookUrl = process.env.NEXT_PUBLIC_MAKE_WEBHOOK_URL;
-    if (webhookUrl) {
+    if (webhookUrl && !skipExternalNotifications) {
       try {
         const cleanPayload = Object.fromEntries(
           Object.entries(payload)
@@ -755,57 +765,59 @@ export async function POST(req: Request) {
     }
 
     // 6. Googleスプレッドシート（分析用ファネルシート）への自動追記
-    try {
-      await appendTrialBookingToSpreadsheet({
-        customerName: payload.name || '未入力',
-        channel: referrer ? 'ご紹介' : (payload.channel || 'WEB申込'),
-        searchIntent: payload.notes || '',
-        targetCategory: payload.gender || '小学生',
-        concernPurpose: payload.skillLevel || '',
-        preferredArea: payload.station || '',
-        trialStatus: '申込済',
-        trialDate: payload.datetime1 || '',
-        enrollmentStatus: '検討中',
-        notes: combinedNotes || '',
-      });
-    } catch (sheetErr) {
-      console.warn('[Trial Booking] Google Sheets append failed (non-blocking):', sheetErr);
-    }
+    if (!skipExternalNotifications) {
+      try {
+        await appendTrialBookingToSpreadsheet({
+          customerName: payload.name || '未入力',
+          channel: referrer ? 'ご紹介' : (payload.channel || 'WEB申込'),
+          searchIntent: payload.notes || '',
+          targetCategory: payload.gender || '小学生',
+          concernPurpose: payload.skillLevel || '',
+          preferredArea: payload.station || '',
+          trialStatus: '申込済',
+          trialDate: payload.datetime1 || '',
+          enrollmentStatus: '検討中',
+          notes: combinedNotes || '',
+        });
+      } catch (sheetErr) {
+        console.warn('[Trial Booking] Google Sheets append failed (non-blocking):', sheetErr);
+      }
 
-    // 6.2. 申し込みマスターシート（Make移行先スプレッドシート）への直接自動追記
-    try {
-      await appendTrialBookingToMasterSpreadsheet({
-        conversionDateTime: new Date().toISOString(),
-        name: payload.name || '',
-        kana: payload.kana || '',
-        birthDate: payload.dob || '',
-        name2: payload.name2 || '',
-        kana2: payload.kana2 || '',
-        birthDate2: payload.dob2 || '',
-        station: payload.station || '',
-        date1: payload.date1 || (payload.datetime1 ? payload.datetime1.split(' ')[0] : ''),
-        time1Start: payload.time1Start || '',
-        time1End: payload.time1End || '',
-        date2: payload.date2 || (payload.datetime2 ? payload.datetime2.split(' ')[0] : ''),
-        time2Start: payload.time2Start || '',
-        time2End: payload.time2End || '',
-        date3: payload.date3 || (payload.datetime3 ? payload.datetime3.split(' ')[0] : ''),
-        time3Start: payload.time3Start || '',
-        time3End: payload.time3End || '',
-        skillLevel: payload.skillLevel || '',
-        notes: combinedNotes || '',
-        frequency: payload.frequency || '',
-        availableTimes: payload.availableTimes || '',
-        email: payload.email || '',
-        phone: payload.phone || '',
-        transactionId: payload.userId || '',
-      });
-    } catch (masterSheetErr) {
-      console.warn('[Trial Booking] Master Booking Spreadsheet append failed (non-blocking):', masterSheetErr);
+      // 6.2. 申し込みマスターシート（Make移行先スプレッドシート）への直接自動追記
+      try {
+        await appendTrialBookingToMasterSpreadsheet({
+          conversionDateTime: new Date().toISOString(),
+          name: payload.name || '',
+          kana: payload.kana || '',
+          birthDate: payload.dob || '',
+          name2: payload.name2 || '',
+          kana2: payload.kana2 || '',
+          birthDate2: payload.dob2 || '',
+          station: payload.station || '',
+          date1: payload.date1 || (payload.datetime1 ? payload.datetime1.split(' ')[0] : ''),
+          time1Start: payload.time1Start || '',
+          time1End: payload.time1End || '',
+          date2: payload.date2 || (payload.datetime2 ? payload.datetime2.split(' ')[0] : ''),
+          time2Start: payload.time2Start || '',
+          time2End: payload.time2End || '',
+          date3: payload.date3 || (payload.datetime3 ? payload.datetime3.split(' ')[0] : ''),
+          time3Start: payload.time3Start || '',
+          time3End: payload.time3End || '',
+          skillLevel: payload.skillLevel || '',
+          notes: combinedNotes || '',
+          frequency: payload.frequency || '',
+          availableTimes: payload.availableTimes || '',
+          email: payload.email || '',
+          phone: payload.phone || '',
+          transactionId: payload.userId || '',
+        });
+      } catch (masterSheetErr) {
+        console.warn('[Trial Booking] Master Booking Spreadsheet append failed (non-blocking):', masterSheetErr);
+      }
     }
 
     // 7. 顧客への自動返信メール（reception_completed）送信
-    if (payload.email) {
+    if (payload.email && !skipExternalNotifications) {
       try {
         const formattedName = payload.name2 ? `${payload.name}・${payload.name2}` : (payload.name || 'お客様');
         await emailService.sendTriggerEmail('reception_completed', payload.email, {
@@ -829,34 +841,36 @@ export async function POST(req: Request) {
     }
 
     // 8. GA4 Measurement Protocol へのコンバージョン送信（非ブロッキング・既存の送信条件を維持）
-    try {
-      const reservationId = savedLeadId ? String(savedLeadId) : `temp-${Date.now()}`;
-      const attributionParams = buildGA4AttributionEventParams(resolvedAttribution, {
-        fallbackPath: '/trial',
-      });
-      await sendGA4ConversionEvent({
-        eventName: 'reserve_complete',
-        clientId: resolvedAttribution.gaClientId || `crm-${reservationId}`,
-        sessionId: resolvedAttribution.gaSessionId,
-        userId: payload.userId || undefined,
-        debugMode: payload.debugMode === true || payload.debug_mode === true,
-        params: {
-          engagement_time_msec: 100,
-          reservation_id: reservationId,
-          event_category: 'booking',
-          event_label: 'trial_lesson',
-          currency: 'JPY',
-          value: referrer ? TRIAL_REFERRAL_PRICE : TRIAL_REGULAR_PRICE,
-          booking_source: payload.source || 'LINE/LIFF体験予約フォーム',
-          lesson_area: payload.station || '',
-          ...attributionParams,
-        },
-      });
-    } catch (ga4Err) {
-      console.warn('[Trial Booking] GA4 Measurement Protocol failed (non-blocking):', ga4Err);
+    if (!skipExternalNotifications) {
+      try {
+        const reservationId = savedLeadId ? String(savedLeadId) : `temp-${Date.now()}`;
+        const attributionParams = buildGA4AttributionEventParams(resolvedAttribution, {
+          fallbackPath: '/trial',
+        });
+        await sendGA4ConversionEvent({
+          eventName: 'reserve_complete',
+          clientId: resolvedAttribution.gaClientId || `crm-${reservationId}`,
+          sessionId: resolvedAttribution.gaSessionId,
+          userId: payload.userId || undefined,
+          debugMode: payload.debugMode === true || payload.debug_mode === true,
+          params: {
+            engagement_time_msec: 100,
+            reservation_id: reservationId,
+            event_category: 'booking',
+            event_label: 'trial_lesson',
+            currency: 'JPY',
+            value: referrer ? TRIAL_REFERRAL_PRICE : TRIAL_REGULAR_PRICE,
+            booking_source: payload.source || 'LINE/LIFF体験予約フォーム',
+            lesson_area: payload.station || '',
+            ...attributionParams,
+          },
+        });
+      } catch (ga4Err) {
+        console.warn('[Trial Booking] GA4 Measurement Protocol failed (non-blocking):', ga4Err);
+      }
     }
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, leadId: savedLeadId });
   } catch (error) {
     console.error("API Route Error:", error);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });

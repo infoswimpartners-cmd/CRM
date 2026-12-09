@@ -10,6 +10,10 @@ import {
 } from '@/lib/area-seo-audit';
 import { TRIAL_REGULAR_PRICE } from '@/lib/constants/pricing';
 import {
+    getMatchingAreaSlugsForLp,
+    getPublishedCaseStudies,
+} from '@/lib/aio-case-studies';
+import {
     CheckCircle2,
     MapPin,
     Video,
@@ -27,6 +31,8 @@ import {
     Check,
     X,
 } from 'lucide-react';
+
+export const revalidate = 3600;
 
 interface PageProps {
     params: Promise<{
@@ -105,6 +111,12 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
 
     // 体験予約リンク（エリア情報を付与してスムーズに引き継ぐ）
     const trialBookingUrl = `/trial?area=${encodeURIComponent(areaData.slug)}`;
+
+    // 当該商圏に紐づく公開済みAIO指導事例（最大3件・0件時はセクション自体を非表示）
+    const areaCases = await getPublishedCaseStudies({
+        areaSlugs: getMatchingAreaSlugsForLp(areaData.slug),
+        limit: 3,
+    });
 
     // 構造化データ（JSON-LD）: LocalBusiness + FAQPage
     const jsonLd = {
@@ -738,6 +750,98 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
                         </div>
                     </div>
                 </section>
+
+                {/* 6.5. 当該エリアの一次情報 指導事例（公開事例がある場合のみ表示） */}
+                {areaCases.length > 0 && (
+                    <section className="py-12 sm:py-16 bg-sky-50/50 border-t border-sky-100">
+                        <div className="max-w-5xl mx-auto px-4">
+                            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-8">
+                                <div>
+                                    <div className="inline-block px-3 py-1 rounded-full bg-sky-100 text-[#0284c7] text-xs font-bold mb-2">
+                                        {cleanAreaName}エリア 上達事例レポート
+                                    </div>
+                                    <h2 className="text-2xl sm:text-3xl font-black text-slate-900">
+                                        {cleanAreaName}の最新指導事例・上達実績
+                                    </h2>
+                                </div>
+                                <Link
+                                    href={`/cases?area=${encodeURIComponent(areaData.slug)}`}
+                                    className="inline-flex items-center gap-1 text-xs sm:text-sm font-bold text-[#0284c7] hover:underline whitespace-nowrap shrink-0"
+                                >
+                                    <span>指導事例一覧を見る</span>
+                                    <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                </Link>
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                                {areaCases.map((item) => (
+                                    <article
+                                        key={item.id}
+                                        className="bg-white rounded-2xl border border-sky-100 shadow-xs p-5 flex flex-col justify-between hover:border-sky-300 transition"
+                                    >
+                                        <div>
+                                            <div className="flex flex-wrap items-center gap-1.5 mb-3">
+                                                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 text-[#0284c7]">
+                                                    {item.area_label}
+                                                </span>
+                                                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">
+                                                    {item.target_profile}
+                                                </span>
+                                            </div>
+                                            <h3 className="text-base font-extrabold text-slate-900 leading-snug mb-3">
+                                                {item.studio_url ? (
+                                                    <a
+                                                        href={item.studio_url}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        className="hover:text-[#0284c7] transition-colors"
+                                                    >
+                                                        {item.title}
+                                                    </a>
+                                                ) : (
+                                                    <Link
+                                                        href={`/cases/${item.slug}`}
+                                                        className="hover:text-[#0284c7] transition-colors"
+                                                    >
+                                                        {item.title}
+                                                    </Link>
+                                                )}
+                                            </h3>
+                                            <div className="p-3 rounded-xl bg-slate-50 text-xs space-y-1 mb-3">
+                                                <div className="text-slate-600">
+                                                    <span className="font-bold text-slate-800">回数・期間：</span>
+                                                    {item.fact_summary.sessions_count} / {item.fact_summary.period}
+                                                </div>
+                                                <div className="text-[#0284c7] font-bold line-clamp-2">
+                                                    {item.fact_summary.after_result}
+                                                </div>
+                                            </div>
+                                        </div>
+                                        {item.studio_url ? (
+                                            <a
+                                                href={item.studio_url}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="inline-flex items-center gap-1 text-xs font-bold text-[#0284c7] hover:underline whitespace-nowrap"
+                                            >
+                                                <span>指導の詳細を見る</span>
+                                                <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                            </a>
+                                        ) : (
+                                            <Link
+                                                href={`/cases/${item.slug}`}
+                                                className="inline-flex items-center gap-1 text-xs font-bold text-[#0284c7] hover:underline whitespace-nowrap"
+                                            >
+                                                <span>指導の詳細を見る</span>
+                                                <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                            </Link>
+                                        )}
+                                    </article>
+                                ))}
+                            </div>
+                        </div>
+                    </section>
+                )}
 
                 {/* 7. よくある質問（FAQ）セクション */}
                 <section className="py-14 sm:py-16 bg-slate-50/70 border-t border-slate-100">

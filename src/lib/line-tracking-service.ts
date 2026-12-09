@@ -24,6 +24,7 @@ import {
     mergeAttribution,
     parseGaClientId,
     parseGaSessionId,
+    parseGoogleAdsClickId,
     sanitizeLandingPage,
 } from '@/lib/ga4-attribution';
 
@@ -1106,6 +1107,9 @@ export async function getLatestAttributionForLineUser(
             return {
                 gaClientId: parseGaClientId(meta.ga_client_id || meta.client_id),
                 gaSessionId: parseGaSessionId(meta.ga_session_id || meta.session_id),
+                gclid: parseGoogleAdsClickId(meta.gclid),
+                wbraid: parseGoogleAdsClickId(meta.wbraid),
+                gbraid: parseGoogleAdsClickId(meta.gbraid),
                 utmSource: row.utm_source || meta.utm_source || undefined,
                 utmMedium: row.utm_medium || meta.utm_medium || undefined,
                 utmCampaign: row.utm_campaign || meta.utm_campaign || undefined,

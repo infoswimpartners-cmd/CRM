@@ -40,19 +40,19 @@ export function AdminActivityWidget({ schedules, reports }: AdminActivityWidgetP
     return (
         <div className="h-full flex flex-col">
             <Tabs defaultValue="schedule" className="h-full flex flex-col">
-                <div className="flex items-center justify-between mb-6">
-                    <TabsList className="bg-slate-100/80 p-1 rounded-xl border border-slate-200/50">
+                <div className="flex items-center justify-between mb-3 sm:mb-5">
+                    <TabsList className="grid grid-cols-2 w-full sm:w-auto sm:inline-flex bg-slate-100/80 p-1 rounded-xl border border-slate-200/50 h-auto">
                         <TabsTrigger
                             value="schedule"
-                            className="rounded-lg data-[state=active]:bg-white data-[state=active]:text-blue-600 data-[state=active]:shadow-sm px-4 py-2 text-xs font-bold transition-all"
+                            className="rounded-lg data-[state=active]:bg-white data-[state=active]:text-blue-600 data-[state=active]:shadow-sm px-3 sm:px-4 py-2 min-h-[38px] text-xs font-bold transition-all whitespace-nowrap cursor-pointer"
                         >
-                            今後の予定
+                            今後の予定 ({schedules.length})
                         </TabsTrigger>
                         <TabsTrigger
                             value="report"
-                            className="rounded-lg data-[state=active]:bg-white data-[state=active]:text-orange-600 data-[state=active]:shadow-sm px-4 py-2 text-xs font-bold transition-all"
+                            className="rounded-lg data-[state=active]:bg-white data-[state=active]:text-orange-600 data-[state=active]:shadow-sm px-3 sm:px-4 py-2 min-h-[38px] text-xs font-bold transition-all whitespace-nowrap cursor-pointer"
                         >
-                            最新の報告
+                            最新の報告 ({reports.length})
                         </TabsTrigger>
                     </TabsList>
                 </div>

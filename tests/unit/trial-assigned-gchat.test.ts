@@ -9,12 +9,14 @@ async function runTests() {
     try {
         // 1. カードのみ送信時（text = undefined）に payload に text キーが含まれないこと
         {
-            let capturedUrl = ''
-            let capturedBody: Record<string, unknown> | null = null
+            const captured: { url: string; body: Record<string, unknown> | null } = {
+                url: '',
+                body: null,
+            }
 
             globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-                capturedUrl = String(input)
-                capturedBody = JSON.parse(String(init?.body || '{}'))
+                captured.url = String(input)
+                captured.body = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>
                 return new Response(JSON.stringify({ name: 'spaces/TEST/messages/1' }), {
                     status: 200,
                     headers: { 'Content-Type': 'application/json' },
@@ -69,10 +71,11 @@ async function runTests() {
             )
 
             assert.equal(ok, true, 'Webhook送信が成功すること')
-            assert.equal(capturedUrl, 'https://chat.googleapis.com/v1/spaces/TEST/messages?key=dummy')
-            assert.ok(capturedBody, 'リクエストボディが送信されていること')
-            assert.equal('text' in capturedBody!, false, 'カードのみ送信時に payload.text が含まれないこと')
-            assert.deepEqual(capturedBody!.cardsV2, cardsV2, 'cardsV2 がそのまま送信されること')
+            assert.equal(captured.url, 'https://chat.googleapis.com/v1/spaces/TEST/messages?key=dummy')
+            assert.ok(captured.body, 'リクエストボディが送信されていること')
+            const body = captured.body
+            assert.equal('text' in body, false, 'カードのみ送信時に payload.text が含まれないこと')
+            assert.deepEqual(body.cardsV2, cardsV2, 'cardsV2 がそのまま送信されること')
         }
 
         // 2. text が空文字の場合も payload に text キーが含まれないこと

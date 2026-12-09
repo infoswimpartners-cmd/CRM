@@ -169,6 +169,20 @@ export async function POST(req: NextRequest) {
             }
         }
 
+        // 7. Google広告オフラインCV連携: 月謝/パッケージ契約完了をリードへ反映（非ブロッキング）
+        try {
+            const { markLeadMonthlyContractConfirmed } = await import('@/lib/google-ads-offline-cv')
+            await markLeadMonthlyContractConfirmed(supabaseAdmin, {
+                lineUserId: student.line_user_id,
+                email: student.contact_email || email,
+                phone: student.contact_phone,
+                planFee: typeof membershipType.fee === 'number' ? membershipType.fee : null,
+                isPackage: membershipType.is_package ?? false,
+            })
+        } catch (adsCvErr) {
+            console.warn('[Enrollment Webhook] Failed to update lead for Google Ads offline CV:', adsCvErr)
+        }
+
         console.log(`[Enrollment] Success! Student: ${student.id}, Sub: ${subscription.id}`)
         return NextResponse.json({ success: true, subscriptionId: subscription.id }, { status: 200 })
 

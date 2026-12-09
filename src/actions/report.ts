@@ -247,9 +247,10 @@ export async function submitLessonReport(values: FormValues) {
     let billingPrice = data.price
     let isMonthlyMember = false
     if (data.student_id) {
+        // PGRST201 回避のため外部キー制約名を明示する
         const { data: student } = await supabase
             .from('students')
-            .select('membership_types ( fee )')
+            .select('membership_types!students_membership_type_id_fkey ( name, fee, is_package )')
             .eq('id', data.student_id)
             .single()
 
@@ -257,8 +258,10 @@ export async function submitLessonReport(values: FormValues) {
             ? student.membership_types[0]
             : student?.membership_types
 
+        // 単発（年額システム管理料あり）やパッケージは月謝会員ではないため除外する
+        const isSingleOrPackage = Boolean(membership?.is_package) || Boolean(membership?.name?.includes('単発'))
         // If Monthly Member (Fee > 0), Billing Price is 0 (Included in Sub) plus facility fee
-        if (membership && membership.fee > 0) {
+        if (membership && membership.fee > 0 && !isSingleOrPackage) {
             billingPrice = facilityFee
             isMonthlyMember = true
         }
@@ -674,9 +677,10 @@ export async function updateLessonReport(lessonId: string, values: FormValues) {
     if (billingPrice === undefined) {
         billingPrice = data.price
         if (data.student_id) {
+            // PGRST201 回避のため外部キー制約名を明示し、単発・パッケージ除外用の項目を取得する
             const { data: student } = await supabaseAdmin
                 .from('students')
-                .select('membership_types ( fee )')
+                .select('membership_types!students_membership_type_id_fkey ( name, fee, is_package )')
                 .eq('id', data.student_id)
                 .single()
 
@@ -684,7 +688,9 @@ export async function updateLessonReport(lessonId: string, values: FormValues) {
                 ? student.membership_types[0]
                 : student?.membership_types
 
-            if (membership && membership.fee > 0) {
+            // 単発（年額システム管理料あり）やパッケージは月謝会員ではないため除外する
+            const isSingleOrPackage = Boolean(membership?.is_package) || Boolean(membership?.name?.includes('単発'))
+            if (membership && membership.fee > 0 && !isSingleOrPackage) {
                 billingPrice = facilityFee
             }
         }
@@ -803,9 +809,10 @@ export async function submitPublicLessonReport(values: PublicFormValues) {
         // 請求金額計算（月会員は施設利用料のみ）
         let billingPrice = data.price
         if (data.student_id) {
+            // PGRST201 回避のため外部キー制約名を明示する
             const { data: student } = await supabaseAdmin
                 .from('students')
-                .select('membership_types ( fee )')
+                .select('membership_types!students_membership_type_id_fkey ( name, fee, is_package )')
                 .eq('id', data.student_id)
                 .single()
 
@@ -813,7 +820,8 @@ export async function submitPublicLessonReport(values: PublicFormValues) {
                 ? student.membership_types[0]
                 : student?.membership_types
 
-            if (membership && membership.fee > 0) {
+            const isSingleOrPackage = Boolean(membership?.is_package) || Boolean(membership?.name?.includes('単発'))
+            if (membership && membership.fee > 0 && !isSingleOrPackage) {
                 billingPrice = facilityFee
             }
         }
@@ -1134,15 +1142,17 @@ export async function submitAdminProxyReport(values: AdminProxyValues) {
     // 6. 請求金額計算（月会員は施設利用料のみ）
     let billingPrice = finalPrice
     if (data.student_id) {
+        // PGRST201 回避のため外部キー制約名を明示する
         const { data: student } = await supabaseAdmin
             .from('students')
-            .select('membership_types ( fee )')
+            .select('membership_types!students_membership_type_id_fkey ( name, fee, is_package )')
             .eq('id', data.student_id)
             .single()
         const membership = Array.isArray((student as any)?.membership_types)
             ? (student as any).membership_types[0]
             : (student as any)?.membership_types
-        if (membership && membership.fee > 0) {
+        const isSingleOrPackage = Boolean(membership?.is_package) || Boolean(membership?.name?.includes('単発'))
+        if (membership && membership.fee > 0 && !isSingleOrPackage) {
             billingPrice = facilityFee
         }
     }
@@ -1578,7 +1588,7 @@ export async function submitQuickLessonReport(values: QuickReportFormValues): Pr
                 id,
                 full_name,
                 second_student_name,
-                membership_types!students_membership_type_id_fkey ( fee )
+                membership_types!students_membership_type_id_fkey ( name, fee, is_package )
             )
         `)
         .eq('id', verified.scheduleId)
@@ -1683,7 +1693,8 @@ export async function submitQuickLessonReport(values: QuickReportFormValues): Pr
         const membership = Array.isArray(studentObj?.membership_types)
             ? studentObj.membership_types[0]
             : studentObj?.membership_types
-        const isMonthlyMember = !!(membership && membership.fee > 0)
+        const isSingleOrPackage = Boolean(membership?.is_package) || Boolean(membership?.name?.includes('単発'))
+        const isMonthlyMember = !!(membership && membership.fee > 0 && !isSingleOrPackage)
         const billingPrice = isMonthlyMember ? facility_fee : finalPrice
 
         // 7. lessons テーブルへ INSERT

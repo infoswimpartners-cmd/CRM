@@ -5,10 +5,14 @@
 
 export const SP_ATTRIBUTION_COOKIE_NAME = 'sp_ga_attribution';
 export const SP_ATTRIBUTION_STORAGE_KEY = 'swim_partners_ga_attribution_v1';
+export const SP_ATTRIBUTION_COOKIE_MAX_AGE = 60 * 60 * 24 * 90; // 90日
 
 export interface GA4AttributionData {
   gaClientId?: string;
   gaSessionId?: string;
+  gclid?: string;
+  wbraid?: string;
+  gbraid?: string;
   utmSource?: string;
   utmMedium?: string;
   utmCampaign?: string;
@@ -26,6 +30,8 @@ const ALLOWED_GA4_QUERY_KEYS = new Set([
   'utm_term',
   'utm_content',
   'gclid',
+  'wbraid',
+  'gbraid',
   'fbclid',
   'yclid',
   'msclkid',
@@ -64,6 +70,17 @@ function cleanString(value: unknown, maxLength = 256): string | undefined {
   const trimmed = value.trim();
   if (!trimmed) return undefined;
   return trimmed.length > maxLength ? trimmed.slice(0, maxLength) : trimmed;
+}
+
+/**
+ * Google広告のクリックID（gclid / wbraid / gbraid）を検証・正規化する
+ */
+export function parseGoogleAdsClickId(rawValue?: string | null): string | undefined {
+  const value = cleanString(rawValue, 256);
+  if (!value) return undefined;
+  if (/[\s@]/.test(value)) return undefined;
+  if (!/^[A-Za-z0-9._~-]{3,256}$/.test(value)) return undefined;
+  return value;
 }
 
 /**
@@ -188,7 +205,7 @@ export function extractLandingPagePath(rawLandingPage?: string | null): string |
 }
 
 /**
- * URL または Referer 文字列から UTM パラメータを抽出する
+ * URL または Referer 文字列から UTM・Google広告クリックIDパラメータを抽出する
  */
 export function extractUtmFromUrl(rawUrl?: string | null): Partial<GA4AttributionData> {
   const value = cleanString(rawUrl, 2048);
@@ -197,6 +214,9 @@ export function extractUtmFromUrl(rawUrl?: string | null): Partial<GA4Attributio
   try {
     const parsed = new URL(value, DEFAULT_PUBLIC_ORIGIN);
     return {
+      gclid: parseGoogleAdsClickId(parsed.searchParams.get('gclid')),
+      wbraid: parseGoogleAdsClickId(parsed.searchParams.get('wbraid')),
+      gbraid: parseGoogleAdsClickId(parsed.searchParams.get('gbraid')),
       utmSource: cleanString(parsed.searchParams.get('utm_source'), 128),
       utmMedium: cleanString(parsed.searchParams.get('utm_medium'), 128),
       utmCampaign: cleanString(parsed.searchParams.get('utm_campaign'), 128),
@@ -234,6 +254,9 @@ export function extractAttributionFromSearchParams(
   return {
     gaClientId,
     gaSessionId,
+    gclid: parseGoogleAdsClickId(searchParams.get('gclid')),
+    wbraid: parseGoogleAdsClickId(searchParams.get('wbraid')),
+    gbraid: parseGoogleAdsClickId(searchParams.get('gbraid')),
     utmSource: cleanString(searchParams.get('utm_source'), 128),
     utmMedium: cleanString(searchParams.get('utm_medium'), 128),
     utmCampaign: cleanString(searchParams.get('utm_campaign'), 128),
@@ -289,6 +312,9 @@ export function serializeAttributionCookie(data: GA4AttributionData): string {
   const compact: Record<string, string> = {};
   if (data.gaClientId) compact.cid = data.gaClientId;
   if (data.gaSessionId) compact.sid = data.gaSessionId;
+  if (data.gclid) compact.gc = data.gclid;
+  if (data.wbraid) compact.wb = data.wbraid;
+  if (data.gbraid) compact.gb = data.gbraid;
   if (data.utmSource) compact.us = data.utmSource;
   if (data.utmMedium) compact.um = data.utmMedium;
   if (data.utmCampaign) compact.uc = data.utmCampaign;
@@ -311,6 +337,9 @@ export function deserializeAttributionCookie(rawValue?: string | null): GA4Attri
     return {
       gaClientId: parseGaClientId(parsed.cid || parsed.gaClientId || parsed.ga_client_id),
       gaSessionId: parseGaSessionId(parsed.sid || parsed.gaSessionId || parsed.ga_session_id),
+      gclid: parseGoogleAdsClickId(parsed.gc || parsed.gclid),
+      wbraid: parseGoogleAdsClickId(parsed.wb || parsed.wbraid),
+      gbraid: parseGoogleAdsClickId(parsed.gb || parsed.gbraid),
       utmSource: cleanString(parsed.us || parsed.utmSource || parsed.utm_source, 128),
       utmMedium: cleanString(parsed.um || parsed.utmMedium || parsed.utm_medium, 128),
       utmCampaign: cleanString(parsed.uc || parsed.utmCampaign || parsed.utm_campaign, 128),
@@ -333,6 +362,9 @@ export function mergeAttribution(...sources: Array<GA4AttributionData | null | u
     if (!src) continue;
     if (!result.gaClientId && src.gaClientId) result.gaClientId = parseGaClientId(src.gaClientId);
     if (!result.gaSessionId && src.gaSessionId) result.gaSessionId = parseGaSessionId(src.gaSessionId);
+    if (!result.gclid && src.gclid) result.gclid = parseGoogleAdsClickId(src.gclid);
+    if (!result.wbraid && src.wbraid) result.wbraid = parseGoogleAdsClickId(src.wbraid);
+    if (!result.gbraid && src.gbraid) result.gbraid = parseGoogleAdsClickId(src.gbraid);
     if (!result.utmSource && src.utmSource) result.utmSource = cleanString(src.utmSource, 128);
     if (!result.utmMedium && src.utmMedium) result.utmMedium = cleanString(src.utmMedium, 128);
     if (!result.utmCampaign && src.utmCampaign) result.utmCampaign = cleanString(src.utmCampaign, 128);
@@ -342,6 +374,153 @@ export function mergeAttribution(...sources: Array<GA4AttributionData | null | u
     if (!result.capturedAt && src.capturedAt) result.capturedAt = cleanString(src.capturedAt, 64);
   }
   return result;
+}
+
+/**
+ * First-Party Cookie 設定用の文字列を生成する（有効期限90日、SameSite=Lax）
+ */
+export function buildAttributionCookieString(
+  data: GA4AttributionData,
+  options?: { hostname?: string; isSecure?: boolean; maxAgeSeconds?: number }
+): string {
+  const maxAge = options?.maxAgeSeconds ?? SP_ATTRIBUTION_COOKIE_MAX_AGE;
+  const encoded = encodeURIComponent(serializeAttributionCookie(data));
+  const parts = [
+    `${SP_ATTRIBUTION_COOKIE_NAME}=${encoded}`,
+    'Path=/',
+    `Max-Age=${maxAge}`,
+    'SameSite=Lax',
+  ];
+
+  if (options?.isSecure) {
+    parts.push('Secure');
+  }
+
+  const host = options?.hostname?.split(':')[0]?.toLowerCase() || '';
+  if (host === 'swim-partners.com' || host.endsWith('.swim-partners.com')) {
+    parts.push('Domain=.swim-partners.com');
+  }
+
+  return parts.join('; ');
+}
+
+/**
+ * クライアント側でアトリビューション情報を First-Party Cookie（90日・SameSite=Lax）および localStorage に保存する
+ */
+export function persistClientAttribution(data: GA4AttributionData): void {
+  if (typeof window === 'undefined') return;
+
+  const payload: GA4AttributionData = {
+    ...data,
+    capturedAt: data.capturedAt || new Date().toISOString(),
+  };
+
+  try {
+    document.cookie = buildAttributionCookieString(payload, {
+      hostname: window.location.hostname,
+      isSecure: window.location.protocol === 'https:',
+    });
+  } catch {
+    // Cookie 書き込み失敗は無視
+  }
+
+  try {
+    window.localStorage.setItem(SP_ATTRIBUTION_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // localStorage 書き込み失敗は無視
+  }
+}
+
+/**
+ * LP着地時・フォーム利用時に URL クエリ / Cookie / localStorage / referrer から
+ * gclid / wbraid / gbraid / UTM / GA4 client_id / ランディングページを統合取得し永続化する
+ */
+export function captureAndPersistClientAttribution(): GA4AttributionData {
+  if (typeof window === 'undefined') return {};
+
+  try {
+    const urlParams = new URLSearchParams(window.location.search);
+    const fromQuery = extractAttributionFromSearchParams(urlParams);
+    const fromCookies = extractAttributionFromCookieMap(parseCookieHeader(document.cookie));
+
+    let fromStorage: GA4AttributionData = {};
+    try {
+      const rawStored = window.localStorage.getItem(SP_ATTRIBUTION_STORAGE_KEY);
+      if (rawStored) {
+        const parsed = JSON.parse(rawStored);
+        if (parsed && typeof parsed === 'object') {
+          fromStorage = {
+            gaClientId: parseGaClientId(parsed.gaClientId || parsed.ga_client_id || parsed.cid),
+            gaSessionId: parseGaSessionId(parsed.gaSessionId || parsed.ga_session_id || parsed.sid),
+            gclid: parseGoogleAdsClickId(parsed.gclid || parsed.gc),
+            wbraid: parseGoogleAdsClickId(parsed.wbraid || parsed.wb),
+            gbraid: parseGoogleAdsClickId(parsed.gbraid || parsed.gb),
+            utmSource: cleanString(parsed.utmSource || parsed.utm_source || parsed.us, 128),
+            utmMedium: cleanString(parsed.utmMedium || parsed.utm_medium || parsed.um, 128),
+            utmCampaign: cleanString(parsed.utmCampaign || parsed.utm_campaign || parsed.uc, 128),
+            utmTerm: cleanString(parsed.utmTerm || parsed.utm_term || parsed.ut, 128),
+            utmContent: cleanString(parsed.utmContent || parsed.utm_content || parsed.uo, 128),
+            landingPage: sanitizeLandingPage(parsed.landingPage || parsed.landing_page || parsed.lp),
+            capturedAt: cleanString(parsed.capturedAt || parsed.at, 64),
+          };
+        }
+      }
+    } catch {
+      // localStorage 読み込み失敗は無視
+    }
+
+    const referrer = document.referrer || '';
+    const fromReferrer: GA4AttributionData = referrer
+      ? {
+          ...extractUtmFromUrl(referrer),
+          landingPage: sanitizeLandingPage(referrer),
+        }
+      : {};
+
+    const fallbackCurrentPage: GA4AttributionData = {
+      landingPage: sanitizeLandingPage(window.location.pathname + window.location.search),
+    };
+
+    const merged = mergeAttribution(
+      fromQuery,
+      fromCookies,
+      fromStorage,
+      fromReferrer,
+      fallbackCurrentPage
+    );
+
+    const hasNewQueryCampaignOrClick = Boolean(
+      fromQuery.gclid ||
+        fromQuery.wbraid ||
+        fromQuery.gbraid ||
+        fromQuery.utmSource ||
+        fromQuery.utmMedium ||
+        fromQuery.utmCampaign ||
+        fromQuery.utmTerm
+    );
+
+    if (hasNewQueryCampaignOrClick || !merged.capturedAt) {
+      merged.capturedAt = new Date().toISOString();
+    }
+
+    if (
+      merged.gclid ||
+      merged.wbraid ||
+      merged.gbraid ||
+      merged.gaClientId ||
+      merged.utmSource ||
+      merged.utmMedium ||
+      merged.utmCampaign ||
+      merged.utmTerm ||
+      merged.landingPage
+    ) {
+      persistClientAttribution(merged);
+    }
+
+    return merged;
+  } catch {
+    return {};
+  }
 }
 
 /**

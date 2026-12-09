@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sendGA4ConversionEvent } from '@/lib/ga4-measurement-protocol';
 import {
+  SP_ATTRIBUTION_COOKIE_MAX_AGE,
   SP_ATTRIBUTION_COOKIE_NAME,
   buildGA4AttributionEventParams,
   extractAttributionFromCookieMap,
@@ -20,10 +21,10 @@ export const dynamic = 'force-dynamic';
 const LINE_REDIRECT_URLS: Record<string, string> = {
   apply: 'https://lin.ee/Va5wa9s',
   inquiry: 'https://lin.ee/j8yROYE',
+  cases: 'https://lin.ee/qBxQj0v',
 };
 
 const DEFAULT_REDIRECT_URL = LINE_REDIRECT_URLS.apply;
-const ATTRIBUTION_COOKIE_MAX_AGE = 60 * 60 * 24 * 30; // 30日
 
 /**
  * GET /go/line
@@ -124,6 +125,9 @@ export async function GET(request: NextRequest) {
           landing_page: resolvedAttribution.landingPage || null,
           ga_client_id: resolvedAttribution.gaClientId || null,
           ga_session_id: resolvedAttribution.gaSessionId || null,
+          gclid: resolvedAttribution.gclid || null,
+          wbraid: resolvedAttribution.wbraid || null,
+          gbraid: resolvedAttribution.gbraid || null,
           utm_source: resolvedAttribution.utmSource || null,
           utm_medium: resolvedAttribution.utmMedium || null,
           utm_campaign: resolvedAttribution.utmCampaign || null,
@@ -146,10 +150,13 @@ export async function GET(request: NextRequest) {
     },
   });
 
-  // 同一ブラウザで /trial へ戻った際にも client_id / UTM / LP を引き継げるよう Cookie に保持
+  // 同一ブラウザで /trial へ戻った際にも client_id / gclid / UTM / LP を引き継げるよう Cookie に保持
   try {
     if (
       resolvedAttribution.gaClientId ||
+      resolvedAttribution.gclid ||
+      resolvedAttribution.wbraid ||
+      resolvedAttribution.gbraid ||
       resolvedAttribution.utmSource ||
       resolvedAttribution.landingPage
     ) {
@@ -162,7 +169,7 @@ export async function GET(request: NextRequest) {
         serializeAttributionCookie(resolvedAttribution),
         {
           path: '/',
-          maxAge: ATTRIBUTION_COOKIE_MAX_AGE,
+          maxAge: SP_ATTRIBUTION_COOKIE_MAX_AGE,
           sameSite: 'lax',
           secure: request.nextUrl.protocol === 'https:',
           httpOnly: false,

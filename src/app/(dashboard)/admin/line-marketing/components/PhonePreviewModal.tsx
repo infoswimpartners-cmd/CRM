@@ -67,20 +67,20 @@ export const PhonePreviewModal: React.FC<PhonePreviewModalProps> = ({
     return (
         <Dialog open={isOpen} onOpenChange={open => !open && onClose()}>
             <DialogContent className="max-w-[400px] p-0 overflow-hidden bg-slate-900 border-slate-700 shadow-2xl rounded-3xl">
-                {/* ヘッダー・プレビュー対象切り替えバー */}
-                <div className="bg-slate-800 p-3 border-b border-slate-700 flex items-center justify-between">
+                {/* ヘッダー・プレビュー対象切り替えバー（閉じるボタンとの重なりを防ぐため pr-10 を確保） */}
+                <div className="bg-slate-800 p-3 pr-10 border-b border-slate-700 flex flex-col gap-2">
                     <div className="flex items-center gap-2">
-                        <Smartphone className="w-4 h-4 text-emerald-400" />
+                        <Smartphone className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
                         <span className="text-xs font-semibold text-slate-200">実機トーク画面プレビュー</span>
                     </div>
 
                     {students.length > 0 ? (
-                        <div className="w-[180px]">
+                        <div className="w-full">
                             <Select
                                 value={selectedStudentId}
                                 onValueChange={setSelectedStudentId}
                             >
-                                <SelectTrigger className="h-7 text-xs bg-slate-900 border-slate-700 text-slate-200">
+                                <SelectTrigger className="h-9 text-xs bg-slate-900 border-slate-700 text-slate-200 w-full">
                                     <SelectValue placeholder="生徒を選択" />
                                 </SelectTrigger>
                                 <SelectContent className="max-h-[240px]">
@@ -93,15 +93,15 @@ export const PhonePreviewModal: React.FC<PhonePreviewModalProps> = ({
                             </Select>
                         </div>
                     ) : (
-                        <Badge variant="outline" className="text-[10px] text-slate-400 border-slate-700">
+                        <Badge variant="outline" className="text-[10px] text-slate-400 border-slate-700 w-fit">
                             サンプル（テスト太郎）
                         </Badge>
                     )}
                 </div>
 
                 {/* スマートフォン筐体風ラッパー */}
-                <div className="p-3 bg-slate-900">
-                    <div className="w-full bg-[#849ebf] rounded-[28px] overflow-hidden border-[6px] border-slate-950 shadow-inner flex flex-col h-[560px]">
+                <div className="p-2.5 sm:p-3 bg-slate-900">
+                    <div className="w-full bg-[#849ebf] rounded-[24px] sm:rounded-[28px] overflow-hidden border-[5px] sm:border-[6px] border-slate-950 shadow-inner flex flex-col h-[62dvh] min-h-[420px] max-h-[540px]">
                         {/* 1. スマホステータスバー */}
                         <div className="px-5 pt-3 pb-1 flex justify-between items-center text-[11px] font-semibold text-slate-800 select-none">
                             <span>9:41</span>

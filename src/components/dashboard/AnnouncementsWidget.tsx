@@ -15,9 +15,5 @@ export async function AnnouncementsWidget() {
         priority: a.priority as 'normal' | 'high'
     })) || [];
 
-    if (safeAnnouncements.length === 0) {
-        return null;
-    }
-
     return <AnnouncementsList announcements={safeAnnouncements} />;
 }

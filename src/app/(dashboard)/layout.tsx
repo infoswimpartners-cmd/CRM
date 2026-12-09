@@ -1,7 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { getCachedProfile } from '@/lib/auth-cache'
 import { redirect } from 'next/navigation'
-import { headers } from 'next/headers'
+import { headers, cookies } from 'next/headers'
 import { Suspense } from 'react'
 import Link from 'next/link'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
@@ -10,6 +10,13 @@ import { DesktopSidebar } from '@/components/layout/DesktopSidebar'
 import { GlobalSearchContainer } from '@/components/layout/GlobalSearchContainer'
 import { NotificationBell } from '@/components/layout/NotificationBell'
 import { CoachBottomNav } from '@/components/layout/CoachBottomNav'
+import { CoachBottomNavWithBadge } from '@/components/layout/CoachBottomNavWithBadge'
+import { PortalSwitchButton } from '@/components/layout/PortalSwitchButton'
+import {
+    PORTAL_RETURN_COOKIE_NAME,
+    canSwitchToCoachPortal,
+    verifyReturnToken,
+} from '@/lib/portal-switch'
 
 export const dynamic = 'force-dynamic'
 
@@ -39,10 +46,11 @@ export default async function DashboardLayout({
     // オンボーディング機能の適用開始日時（2026年10月25日 17:00 JST）
     // ユーザー作成日時（user.created_at）が機能リリース以前の既存コーチは締め出さず通常通りアクセスを許可
     const ONBOARDING_FEATURE_RELEASED_AT = new Date('2026-10-25T17:00:00+09:00').getTime()
+    const profileCreatedAt = (profile as { created_at?: string | null }).created_at
     const userCreatedAt = user.created_at
         ? new Date(user.created_at).getTime()
-        : (profile as any).created_at
-        ? new Date((profile as any).created_at).getTime()
+        : profileCreatedAt
+        ? new Date(profileCreatedAt).getTime()
         : 0
     const isExistingCoach = userCreatedAt > 0 && userCreatedAt < ONBOARDING_FEATURE_RELEASED_AT
 
@@ -57,6 +65,12 @@ export default async function DashboardLayout({
     }
 
     const safeProfile = profile as { id: string; full_name: string | null; role: string; avatar_url: string | null; email: string; coach_number: string | null }
+
+    const cookieStore = await cookies()
+    const canSwitchToCoach = canSwitchToCoachPortal(safeProfile)
+    const canReturnToAdmin = Boolean(
+        verifyReturnToken(cookieStore.get(PORTAL_RETURN_COOKIE_NAME)?.value, user.id)
+    )
 
     const signOut = async () => {
         'use server'
@@ -73,10 +87,18 @@ export default async function DashboardLayout({
     return (
         <div className="min-h-screen w-full min-w-0 bg-transparent flex font-sans selection:bg-primary/30">
             {/* モバイル用サイドバー＆ヘッダー */}
-            <MobileSidebar userProfile={safeProfile} />
+            <MobileSidebar
+                userProfile={safeProfile}
+                canSwitchToCoach={canSwitchToCoach}
+                canReturnToAdmin={canReturnToAdmin}
+            />
 
             {/* デスクトップ用サイドバー */}
-            <DesktopSidebar role={safeProfile.role} />
+            <DesktopSidebar
+                role={safeProfile.role}
+                canSwitchToCoach={canSwitchToCoach}
+                canReturnToAdmin={canReturnToAdmin}
+            />
 
             {/* メインコンテンツ領域 */}
             <div className="md:ml-64 ml-0 flex-1 flex flex-col min-h-screen transition-all duration-150 pt-16 md:pt-0 min-w-0">
@@ -87,14 +109,25 @@ export default async function DashboardLayout({
                             <Suspense fallback={
                                 <div className="h-10 w-full max-w-md bg-slate-100/70 rounded-xl animate-pulse border border-slate-200/70" />
                             }>
-                                <GlobalSearchContainer isAdmin={safeProfile.role === 'admin'} />
+                                <GlobalSearchContainer isAdmin={safeProfile.role === 'admin' || safeProfile.role === 'owner'} />
                             </Suspense>
                         </div>
 
                         <div className="flex items-center gap-3 shrink-0">
+                            {(canReturnToAdmin || canSwitchToCoach) && (
+                                <PortalSwitchButton
+                                    mode={canReturnToAdmin ? 'to-admin' : 'to-coach'}
+                                    variant="header-desktop"
+                                />
+                            )}
+
                             {/* 通知ベル */}
                             <Suspense>
-                                <NotificationBell isAdmin={safeProfile.role === 'admin' || safeProfile.role === 'owner'} />
+                                <NotificationBell
+                                    isAdmin={safeProfile.role === 'admin' || safeProfile.role === 'owner'}
+                                    userId={safeProfile.id}
+                                    role={safeProfile.role}
+                                />
                             </Suspense>
 
                             <Link
@@ -135,9 +168,16 @@ export default async function DashboardLayout({
                             : 'pb-8 md:pb-6'
                     }`}
                 >
+                    {canReturnToAdmin && (
+                        <PortalSwitchButton mode="to-admin" variant="banner" />
+                    )}
                     {children}
                 </main>
-                {safeProfile.role === 'coach' && <CoachBottomNav />}
+                {safeProfile.role === 'coach' && (
+                    <Suspense fallback={<CoachBottomNav />}>
+                        <CoachBottomNavWithBadge userId={safeProfile.id} />
+                    </Suspense>
+                )}
             </div>
         </div>
     )

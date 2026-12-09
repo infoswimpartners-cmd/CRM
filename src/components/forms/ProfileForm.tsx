@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
@@ -10,6 +10,8 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { toast } from 'sonner'
 import { Loader2, Camera } from 'lucide-react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { ProfileImageCropperDialog } from '@/components/forms/ProfileImageCropperDialog'
+import { validateAvatarSourceFile } from '@/lib/avatar-crop'
 import {
     Select,
     SelectContent,
@@ -41,6 +43,9 @@ export function ProfileForm({ profileId, initialData, redirectPath, title = "プ
     const router = useRouter()
     const [loading, setLoading] = useState(false)
     const [uploading, setUploading] = useState(false)
+    const [cropDialogOpen, setCropDialogOpen] = useState(false)
+    const [pendingImageSrc, setPendingImageSrc] = useState<string | null>(null)
+    const pendingImageSrcRef = useRef<string | null>(null)
     const [formData, setFormData] = useState({
         full_name: initialData.full_name || '',
         full_name_kana: initialData.full_name_kana || '',
@@ -65,22 +70,55 @@ export function ProfileForm({ profileId, initialData, redirectPath, title = "プ
         setFormData({ ...formData, override_coach_rank: value })
     }
 
-    const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    // トリミング用のObject URLを解放するヘルパー
+    const clearPendingImage = () => {
+        if (pendingImageSrcRef.current) {
+            URL.revokeObjectURL(pendingImageSrcRef.current)
+            pendingImageSrcRef.current = null
+        }
+        setPendingImageSrc(null)
+    }
+
+    useEffect(() => {
+        return () => {
+            if (pendingImageSrcRef.current) {
+                URL.revokeObjectURL(pendingImageSrcRef.current)
+                pendingImageSrcRef.current = null
+            }
+        }
+    }, [])
+
+    const openCropperWithFile = (file: File) => {
+        const validationError = validateAvatarSourceFile(file)
+        if (validationError) {
+            toast.error(validationError)
+            return
+        }
+        clearPendingImage()
+        const objectUrl = URL.createObjectURL(file)
+        pendingImageSrcRef.current = objectUrl
+        setPendingImageSrc(objectUrl)
+        setCropDialogOpen(true)
+    }
+
+    const handleAvatarFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0]
+        // 同じファイルを連続して選び直せるように選択状態をクリアする
+        e.target.value = ''
+        if (!file) return
+        openCropperWithFile(file)
+    }
+
+    const handleCroppedAvatarConfirm = async (croppedFile: File) => {
         try {
             setUploading(true)
-            if (!e.target.files || e.target.files.length === 0) {
-                return
-            }
-
-            const file = e.target.files[0]
-            const fileExt = file.name.split('.').pop()
-            const fileName = `${profileId}-${Math.random()}.${fileExt}`
+            const fileName = `${profileId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`
             const filePath = `${fileName}`
 
             const supabase = createClient()
             const { error: uploadError } = await supabase.storage
                 .from('avatars')
-                .upload(filePath, file)
+                .upload(filePath, croppedFile, { contentType: 'image/jpeg' })
 
             if (uploadError) {
                 // If bucket doesn't exist, this will fail.
@@ -92,11 +130,19 @@ export function ProfileForm({ profileId, initialData, redirectPath, title = "プ
                 .from('avatars')
                 .getPublicUrl(filePath)
 
-            setFormData({ ...formData, avatar_url: publicUrl })
-            toast.success('画像をアップロードしました')
-        } catch (error: any) {
+            setFormData((prev) => ({ ...prev, avatar_url: publicUrl }))
+            toast.success('プロフィール写真を設定しました')
+            setCropDialogOpen(false)
+            clearPendingImage()
+        } catch (error: unknown) {
             console.error('Upload Error:', error)
-            if (error.message?.includes('Bucket not found')) {
+            const errorMessage =
+                error instanceof Error
+                    ? error.message
+                    : typeof error === 'object' && error !== null && 'message' in error
+                        ? String((error as { message?: unknown }).message ?? '')
+                        : ''
+            if (errorMessage.includes('Bucket not found')) {
                 toast.error('保存先（バケット）が見つかりません。管理者に連絡してください。')
             } else {
                 toast.error('画像のアップロードに失敗しました')
@@ -171,12 +217,15 @@ export function ProfileForm({ profileId, initialData, redirectPath, title = "プ
                                     type="file"
                                     accept="image/*"
                                     className="hidden"
-                                    onChange={handleAvatarUpload}
+                                    onChange={handleAvatarFileSelect}
                                     disabled={uploading}
                                 />
                             </Label>
                         </div>
-                        <p className="text-sm text-muted-foreground">プロフィール写真</p>
+                        <div className="text-center space-y-0.5">
+                            <p className="text-sm text-muted-foreground">プロフィール写真</p>
+                            <p className="text-xs text-muted-foreground">選択後に丸枠の位置・拡大率を調整できます</p>
+                        </div>
                     </div>
 
                     <div className="space-y-2">
@@ -259,6 +308,19 @@ export function ProfileForm({ profileId, initialData, redirectPath, title = "プ
                     </div>
                 </form>
             </CardContent>
+            <ProfileImageCropperDialog
+                open={cropDialogOpen}
+                imageSrc={pendingImageSrc}
+                onOpenChange={(nextOpen) => {
+                    setCropDialogOpen(nextOpen)
+                    if (!nextOpen) {
+                        clearPendingImage()
+                    }
+                }}
+                onConfirm={handleCroppedAvatarConfirm}
+                onReselectFile={openCropperWithFile}
+                saving={uploading}
+            />
         </Card >
     )
 }

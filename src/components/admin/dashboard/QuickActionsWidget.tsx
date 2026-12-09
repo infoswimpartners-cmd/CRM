@@ -45,40 +45,40 @@ export function QuickActionsWidget() {
     ]
 
     return (
-        <div className="bg-white rounded-3xl p-5 md:p-6 border border-slate-200/70 shadow-[0_2px_12px_rgba(0,0,0,0.03)] flex flex-col justify-between">
-            <div className="flex items-center gap-2.5 pb-4 border-b border-slate-100">
-                <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 ring-1 ring-indigo-100 flex items-center justify-center">
-                    <Zap className="w-5 h-5" />
+        <div className="bg-white rounded-2xl md:rounded-3xl p-4 sm:p-5 md:p-6 border border-slate-200/70 shadow-[0_2px_12px_rgba(0,0,0,0.03)] flex flex-col justify-between">
+            <div className="flex items-center gap-2.5 pb-3 sm:pb-4 border-b border-slate-100">
+                <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 ring-1 ring-indigo-100 flex items-center justify-center shrink-0">
+                    <Zap className="w-4.5 h-4.5" aria-hidden="true" />
                 </div>
-                <div>
-                    <h3 className="text-base font-extrabold text-slate-900 tracking-tight">
+                <div className="min-w-0">
+                    <h3 className="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight truncate">
                         クイックアクション
                     </h3>
-                    <p className="text-[11px] text-slate-400 font-medium">
+                    <p className="text-[11px] text-slate-400 font-medium truncate">
                         日常実務の最速ショートカット
                     </p>
                 </div>
             </div>
 
-            <div className="mt-4 grid grid-cols-2 gap-3">
+            <div className="mt-3 sm:mt-4 grid grid-cols-2 gap-2.5 sm:gap-3">
                 {actions.map((act) => {
                     const Icon = act.icon
                     return (
                         <Link
                             key={act.href}
                             href={act.href}
-                            className={`group p-3.5 rounded-2xl border border-slate-200/70 bg-white transition-all duration-200 flex flex-col justify-between ${act.bgHover}`}
+                            className={`group p-3 sm:p-3.5 min-h-[44px] rounded-2xl border border-slate-200/70 bg-white transition-all duration-200 flex flex-col justify-between ${act.bgHover}`}
                         >
-                            <div className="flex items-center justify-between mb-2">
+                            <div className="flex items-center justify-between mb-1.5 sm:mb-2">
                                 <div className={`w-8 h-8 rounded-xl flex items-center justify-center transition-transform group-hover:scale-110 duration-200 ${act.iconColor}`}>
-                                    <Icon className="w-4 h-4" />
+                                    <Icon className="w-4 h-4" aria-hidden="true" />
                                 </div>
                             </div>
-                            <div>
-                                <h4 className="text-xs font-bold text-slate-900 group-hover:text-blue-600 transition-colors">
+                            <div className="min-w-0">
+                                <h4 className="text-xs font-bold text-slate-900 group-hover:text-blue-600 transition-colors truncate">
                                     {act.title}
                                 </h4>
-                                <p className="text-[10px] text-slate-400 font-medium mt-0.5 leading-tight">
+                                <p className="text-[10px] text-slate-400 font-medium mt-0.5 leading-tight truncate">
                                     {act.desc}
                                 </p>
                             </div>

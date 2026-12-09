@@ -758,6 +758,244 @@ export interface MatchingLeadInput {
 }
 
 /**
+ * 単一コーチに対するリード適合判定用の入力プロフィール型
+ */
+export interface CoachMatchingProfileInput {
+    coachId: string
+    baseArea?: string | null
+    stations?: string[]
+    facilityNames?: string[]
+    customLocations?: string[]
+    pastLessonLocations?: string[]
+    availabilities?: Array<{
+        day_of_week: string
+        time_of_day?: string | null
+        area?: string | null
+    }>
+}
+
+/**
+ * 単一コーチ・単一リードの適合判定結果型
+ */
+export interface LeadMatchEvaluation {
+    isAreaMatched: boolean
+    score: number
+    matchedReasons: string[]
+    matchedStations: string[]
+    matchedFacilities: string[]
+    matchedDays: string[]
+    hasPastHistoryMatch: boolean
+}
+
+/**
+ * 事前計算済みのリードコンテキストを用いて、単一コーチの適合判定とスコアリングを行う内部ヘルパー
+ */
+function evaluateLeadMatchWithContext(
+    leadContext: ReturnType<typeof inferLeadCitiesAndKeywords>,
+    targetDays: string[],
+    coach: CoachMatchingProfileInput
+): LeadMatchEvaluation {
+    const coachStations = coach.stations || []
+    const coachFacilityNames = coach.facilityNames || []
+    const coachCustomLocations = coach.customLocations || []
+    const pastLessonLocations = coach.pastLessonLocations || []
+    const coachAvails = coach.availabilities || []
+
+    const matchedStations: string[] = []
+    const matchedFacilities: string[] = []
+    const matchedDays: string[] = []
+    const matchedReasons: string[] = []
+
+    let isAreaMatched = false
+    let hasPastHistoryMatch = false
+
+    // --- A. エリア/最寄駅/プール マッチング ---
+    // 1. 最寄駅との照合（直接一致 ＋ 駅→市区町村一致）
+    for (const st of coachStations) {
+        const cleanSt = cleanLocationKeyword(st)
+        if (cleanSt.length >= 2 && (
+            leadContext.combinedLeadText.includes(cleanSt) ||
+            leadContext.leadTokensClean.some((lt) => lt === cleanSt || lt.includes(cleanSt) || cleanSt.includes(lt))
+        )) {
+            if (!matchedStations.includes(st)) {
+                matchedStations.push(st)
+            }
+            isAreaMatched = true
+        }
+    }
+
+    // 2. 登録プールとの照合（施設名一致 ＋ 施設所在市区町村と案件推定市区町村の一致）
+    for (const facName of [...coachFacilityNames, ...coachCustomLocations]) {
+        const cleanFac = cleanLocationKeyword(facName)
+        const directHit = cleanFac.length >= 3 && (
+            leadContext.combinedLeadText.includes(cleanFac) ||
+            (leadContext.cleanLeadArea.length >= 2 && cleanFac.includes(leadContext.cleanLeadArea))
+        )
+        const facCities = inferCitiesFromFacilityName(facName)
+        const cityHit = facCities.some((c) => leadContext.inferredCities.has(c))
+
+        if (directHit || cityHit) {
+            if (!matchedFacilities.includes(facName)) {
+                matchedFacilities.push(facName)
+            }
+            isAreaMatched = true
+        }
+    }
+
+    // 3. 過去レッスン実績場所との照合（施設名直接一致 ＋ 実績施設の所在市区町村と案件推定市区町村の一致）
+    let pastAreaHitCount = 0
+    for (const pastLoc of pastLessonLocations) {
+        const cleanPast = cleanLocationKeyword(pastLoc)
+        const directHit = cleanPast.length >= 3 && (
+            leadContext.combinedLeadText.includes(cleanPast) ||
+            (leadContext.cleanLeadArea.length >= 2 && cleanPast.includes(leadContext.cleanLeadArea))
+        )
+        const pastCities = inferCitiesFromFacilityName(pastLoc)
+        const cityHit = pastCities.some((c) => leadContext.inferredCities.has(c))
+
+        if (directHit) {
+            const label = `${pastLoc}(実績)`
+            if (!matchedFacilities.includes(pastLoc) && !matchedFacilities.includes(label)) {
+                matchedFacilities.push(label)
+            }
+            isAreaMatched = true
+            hasPastHistoryMatch = true
+        } else if (cityHit) {
+            isAreaMatched = true
+            hasPastHistoryMatch = true
+            if (pastAreaHitCount < 3) {
+                const label = `${pastLoc}(実績エリア一致)`
+                if (!matchedFacilities.includes(label)) {
+                    matchedFacilities.push(label)
+                    pastAreaHitCount++
+                }
+            }
+        }
+    }
+
+    // 4. base_area との照合（広域エリア展開・固有区名・市区町村・駅名対応）
+    const matchedBaseAreas = coach.baseArea
+        ? findMatchedAreaLabels([coach.baseArea], leadContext)
+        : []
+    if (matchedBaseAreas.length > 0) {
+        isAreaMatched = true
+    }
+
+    // 5. 稼働枠のエリア（coach_availabilities.area）との照合
+    const availAreas = Array.from(new Set(
+        coachAvails.map((a) => (a.area || '').trim()).filter(Boolean)
+    ))
+    const matchedAvailAreas = availAreas.length > 0
+        ? findMatchedAreaLabels(availAreas, leadContext)
+        : []
+    if (matchedAvailAreas.length > 0) {
+        isAreaMatched = true
+    }
+
+    // 6. 直接一致がない場合、近隣（隣接市区町村）の稼働エリア・過去レッスン実績を照合
+    const matchedAdjacentFacilities: string[] = []
+    const matchedAdjacentAreas: string[] = []
+    if (!isAreaMatched && leadContext.adjacentCities.size > 0) {
+        // 6a. 登録プール・過去実績の所在市区町村が隣接エリアに該当するか
+        const pastSet = new Set(pastLessonLocations)
+        for (const facName of [...coachFacilityNames, ...coachCustomLocations, ...pastLessonLocations]) {
+            const facCities = inferCitiesFromFacilityName(facName)
+            if (facCities.some((c) => leadContext.adjacentCities.has(c))) {
+                if (!matchedAdjacentFacilities.includes(facName) && matchedAdjacentFacilities.length < 3) {
+                    matchedAdjacentFacilities.push(facName)
+                }
+                if (pastSet.has(facName)) {
+                    hasPastHistoryMatch = true
+                }
+                isAreaMatched = true
+            }
+        }
+
+        // 6b. コーチの基本エリア・稼働枠エリアが隣接エリアに該当するか
+        const rawCoachAreas = [coach.baseArea || '', ...availAreas].filter(Boolean)
+        if (rawCoachAreas.length > 0) {
+            const { expandedCities } = expandCoachAreas(rawCoachAreas)
+            for (const adjCity of leadContext.adjacentCities) {
+                if (expandedCities.has(adjCity) && !matchedAdjacentAreas.includes(adjCity)) {
+                    if (matchedAdjacentAreas.length < 3) {
+                        matchedAdjacentAreas.push(adjCity)
+                    }
+                    isAreaMatched = true
+                }
+            }
+        }
+    }
+
+    // --- B. 曜日・日程 マッチング ---
+    if (targetDays.length > 0 && coachAvails.length > 0) {
+        for (const day of targetDays) {
+            const hasDay = coachAvails.some((a) => a.day_of_week === day)
+            if (hasDay) {
+                matchedDays.push(day)
+            }
+        }
+    }
+
+    // スコアリング
+    let score = 0
+    if (matchedStations.length > 0) {
+        score += 40
+        matchedReasons.push(`最寄駅一致 (${matchedStations.join('、')})`)
+    }
+    if (matchedFacilities.length > 0) {
+        score += 40
+        matchedReasons.push(`プール・実績一致 (${matchedFacilities.join('、')})`)
+    }
+    if (matchedAvailAreas.length > 0) {
+        score += 35
+        matchedReasons.push(`稼働枠エリア一致 (${matchedAvailAreas.join('、')})`)
+    }
+    if (matchedBaseAreas.length > 0) {
+        score += 30
+        matchedReasons.push(`基本エリア一致 (${matchedBaseAreas.join('、')})`)
+    }
+    if (matchedAdjacentFacilities.length > 0) {
+        score += 20
+        matchedReasons.push(`近隣エリア実績あり (${matchedAdjacentFacilities.join('、')})`)
+    }
+    if (matchedAdjacentAreas.length > 0) {
+        score += 15
+        matchedReasons.push(`隣接エリア一致 (${matchedAdjacentAreas.join('、')})`)
+    }
+    if (matchedDays.length > 0) {
+        score += 20
+        matchedReasons.push(`希望曜日一致 (${matchedDays.join('、')})`)
+    }
+
+    return {
+        isAreaMatched,
+        score,
+        matchedReasons,
+        matchedStations,
+        matchedFacilities,
+        matchedDays,
+        hasPastHistoryMatch,
+    }
+}
+
+/**
+ * 単一コーチと単一リードの適合可否・適合理由・スコアを評価する純粋ヘルパー関数
+ */
+export function evaluateLeadMatchForCoach(
+    lead: MatchingLeadInput,
+    coach: CoachMatchingProfileInput
+): LeadMatchEvaluation {
+    const leadContext = inferLeadCitiesAndKeywords(lead)
+    const targetDays = Array.from(new Set([
+        ...extractDaysFromDateStr(lead.datetime1),
+        ...extractDaysFromDateStr(lead.datetime2),
+        ...extractDaysFromDateStr(lead.datetime3),
+        ...extractDaysFromDateStr(lead.available_times),
+    ]))
+    return evaluateLeadMatchWithContext(leadContext, targetDays, coach)
+}
+
+/**
  * 案件データに対応可能なコーチを選定する（稼働可能エリア・過去レッスン実績で厳密に絞り込み）
  */
 export async function selectMatchingCoachesForLead(
@@ -847,19 +1085,6 @@ export async function selectMatchingCoachesForLead(
             continue
         }
 
-        const candidateBase: MatchCandidate = {
-            coachId: coach.id,
-            coachName: coachName || coach.full_name || 'コーチ',
-            webhookUrl,
-            score: 0,
-            matchedReasons: [],
-            matchedStations: [],
-            matchedFacilities: [],
-            matchedDays: [],
-        }
-
-        allValidCoachesWithWebhook.push(candidateBase)
-
         // コーチの最寄駅・プール・カスタム場所設定
         const locConfig = locationConfigMap.get(coach.id)
         const coachStations = locConfig?.stations || []
@@ -877,164 +1102,31 @@ export async function selectMatchingCoachesForLead(
         const coachAvails = ((allAvailabilities || []) as Array<{ coach_id: string; day_of_week: string; time_of_day: string; area: string }>)
             .filter((a: { coach_id: string }) => a.coach_id === coach.id)
 
-        let isAreaMatched = false
+        const evaluation = evaluateLeadMatchWithContext(leadContext, targetDays, {
+            coachId: coach.id,
+            baseArea: coach.base_area,
+            stations: coachStations,
+            facilityNames: coachFacilityNames,
+            customLocations: coachCustomLocations,
+            pastLessonLocations,
+            availabilities: coachAvails,
+        })
 
-        // --- A. エリア/最寄駅/プール マッチング ---
-        // 1. 最寄駅との照合（直接一致 ＋ 駅→市区町村一致）
-        for (const st of coachStations) {
-            const cleanSt = cleanLocationKeyword(st)
-            if (cleanSt.length >= 2 && (
-                leadContext.combinedLeadText.includes(cleanSt) ||
-                leadContext.leadTokensClean.some((lt) => lt === cleanSt || lt.includes(cleanSt) || cleanSt.includes(lt))
-            )) {
-                if (!candidateBase.matchedStations.includes(st)) {
-                    candidateBase.matchedStations.push(st)
-                }
-                isAreaMatched = true
-            }
-        }
-
-        // 2. 登録プールとの照合（施設名一致 ＋ 施設所在市区町村と案件推定市区町村の一致）
-        for (const facName of [...coachFacilityNames, ...coachCustomLocations]) {
-            const cleanFac = cleanLocationKeyword(facName)
-            const directHit = cleanFac.length >= 3 && (
-                leadContext.combinedLeadText.includes(cleanFac) ||
-                (leadContext.cleanLeadArea.length >= 2 && cleanFac.includes(leadContext.cleanLeadArea))
-            )
-            const facCities = inferCitiesFromFacilityName(facName)
-            const cityHit = facCities.some((c) => leadContext.inferredCities.has(c))
-
-            if (directHit || cityHit) {
-                if (!candidateBase.matchedFacilities.includes(facName)) {
-                    candidateBase.matchedFacilities.push(facName)
-                }
-                isAreaMatched = true
-            }
+        const candidateBase: MatchCandidate = {
+            coachId: coach.id,
+            coachName: coachName || coach.full_name || 'コーチ',
+            webhookUrl,
+            score: evaluation.score,
+            matchedReasons: evaluation.matchedReasons,
+            matchedStations: evaluation.matchedStations,
+            matchedFacilities: evaluation.matchedFacilities,
+            matchedDays: evaluation.matchedDays,
         }
 
-        // 3. 過去レッスン実績場所との照合（施設名直接一致 ＋ 実績施設の所在市区町村と案件推定市区町村の一致）
-        let pastAreaHitCount = 0
-        for (const pastLoc of pastLessonLocations) {
-            const cleanPast = cleanLocationKeyword(pastLoc)
-            const directHit = cleanPast.length >= 3 && (
-                leadContext.combinedLeadText.includes(cleanPast) ||
-                (leadContext.cleanLeadArea.length >= 2 && cleanPast.includes(leadContext.cleanLeadArea))
-            )
-            const pastCities = inferCitiesFromFacilityName(pastLoc)
-            const cityHit = pastCities.some((c) => leadContext.inferredCities.has(c))
-
-            if (directHit) {
-                const label = `${pastLoc}(実績)`
-                if (!candidateBase.matchedFacilities.includes(pastLoc) && !candidateBase.matchedFacilities.includes(label)) {
-                    candidateBase.matchedFacilities.push(label)
-                }
-                isAreaMatched = true
-            } else if (cityHit) {
-                isAreaMatched = true
-                if (pastAreaHitCount < 3) {
-                    const label = `${pastLoc}(実績エリア一致)`
-                    if (!candidateBase.matchedFacilities.includes(label)) {
-                        candidateBase.matchedFacilities.push(label)
-                        pastAreaHitCount++
-                    }
-                }
-            }
-        }
-
-        // 4. base_area との照合（広域エリア展開・固有区名・市区町村・駅名対応）
-        const matchedBaseAreas = coach.base_area
-            ? findMatchedAreaLabels([coach.base_area], leadContext)
-            : []
-        if (matchedBaseAreas.length > 0) {
-            isAreaMatched = true
-        }
-
-        // 5. 稼働枠のエリア（coach_availabilities.area）との照合
-        const availAreas = Array.from(new Set(
-            coachAvails.map((a: { area?: string }) => (a.area || '').trim()).filter(Boolean)
-        ))
-        const matchedAvailAreas = availAreas.length > 0
-            ? findMatchedAreaLabels(availAreas, leadContext)
-            : []
-        if (matchedAvailAreas.length > 0) {
-            isAreaMatched = true
-        }
-
-        // 6. 直接一致がない場合、近隣（隣接市区町村）の稼働エリア・過去レッスン実績を照合
-        const matchedAdjacentFacilities: string[] = []
-        const matchedAdjacentAreas: string[] = []
-        if (!isAreaMatched && leadContext.adjacentCities.size > 0) {
-            // 6a. 登録プール・過去実績の所在市区町村が隣接エリアに該当するか
-            for (const facName of [...coachFacilityNames, ...coachCustomLocations, ...pastLessonLocations]) {
-                const facCities = inferCitiesFromFacilityName(facName)
-                if (facCities.some((c) => leadContext.adjacentCities.has(c))) {
-                    if (!matchedAdjacentFacilities.includes(facName) && matchedAdjacentFacilities.length < 3) {
-                        matchedAdjacentFacilities.push(facName)
-                    }
-                    isAreaMatched = true
-                }
-            }
-
-            // 6b. コーチの基本エリア・稼働枠エリアが隣接エリアに該当するか
-            const rawCoachAreas = [coach.base_area || '', ...availAreas].filter(Boolean)
-            if (rawCoachAreas.length > 0) {
-                const { expandedCities } = expandCoachAreas(rawCoachAreas)
-                for (const adjCity of leadContext.adjacentCities) {
-                    if (expandedCities.has(adjCity) && !matchedAdjacentAreas.includes(adjCity)) {
-                        if (matchedAdjacentAreas.length < 3) {
-                            matchedAdjacentAreas.push(adjCity)
-                        }
-                        isAreaMatched = true
-                    }
-                }
-            }
-        }
-
-        // --- B. 曜日・日程 マッチング ---
-        if (targetDays.length > 0 && coachAvails.length > 0) {
-            for (const day of targetDays) {
-                const hasDay = coachAvails.some(a => a.day_of_week === day)
-                if (hasDay) {
-                    candidateBase.matchedDays.push(day)
-                }
-            }
-        }
-
-        // スコアリング
-        let score = 0
-        if (candidateBase.matchedStations.length > 0) {
-            score += 40
-            candidateBase.matchedReasons.push(`最寄駅一致 (${candidateBase.matchedStations.join('、')})`)
-        }
-        if (candidateBase.matchedFacilities.length > 0) {
-            score += 40
-            candidateBase.matchedReasons.push(`プール・実績一致 (${candidateBase.matchedFacilities.join('、')})`)
-        }
-        if (matchedAvailAreas.length > 0) {
-            score += 35
-            candidateBase.matchedReasons.push(`稼働枠エリア一致 (${matchedAvailAreas.join('、')})`)
-        }
-        if (matchedBaseAreas.length > 0) {
-            score += 30
-            candidateBase.matchedReasons.push(`基本エリア一致 (${matchedBaseAreas.join('、')})`)
-        }
-        if (matchedAdjacentFacilities.length > 0) {
-            score += 20
-            candidateBase.matchedReasons.push(`近隣エリア実績あり (${matchedAdjacentFacilities.join('、')})`)
-        }
-        if (matchedAdjacentAreas.length > 0) {
-            score += 15
-            candidateBase.matchedReasons.push(`隣接エリア一致 (${matchedAdjacentAreas.join('、')})`)
-        }
-        if (candidateBase.matchedDays.length > 0) {
-            score += 20
-            candidateBase.matchedReasons.push(`希望曜日一致 (${candidateBase.matchedDays.join('、')})`)
-        }
-
-        candidateBase.score = score
+        allValidCoachesWithWebhook.push(candidateBase)
 
         // 稼働可能エリアまたは過去レッスン実績に合致したコーチのみを候補に選定（該当しないコーチは除外）
-        if (isAreaMatched) {
+        if (evaluation.isAreaMatched) {
             candidates.push(candidateBase)
         }
     }
