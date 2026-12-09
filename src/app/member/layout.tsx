@@ -36,7 +36,7 @@ export default async function MembersLayout({ children }: { children: ReactNode 
 
     return (
         <div
-            className={`${plusJakartaSans.variable} ${zenKakuGothicNew.variable} member-portal-root min-h-screen flex w-full bg-[#F8FAFC] text-[#0F172A] selection:bg-[#0E4D64]/10 selection:text-[#0E4D64]`}
+            className={`${plusJakartaSans.variable} ${zenKakuGothicNew.variable} member-portal-root min-h-screen flex w-full bg-[#FAF9F6] text-[#2D3748] selection:bg-[#0E4D64]/10 selection:text-[#0E4D64]`}
         >
             <MemberDesktopSidebar
                 studentName={studentName}

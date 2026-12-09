@@ -16,10 +16,8 @@ const SKILL_CATEGORIES = [
 type SkillCategoryFilter = (typeof SKILL_CATEGORIES)[number];
 
 interface SwimSkillsAccordionProps {
-    /** 全20段階のスキルマスタデータ */
+    /** 水泳スキル解説マスタデータ */
     skills: SwimSkillItem[];
-    /** 生徒の現在レベル（1〜20） */
-    currentLevel: number;
 }
 
 /**
@@ -29,7 +27,7 @@ function AccordionPlusIcon({ isOpen }: { isOpen: boolean }) {
     return (
         <span
             aria-hidden="true"
-            className={`inline-flex items-center justify-center w-8 h-8 rounded border border-slate-200 bg-[#F8FAFC] text-[#0E4D64] shrink-0 transition-transform duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+            className={`inline-flex items-center justify-center w-8 h-8 rounded-full border border-[#E6E2DC] bg-[#FAF9F6] text-[#0E4D64] shrink-0 transition-transform duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
                 isOpen ? 'rotate-45' : 'rotate-0'
             }`}
         >
@@ -49,14 +47,17 @@ function AccordionPlusIcon({ isOpen }: { isOpen: boolean }) {
 }
 
 /**
- * Lv.1〜Lv.20 の水泳スキルをカテゴリ別タブとアコーディオンで閲覧できるコンポーネント。
- * 現在レベルの項目は初期展開され、達成済み／現在の目標／これからを視覚的に区別する。
+ * 水泳スキルをカテゴリ別タブとアコーディオンで閲覧できるコンポーネント。
+ * レベル番号・達成状況などのラベルは表示せず、カテゴリとスキル内容のみを丁寧に案内する。
  */
-export default function SwimSkillsAccordion({ skills, currentLevel }: SwimSkillsAccordionProps) {
-    const safeCurrentLevel = Math.min(Math.max(Math.round(currentLevel || 1), 1), 20);
+export default function SwimSkillsAccordion({ skills }: SwimSkillsAccordionProps) {
+    const sortedSkills = [...skills].sort((a, b) => a.level - b.level);
+    const firstSkillId = sortedSkills[0]?.level ?? null;
 
     const [activeCategory, setActiveCategory] = useState<SkillCategoryFilter>('すべて');
-    const [openLevels, setOpenLevels] = useState<number[]>(() => [safeCurrentLevel]);
+    const [openSkillIds, setOpenSkillIds] = useState<number[]>(() =>
+        firstSkillId !== null ? [firstSkillId] : []
+    );
 
     const tabContainerRef = useRef<HTMLDivElement | null>(null);
     const tabButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -118,15 +119,14 @@ export default function SwimSkillsAccordion({ skills, currentLevel }: SwimSkills
     };
 
     /**
-     * 指定レベルのアコーディオン開閉を切り替える
+     * 指定スキルのアコーディオン開閉を切り替える
      */
-    const toggleLevel = (level: number) => {
-        setOpenLevels((prev) =>
-            prev.includes(level) ? prev.filter((item) => item !== level) : [...prev, level]
+    const toggleSkill = (skillId: number) => {
+        setOpenSkillIds((prev) =>
+            prev.includes(skillId) ? prev.filter((item) => item !== skillId) : [...prev, skillId]
         );
     };
 
-    const sortedSkills = [...skills].sort((a, b) => a.level - b.level);
     const filteredSkills =
         activeCategory === 'すべて'
             ? sortedSkills
@@ -135,7 +135,7 @@ export default function SwimSkillsAccordion({ skills, currentLevel }: SwimSkills
     return (
         <div className="space-y-4">
             {/* カテゴリ切替タブ（横1行スクロール＋スライドインジケーター） */}
-            <div className="bg-white border border-slate-200 rounded-md px-3 sm:px-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <div className="bg-white border border-[#E6E2DC] rounded-2xl px-3 sm:px-5">
                 <div
                     ref={tabContainerRef}
                     role="tablist"
@@ -154,10 +154,10 @@ export default function SwimSkillsAccordion({ skills, currentLevel }: SwimSkills
                                 role="tab"
                                 aria-selected={isActive}
                                 onClick={() => handleSelectCategory(category)}
-                                className={`whitespace-nowrap shrink-0 px-3.5 py-3 text-sm font-semibold transition-colors duration-300 ${
+                                className={`whitespace-nowrap shrink-0 px-3.5 py-3.5 text-sm font-semibold transition-colors duration-300 ${
                                     isActive
                                         ? 'text-[#0E4D64]'
-                                        : 'text-[#475569] hover:text-[#0F172A]'
+                                        : 'text-[#64748B] hover:text-[#2D3748]'
                                 }`}
                             >
                                 {category}
@@ -176,88 +176,42 @@ export default function SwimSkillsAccordion({ skills, currentLevel }: SwimSkills
                                 transitionDuration: '450ms',
                                 transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
                             }}
-                            className="pointer-events-none absolute bottom-0 left-0 h-0.5 bg-[#0E4D64] motion-reduce:transition-none"
+                            className="pointer-events-none absolute bottom-0 left-0 h-0.5 bg-[#0E4D64] rounded-full motion-reduce:transition-none"
                         />
                     )}
                 </div>
             </div>
 
-            {/* Lv.1〜20 アコーディオンリスト */}
+            {/* スキル解説アコーディオンリスト（レベル表記なし） */}
             <div className="space-y-3">
                 {filteredSkills.map((skill) => {
-                    const isOpen = openLevels.includes(skill.level);
-                    const isAchieved = skill.level < safeCurrentLevel;
-                    const isCurrent = skill.level === safeCurrentLevel;
-
-                    // ステータス別の枠線・バッジスタイル
-                    const cardStyleClass = isCurrent
-                        ? 'bg-white border-[#0E4D64]'
-                        : isAchieved
-                          ? 'bg-white border-slate-200'
-                          : 'bg-[#F8FAFC] border-slate-200';
-
-                    const levelBadgeClass =
-                        isCurrent || isAchieved
-                            ? 'bg-[#0E4D64] text-white'
-                            : 'bg-[#F1F5F9] text-[#475569] border border-slate-200';
-
-                    const statusBadge = isCurrent
-                        ? {
-                              label: '現在の目標',
-                              className: 'bg-[#0E4D64] text-white',
-                          }
-                        : isAchieved
-                          ? {
-                                label: '達成済み',
-                                className: 'bg-[#F1F5F9] text-[#0E4D64] border border-slate-200',
-                            }
-                          : {
-                                label: 'これから',
-                                className: 'bg-[#F1F5F9] text-[#475569] border border-slate-200',
-                            };
-
+                    const isOpen = openSkillIds.includes(skill.level);
                     const panelId = `skill-panel-${skill.level}`;
                     const triggerId = `skill-trigger-${skill.level}`;
 
                     return (
                         <article
                             key={skill.level}
-                            className={`border rounded-md overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors duration-300 ${cardStyleClass}`}
+                            className={`bg-white border rounded-2xl overflow-hidden transition-colors duration-300 ${
+                                isOpen ? 'border-[#0E4D64]' : 'border-[#E6E2DC]'
+                            }`}
                         >
                             <button
                                 id={triggerId}
                                 type="button"
                                 aria-expanded={isOpen}
                                 aria-controls={panelId}
-                                onClick={() => toggleLevel(skill.level)}
-                                className="w-full text-left p-4 sm:p-5 flex items-center justify-between gap-3 hover:bg-[#F8FAFC]/70 transition-colors duration-200"
+                                onClick={() => toggleSkill(skill.level)}
+                                className="w-full text-left p-4 sm:p-5 flex items-center justify-between gap-3 hover:bg-[#FAF9F6] transition-colors duration-200"
                             >
-                                <div className="min-w-0 flex-1 flex items-start gap-3">
-                                    <span
-                                        className={`shrink-0 px-2.5 py-1 rounded text-xs font-bold tabular-nums mt-0.5 ${levelBadgeClass}`}
-                                    >
-                                        Lv.{skill.level}
+                                <div className="min-w-0 flex-1 space-y-1.5">
+                                    <span className="inline-block px-3 py-0.5 rounded-full bg-[#F3EFEA] border border-[#E6E2DC] text-xs font-semibold text-[#0E4D64]">
+                                        {skill.category}
                                     </span>
 
-                                    <div className="min-w-0 flex-1">
-                                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                                            <span className="inline-block px-2 py-0.5 rounded bg-[#F1F5F9] border border-slate-200 text-xs font-medium text-[#475569]">
-                                                {skill.category}
-                                            </span>
-                                            <span
-                                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold ${statusBadge.className}`}
-                                            >
-                                                {isAchieved && (
-                                                    <Check className="w-3 h-3 shrink-0" />
-                                                )}
-                                                <span>{statusBadge.label}</span>
-                                            </span>
-                                        </div>
-
-                                        <h3 className="member-heading text-base sm:text-lg font-bold text-[#0F172A]">
-                                            {skill.title}
-                                        </h3>
-                                    </div>
+                                    <h2 className="member-heading text-base sm:text-lg font-bold text-[#2D3748]">
+                                        {skill.title}
+                                    </h2>
                                 </div>
 
                                 <AccordionPlusIcon isOpen={isOpen} />
@@ -273,38 +227,38 @@ export default function SwimSkillsAccordion({ skills, currentLevel }: SwimSkills
                                 }`}
                             >
                                 <div className="overflow-hidden">
-                                    <div className="px-4 pb-5 pt-4 sm:px-5 sm:pb-6 border-t border-slate-200 bg-white space-y-4">
-                                        <div className="bg-[#F8FAFC] border border-slate-200 rounded-md p-4">
-                                            <h4 className="text-xs font-bold tracking-[0.04em] text-[#0E4D64]">
+                                    <div className="px-4 pb-5 pt-4 sm:px-6 sm:pb-6 border-t border-[#E6E2DC] bg-white space-y-4">
+                                        <div className="bg-[#FAF9F6] border border-[#E6E2DC] rounded-xl p-4">
+                                            <h3 className="text-xs font-bold tracking-wider text-[#0E4D64]">
                                                 なぜこの練習が必要なのか
-                                            </h4>
-                                            <p className="mt-1.5 text-[15px] leading-[1.85] tracking-[0.02em] text-[#0F172A]">
+                                            </h3>
+                                            <p className="mt-1.5 text-[15px] leading-[1.85] tracking-[0.02em] text-[#2D3748]">
                                                 {skill.why_important}
                                             </p>
                                         </div>
 
-                                        <div className="bg-[#F8FAFC] border border-slate-200 rounded-md p-4">
-                                            <h4 className="text-xs font-bold tracking-[0.04em] text-[#0E4D64]">
+                                        <div className="bg-[#F3EFEA] border border-[#E6E2DC] rounded-xl p-4">
+                                            <h3 className="text-xs font-bold tracking-wider text-[#0E4D64]">
                                                 学校水泳や25m完泳にどう繋がるか
-                                            </h4>
-                                            <p className="mt-1.5 text-[15px] leading-[1.85] tracking-[0.02em] text-[#0F172A]">
+                                            </h3>
+                                            <p className="mt-1.5 text-[15px] leading-[1.85] tracking-[0.02em] text-[#2D3748]">
                                                 {skill.goal_connection}
                                             </p>
                                         </div>
 
-                                        <div className="border border-slate-200 rounded-md p-4 bg-white">
-                                            <h4 className="text-xs font-bold tracking-[0.04em] text-[#0E4D64]">
+                                        <div className="border border-[#E6E2DC] rounded-xl p-4 bg-white">
+                                            <h3 className="text-xs font-bold tracking-wider text-[#0E4D64]">
                                                 習得の目安
-                                            </h4>
+                                            </h3>
                                             <ul className="mt-2.5 space-y-2">
                                                 {skill.check_points.map((point, index) => (
                                                     <li
                                                         key={index}
-                                                        className="flex items-start gap-2.5 text-[15px] leading-[1.85] tracking-[0.02em] text-[#475569]"
+                                                        className="flex items-start gap-2.5 text-[15px] leading-[1.85] tracking-[0.02em] text-[#64748B]"
                                                     >
                                                         <span
                                                             aria-hidden="true"
-                                                            className="mt-1.5 w-4 h-4 rounded bg-[#F1F5F9] border border-slate-200 text-[#0E4D64] flex items-center justify-center shrink-0"
+                                                            className="mt-1.5 w-4 h-4 rounded-full bg-[#F3EFEA] border border-[#E6E2DC] text-[#0E4D64] flex items-center justify-center shrink-0"
                                                         >
                                                             <Check className="w-3 h-3" />
                                                         </span>

@@ -55,7 +55,7 @@ export default function MemberBottomNav({ isMember: _isMember }: MemberBottomNav
     return (
         <div
             data-member-bottom-nav="true"
-            className="fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-slate-200 pb-[env(safe-area-inset-bottom)] lg:hidden"
+            className="fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-[#E6E2DC] pb-[env(safe-area-inset-bottom)] lg:hidden"
         >
             <nav
                 aria-label="会員メインメニュー"
@@ -68,7 +68,7 @@ export default function MemberBottomNav({ isMember: _isMember }: MemberBottomNav
                         className="pointer-events-none absolute top-0 left-0 h-[2.5px] w-1/4 flex justify-center member-tab-indicator"
                         style={{ transform: `translateX(${activeIndex * 100}%)` }}
                     >
-                        <span className="w-10 h-full bg-[#0E4D64] rounded-b" />
+                        <span className="w-10 h-full bg-[#0E4D64] rounded-b-full" />
                     </div>
                 )}
 
@@ -85,7 +85,7 @@ export default function MemberBottomNav({ isMember: _isMember }: MemberBottomNav
                                 'flex flex-col items-center justify-center gap-1 h-full px-1 transition-colors duration-300',
                                 isActive
                                     ? 'text-[#0E4D64]'
-                                    : 'text-[#475569] hover:text-[#0F172A]'
+                                    : 'text-[#64748B] hover:text-[#2D3748]'
                             )}
                         >
                             <Icon

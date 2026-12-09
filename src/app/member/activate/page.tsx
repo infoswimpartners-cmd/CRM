@@ -122,7 +122,7 @@ export default function MemberActivatePage() {
 
     return (
         <div className="min-h-[calc(100dvh-3rem)] flex flex-col items-center justify-center py-6">
-            <div className="w-full max-w-md bg-white border border-slate-200 rounded-md shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 sm:p-8 space-y-6">
+            <div className="w-full max-w-md bg-white border border-[#E6E2DC] rounded-2xl p-6 sm:p-8 space-y-6">
                 {/* ロゴ・ステップインジケーター */}
                 <div className="text-center space-y-4">
                     <div className="flex justify-center">
@@ -136,31 +136,31 @@ export default function MemberActivatePage() {
                         {[1, 2, 3].map((item) => (
                             <span
                                 key={item}
-                                className={`h-1.5 w-12 rounded transition-colors duration-400 ${
-                                    step >= item ? 'bg-[#0E4D64]' : 'bg-slate-200'
+                                className={`h-1.5 w-12 rounded-full transition-colors duration-400 ${
+                                    step >= item ? 'bg-[#0E4D64]' : 'bg-[#E6E2DC]'
                                 }`}
                             />
                         ))}
                     </div>
 
                     <div className="space-y-1">
-                        <p className="member-tabular text-xs font-semibold uppercase tracking-[0.12em] text-[#0E4D64]">
+                        <p className="member-tabular text-xs font-semibold uppercase tracking-widest text-[#0E4D64]">
                             Step {step} / 3
                         </p>
-                        <h1 className="member-heading text-xl sm:text-2xl font-bold text-[#0F172A]">
+                        <h1 className="member-heading text-xl sm:text-2xl font-bold text-[#2D3748]">
                             {stepHeading}
                         </h1>
-                        <p className="text-sm text-[#475569]">{stepDescription}</p>
+                        <p className="text-sm text-[#64748B]">{stepDescription}</p>
                     </div>
                 </div>
 
                 {/* ステップ1: 本人確認フォーム */}
                 {step === 1 && (
                     <form onSubmit={handleVerify} className="space-y-5">
-                        <div className="bg-[#F8FAFC] border border-slate-200 rounded-md p-4 text-xs sm:text-sm text-[#475569] leading-relaxed">
+                        <div className="bg-[#F3EFEA] border border-[#E6E2DC] rounded-xl p-4 text-xs sm:text-sm text-[#64748B] leading-relaxed">
                             お申し込み時にご登録いただいた
-                            <span className="font-bold text-[#0F172A]">メールアドレス</span>と
-                            <span className="font-bold text-[#0F172A]">電話番号</span>
+                            <span className="font-bold text-[#2D3748]">メールアドレス</span>と
+                            <span className="font-bold text-[#2D3748]">電話番号</span>
                             を入力してください。
                         </div>
 
@@ -168,13 +168,13 @@ export default function MemberActivatePage() {
                             <div className="space-y-2">
                                 <Label
                                     htmlFor="email"
-                                    className="text-xs font-bold text-[#475569] block"
+                                    className="text-xs font-bold text-[#64748B] block"
                                 >
                                     登録メールアドレス
                                 </Label>
                                 <div className="relative">
                                     <Mail
-                                        className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 shrink-0"
+                                        className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#64748B] shrink-0"
                                         aria-hidden="true"
                                     />
                                     <Input
@@ -184,7 +184,7 @@ export default function MemberActivatePage() {
                                         autoComplete="email"
                                         placeholder="example@mail.com"
                                         required
-                                        className="h-12 pl-10 pr-3.5 bg-white border border-slate-200 rounded-md text-[#0F172A] placeholder:text-slate-400 focus-visible:border-[#0E4D64] focus-visible:ring-[#0E4D64]/20"
+                                        className="h-12 pl-10 pr-3.5 bg-white border border-[#E6E2DC] rounded-xl text-[#2D3748] placeholder:text-[#64748B]/60 focus-visible:border-[#0E4D64] focus-visible:ring-[#0E4D64]/20"
                                     />
                                 </div>
                             </div>
@@ -192,13 +192,13 @@ export default function MemberActivatePage() {
                             <div className="space-y-2">
                                 <Label
                                     htmlFor="phone"
-                                    className="text-xs font-bold text-[#475569] block"
+                                    className="text-xs font-bold text-[#64748B] block"
                                 >
                                     登録電話番号
                                 </Label>
                                 <div className="relative">
                                     <Phone
-                                        className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 shrink-0"
+                                        className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#64748B] shrink-0"
                                         aria-hidden="true"
                                     />
                                     <Input
@@ -208,7 +208,7 @@ export default function MemberActivatePage() {
                                         autoComplete="tel"
                                         placeholder="09012345678"
                                         required
-                                        className="h-12 pl-10 pr-3.5 bg-white border border-slate-200 rounded-md text-[#0F172A] placeholder:text-slate-400 focus-visible:border-[#0E4D64] focus-visible:ring-[#0E4D64]/20"
+                                        className="h-12 pl-10 pr-3.5 bg-white border border-[#E6E2DC] rounded-xl text-[#2D3748] placeholder:text-[#64748B]/60 focus-visible:border-[#0E4D64] focus-visible:ring-[#0E4D64]/20"
                                     />
                                 </div>
                             </div>
@@ -217,7 +217,7 @@ export default function MemberActivatePage() {
                         <Button
                             type="submit"
                             disabled={loading}
-                            className="w-full h-12 px-4 bg-[#0E4D64] hover:bg-[#0B3D50] text-white font-bold text-sm sm:text-base rounded-md whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors"
+                            className="w-full h-12 px-5 bg-[#0E4D64] hover:bg-[#0B3D50] text-white font-bold text-sm sm:text-base rounded-full whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors"
                         >
                             {loading ? (
                                 <Loader2 className="animate-spin h-5 w-5 shrink-0" />
@@ -244,16 +244,16 @@ export default function MemberActivatePage() {
                 {/* ステップ2: パスワード設定 */}
                 {step === 2 && verifiedData && (
                     <form onSubmit={handleActivate} className="space-y-5">
-                        <div className="bg-[#F1F5F9] border border-slate-200 rounded-md p-4 flex items-center gap-3">
+                        <div className="bg-[#F3EFEA] border border-[#E6E2DC] rounded-xl p-4 flex items-center gap-3">
                             <CheckCircle2
                                 className="h-5 w-5 text-[#0E4D64] shrink-0"
                                 aria-hidden="true"
                             />
                             <div className="min-w-0 flex-1">
-                                <p className="text-xs font-medium text-[#475569]">
+                                <p className="text-xs font-medium text-[#64748B]">
                                     認証済み会員
                                 </p>
-                                <p className="text-sm font-bold text-[#0F172A] truncate">
+                                <p className="text-sm font-bold text-[#2D3748] truncate">
                                     {verifiedData.fullName} 様
                                 </p>
                             </div>
@@ -263,13 +263,13 @@ export default function MemberActivatePage() {
                             <div className="space-y-2">
                                 <Label
                                     htmlFor="password"
-                                    className="text-xs font-bold text-[#475569] block"
+                                    className="text-xs font-bold text-[#64748B] block"
                                 >
                                     パスワードの設定（8文字以上）
                                 </Label>
                                 <div className="relative">
                                     <Lock
-                                        className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 shrink-0"
+                                        className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#64748B] shrink-0"
                                         aria-hidden="true"
                                     />
                                     <Input
@@ -280,7 +280,7 @@ export default function MemberActivatePage() {
                                         placeholder="8文字以上の英数字"
                                         required
                                         minLength={8}
-                                        className="h-12 pl-10 pr-11 bg-white border border-slate-200 rounded-md text-[#0F172A] placeholder:text-slate-400 focus-visible:border-[#0E4D64] focus-visible:ring-[#0E4D64]/20"
+                                        className="h-12 pl-10 pr-11 bg-white border border-[#E6E2DC] rounded-xl text-[#2D3748] placeholder:text-[#64748B]/60 focus-visible:border-[#0E4D64] focus-visible:ring-[#0E4D64]/20"
                                     />
                                     <button
                                         type="button"
@@ -288,7 +288,7 @@ export default function MemberActivatePage() {
                                         aria-label={
                                             showPassword ? 'パスワードを隠す' : 'パスワードを表示'
                                         }
-                                        className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-[#0F172A] transition-colors"
+                                        className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[#64748B] hover:text-[#2D3748] transition-colors"
                                     >
                                         {showPassword ? (
                                             <EyeOff className="h-4 w-4" />
@@ -302,13 +302,13 @@ export default function MemberActivatePage() {
                             <div className="space-y-2">
                                 <Label
                                     htmlFor="confirmPassword"
-                                    className="text-xs font-bold text-[#475569] block"
+                                    className="text-xs font-bold text-[#64748B] block"
                                 >
                                     パスワード（確認用再入力）
                                 </Label>
                                 <div className="relative">
                                     <Lock
-                                        className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 shrink-0"
+                                        className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#64748B] shrink-0"
                                         aria-hidden="true"
                                     />
                                     <Input
@@ -318,7 +318,7 @@ export default function MemberActivatePage() {
                                         autoComplete="new-password"
                                         placeholder="確認のため再入力してください"
                                         required
-                                        className="h-12 pl-10 pr-11 bg-white border border-slate-200 rounded-md text-[#0F172A] placeholder:text-slate-400 focus-visible:border-[#0E4D64] focus-visible:ring-[#0E4D64]/20"
+                                        className="h-12 pl-10 pr-11 bg-white border border-[#E6E2DC] rounded-xl text-[#2D3748] placeholder:text-[#64748B]/60 focus-visible:border-[#0E4D64] focus-visible:ring-[#0E4D64]/20"
                                     />
                                     <button
                                         type="button"
@@ -330,7 +330,7 @@ export default function MemberActivatePage() {
                                                 ? '確認用パスワードを隠す'
                                                 : '確認用パスワードを表示'
                                         }
-                                        className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-[#0F172A] transition-colors"
+                                        className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[#64748B] hover:text-[#2D3748] transition-colors"
                                     >
                                         {showConfirmPassword ? (
                                             <EyeOff className="h-4 w-4" />
@@ -345,7 +345,7 @@ export default function MemberActivatePage() {
                         <Button
                             type="submit"
                             disabled={loading}
-                            className="w-full h-12 px-4 bg-[#0E4D64] hover:bg-[#0B3D50] text-white font-bold text-sm sm:text-base rounded-md whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors"
+                            className="w-full h-12 px-5 bg-[#0E4D64] hover:bg-[#0B3D50] text-white font-bold text-sm sm:text-base rounded-full whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors"
                         >
                             {loading ? (
                                 <Loader2 className="animate-spin h-5 w-5 shrink-0" />
@@ -362,25 +362,25 @@ export default function MemberActivatePage() {
                 {/* ステップ3: 完了 */}
                 {step === 3 && (
                     <div className="text-center space-y-6 py-2">
-                        <div className="w-14 h-14 bg-[#F1F5F9] border border-slate-200 rounded-md flex items-center justify-center mx-auto text-[#0E4D64]">
+                        <div className="w-14 h-14 bg-[#F3EFEA] border border-[#E6E2DC] rounded-2xl flex items-center justify-center mx-auto text-[#0E4D64]">
                             <CheckCircle2 className="h-7 w-7" aria-hidden="true" />
                         </div>
 
                         <div className="space-y-2.5">
-                            <h2 className="member-heading text-lg font-bold text-[#0F172A]">
+                            <h2 className="member-heading text-lg font-bold text-[#2D3748]">
                                 準備が整いました
                             </h2>
-                            <p className="text-sm text-[#475569] leading-relaxed">
+                            <p className="text-sm text-[#64748B] leading-relaxed">
                                 アカウントの有効化が完了しました。ご入力いただいたメールアドレスに確認メールをお送りしましたので、ご確認ください。
                             </p>
-                            <p className="text-xs text-[#475569] bg-[#F8FAFC] border border-slate-200 rounded-md p-3 leading-relaxed">
+                            <p className="text-xs text-[#64748B] bg-[#FAF9F6] border border-[#E6E2DC] rounded-xl p-3.5 leading-relaxed">
                                 確認メール内のリンクをクリックせずログインできる場合もありますが、安全のためメールのご確認をお願いいたします。
                             </p>
                         </div>
 
                         <Button
                             asChild
-                            className="w-full h-12 px-4 bg-[#0E4D64] hover:bg-[#0B3D50] text-white font-bold text-sm sm:text-base rounded-md whitespace-nowrap inline-flex items-center justify-center"
+                            className="w-full h-12 px-5 bg-[#0E4D64] hover:bg-[#0B3D50] text-white font-bold text-sm sm:text-base rounded-full whitespace-nowrap inline-flex items-center justify-center"
                         >
                             <Link href="/member/login">ログイン画面へ</Link>
                         </Button>

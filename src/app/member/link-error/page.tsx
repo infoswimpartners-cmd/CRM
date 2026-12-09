@@ -30,22 +30,22 @@ function MemberLinkErrorContent() {
     };
 
     return (
-        <div className="w-full max-w-md bg-white border border-slate-200 rounded-md shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 sm:p-8 space-y-6">
+        <div className="w-full max-w-md bg-white border border-[#E6E2DC] rounded-2xl p-6 sm:p-8 space-y-6">
             <div className="text-center space-y-4">
                 <div className="flex justify-center">
                     <MemberBrandLogo imgClassName="h-7 sm:h-8 w-auto" />
                 </div>
                 <div className="space-y-1">
-                    <p className="text-xs font-semibold uppercase tracking-[0.12em] text-rose-700">
+                    <p className="text-xs font-semibold uppercase tracking-widest text-rose-700">
                         Account Link Error
                     </p>
-                    <h1 className="member-heading text-xl font-bold text-[#0F172A]">
+                    <h1 className="member-heading text-xl font-bold text-[#2D3748]">
                         会員データの連携に失敗しました
                     </h1>
                 </div>
             </div>
 
-            <div className="bg-rose-50 border border-rose-200 rounded-md p-4 flex items-start gap-3">
+            <div className="bg-rose-50 border border-rose-200 rounded-xl p-4 flex items-start gap-3">
                 <AlertCircle
                     className="h-5 w-5 text-rose-700 shrink-0 mt-0.5"
                     aria-hidden="true"
@@ -55,7 +55,7 @@ function MemberLinkErrorContent() {
                 </p>
             </div>
 
-            <p className="text-sm text-[#475569] leading-relaxed">
+            <p className="text-sm text-[#64748B] leading-relaxed">
                 ご登録のLINEアカウントまたはメールアドレスが、スクール管理上の会員情報と一致しない可能性があります。お手数ですが、一度ログアウトのうえ事務局までお問い合わせください。
             </p>
 
@@ -64,7 +64,7 @@ function MemberLinkErrorContent() {
                     type="button"
                     disabled={signingOut}
                     onClick={handleLogout}
-                    className="w-full h-12 px-4 bg-[#0E4D64] hover:bg-[#0B3D50] text-white font-bold text-sm rounded-md whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors"
+                    className="w-full h-12 px-5 bg-[#0E4D64] hover:bg-[#0B3D50] text-white font-bold text-sm rounded-full whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors"
                 >
                     {signingOut ? (
                         <Loader2 className="h-4 w-4 animate-spin shrink-0" />
@@ -97,7 +97,7 @@ export default function MemberLinkErrorPage() {
         <div className="min-h-[calc(100dvh-3rem)] flex flex-col items-center justify-center py-6">
             <Suspense
                 fallback={
-                    <div className="w-full max-w-md bg-white border border-slate-200 rounded-md p-8 text-center text-sm text-[#475569]">
+                    <div className="w-full max-w-md bg-white border border-[#E6E2DC] rounded-2xl p-8 text-center text-sm text-[#64748B]">
                         読み込み中...
                     </div>
                 }

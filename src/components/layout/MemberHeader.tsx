@@ -93,7 +93,7 @@ export default function MemberHeader({
 
     return (
         <>
-            <header className="sticky top-0 z-40 w-full bg-white border-b border-slate-200">
+            <header className="sticky top-0 z-40 w-full bg-white border-b border-[#E6E2DC]">
                 <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0 flex-1">
                         <Link
@@ -105,9 +105,9 @@ export default function MemberHeader({
                         </Link>
                         <span
                             aria-hidden="true"
-                            className="lg:hidden h-4 w-px bg-slate-200 shrink-0"
+                            className="lg:hidden h-4 w-px bg-[#E6E2DC] shrink-0"
                         />
-                        <p className="member-heading text-sm sm:text-base font-bold text-[#0F172A] truncate">
+                        <p className="member-heading text-sm sm:text-base font-bold text-[#2D3748] truncate">
                             {pageTitle}
                         </p>
                     </div>
@@ -115,11 +115,11 @@ export default function MemberHeader({
                     <div className="flex items-center gap-3 shrink-0">
                         {studentName && (
                             <div className="hidden lg:flex items-center gap-2 text-right">
-                                <span className="text-sm font-medium text-[#0F172A] whitespace-nowrap">
+                                <span className="text-sm font-medium text-[#2D3748] whitespace-nowrap">
                                     {studentName} 様
                                 </span>
                                 {planName && (
-                                    <span className="inline-flex items-center px-2.5 py-0.5 rounded border border-slate-200 bg-[#F8FAFC] text-xs font-medium text-[#475569] whitespace-nowrap">
+                                    <span className="inline-flex items-center px-3 py-0.5 rounded-full border border-[#E6E2DC] bg-[#F3EFEA] text-xs font-medium text-[#0E4D64] whitespace-nowrap">
                                         {planName}
                                     </span>
                                 )}
@@ -132,7 +132,7 @@ export default function MemberHeader({
                             size="icon"
                             onClick={() => setIsSidebarOpen(true)}
                             aria-label="メニューを開く"
-                            className="lg:hidden w-10 h-10 bg-white hover:bg-[#F1F5F9] border border-slate-200 rounded-md text-[#0F172A] shrink-0"
+                            className="lg:hidden w-10 h-10 bg-[#FAF9F6] hover:bg-[#F3EFEA] border border-[#E6E2DC] rounded-full text-[#2D3748] shrink-0"
                         >
                             <Menu className="h-5 w-5 shrink-0" />
                         </Button>

@@ -31,18 +31,21 @@ export default async function ReportsPage({
             <header className="space-y-3">
                 <Link
                     href="/member/dashboard"
-                    className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-[#475569] hover:text-[#0E4D64] whitespace-nowrap transition-colors"
+                    className="group inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-[#64748B] hover:text-[#0E4D64] whitespace-nowrap transition-colors"
                 >
                     <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>ホームへ戻る</span>
                 </Link>
 
-                <div className="space-y-1">
-                    <h1 className="member-heading text-xl sm:text-2xl font-bold text-[#0F172A]">
+                <div className="space-y-1.5">
+                    <p className="text-xs font-semibold tracking-widest uppercase text-[#0E4D64]">
+                        Lesson Records
+                    </p>
+                    <h1 className="member-heading text-xl sm:text-2xl font-bold text-[#2D3748]">
                         レッスン記録・フォーム動画
                     </h1>
-                    <p className="text-[15px] sm:text-base leading-[1.85] tracking-[0.02em] text-[#475569]">
-                        担当コーチからの3行レッスンカルテと、撮影したフォーム動画をいつでも振り返ることができます。
+                    <p className="text-[15px] sm:text-base leading-[1.85] tracking-[0.02em] text-[#64748B]">
+                        担当コーチからのご連絡と、撮影したフォーム動画をいつでも振り返ることができます。
                     </p>
                 </div>
             </header>
