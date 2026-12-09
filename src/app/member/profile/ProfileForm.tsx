@@ -15,7 +15,7 @@ import {
 import { toast } from 'sonner';
 import { CheckCircle2, Loader2, Phone, User } from 'lucide-react';
 
-const DEFAULT_OFFICE_LINE_URL = 'https://line.me/R/ti/p/@swim_partners';
+const DEFAULT_OFFICE_LINE_URL = 'https://lin.ee/qBxQj0v';
 
 const normalizeGender = (gender: string | null | undefined): string => {
     if (gender === '男') return '男性';

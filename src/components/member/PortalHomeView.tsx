@@ -112,10 +112,10 @@ function EmptyMessageSvg() {
 
 /**
  * 会員マイページ刷新版のホーム画面プレゼンテーションビュー（LP準拠デザイン）。
- * 現在のレベル／進捗・架空の次回の目標は置かず、今月の受講状況・担当コーチ・コーチ報告フォーム連絡欄と連動する。
+ * 今月の受講状況・現在のStep案内・担当コーチ・コーチ報告フォーム連絡欄と連動する。
  */
 export default function PortalHomeView({ data, lineLinkedJustNow = false }: PortalHomeViewProps) {
-    const { student, coach, quota, latestRecord, latestVideos, officeLineUrl } = data;
+    const { student, coach, quota, latestRecord, latestVideos, stepSummary, officeLineUrl } = data;
 
     return (
         <div className="space-y-6 pb-8">
@@ -128,7 +128,7 @@ export default function PortalHomeView({ data, lineLinkedJustNow = false }: Port
                 </div>
             )}
 
-            {/* 1. ウェルカムヘッダー */}
+            {/* 1. ウェルカムヘッダー＋現在ステップ案内 */}
             <section
                 aria-labelledby="member-welcome-heading"
                 className="bg-white border border-[#E6E2DC] rounded-2xl p-5 sm:p-7"
@@ -157,17 +157,40 @@ export default function PortalHomeView({ data, lineLinkedJustNow = false }: Port
                     </span>
                 </div>
 
-                <div className="mt-5 pt-4 border-t border-[#E6E2DC] flex flex-wrap items-center justify-between gap-3">
-                    <p className="text-xs sm:text-sm text-[#64748B]">
-                        水泳の練習ステップや目的別の解説もご覧いただけます。
-                    </p>
-                    <Link
-                        href="/member/skills"
-                        className="group w-full sm:w-auto px-5 py-2.5 rounded-full bg-[#FAF9F6] hover:bg-[#F3EFEA] border border-[#E6E2DC] text-[#0E4D64] text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-300"
-                    >
-                        <span>水泳スキル解説を見る</span>
-                        <ArrowRight className="w-4 h-4 shrink-0 member-arrow-shift" />
-                    </Link>
+                {/* 現在のスイムステップ案内ボックス */}
+                <div className="mt-5 rounded-xl bg-[#FAF9F6] border border-[#E6E2DC] p-4 sm:p-5 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <span className="inline-flex items-center px-3 py-0.5 rounded-full bg-[#0E4D64] text-white text-xs font-bold member-tabular tabular-nums whitespace-nowrap">
+                                    Step {stepSummary.currentStep}
+                                </span>
+                                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#F3EFEA] border border-[#E6E2DC] text-xs font-semibold text-[#0E4D64] whitespace-nowrap">
+                                    Stage {stepSummary.stageNumber}：{stepSummary.stageName}
+                                </span>
+                            </div>
+                            <p className="text-[15px] sm:text-base font-bold text-[#2D3748]">
+                                {stepSummary.currentStepTitle}
+                            </p>
+                        </div>
+
+                        <Link
+                            href="/member/skills"
+                            className="group w-full sm:w-auto px-5 py-2.5 rounded-full bg-white hover:bg-[#F3EFEA] border border-[#E6E2DC] text-[#0E4D64] text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-300 shrink-0"
+                        >
+                            <span>スイムステップを見る</span>
+                            <ArrowRight className="w-4 h-4 shrink-0 member-arrow-shift" />
+                        </Link>
+                    </div>
+
+                    {stepSummary.coachStepMemo && (
+                        <div className="pt-3 border-t border-[#E6E2DC] text-sm text-[#2D3748] leading-[1.8]">
+                            <span className="text-xs font-bold text-[#0E4D64] mr-2">
+                                コーチのひとこと:
+                            </span>
+                            <span>{stepSummary.coachStepMemo}</span>
+                        </div>
+                    )}
                 </div>
             </section>
 

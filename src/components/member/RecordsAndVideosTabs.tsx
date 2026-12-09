@@ -460,6 +460,11 @@ export default function RecordsAndVideosTabs({
                                             <span className="absolute top-2.5 left-2.5 px-3 py-0.5 rounded-full bg-white border border-[#E6E2DC] text-[11px] font-bold text-[#0E4D64] whitespace-nowrap">
                                                 {TAG_LABEL_MAP[video.tag]}
                                             </span>
+                                            {video.stepNumber !== null && (
+                                                <span className="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full bg-[#0E4D64] text-white text-[11px] font-bold member-tabular tabular-nums whitespace-nowrap">
+                                                    Step {video.stepNumber}
+                                                </span>
+                                            )}
                                         </button>
 
                                         {/* メタ情報・コーチメモ */}
