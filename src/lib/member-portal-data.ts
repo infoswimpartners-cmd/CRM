@@ -1,8 +1,14 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import { normalizeMembershipLimits } from '@/lib/membership-utils';
 import { SWIM_SKILLS_MASTER, type SwimSkillItem } from '@/lib/swim-skills-master';
+import {
+    SWIM_STEPS_MASTER,
+    type SwimStageNumber,
+    type SwimStepItem,
+} from '@/lib/swim-steps-master';
 
 export type { SwimSkillItem } from '@/lib/swim-skills-master';
+export type { SwimStageNumber, SwimStepItem } from '@/lib/swim-steps-master';
 
 /** 担当コーチ情報 */
 export interface PortalCoachInfo {
@@ -60,6 +66,38 @@ export interface PortalFormVideo {
     thumbnailUrl: string | null;
     coachNote: string | null;
     coachName: string;
+    stepNumber: number | null;
+}
+
+/** 生徒ごとのステップ習得＆おうち練習状態 */
+export interface StudentStepProgressItem {
+    stepNumber: number;
+    clearedAt: string | null;
+    homePracticeDone: boolean;
+    homePracticeDoneAt: string | null;
+}
+
+/** ホーム画面向けステップ進捗サマリー */
+export interface PortalStepSummary {
+    currentStep: number;
+    currentStepTitle: string;
+    stageNumber: SwimStageNumber;
+    stageName: string;
+    coachStepMemo: string | null;
+    clearedCount: number;
+    homePracticeDoneCount: number;
+    totalSteps: number;
+}
+
+/** ステップ画面向け集約データ */
+export interface PortalStepsData {
+    steps: SwimStepItem[];
+    currentStep: number;
+    coachStepMemo: string | null;
+    progressMap: Record<number, StudentStepProgressItem>;
+    videosByStep: Record<number, PortalFormVideo[]>;
+    clearedCount: number;
+    homePracticeDoneCount: number;
 }
 
 /** 会員ホーム画面集約データ */
@@ -69,6 +107,7 @@ export interface PortalHomeData {
     quota: PortalQuotaSummary;
     latestRecord: PortalLessonRecord | null;
     latestVideos: PortalFormVideo[];
+    stepSummary: PortalStepSummary;
     officeLineUrl: string;
 }
 
@@ -85,16 +124,17 @@ export interface PortalLessonMediaItem {
     display_order: number;
 }
 
-const DEFAULT_OFFICE_LINE_URL = 'https://line.me/R/ti/p/@swim_partners';
+const DEFAULT_OFFICE_LINE_URL = 'https://lin.ee/qBxQj0v';
 const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
 /** 事務局公式LINE URLを取得 */
 function resolveOfficeLineUrl(): string {
-    return (
-        process.env.NEXT_PUBLIC_OFFICIAL_LINE_URL ||
-        process.env.OFFICIAL_LINE_URL ||
-        DEFAULT_OFFICE_LINE_URL
-    );
+    const configured =
+        process.env.NEXT_PUBLIC_OFFICIAL_LINE_URL || process.env.OFFICIAL_LINE_URL || '';
+    if (!configured || configured.includes('@swim_partners')) {
+        return DEFAULT_OFFICE_LINE_URL;
+    }
+    return configured;
 }
 
 /** スキーマ未反映（新カラム・新テーブル不在・リレーション未定義）エラーか判定 */
@@ -223,6 +263,12 @@ function mapMediaToFormVideo(media: any, lesson: any): PortalFormVideo {
         thumbnailUrl: media.thumbnail_url || defaultThumbnail,
         coachNote: media.caption || null,
         coachName: profile?.full_name || '担当コーチ',
+        stepNumber:
+            typeof media.step_number === 'number' &&
+            media.step_number >= 1 &&
+            media.step_number <= 20
+                ? media.step_number
+                : null,
     };
 }
 
@@ -282,6 +328,152 @@ export async function getSwimSkillsMaster(): Promise<SwimSkillItem[]> {
     } catch (err) {
         console.warn('[member-portal-data] getSwimSkillsMaster exception fallback:', err);
         return SWIM_SKILLS_MASTER;
+    }
+}
+
+/**
+ * Step 1〜20（4ステージ制）スイムステップマスタを取得
+ * DB未適用・取得エラー時は静的マスタへ安全にフォールバックします。
+ */
+export async function getSwimStepsMaster(): Promise<SwimStepItem[]> {
+    try {
+        const supabaseAdmin = createAdminClient();
+        const { data, error } = await supabaseAdmin
+            .from('swim_steps')
+            .select(
+                'step_number, stage_number, stage_name, title, why_important, goal_connection, pool_approaches, home_practice_title, home_practice_desc, clear_criteria'
+            )
+            .order('step_number', { ascending: true });
+
+        if (error || !data || data.length === 0) {
+            if (error && !isSchemaFallbackError(error)) {
+                console.warn('[member-portal-data] swim_steps fetch fallback:', error.message);
+            }
+            return SWIM_STEPS_MASTER;
+        }
+
+        const dbMap = new Map<number, SwimStepItem>();
+        for (const row of data) {
+            const stepNum = Number(row.step_number);
+            const rawStage = Number(row.stage_number);
+            const stageNum: SwimStageNumber =
+                rawStage === 1 || rawStage === 2 || rawStage === 3 || rawStage === 4
+                    ? rawStage
+                    : 1;
+            dbMap.set(stepNum, {
+                step_number: stepNum,
+                stage_number: stageNum,
+                stage_name: String(row.stage_name || ''),
+                title: String(row.title || ''),
+                why_important: String(row.why_important || ''),
+                goal_connection: String(row.goal_connection || ''),
+                pool_approaches: Array.isArray(row.pool_approaches)
+                    ? row.pool_approaches.map(String)
+                    : [],
+                home_practice_title: row.home_practice_title ? String(row.home_practice_title) : null,
+                home_practice_desc: row.home_practice_desc ? String(row.home_practice_desc) : null,
+                clear_criteria: String(row.clear_criteria || ''),
+            });
+        }
+
+        return SWIM_STEPS_MASTER.map((fallback) => dbMap.get(fallback.step_number) ?? fallback);
+    } catch (err) {
+        console.warn('[member-portal-data] getSwimStepsMaster exception fallback:', err);
+        return SWIM_STEPS_MASTER;
+    }
+}
+
+/**
+ * 生徒別のステップ進捗（現在ステップ・おうち練習「やってみた！」・紐づけ動画）を取得
+ */
+export async function getMemberStepsData(studentId: string): Promise<PortalStepsData> {
+    const steps = await getSwimStepsMaster();
+    const defaultData: PortalStepsData = {
+        steps,
+        currentStep: 1,
+        coachStepMemo: null,
+        progressMap: {},
+        videosByStep: {},
+        clearedCount: 0,
+        homePracticeDoneCount: 0,
+    };
+
+    if (!studentId) return defaultData;
+
+    try {
+        const supabaseAdmin = createAdminClient();
+
+        const [studentStepRes, progressRes, recordsAndVideos] = await Promise.all([
+            supabaseAdmin
+                .from('students')
+                .select('current_step, coach_step_memo')
+                .eq('id', studentId)
+                .maybeSingle(),
+            supabaseAdmin
+                .from('student_step_progress')
+                .select('step_number, cleared_at, home_practice_done, home_practice_done_at')
+                .eq('student_id', studentId),
+            getMemberRecordsAndVideos(studentId),
+        ]);
+
+        let currentStep = 1;
+        let coachStepMemo: string | null = null;
+        if (!studentStepRes.error && studentStepRes.data) {
+            const rawStep = Number(studentStepRes.data.current_step);
+            if (Number.isInteger(rawStep) && rawStep >= 1 && rawStep <= 20) {
+                currentStep = rawStep;
+            }
+            if (
+                typeof studentStepRes.data.coach_step_memo === 'string' &&
+                studentStepRes.data.coach_step_memo.trim()
+            ) {
+                coachStepMemo = studentStepRes.data.coach_step_memo.trim();
+            }
+        }
+
+        const progressMap: Record<number, StudentStepProgressItem> = {};
+        if (!progressRes.error && Array.isArray(progressRes.data)) {
+            for (const row of progressRes.data) {
+                const sn = Number(row.step_number);
+                if (!Number.isInteger(sn) || sn < 1 || sn > 20) continue;
+                progressMap[sn] = {
+                    stepNumber: sn,
+                    clearedAt: row.cleared_at ? String(row.cleared_at) : null,
+                    homePracticeDone: Boolean(row.home_practice_done),
+                    homePracticeDoneAt: row.home_practice_done_at
+                        ? String(row.home_practice_done_at)
+                        : null,
+                };
+            }
+        } else if (progressRes.error && !isSchemaFallbackError(progressRes.error)) {
+            console.warn('[member-portal-data] student_step_progress fetch error:', progressRes.error);
+        }
+
+        const videosByStep: Record<number, PortalFormVideo[]> = {};
+        for (const video of recordsAndVideos.videos) {
+            if (!video.stepNumber) continue;
+            if (!videosByStep[video.stepNumber]) {
+                videosByStep[video.stepNumber] = [];
+            }
+            videosByStep[video.stepNumber].push(video);
+        }
+
+        const progressItems = Object.values(progressMap);
+        const clearedCount = progressItems.filter((item) => Boolean(item.clearedAt)).length;
+        const homePracticeDoneCount = progressItems.filter((item) => item.homePracticeDone).length;
+
+        return {
+            steps,
+            currentStep,
+            coachStepMemo,
+            progressMap,
+            videosByStep,
+            clearedCount,
+            homePracticeDoneCount,
+        };
+    } catch (err) {
+        console.warn('[member-portal-data] getMemberStepsData fallback:', err);
+        return defaultData;
     }
 }
 
@@ -583,7 +775,7 @@ async function fetchLessonMediaByLessonIds(
 
     const { data: mediaWithNewCols, error: newColError } = await supabaseAdmin
         .from('lesson_media')
-        .select('id, lesson_id, media_type, storage_path, youtube_video_id, caption, title, tag, thumbnail_url, display_order')
+        .select('id, lesson_id, media_type, storage_path, youtube_video_id, caption, title, tag, thumbnail_url, display_order, step_number')
         .in('lesson_id', lessonIds)
         .order('display_order', { ascending: true });
 
@@ -746,11 +938,27 @@ export async function getMemberRecordDetail(
  * 会員ホーム画面用の集約データを並列取得
  */
 export async function getMemberHomeData(student: any): Promise<PortalHomeData> {
-    const [coach, quota, recordsAndVideos] = await Promise.all([
+    const [coach, quota, recordsAndVideos, stepsData] = await Promise.all([
         getPortalCoachInfo(student),
         getPortalQuotaSummary(student),
         student?.id ? getMemberRecordsAndVideos(student.id) : Promise.resolve({ records: [], videos: [] }),
+        getMemberStepsData(student?.id || ''),
     ]);
+
+    const currentStepMeta =
+        stepsData.steps.find((s) => s.step_number === stepsData.currentStep) ??
+        stepsData.steps[0];
+
+    const stepSummary: PortalStepSummary = {
+        currentStep: stepsData.currentStep,
+        currentStepTitle: currentStepMeta?.title || 'プールへの入水と水しぶきに慣れる',
+        stageNumber: currentStepMeta?.stage_number ?? 1,
+        stageName: currentStepMeta?.stage_name || '水慣れ',
+        coachStepMemo: stepsData.coachStepMemo,
+        clearedCount: stepsData.clearedCount,
+        homePracticeDoneCount: stepsData.homePracticeDoneCount,
+        totalSteps: stepsData.steps.length || 20,
+    };
 
     const latestRecord = recordsAndVideos.records[0] ?? null;
     const latestVideos = recordsAndVideos.videos.slice(0, 4);
@@ -761,6 +969,7 @@ export async function getMemberHomeData(student: any): Promise<PortalHomeData> {
         quota,
         latestRecord,
         latestVideos,
+        stepSummary,
         officeLineUrl: resolveOfficeLineUrl(),
     };
 }

@@ -35,8 +35,8 @@ export const MEMBER_SIDEBAR_NAV_ITEMS = [
     {
         href: '/member/skills',
         icon: Award,
-        label: 'スキル',
-        subLabel: '練習内容・習得解説',
+        label: 'ステップ',
+        subLabel: 'Step 1〜20・おうち練習',
         matchPrefixes: ['/member/skills'],
     },
     {

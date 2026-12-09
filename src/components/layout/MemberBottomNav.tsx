@@ -20,7 +20,7 @@ const BOTTOM_NAV_ITEMS = [
     {
         href: '/member/skills',
         icon: Award,
-        label: 'スキル',
+        label: 'ステップ',
         matchPrefixes: ['/member/skills'],
     },
     {

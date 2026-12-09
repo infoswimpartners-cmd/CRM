@@ -2,12 +2,12 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { getCachedMemberData } from '@/lib/member-data';
-import { getSwimSkillsMaster } from '@/lib/member-portal-data';
-import SwimSkillsAccordion from '@/components/member/SwimSkillsAccordion';
+import { getMemberStepsData } from '@/lib/member-portal-data';
+import SwimStepsRoadmap from '@/components/member/SwimStepsRoadmap';
 
 /**
- * 会員マイページ スキル解説ページ
- * レベル・進捗表示は設けず、各練習ステップの目的と習得の目安をわかりやすく案内する。
+ * 会員マイページ スイムステップ（Step 1〜20）ページ
+ * 4ステージ制の練習ステップ・意義・プール練習・おうち練習「やってみた！」を案内する。
  */
 export default async function MemberSkillsPage() {
     const { user, student } = await getCachedMemberData();
@@ -20,13 +20,13 @@ export default async function MemberSkillsPage() {
         redirect('/member/dashboard');
     }
 
-    const skills = await getSwimSkillsMaster();
+    const stepsData = await getMemberStepsData(student.id);
 
     return (
         <div className="space-y-6 pb-8">
             {/* ページヘッダー（LP準拠 SOELU式） */}
             <section
-                aria-labelledby="skills-guide-heading"
+                aria-labelledby="swim-steps-heading"
                 className="bg-white border border-[#E6E2DC] rounded-2xl p-5 sm:p-7"
             >
                 <Link
@@ -38,21 +38,21 @@ export default async function MemberSkillsPage() {
                 </Link>
 
                 <p className="mt-3 text-xs font-semibold tracking-widest uppercase text-[#0E4D64]">
-                    Skills Guide
+                    Swim Steps
                 </p>
                 <h1
-                    id="skills-guide-heading"
+                    id="swim-steps-heading"
                     className="member-heading text-xl sm:text-2xl font-bold text-[#2D3748] mt-1"
                 >
-                    水泳スキルの練習解説
+                    スイムステップ（Step 1〜20）
                 </h1>
                 <p className="mt-2 text-[15px] leading-[1.85] tracking-[0.02em] text-[#64748B]">
-                    スイムパートナーズで取り組む練習テーマについて、「なぜこの練習が必要なのか」「学校水泳や25m完泳にどう繋がるか」をカテゴリー別にご確認いただけます。
+                    今のステップの目的や上達へのつながり、プールでの練習方法に加え、ご家庭で取り組める1分プチ練習をご確認いただけます。
                 </p>
             </section>
 
-            {/* スキル解説アコーディオン（レベル表示なし） */}
-            <SwimSkillsAccordion skills={skills} />
+            {/* Step 1〜20 ロードマップ＆おうち練習 */}
+            <SwimStepsRoadmap data={stepsData} />
         </div>
     );
 }

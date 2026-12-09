@@ -89,6 +89,11 @@
   transition: transform 0.4s var(--member-ease), width 0.4s var(--member-ease);
 }
 
+/* 縦型進捗ラインの伸長アニメーション */
+.member-portal-root .member-step-line-fill {
+  transition: height 0.55s var(--member-ease);
+}
+
 /* 認証画面などボトムナビ非表示時は下余白を最小化 */
 .member-portal-root:not(:has([data-member-bottom-nav])) .member-portal-main {
   padding-bottom: 1.5rem;
