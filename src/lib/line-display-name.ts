@@ -170,12 +170,19 @@ export function extractCoachSurname(coachFullName?: string | null): string {
 }
 
 /**
- * 公式LINE友だち表示名（`氏名：担当コーチ苗字` / `氏名：未定`）を組み立てる
+ * 公式LINE友だち表示名（`【ステータス】氏名：担当コーチ苗字` / `【ステータス】氏名：未定`）を組み立てる
+ * - statusCategory が null / 未指定の場合はプレフィックスなしで組み立てる
  */
-export function buildLineDisplayName(customerName: string, coachFullName?: string | null): string {
+export function buildLineDisplayName(
+    customerName: string,
+    coachFullName?: string | null,
+    statusCategory?: LineStatusCategory | null
+): string {
     const cleanCustomerName = (customerName || '').trim();
     const coachSurname = extractCoachSurname(coachFullName);
-    return `${cleanCustomerName}：${coachSurname}`;
+    const statusLabel = statusCategory ? LINE_STATUS_CATEGORY_LABELS[statusCategory] : null;
+    const prefix = statusLabel ? `【${statusLabel}】` : '';
+    return `${prefix}${cleanCustomerName}：${coachSurname}`;
 }
 
 export interface DisplayNameSyncSnapshot {
@@ -245,7 +252,7 @@ export function evaluateDisplayNameSyncTrigger(
         return emptyResult;
     }
 
-    const targetDisplayName = buildLineDisplayName(cleanNextName, next.coachName);
+    const targetDisplayName = buildLineDisplayName(cleanNextName, next.coachName, nextCategory);
     const prevCategory = prev ? mapStatusBySource(prev.source, prev.status) : null;
 
     const prevReady = prev

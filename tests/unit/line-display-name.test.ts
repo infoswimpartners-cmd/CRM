@@ -234,10 +234,23 @@ async function runTests() {
         assert.equal(extractCoachSurname('   '), '未定')
     }
 
-    // 2. 表示名フォーマットテスト（氏名：担当コーチ苗字 / 氏名：未定）
+    // 2. 表示名フォーマットテスト（【ステータス】氏名：担当コーチ苗字 / 【ステータス】氏名：未定）
     {
-        assert.equal(buildLineDisplayName('田中 花子', '山田 太郎'), '田中 花子：山田')
-        assert.equal(buildLineDisplayName(' 田中 花子 ', null), '田中 花子：未定')
+        // 4区分（体験 / 体験済 / 会員 / 退会）× 担当あり・担当なし
+        assert.equal(buildLineDisplayName('田中 花子', '山田 太郎', 'trial'), '【体験】田中 花子：山田')
+        assert.equal(buildLineDisplayName('田中 花子', null, 'trial'), '【体験】田中 花子：未定')
+
+        assert.equal(buildLineDisplayName('田中 花子', '山田 太郎', 'trial_done'), '【体験済】田中 花子：山田')
+        assert.equal(buildLineDisplayName('田中 花子', null, 'trial_done'), '【体験済】田中 花子：未定')
+
+        assert.equal(buildLineDisplayName('田中 花子', '山田 太郎', 'member'), '【会員】田中 花子：山田')
+        assert.equal(buildLineDisplayName(' 田中 花子 ', null, 'member'), '【会員】田中 花子：未定')
+
+        assert.equal(buildLineDisplayName('田中 花子', '山田 太郎', 'withdrawn'), '【退会】田中 花子：山田')
+        assert.equal(buildLineDisplayName('田中 花子', '', 'withdrawn'), '【退会】田中 花子：未定')
+
+        // ステータス未指定・null時はプレフィックスなしへフォールバック
+        assert.equal(buildLineDisplayName('田中 花子', '山田 太郎', null), '田中 花子：山田')
         assert.equal(buildLineDisplayName('田中 花子', ''), '田中 花子：未定')
     }
 
@@ -337,7 +350,7 @@ async function runTests() {
         })
         assert.equal(t1a.shouldEnqueue, true)
         assert.equal(t1a.triggerReason, 'name_confirmed')
-        assert.equal(t1a.targetDisplayName, '田中 花子：未定')
+        assert.equal(t1a.targetDisplayName, '【体験】田中 花子：未定')
         assert.equal(t1a.statusCategory, 'trial')
 
         // トリガー①: 既存生徒へ後から line_user_id が連携された時点
@@ -361,7 +374,7 @@ async function runTests() {
         })
         assert.equal(t1b.shouldEnqueue, true)
         assert.equal(t1b.triggerReason, 'name_confirmed')
-        assert.equal(t1b.targetDisplayName, '田中 花子：山田')
+        assert.equal(t1b.targetDisplayName, '【会員】田中 花子：山田')
         assert.equal(t1b.statusCategory, 'member')
 
         // トリガー①: CRM上で氏名修正
@@ -386,7 +399,7 @@ async function runTests() {
         })
         assert.equal(t1c.shouldEnqueue, true)
         assert.equal(t1c.triggerReason, 'name_confirmed')
-        assert.equal(t1c.targetDisplayName, '田中 花子：山田')
+        assert.equal(t1c.targetDisplayName, '【会員】田中 花子：山田')
 
         // トリガー②: 体験 -> 体験済 -> 会員 -> 退会 -> 会員
         const t2a = evaluateDisplayNameSyncTrigger({
@@ -410,6 +423,7 @@ async function runTests() {
         assert.equal(t2a.shouldEnqueue, true)
         assert.equal(t2a.triggerReason, 'status_changed')
         assert.equal(t2a.statusCategory, 'trial_done')
+        assert.equal(t2a.targetDisplayName, '【体験済】田中 花子：山田')
 
         const t2b = evaluateDisplayNameSyncTrigger({
             prev: {
@@ -432,6 +446,7 @@ async function runTests() {
         assert.equal(t2b.shouldEnqueue, true)
         assert.equal(t2b.triggerReason, 'status_changed')
         assert.equal(t2b.statusCategory, 'member')
+        assert.equal(t2b.targetDisplayName, '【会員】田中 花子：山田')
 
         const t2c = evaluateDisplayNameSyncTrigger({
             prev: {
@@ -454,6 +469,7 @@ async function runTests() {
         assert.equal(t2c.shouldEnqueue, true)
         assert.equal(t2c.triggerReason, 'status_changed')
         assert.equal(t2c.statusCategory, 'withdrawn')
+        assert.equal(t2c.targetDisplayName, '【退会】田中 花子：山田')
 
         const t2d = evaluateDisplayNameSyncTrigger({
             prev: {
@@ -476,6 +492,7 @@ async function runTests() {
         assert.equal(t2d.shouldEnqueue, true)
         assert.equal(t2d.triggerReason, 'status_changed')
         assert.equal(t2d.statusCategory, 'member')
+        assert.equal(t2d.targetDisplayName, '【会員】田中 花子：山田')
 
         // トリガー③: コーチ割当 / 変更 / 解除
         const t3a = evaluateDisplayNameSyncTrigger({
@@ -498,7 +515,7 @@ async function runTests() {
         })
         assert.equal(t3a.shouldEnqueue, true)
         assert.equal(t3a.triggerReason, 'coach_changed')
-        assert.equal(t3a.targetDisplayName, '田中 花子：佐藤')
+        assert.equal(t3a.targetDisplayName, '【体験】田中 花子：佐藤')
 
         const t3b = evaluateDisplayNameSyncTrigger({
             prev: {
@@ -520,7 +537,7 @@ async function runTests() {
         })
         assert.equal(t3b.shouldEnqueue, true)
         assert.equal(t3b.triggerReason, 'coach_changed')
-        assert.equal(t3b.targetDisplayName, '田中 花子：高橋')
+        assert.equal(t3b.targetDisplayName, '【会員】田中 花子：高橋')
 
         const t3c = evaluateDisplayNameSyncTrigger({
             prev: {
@@ -542,7 +559,7 @@ async function runTests() {
         })
         assert.equal(t3c.shouldEnqueue, true)
         assert.equal(t3c.triggerReason, 'coach_changed')
-        assert.equal(t3c.targetDisplayName, '田中 花子：未定')
+        assert.equal(t3c.targetDisplayName, '【体験】田中 花子：未定')
 
         // 非発火ケース: 同一区分内の遷移（trial_pending -> trial_billed、コーチ不変 / active -> resting）
         const sameCategoryTrial = evaluateDisplayNameSyncTrigger({
@@ -646,7 +663,7 @@ async function runTests() {
                 studentId: 'stu-1',
                 lineUserId: VALID_UID,
                 targetName: '田中 花子',
-                targetDisplayName: '田中 花子：未定',
+                targetDisplayName: '【体験】田中 花子：未定',
                 statusCategory: 'trial',
                 triggerReason: 'name_confirmed',
             },
@@ -655,7 +672,7 @@ async function runTests() {
         assert.equal(r1.success, true)
         assert.equal(r1.action, 'created')
         assert.equal(mock.tasks.length, 1)
-        assert.equal(mock.tasks[0].target_display_name, '田中 花子：未定')
+        assert.equal(mock.tasks[0].target_display_name, '【体験】田中 花子：未定')
 
         // 同一人物に未処理タスクがある状態でコーチ確定 → 重複作成せず上書き
         const r2 = await enqueueLineDisplayNameTask(
@@ -664,7 +681,7 @@ async function runTests() {
                 leadId: 'lead-1',
                 lineUserId: VALID_UID,
                 targetName: '田中 花子',
-                targetDisplayName: '田中 花子：山田',
+                targetDisplayName: '【体験】田中 花子：山田',
                 statusCategory: 'trial',
                 triggerReason: 'coach_changed',
             },
@@ -673,7 +690,7 @@ async function runTests() {
         assert.equal(r2.success, true)
         assert.equal(r2.action, 'updated')
         assert.equal(mock.tasks.length, 1, '未処理タスクが重複作成されないこと')
-        assert.equal(mock.tasks[0].target_display_name, '田中 花子：山田')
+        assert.equal(mock.tasks[0].target_display_name, '【体験】田中 花子：山田')
         assert.equal(mock.tasks[0].trigger_reason, 'coach_changed')
         assert.equal(mock.tasks[0].lead_id, 'lead-1')
 
@@ -703,7 +720,7 @@ async function runTests() {
         assert.equal(r3.action, 'created')
         assert.equal(mock.tasks.length, 2)
         assert.equal(mock.tasks.filter((t) => t.status === 'pending').length, 1)
-        assert.equal(mock.tasks[1].target_display_name, '田中 花子：鈴木')
+        assert.equal(mock.tasks[1].target_display_name, '【体験済】田中 花子：鈴木')
         assert.equal(mock.tasks[1].status_category, 'trial_done')
 
         // コーチ個別ボットIDは拒否されること
@@ -712,7 +729,7 @@ async function runTests() {
                 studentId: 'stu-2',
                 lineUserId: COACH_BOT_UID,
                 targetName: '佐藤 健太',
-                targetDisplayName: '佐藤 健太：未定',
+                targetDisplayName: '【体験】佐藤 健太：未定',
                 statusCategory: 'trial',
                 triggerReason: 'name_confirmed',
             },
@@ -744,6 +761,149 @@ async function runTests() {
         assert.equal(manualLeadSkipped.action, 'skipped')
     }
 
+    // 7.1. サービス層（syncLineDisplayNameForStudent / syncLineDisplayNameForLead / enqueueLineDisplayNameTask）の4区分プレフィックス保存テスト
+    {
+        const serviceMock = createMockSupabase({
+            coaches: { 'coach-1': '山田 太郎' },
+        })
+
+        // 体験（担当なし）
+        await syncLineDisplayNameForStudent(
+            {
+                studentId: 'stu-cat-trial',
+                prev: null,
+                next: {
+                    name: '田中 花子',
+                    lineUserId: 'U11111111111111111111111111111111',
+                    status: 'applied',
+                    coachId: null,
+                },
+            },
+            { supabase: serviceMock.client }
+        )
+        assert.equal(
+            serviceMock.tasks[0].target_display_name,
+            '【体験】田中 花子：未定'
+        )
+        assert.equal(serviceMock.tasks[0].status_category, 'trial')
+
+        // 体験済（担当あり）
+        await syncLineDisplayNameForStudent(
+            {
+                studentId: 'stu-cat-trial-done',
+                prev: null,
+                next: {
+                    name: '田中 花子',
+                    lineUserId: 'U22222222222222222222222222222222',
+                    status: 'trial_done',
+                    coachId: 'coach-1',
+                },
+            },
+            { supabase: serviceMock.client }
+        )
+        assert.equal(
+            serviceMock.tasks[1].target_display_name,
+            '【体験済】田中 花子：山田'
+        )
+        assert.equal(serviceMock.tasks[1].status_category, 'trial_done')
+
+        // 会員（担当あり）
+        await syncLineDisplayNameForStudent(
+            {
+                studentId: 'stu-cat-member',
+                prev: null,
+                next: {
+                    name: '田中 花子',
+                    lineUserId: 'U33333333333333333333333333333333',
+                    status: 'active',
+                    coachId: 'coach-1',
+                },
+            },
+            { supabase: serviceMock.client }
+        )
+        assert.equal(
+            serviceMock.tasks[2].target_display_name,
+            '【会員】田中 花子：山田'
+        )
+        assert.equal(serviceMock.tasks[2].status_category, 'member')
+
+        // 退会（担当あり）
+        await syncLineDisplayNameForStudent(
+            {
+                studentId: 'stu-cat-withdrawn',
+                prev: null,
+                next: {
+                    name: '田中 花子',
+                    lineUserId: 'U44444444444444444444444444444444',
+                    status: 'withdrawn',
+                    coachId: 'coach-1',
+                },
+            },
+            { supabase: serviceMock.client }
+        )
+        assert.equal(
+            serviceMock.tasks[3].target_display_name,
+            '【退会】田中 花子：山田'
+        )
+        assert.equal(serviceMock.tasks[3].status_category, 'withdrawn')
+
+        // リード連携（新規・担当なし）
+        await syncLineDisplayNameForLead(
+            {
+                leadId: 'lead-cat-trial',
+                prev: null,
+                next: {
+                    name: '佐藤 健太',
+                    lineUserId: 'U55555555555555555555555555555555',
+                    status: '新規',
+                    coachId: null,
+                },
+            },
+            { supabase: serviceMock.client }
+        )
+        assert.equal(
+            serviceMock.tasks[4].target_display_name,
+            '【体験】佐藤 健太：未定'
+        )
+        assert.equal(serviceMock.tasks[4].status_category, 'trial')
+
+        // enqueueLineDisplayNameTask 直接呼び出し時のプレフィックス補完と冪等性
+        const uidNormalize = 'U66666666666666666666666666666666'
+        await enqueueLineDisplayNameTask(
+            {
+                studentId: 'stu-normalize',
+                lineUserId: uidNormalize,
+                targetName: '田中 花子',
+                targetDisplayName: '田中 花子：山田',
+                statusCategory: 'member',
+                triggerReason: 'manual',
+            },
+            { supabase: serviceMock.client }
+        )
+        assert.equal(
+            serviceMock.tasks[5].target_display_name,
+            '【会員】田中 花子：山田'
+        )
+
+        // 既にプレフィックス付きでも二重付与されないこと（未処理タスク上書き更新時）
+        await enqueueLineDisplayNameTask(
+            {
+                studentId: 'stu-normalize',
+                lineUserId: uidNormalize,
+                targetName: '田中 花子',
+                targetDisplayName: '【会員】田中 花子：山田',
+                statusCategory: 'member',
+                triggerReason: 'manual',
+            },
+            { supabase: serviceMock.client }
+        )
+        assert.equal(serviceMock.tasks.length, 6)
+        assert.equal(
+            serviceMock.tasks[5].target_display_name,
+            '【会員】田中 花子：山田'
+        )
+    }
+
     // 7.5. 並行挿入競合（23505）時に既存 pending を上書き更新するリカバリテスト
     {
         const raceMock = createMockSupabase({ simulateInsertRace: true })
@@ -752,7 +912,7 @@ async function runTests() {
                 studentId: 'stu-race',
                 lineUserId: VALID_UID,
                 targetName: '競合 テスト',
-                targetDisplayName: '競合 テスト：田中',
+                targetDisplayName: '【体験】競合 テスト：田中',
                 statusCategory: 'trial',
                 triggerReason: 'coach_changed',
             },
@@ -761,7 +921,7 @@ async function runTests() {
         assert.equal(res.success, true)
         assert.equal(res.action, 'updated')
         assert.equal(raceMock.tasks.length, 1)
-        assert.equal(raceMock.tasks[0].target_display_name, '競合 テスト：田中')
+        assert.equal(raceMock.tasks[0].target_display_name, '【体験】競合 テスト：田中')
     }
 
     // 7.6. テーブル未マイグレーション（42P01）時も例外を投げず安全にスキップすること

@@ -1,9 +1,11 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import {
     DisplayNameSyncSnapshot,
+    LINE_STATUS_CATEGORY_LABELS,
     LineDisplayNameTaskRecord,
     LineDisplayNameTriggerReason,
     LineStatusCategory,
+    buildLineDisplayName,
     evaluateDisplayNameSyncTrigger,
     isValidOfficialLineUserId,
 } from '@/lib/line-display-name';
@@ -109,18 +111,44 @@ export async function resolveCoachName(
     }
 }
 
+const KNOWN_STATUS_PREFIX_REGEX = new RegExp(
+    `^【(?:${[...Object.values(LINE_STATUS_CATEGORY_LABELS)]
+        .sort((a, b) => b.length - a.length)
+        .join('|')})】`
+);
+
+/**
+ * status_category に応じた【ステータス】プレフィックスを targetDisplayName 先頭に付与する（冪等）
+ */
+function applyStatusCategoryPrefix(
+    targetDisplayName: string,
+    statusCategory: LineStatusCategory | null
+): string {
+    const clean = (targetDisplayName || '').trim();
+    if (!clean) return '';
+    const statusLabel = statusCategory ? LINE_STATUS_CATEGORY_LABELS[statusCategory] : null;
+    if (!statusLabel) return clean;
+    const withoutPrefix = clean.replace(KNOWN_STATUS_PREFIX_REGEX, '').trim();
+    return `【${statusLabel}】${withoutPrefix}`;
+}
+
 async function updateExistingPendingTask(
     supabase: SupabaseClientLike,
     existing: LineDisplayNameTaskRecord,
     params: EnqueueLineDisplayNameTaskParams
 ): Promise<EnqueueLineDisplayNameTaskResult> {
     const nowIso = new Date().toISOString();
+    const resolvedStatusCategory = params.statusCategory ?? existing.status_category ?? null;
+    const normalizedTargetDisplayName = applyStatusCategoryPrefix(
+        params.targetDisplayName,
+        resolvedStatusCategory
+    );
     const updatePayload = {
         student_id: params.studentId ?? existing.student_id ?? null,
         lead_id: params.leadId ?? existing.lead_id ?? null,
         target_name: params.targetName.trim(),
-        target_display_name: params.targetDisplayName.trim(),
-        status_category: params.statusCategory ?? existing.status_category ?? null,
+        target_display_name: normalizedTargetDisplayName,
+        status_category: resolvedStatusCategory,
         trigger_reason: params.triggerReason,
         error_message: null,
         updated_at: nowIso,
@@ -159,7 +187,10 @@ export async function enqueueLineDisplayNameTask(
     const supabase = (options?.supabase || createAdminClient()) as unknown as SupabaseClientLike;
     const cleanLineUserId = (params.lineUserId || '').trim();
     const cleanTargetName = (params.targetName || '').trim();
-    const cleanTargetDisplayName = (params.targetDisplayName || '').trim();
+    const cleanTargetDisplayName = applyStatusCategoryPrefix(
+        params.targetDisplayName,
+        params.statusCategory
+    );
 
     if (!cleanLineUserId || !cleanTargetName || !cleanTargetDisplayName) {
         return { success: false, action: 'skipped', error: 'Missing required display name task fields' };
@@ -352,13 +383,19 @@ export async function syncLineDisplayNameForStudent(
             return { success: true, action: 'skipped', task: null };
         }
 
+        const targetDisplayName = buildLineDisplayName(
+            evaluation.targetName,
+            resolvedCoachName ?? null,
+            evaluation.statusCategory
+        );
+
         return await enqueueLineDisplayNameTask(
             {
                 studentId: input.studentId,
                 leadId: input.leadId || null,
                 lineUserId: evaluation.lineUserId,
                 targetName: evaluation.targetName,
-                targetDisplayName: evaluation.targetDisplayName,
+                targetDisplayName,
                 statusCategory: evaluation.statusCategory,
                 triggerReason: evaluation.triggerReason,
                 dedupeAgainstLatestCompleted: input.dedupeAgainstLatestCompleted,
@@ -448,13 +485,19 @@ export async function syncLineDisplayNameForLead(
             return { success: true, action: 'skipped', task: null };
         }
 
+        const targetDisplayName = buildLineDisplayName(
+            evaluation.targetName,
+            resolvedCoachName ?? null,
+            evaluation.statusCategory
+        );
+
         return await enqueueLineDisplayNameTask(
             {
                 studentId: input.studentId || null,
                 leadId: input.leadId,
                 lineUserId: evaluation.lineUserId,
                 targetName: evaluation.targetName,
-                targetDisplayName: evaluation.targetDisplayName,
+                targetDisplayName,
                 statusCategory: evaluation.statusCategory,
                 triggerReason: evaluation.triggerReason,
                 dedupeAgainstLatestCompleted: input.dedupeAgainstLatestCompleted,
