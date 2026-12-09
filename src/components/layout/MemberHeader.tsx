@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Menu } from 'lucide-react';
+import { Bell, Menu } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { createClient } from '@/lib/supabase/client';
 import { signOut as nextAuthSignOut } from 'next-auth/react';
@@ -37,6 +37,7 @@ interface MemberHeaderProps {
     studentName?: string;
     planName?: string;
     isMember?: boolean;
+    unreadAnnouncementCount?: number;
 }
 
 /**
@@ -48,10 +49,16 @@ function getPageTitle(pathname: string | null): string {
         return 'ホーム';
     }
     if (pathname === '/member/skills' || pathname.startsWith('/member/skills/')) {
-        return '水泳スキル';
+        return 'スイムステップ';
     }
     if (pathname === '/member/reports' || pathname.startsWith('/member/reports/')) {
         return '記録・動画';
+    }
+    if (pathname === '/member/news' || pathname.startsWith('/member/news/')) {
+        return 'お知らせ・記事';
+    }
+    if (pathname === '/member/articles' || pathname.startsWith('/member/articles/')) {
+        return 'お役立ち記事';
     }
     if (
         pathname === '/member/billing' ||
@@ -70,6 +77,7 @@ function getPageTitle(pathname: string | null): string {
 export default function MemberHeader({
     studentName,
     planName,
+    unreadAnnouncementCount = 0,
 }: MemberHeaderProps) {
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
     const pathname = usePathname();
@@ -112,7 +120,7 @@ export default function MemberHeader({
                         </p>
                     </div>
 
-                    <div className="flex items-center gap-3 shrink-0">
+                    <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
                         {studentName && (
                             <div className="hidden lg:flex items-center gap-2 text-right">
                                 <span className="text-sm font-medium text-[#2D3748] whitespace-nowrap">
@@ -125,6 +133,26 @@ export default function MemberHeader({
                                 )}
                             </div>
                         )}
+
+                        <Link
+                            href="/member/news"
+                            aria-label={
+                                unreadAnnouncementCount > 0
+                                    ? `お知らせ・お役立ち記事（未読${unreadAnnouncementCount}件）`
+                                    : 'お知らせ・お役立ち記事を見る'
+                            }
+                            className="relative inline-flex items-center justify-center w-10 h-10 rounded-full border border-[#E6E2DC] bg-[#FAF9F6] hover:bg-[#F3EFEA] text-[#2D3748] transition-colors shrink-0"
+                        >
+                            <Bell className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+                            {unreadAnnouncementCount > 0 && (
+                                <span
+                                    aria-hidden="true"
+                                    className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#0E4D64] text-white text-[10px] font-bold flex items-center justify-center member-tabular tabular-nums border-2 border-white"
+                                >
+                                    {unreadAnnouncementCount > 9 ? '9+' : unreadAnnouncementCount}
+                                </span>
+                            )}
+                        </Link>
 
                         <Button
                             type="button"

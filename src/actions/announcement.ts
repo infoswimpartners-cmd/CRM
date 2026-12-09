@@ -4,10 +4,15 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
 
+export type AnnouncementAudience = 'coach' | 'member' | 'all'
+export type AnnouncementCategory = 'notice' | 'campaign' | 'schedule' | 'important'
+
 export type CreateAnnouncementInput = {
     title: string
     content: string
     priority: 'normal' | 'high'
+    audience?: AnnouncementAudience
+    category?: AnnouncementCategory
     notifyGChat: boolean
     gchatWebhookId?: string | null
 }
@@ -38,6 +43,8 @@ export async function createAnnouncementAction(data: CreateAnnouncementInput) {
             title: data.title,
             content: data.content,
             priority: data.priority,
+            audience: data.audience || 'coach',
+            category: data.category || 'notice',
             created_by: user.id,
             published_at: new Date().toISOString(),
             notify_email: false,
@@ -55,6 +62,9 @@ export async function createAnnouncementAction(data: CreateAnnouncementInput) {
     // Revalidate paths immediately after insertion
     revalidatePath('/admin/announcements')
     revalidatePath('/coach') // For the widget
+    revalidatePath('/member/news')
+    revalidatePath('/member/dashboard')
+    revalidatePath('/member', 'layout')
 
     // 4. Send Google Chat Notification (If checkmarked)
     if (data.notifyGChat && data.gchatWebhookId) {
@@ -90,6 +100,8 @@ export type UpdateAnnouncementInput = {
     title: string
     content: string
     priority: 'normal' | 'high'
+    audience?: AnnouncementAudience
+    category?: AnnouncementCategory
 }
 
 export async function updateAnnouncementAction(data: UpdateAnnouncementInput) {
@@ -118,6 +130,8 @@ export async function updateAnnouncementAction(data: UpdateAnnouncementInput) {
             title: data.title,
             content: data.content,
             priority: data.priority,
+            audience: data.audience || 'coach',
+            category: data.category || 'notice',
             // updated_at は DB にあれば更新される
         })
         .eq('id', data.id)
@@ -131,6 +145,9 @@ export async function updateAnnouncementAction(data: UpdateAnnouncementInput) {
 
     revalidatePath('/admin/announcements')
     revalidatePath('/coach')
+    revalidatePath('/member/news')
+    revalidatePath('/member/dashboard')
+    revalidatePath('/member', 'layout')
     return { success: true, announcement }
 }
 
@@ -166,5 +183,8 @@ export async function deleteAnnouncementAction(id: string) {
 
     revalidatePath('/admin/announcements')
     revalidatePath('/coach')
+    revalidatePath('/member/news')
+    revalidatePath('/member/dashboard')
+    revalidatePath('/member', 'layout')
     return { success: true }
 }
