@@ -1,7 +1,6 @@
 import Link from 'next/link';
-import { ArrowRight, Play } from 'lucide-react';
+import { ArrowRight, MessageSquareText, Play } from 'lucide-react';
 import type { PortalFormVideo, PortalHomeData } from '@/lib/member-portal-data';
-import LevelProgressBar from './LevelProgressBar';
 import CoachContactCard from './CoachContactCard';
 import { VideoEmptyIllustration } from './MemberBrandLogo';
 
@@ -62,156 +61,142 @@ function resolveVideoThumbnail(video: PortalFormVideo): string | null {
 }
 
 /**
- * レッスンカルテ未登録時のクリーンな線画SVGアイコン
+ * コーチからのご連絡未登録時のクリーンな線画SVGアイコン（LP準拠3色）
  */
-function EmptyNotebookSvg() {
+function EmptyMessageSvg() {
     return (
         <svg
-            viewBox="0 0 48 48"
+            viewBox="0 0 64 48"
             fill="none"
-            stroke="#0E4D64"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+            xmlns="http://www.w3.org/2000/svg"
             aria-hidden="true"
-            className="w-10 h-10"
+            className="w-14 h-11"
         >
-            <rect x="10" y="7" width="28" height="34" rx="3" />
-            <line x1="16" y1="16" x2="32" y2="16" />
-            <line x1="16" y1="23" x2="32" y2="23" />
-            <line x1="16" y1="30" x2="25" y2="30" />
+            <rect
+                x="10"
+                y="6"
+                width="44"
+                height="32"
+                rx="8"
+                fill="#FFFFFF"
+                stroke="#0E4D64"
+                strokeWidth="1.5"
+            />
+            <line
+                x1="18"
+                y1="17"
+                x2="46"
+                y2="17"
+                stroke="#0E4D64"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+            />
+            <line
+                x1="18"
+                y1="25"
+                x2="38"
+                y2="25"
+                stroke="#A5D8E8"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+            />
+            <path
+                d="M14 43C20 41 26 41 32 43C38 45 44 45 50 43"
+                stroke="#A5D8E8"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+            />
         </svg>
     );
 }
 
 /**
- * 会員マイページ刷新版のホーム画面クライアント/プレゼンテーションビュー。
+ * 会員マイページ刷新版のホーム画面プレゼンテーションビュー（LP準拠デザイン）。
+ * 現在のレベル／進捗・架空の次回の目標は置かず、今月の受講状況・担当コーチ・コーチ報告フォーム連絡欄と連動する。
  */
 export default function PortalHomeView({ data, lineLinkedJustNow = false }: PortalHomeViewProps) {
-    const {
-        student,
-        currentLevel,
-        currentSkill,
-        nextSkill,
-        coach,
-        quota,
-        latestRecord,
-        latestVideos,
-        officeLineUrl,
-    } = data;
-
-    const progressPercent = Math.round((Math.min(Math.max(currentLevel, 1), 20) / 20) * 100);
+    const { student, coach, quota, latestRecord, latestVideos, officeLineUrl } = data;
 
     return (
         <div className="space-y-6 pb-8">
             {lineLinkedJustNow && (
                 <div
                     role="status"
-                    className="bg-white border border-[#0E4D64] rounded-md px-4 py-3 text-[15px] leading-[1.85] tracking-[0.02em] text-[#0E4D64]"
+                    className="bg-white border border-[#0E4D64] rounded-2xl px-5 py-3.5 text-[15px] leading-[1.85] tracking-[0.02em] text-[#0E4D64]"
                 >
                     LINEアカウントとの連携が完了しました。
                 </div>
             )}
 
-            {/* 1. 生徒ヘッダー＆現在レベルカード */}
+            {/* 1. ウェルカムヘッダー */}
             <section
-                aria-labelledby="student-level-heading"
-                className="bg-white border border-slate-200 rounded-md p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+                aria-labelledby="member-welcome-heading"
+                className="bg-white border border-[#E6E2DC] rounded-2xl p-5 sm:p-7"
             >
                 <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
                     <div className="min-w-0 flex-1">
-                        <p className="text-xs font-semibold tracking-[0.04em] text-[#475569]">
-                            現在の習得状況
+                        <p className="text-xs font-semibold tracking-widest uppercase text-[#0E4D64]">
+                            Member Home
                         </p>
                         <h1
-                            id="student-level-heading"
-                            className="member-heading text-xl sm:text-2xl font-bold text-[#0F172A] mt-1"
+                            id="member-welcome-heading"
+                            className="member-heading text-xl sm:text-2xl font-bold text-[#2D3748] mt-1"
                         >
                             {student.full_name}
-                            <span className="text-sm sm:text-base font-normal text-[#475569] ml-1.5">
-                                さん
+                            <span className="text-sm sm:text-base font-normal text-[#64748B] ml-1.5">
+                                様
                             </span>
                         </h1>
+                        <p className="mt-1.5 text-[15px] leading-[1.85] tracking-[0.02em] text-[#64748B]">
+                            レッスンのご受講状況やコーチからのご連絡をいつでもご確認いただけます。
+                        </p>
                     </div>
 
-                    <div className="inline-flex items-baseline gap-1.5 self-start sm:self-auto bg-[#F8FAFC] border border-slate-200 rounded-md px-4 py-2 shrink-0">
-                        <span className="text-xs font-semibold text-[#475569]">現在レベル</span>
-                        <span className="text-2xl font-bold text-[#0E4D64] tabular-nums ml-1">
-                            Lv.{currentLevel}
-                        </span>
-                        <span className="text-xs font-medium text-[#475569] tabular-nums">
-                            / 20
-                        </span>
-                    </div>
+                    <span className="inline-flex items-center self-start sm:self-auto px-3.5 py-1.5 rounded-full bg-[#F3EFEA] border border-[#E6E2DC] text-xs font-semibold text-[#0E4D64] whitespace-nowrap shrink-0">
+                        {quota.planName}
+                    </span>
                 </div>
 
-                <div className="mt-5 pt-5 border-t border-slate-200">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="inline-block px-2.5 py-0.5 rounded bg-[#F1F5F9] border border-slate-200 text-xs font-semibold text-[#0E4D64]">
-                            {currentSkill.category}
-                        </span>
-                        <span className="text-xs font-medium text-[#475569] tabular-nums">
-                            全体進捗 {progressPercent}%
-                        </span>
-                    </div>
-
-                    <p className="member-heading text-lg font-bold text-[#0F172A] mt-2.5">
-                        {currentSkill.title}
+                <div className="mt-5 pt-4 border-t border-[#E6E2DC] flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-xs sm:text-sm text-[#64748B]">
+                        水泳の練習ステップや目的別の解説もご覧いただけます。
                     </p>
-
-                    <LevelProgressBar currentLevel={currentLevel} className="mt-3" />
-
-                    <div className="mt-2 flex items-center justify-between text-xs text-[#475569] tabular-nums">
-                        <span>Lv.1 水慣れ</span>
-                        <span>Lv.20 4泳法・発展</span>
-                    </div>
-
-                    <div className="mt-4 p-4 bg-[#F8FAFC] border border-slate-200 rounded-md">
-                        <p className="text-xs font-semibold text-[#475569]">次のステップ目標</p>
-                        {nextSkill ? (
-                            <p className="mt-1 text-[15px] leading-[1.85] tracking-[0.02em] text-[#0F172A] font-medium tabular-nums">
-                                Lv.{nextSkill.level} {nextSkill.title}
-                            </p>
-                        ) : (
-                            <p className="mt-1 text-[15px] leading-[1.85] tracking-[0.02em] text-[#0F172A] font-medium">
-                                全20段階のカリキュラムに到達しています。フォームの安定と記録向上に取り組んでいます。
-                            </p>
-                        )}
-                    </div>
-
-                    <div className="mt-4 flex justify-end">
-                        <Link
-                            href="/member/skills"
-                            className="w-full sm:w-auto px-5 py-3 rounded-md bg-[#0E4D64] hover:bg-[#0B3D50] text-white text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-300"
-                        >
-                            <span>全20段階のスキルを見る</span>
-                            <ArrowRight className="w-4 h-4 shrink-0" />
-                        </Link>
-                    </div>
+                    <Link
+                        href="/member/skills"
+                        className="group w-full sm:w-auto px-5 py-2.5 rounded-full bg-[#FAF9F6] hover:bg-[#F3EFEA] border border-[#E6E2DC] text-[#0E4D64] text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-300"
+                    >
+                        <span>水泳スキル解説を見る</span>
+                        <ArrowRight className="w-4 h-4 shrink-0 member-arrow-shift" />
+                    </Link>
                 </div>
             </section>
 
             {/* 2. 今月の受講状況カード */}
             <section
                 aria-labelledby="monthly-quota-heading"
-                className="bg-white border border-slate-200 rounded-md p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+                className="bg-white border border-[#E6E2DC] rounded-2xl p-5 sm:p-7"
             >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-200">
-                    <h2
-                        id="monthly-quota-heading"
-                        className="member-heading text-base sm:text-lg font-bold text-[#0F172A]"
-                    >
-                        今月の受講状況
-                    </h2>
-                    <span className="inline-flex items-center self-start sm:self-auto px-3 py-1 rounded bg-[#F1F5F9] border border-slate-200 text-xs font-semibold text-[#0E4D64] whitespace-nowrap">
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-4 border-b border-[#E6E2DC]">
+                    <div>
+                        <p className="text-xs font-semibold tracking-widest uppercase text-[#0E4D64]">
+                            Monthly Plan
+                        </p>
+                        <h2
+                            id="monthly-quota-heading"
+                            className="member-heading text-base sm:text-lg font-bold text-[#2D3748] mt-1"
+                        >
+                            今月の受講状況
+                        </h2>
+                    </div>
+                    <span className="inline-flex items-center self-start sm:self-auto px-3.5 py-1 rounded-full bg-[#F3EFEA] border border-[#E6E2DC] text-xs font-semibold text-[#0E4D64] whitespace-nowrap">
                         {quota.planName}
                     </span>
                 </div>
 
-                <div className="mt-5 bg-[#F8FAFC] border border-slate-200 rounded-md p-4 flex items-center justify-between gap-4">
+                <div className="mt-5 bg-[#FAF9F6] border border-[#E6E2DC] rounded-xl p-4 sm:p-5 flex items-center justify-between gap-4">
                     <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-[#0F172A]">今月の残回数</p>
-                        <p className="text-xs text-[#475569] mt-0.5 tabular-nums">
+                        <p className="text-sm font-bold text-[#2D3748]">今月の残回数</p>
+                        <p className="text-xs text-[#64748B] mt-0.5 tabular-nums">
                             {quota.isSinglePlan
                                 ? '都度お支払いプラン'
                                 : `今月の利用可能枠 ${quota.effectiveQuota}回`}
@@ -221,40 +206,40 @@ export default function PortalHomeView({ data, lineLinkedJustNow = false }: Port
                         <span className="text-3xl sm:text-4xl font-bold text-[#0E4D64] tabular-nums">
                             {quota.remainingSessions}
                         </span>
-                        <span className="text-sm font-semibold text-[#0F172A] ml-1">回</span>
+                        <span className="text-sm font-semibold text-[#2D3748] ml-1">回</span>
                     </div>
                 </div>
 
                 <dl className="mt-3 grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
-                    <div className="border border-slate-200 rounded-md p-3.5 bg-white">
-                        <dt className="text-xs text-[#475569]">消化回数</dt>
-                        <dd className="mt-1 text-base sm:text-lg font-bold text-[#0F172A] tabular-nums">
+                    <div className="border border-[#E6E2DC] rounded-xl p-3.5 bg-white">
+                        <dt className="text-xs text-[#64748B]">消化回数</dt>
+                        <dd className="mt-1 text-base sm:text-lg font-bold text-[#2D3748] tabular-nums">
                             {quota.usedSessions} 回
                         </dd>
                     </div>
 
-                    <div className="border border-slate-200 rounded-md p-3.5 bg-white">
-                        <dt className="text-xs text-[#475569]">繰越枠</dt>
-                        <dd className="mt-1 text-base sm:text-lg font-bold text-[#0F172A] tabular-nums">
+                    <div className="border border-[#E6E2DC] rounded-xl p-3.5 bg-white">
+                        <dt className="text-xs text-[#64748B]">繰越枠</dt>
+                        <dd className="mt-1 text-base sm:text-lg font-bold text-[#2D3748] tabular-nums">
                             {quota.rolloverCount} 回
                         </dd>
                     </div>
 
-                    <div className="col-span-2 sm:col-span-1 border border-slate-200 rounded-md p-3.5 bg-white">
-                        <dt className="text-xs text-[#475569]">次回更新日</dt>
-                        <dd className="mt-1 text-base sm:text-lg font-bold text-[#0F172A] tabular-nums">
+                    <div className="col-span-2 sm:col-span-1 border border-[#E6E2DC] rounded-xl p-3.5 bg-white">
+                        <dt className="text-xs text-[#64748B]">次回更新日</dt>
+                        <dd className="mt-1 text-base sm:text-lg font-bold text-[#2D3748] tabular-nums">
                             {formatJapaneseDate(quota.billingCycleEnd)}
                         </dd>
                     </div>
                 </dl>
 
-                <div className="mt-4 flex justify-end">
+                <div className="mt-5 flex justify-end">
                     <Link
                         href="/member/billing"
-                        className="w-full sm:w-auto px-5 py-3 rounded-md border border-slate-200 bg-[#F8FAFC] hover:bg-[#F1F5F9] text-[#0F172A] text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-300"
+                        className="group w-full sm:w-auto px-6 py-3 rounded-full border border-[#E6E2DC] bg-[#FAF9F6] hover:bg-[#F3EFEA] text-[#2D3748] text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-300"
                     >
                         <span>ご契約・決済手続き</span>
-                        <ArrowRight className="w-4 h-4 shrink-0" />
+                        <ArrowRight className="w-4 h-4 shrink-0 member-arrow-shift" />
                     </Link>
                 </div>
             </section>
@@ -262,95 +247,93 @@ export default function PortalHomeView({ data, lineLinkedJustNow = false }: Port
             {/* 3. 担当コーチ＆公式LINEカード */}
             <CoachContactCard coach={coach} officeLineUrl={officeLineUrl} />
 
-            {/* 4. 最新の3行レッスンカルテ */}
+            {/* 4. コーチからのご連絡（コーチ報告フォーム連動） */}
             <section
                 aria-labelledby="latest-report-heading"
-                className="bg-white border border-slate-200 rounded-md p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+                className="bg-white border border-[#E6E2DC] rounded-2xl p-5 sm:p-7"
             >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-200">
-                    <h2
-                        id="latest-report-heading"
-                        className="member-heading text-base sm:text-lg font-bold text-[#0F172A]"
-                    >
-                        最新の3行レッスンカルテ
-                    </h2>
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-4 border-b border-[#E6E2DC]">
+                    <div>
+                        <p className="text-xs font-semibold tracking-widest uppercase text-[#0E4D64]">
+                            Feedback
+                        </p>
+                        <h2
+                            id="latest-report-heading"
+                            className="member-heading text-base sm:text-lg font-bold text-[#2D3748] mt-1"
+                        >
+                            コーチからのご連絡
+                        </h2>
+                    </div>
                     {latestRecord && (
-                        <p className="text-xs sm:text-sm text-[#475569] tabular-nums">
+                        <p className="text-xs sm:text-sm text-[#64748B] tabular-nums">
                             {formatJapaneseDate(latestRecord.lessonDate)} ／ {latestRecord.coachName}
                         </p>
                     )}
                 </div>
 
                 {latestRecord ? (
-                    <div className="mt-4 space-y-3">
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-[#475569]">
+                    <div className="mt-5 space-y-4">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-[#64748B]">
                             {latestRecord.location && (
-                                <span className="px-2.5 py-0.5 rounded bg-[#F1F5F9] border border-slate-200 text-[#475569]">
+                                <span className="px-3 py-1 rounded-full bg-[#F3EFEA] border border-[#E6E2DC] text-[#2D3748]">
                                     場所: {latestRecord.location}
                                 </span>
                             )}
-                            {latestRecord.achievedLevel !== null && (
-                                <span className="px-2.5 py-0.5 rounded bg-[#0E4D64] text-white font-semibold tabular-nums">
-                                    Lv.{latestRecord.achievedLevel} クリア
+                            {latestRecord.mediaCount > 0 && (
+                                <span className="px-3 py-1 rounded-full bg-[#FAF9F6] border border-[#E6E2DC] text-[#0E4D64] font-semibold tabular-nums">
+                                    動画・写真 {latestRecord.mediaCount}件
                                 </span>
                             )}
                         </div>
 
-                        <div className="space-y-3 pt-1">
-                            <div className="bg-[#F8FAFC] border border-slate-200 border-l-2 border-l-[#0E4D64] rounded-md p-4">
-                                <p className="text-xs font-bold text-[#0E4D64]">今日できたこと</p>
-                                <p className="mt-1 text-[15px] leading-[1.85] tracking-[0.02em] text-[#0F172A]">
-                                    {latestRecord.achievedToday || '記録を整理しています。'}
-                                </p>
+                        <div className="bg-[#FAF9F6] border border-[#E6E2DC] border-l-4 border-l-[#0E4D64] rounded-xl p-4 sm:p-5">
+                            <div className="flex items-center gap-2 text-xs font-bold text-[#0E4D64] mb-2">
+                                <MessageSquareText className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                <span>お客様へのフィードバック</span>
                             </div>
-
-                            <div className="bg-[#F8FAFC] border border-slate-200 rounded-md p-4">
-                                <p className="text-xs font-bold text-[#475569]">次回の目標</p>
-                                <p className="mt-1 text-[15px] leading-[1.85] tracking-[0.02em] text-[#0F172A]">
-                                    {latestRecord.nextGoal || '次回レッスン時にコーチよりご案内いたします。'}
+                            {latestRecord.coachMessage ? (
+                                <p className="whitespace-pre-wrap text-[15px] leading-[1.85] tracking-[0.02em] text-[#2D3748]">
+                                    {latestRecord.coachMessage}
                                 </p>
-                            </div>
-
-                            <div className="bg-[#F8FAFC] border border-slate-200 rounded-md p-4">
-                                <p className="text-xs font-bold text-[#475569]">褒めポイント</p>
-                                <p className="mt-1 text-[15px] leading-[1.85] tracking-[0.02em] text-[#0F172A]">
-                                    {latestRecord.praisePoint || '最後まで丁寧に取り組みました。'}
+                            ) : (
+                                <p className="text-[15px] leading-[1.85] tracking-[0.02em] text-[#64748B]">
+                                    このレッスンの受講記録が登録されています。詳細は下のボタンからご確認いただけます。
                                 </p>
-                            </div>
+                            )}
                         </div>
 
-                        <div className="pt-2 grid grid-cols-1 sm:flex sm:flex-row sm:justify-end items-stretch sm:items-center gap-2.5">
+                        <div className="pt-1 grid grid-cols-1 sm:flex sm:flex-row sm:justify-end items-stretch sm:items-center gap-2.5">
                             <Link
                                 href={`/member/reports/${latestRecord.id}`}
-                                className="w-full sm:w-auto px-4 py-2.5 rounded-md border border-slate-200 bg-white hover:bg-[#F8FAFC] text-[#0F172A] text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-300"
+                                className="w-full sm:w-auto px-5 py-2.5 rounded-full border border-[#E6E2DC] bg-white hover:bg-[#FAF9F6] text-[#2D3748] text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-300"
                             >
                                 <span>この記録の詳細を見る</span>
                             </Link>
                             <Link
                                 href="/member/reports"
-                                className="w-full sm:w-auto px-5 py-2.5 rounded-md border border-[#0E4D64] text-[#0E4D64] hover:bg-[#0E4D64] hover:text-white text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-300"
+                                className="group w-full sm:w-auto px-6 py-2.5 rounded-full bg-[#0E4D64] hover:bg-[#0B3D50] text-white text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-300"
                             >
                                 <span>すべての記録・動画を見る</span>
-                                <ArrowRight className="w-4 h-4 shrink-0" />
+                                <ArrowRight className="w-4 h-4 shrink-0 member-arrow-shift" />
                             </Link>
                         </div>
                     </div>
                 ) : (
-                    <div className="mt-4 py-8 px-4 bg-[#F8FAFC] border border-slate-200 rounded-md flex flex-col items-center text-center">
-                        <EmptyNotebookSvg />
-                        <p className="mt-3 text-[15px] font-semibold text-[#0F172A]">
-                            レッスンカルテはまだ登録されていません
+                    <div className="mt-5 py-8 px-4 bg-[#FAF9F6] border border-[#E6E2DC] rounded-xl flex flex-col items-center text-center">
+                        <EmptyMessageSvg />
+                        <p className="mt-3 text-[15px] font-semibold text-[#2D3748]">
+                            コーチからのご連絡はまだ届いていません
                         </p>
-                        <p className="mt-1.5 text-[15px] leading-[1.85] tracking-[0.02em] text-[#475569] max-w-md">
-                            レッスン受講後、担当コーチがまとめた「今日できたこと」「次回の目標」「褒めポイント」がこちらに届きます。
+                        <p className="mt-1.5 text-[15px] leading-[1.85] tracking-[0.02em] text-[#64748B] max-w-md">
+                            レッスン終了後、担当コーチがフォームから入力したお客様向けメッセージがこちらに表示されます。
                         </p>
                         <div className="mt-4 w-full sm:w-auto">
                             <Link
                                 href="/member/reports"
-                                className="w-full sm:w-auto px-5 py-2.5 rounded-md border border-slate-200 bg-white hover:bg-[#F1F5F9] text-[#0F172A] text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-300"
+                                className="group w-full sm:w-auto px-6 py-2.5 rounded-full border border-[#E6E2DC] bg-white hover:bg-[#F3EFEA] text-[#2D3748] text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-300"
                             >
-                                <span>すべての記録・動画を見る</span>
-                                <ArrowRight className="w-4 h-4 shrink-0" />
+                                <span>記録・動画一覧を見る</span>
+                                <ArrowRight className="w-4 h-4 shrink-0 member-arrow-shift" />
                             </Link>
                         </div>
                     </div>
@@ -360,26 +343,31 @@ export default function PortalHomeView({ data, lineLinkedJustNow = false }: Port
             {/* 5. 最新のフォーム動画プレビュー */}
             <section
                 aria-labelledby="latest-videos-heading"
-                className="bg-white border border-slate-200 rounded-md p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+                className="bg-white border border-[#E6E2DC] rounded-2xl p-5 sm:p-7"
             >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-200">
-                    <h2
-                        id="latest-videos-heading"
-                        className="member-heading text-base sm:text-lg font-bold text-[#0F172A]"
-                    >
-                        最新のフォーム動画
-                    </h2>
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-4 border-b border-[#E6E2DC]">
+                    <div>
+                        <p className="text-xs font-semibold tracking-widest uppercase text-[#0E4D64]">
+                            Form Videos
+                        </p>
+                        <h2
+                            id="latest-videos-heading"
+                            className="member-heading text-base sm:text-lg font-bold text-[#2D3748] mt-1"
+                        >
+                            最新のフォーム動画
+                        </h2>
+                    </div>
                     <Link
                         href="/member/reports?tab=videos"
-                        className="text-sm font-semibold text-[#0E4D64] hover:underline whitespace-nowrap inline-flex items-center gap-1 self-start sm:self-auto"
+                        className="group text-sm font-semibold text-[#0E4D64] hover:underline underline-offset-4 whitespace-nowrap inline-flex items-center gap-1 self-start sm:self-auto"
                     >
                         <span>動画ライブラリへ</span>
-                        <ArrowRight className="w-4 h-4 shrink-0" />
+                        <ArrowRight className="w-4 h-4 shrink-0 member-arrow-shift" />
                     </Link>
                 </div>
 
                 {latestVideos.length > 0 ? (
-                    <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
                         {latestVideos.slice(0, 2).map((video) => {
                             const thumbSrc = resolveVideoThumbnail(video);
                             const tagLabel = VIDEO_TAG_LABELS[video.tag] || '経過';
@@ -388,9 +376,9 @@ export default function PortalHomeView({ data, lineLinkedJustNow = false }: Port
                                 <Link
                                     key={video.id}
                                     href="/member/reports?tab=videos"
-                                    className="group block border border-slate-200 rounded-md overflow-hidden bg-[#F8FAFC] hover:border-[#0E4D64] transition-colors duration-300"
+                                    className="member-card-hover group block border border-[#E6E2DC] rounded-2xl overflow-hidden bg-[#FAF9F6]"
                                 >
-                                    <div className="relative aspect-video bg-[#F1F5F9] border-b border-slate-200 overflow-hidden flex items-center justify-center">
+                                    <div className="relative aspect-video bg-[#F3EFEA] border-b border-[#E6E2DC] overflow-hidden flex items-center justify-center">
                                         {thumbSrc ? (
                                             <img
                                                 src={thumbSrc}
@@ -404,25 +392,25 @@ export default function PortalHomeView({ data, lineLinkedJustNow = false }: Port
                                         {video.mediaType !== 'image' && (
                                             <div
                                                 aria-hidden="true"
-                                                className="absolute inset-0 flex items-center justify-center bg-[#0F172A]/15 group-hover:bg-[#0F172A]/25 transition-colors duration-300"
+                                                className="absolute inset-0 flex items-center justify-center bg-[#2D3748]/15 group-hover:bg-[#2D3748]/25 transition-colors duration-300"
                                             >
-                                                <span className="w-10 h-10 rounded-md bg-white border border-slate-200 flex items-center justify-center text-[#0E4D64]">
+                                                <span className="w-11 h-11 rounded-full bg-white border border-[#E6E2DC] flex items-center justify-center text-[#0E4D64]">
                                                     <Play className="w-4 h-4 fill-[#0E4D64]" />
                                                 </span>
                                             </div>
                                         )}
                                     </div>
 
-                                    <div className="p-3.5">
+                                    <div className="p-4">
                                         <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <span className="inline-block px-2 py-0.5 rounded bg-white border border-slate-200 text-xs font-semibold text-[#0E4D64]">
+                                            <span className="inline-block px-3 py-0.5 rounded-full bg-white border border-[#E6E2DC] text-xs font-semibold text-[#0E4D64]">
                                                 {tagLabel}
                                             </span>
-                                            <span className="text-xs text-[#475569] tabular-nums">
+                                            <span className="text-xs text-[#64748B] tabular-nums">
                                                 {formatJapaneseDate(video.recordedDate)}
                                             </span>
                                         </div>
-                                        <p className="mt-2 text-[15px] font-semibold text-[#0F172A] line-clamp-2">
+                                        <p className="mt-2 text-[15px] font-semibold text-[#2D3748] line-clamp-2">
                                             {video.title}
                                         </p>
                                     </div>
@@ -431,21 +419,21 @@ export default function PortalHomeView({ data, lineLinkedJustNow = false }: Port
                         })}
                     </div>
                 ) : (
-                    <div className="mt-4 py-8 px-4 bg-[#F8FAFC] border border-slate-200 rounded-md flex flex-col items-center text-center">
+                    <div className="mt-5 py-8 px-4 bg-[#FAF9F6] border border-[#E6E2DC] rounded-xl flex flex-col items-center text-center">
                         <VideoEmptyIllustration />
-                        <p className="mt-3 text-[15px] font-semibold text-[#0F172A]">
+                        <p className="mt-3 text-[15px] font-semibold text-[#2D3748]">
                             フォーム動画はまだ登録されていません
                         </p>
-                        <p className="mt-1.5 text-[15px] leading-[1.85] tracking-[0.02em] text-[#475569] max-w-md">
+                        <p className="mt-1.5 text-[15px] leading-[1.85] tracking-[0.02em] text-[#64748B] max-w-md">
                             レッスン中に撮影した泳ぎの動画やビフォー・アフターの記録が、こちらに追加されます。
                         </p>
                         <div className="mt-4 w-full sm:w-auto">
                             <Link
                                 href="/member/reports?tab=videos"
-                                className="w-full sm:w-auto px-5 py-2.5 rounded-md border border-slate-200 bg-white hover:bg-[#F1F5F9] text-[#0F172A] text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-300"
+                                className="group w-full sm:w-auto px-6 py-2.5 rounded-full border border-[#E6E2DC] bg-white hover:bg-[#F3EFEA] text-[#2D3748] text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-300"
                             >
                                 <span>フォーム動画一覧を見る</span>
-                                <ArrowRight className="w-4 h-4 shrink-0" />
+                                <ArrowRight className="w-4 h-4 shrink-0 member-arrow-shift" />
                             </Link>
                         </div>
                     </div>

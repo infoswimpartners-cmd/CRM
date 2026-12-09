@@ -35,18 +35,15 @@ export interface PortalQuotaSummary {
     nextBillingAmount: number;
 }
 
-/** 3行レッスンカルテ */
+/** レッスン連絡・フィードバック記録（コーチ報告フォーム連動） */
 export interface PortalLessonRecord {
     id: string;
     lessonDate: string;
     coachName: string;
     location: string;
-    achievedToday: string;
-    nextGoal: string;
-    praisePoint: string;
-    achievedLevel: number | null;
-    rawCoachComment: string | null;
-    rawMenuDescription: string | null;
+    /** コーチ報告フォーム「お客様へのフィードバック（顧客への連絡ボックス）」 */
+    coachMessage: string | null;
+    hasCoachMessage: boolean;
     mediaCount: number;
 }
 
@@ -68,9 +65,6 @@ export interface PortalFormVideo {
 /** 会員ホーム画面集約データ */
 export interface PortalHomeData {
     student: any;
-    currentLevel: number;
-    currentSkill: SwimSkillItem;
-    nextSkill: SwimSkillItem | null;
     coach: PortalCoachInfo | null;
     quota: PortalQuotaSummary;
     latestRecord: PortalLessonRecord | null;
@@ -127,14 +121,7 @@ function unwrapRelation<T = any>(rel: T | T[] | null | undefined): T | null {
     return Array.isArray(rel) ? (rel[0] ?? null) : rel;
 }
 
-/** 現在のレベルを 1〜20 の範囲に正規化 */
-function normalizeLevel(rawLevel: unknown): number {
-    const parsed = Number(rawLevel);
-    if (!Number.isFinite(parsed)) return 1;
-    return Math.min(20, Math.max(1, Math.trunc(parsed)));
-}
-
-/** タグ値を安全なリテラル型に正規化 */
+/** メディアタグを安全な列挙値へ正規化 */
 function normalizeMediaTag(rawTag: unknown): 'before' | 'after' | 'progress' {
     if (rawTag === 'before' || rawTag === 'after' || rawTag === 'progress') {
         return rawTag;
@@ -142,7 +129,7 @@ function normalizeMediaTag(rawTag: unknown): 'before' | 'after' | 'progress' {
     return 'progress';
 }
 
-/** JST基準で現在月の月初・翌月初・前月初・当月末日（YYYY-MM-DD）を算出 */
+/** JST基準で当月・前月・翌月の境界ISO文字列を算出 */
 function getJstMonthBoundaries(baseDate: Date = new Date()) {
     const jstNow = new Date(baseDate.getTime() + JST_OFFSET_MS);
     const year = jstNow.getUTCFullYear();
@@ -169,44 +156,36 @@ function getJstMonthBoundaries(baseDate: Date = new Date()) {
     };
 }
 
-/** DBのlessons行をPortalLessonRecordに変換（既存カラムからのフォールバック対応） */
+/** DBのlessons行をPortalLessonRecordに変換（コーチ報告フォームの顧客への連絡ボックス連動・社内記録は非公開） */
 function mapLessonToRecord(lesson: any): PortalLessonRecord {
     const profile = unwrapRelation(lesson.profiles);
     const mediaList = Array.isArray(lesson.lesson_media) ? lesson.lesson_media : [];
 
-    const achievedToday =
-        (typeof lesson.achieved_today === 'string' && lesson.achieved_today.trim()) ||
-        (typeof lesson.menu_description === 'string' && lesson.menu_description.trim()) ||
-        (typeof lesson.coach_comment === 'string' && lesson.coach_comment.trim()) ||
-        '';
+    // コーチ報告フォームの「お客様へのフィードバック (coach_comment)」を最優先で使用（menu_descriptionは社内非公開のため絶対に出さない）
+    const primaryComment =
+        typeof lesson.coach_comment === 'string' && lesson.coach_comment.trim()
+            ? lesson.coach_comment.trim()
+            : '';
 
-    const nextGoal =
-        (typeof lesson.next_goal === 'string' && lesson.next_goal.trim()) ||
-        (typeof lesson.feedback_next === 'string' && lesson.feedback_next.trim()) ||
-        '';
+    let coachMessage: string | null = primaryComment || null;
 
-    const praisePoint =
-        (typeof lesson.praise_point === 'string' && lesson.praise_point.trim()) ||
-        (typeof lesson.feedback_good === 'string' && lesson.feedback_good.trim()) ||
-        '';
-
-    const rawAchievedLevel = lesson.achieved_level;
-    const achievedLevel =
-        rawAchievedLevel !== null && rawAchievedLevel !== undefined && Number.isFinite(Number(rawAchievedLevel))
-            ? normalizeLevel(rawAchievedLevel)
-            : null;
+    if (!coachMessage) {
+        const legacyParts = [
+            typeof lesson.feedback_good === 'string' ? lesson.feedback_good.trim() : '',
+            typeof lesson.feedback_next === 'string' ? lesson.feedback_next.trim() : '',
+        ].filter(Boolean);
+        if (legacyParts.length > 0) {
+            coachMessage = legacyParts.join('\n\n');
+        }
+    }
 
     return {
         id: lesson.id,
         lessonDate: lesson.lesson_date,
         coachName: profile?.full_name || '担当コーチ',
         location: lesson.location || '場所未設定',
-        achievedToday,
-        nextGoal,
-        praisePoint,
-        achievedLevel,
-        rawCoachComment: lesson.coach_comment || null,
-        rawMenuDescription: lesson.menu_description || null,
+        coachMessage,
+        hasCoachMessage: Boolean(coachMessage),
         mediaCount: mediaList.length,
     };
 }
@@ -268,7 +247,7 @@ function mapMediaToDetailItem(media: any): PortalLessonMediaItem {
 }
 
 /**
- * Lv.1〜Lv.20の水泳スキル解説マスタを取得
+ * 水泳スキル解説マスタを取得
  * DBにswim_skillsが存在しない・取得エラー時は静的マスタへ安全にフォールバックします。
  */
 export async function getSwimSkillsMaster(): Promise<SwimSkillItem[]> {
@@ -649,8 +628,8 @@ export async function getMemberRecordsAndVideos(
         const supabaseAdmin = createAdminClient();
         const nowIso = new Date().toISOString();
 
-        // 1. lessons 本体のみを先に取得（lesson_media テーブル未適用環境でのリレーションエラーを防ぐため分離）
-        const { data: lessonsWithNewCols, error: newColError } = await supabaseAdmin
+        // 1. lessons 本体のみを先に取得（社内非公開のmenu_descriptionは取得しない）
+        const { data: lessons, error: lessonsError } = await supabaseAdmin
             .from('lessons')
             .select(`
                 id,
@@ -658,47 +637,16 @@ export async function getMemberRecordsAndVideos(
                 location,
                 status,
                 coach_comment,
-                menu_description,
                 feedback_good,
                 feedback_next,
-                achieved_today,
-                next_goal,
-                praise_point,
-                achieved_level,
                 profiles:coach_id ( full_name )
             `)
             .eq('student_id', studentId)
             .lte('lesson_date', nowIso)
             .order('lesson_date', { ascending: false });
 
-        let lessons = lessonsWithNewCols;
-
-        if (newColError && isSchemaFallbackError(newColError)) {
-            // 新カラム未適用環境向けフォールバック（既存カラムのみでリトライ）
-            const { data: legacyLessons, error: legacyError } = await supabaseAdmin
-                .from('lessons')
-                .select(`
-                    id,
-                    lesson_date,
-                    location,
-                    status,
-                    coach_comment,
-                    menu_description,
-                    feedback_good,
-                    feedback_next,
-                    profiles:coach_id ( full_name )
-                `)
-                .eq('student_id', studentId)
-                .lte('lesson_date', nowIso)
-                .order('lesson_date', { ascending: false });
-
-            if (legacyError) {
-                console.error('[member-portal-data] legacy lessons fetch error:', legacyError);
-                return { records: [], videos: [] };
-            }
-            lessons = legacyLessons as any;
-        } else if (newColError) {
-            console.error('[member-portal-data] lessons fetch error:', newColError);
+        if (lessonsError) {
+            console.error('[member-portal-data] lessons fetch error:', lessonsError);
             return { records: [], videos: [] };
         }
 
@@ -755,8 +703,8 @@ export async function getMemberRecordDetail(
     try {
         const supabaseAdmin = createAdminClient();
 
-        // 所有者検証込みでレッスン本体を取得（新カラムエラー時は既存カラムへフォールバック）
-        const { data: lessonWithNewCols, error: newColError } = await supabaseAdmin
+        // 所有者検証込みでレッスン本体を取得（社内非公開のmenu_descriptionは取得しない）
+        const { data: lesson, error: lessonError } = await supabaseAdmin
             .from('lessons')
             .select(`
                 id,
@@ -765,47 +713,16 @@ export async function getMemberRecordDetail(
                 location,
                 status,
                 coach_comment,
-                menu_description,
                 feedback_good,
                 feedback_next,
-                achieved_today,
-                next_goal,
-                praise_point,
-                achieved_level,
                 profiles:coach_id ( full_name )
             `)
             .eq('id', lessonId)
             .eq('student_id', studentId)
             .maybeSingle();
 
-        let lesson: any = lessonWithNewCols;
-
-        if (newColError && isSchemaFallbackError(newColError)) {
-            const { data: legacyLesson, error: legacyError } = await supabaseAdmin
-                .from('lessons')
-                .select(`
-                    id,
-                    student_id,
-                    lesson_date,
-                    location,
-                    status,
-                    coach_comment,
-                    menu_description,
-                    feedback_good,
-                    feedback_next,
-                    profiles:coach_id ( full_name )
-                `)
-                .eq('id', lessonId)
-                .eq('student_id', studentId)
-                .maybeSingle();
-
-            if (legacyError) {
-                console.error('[member-portal-data] legacy record detail fetch error:', legacyError);
-                return null;
-            }
-            lesson = legacyLesson;
-        } else if (newColError) {
-            console.error('[member-portal-data] record detail fetch error:', newColError);
+        if (lessonError) {
+            console.error('[member-portal-data] record detail fetch error:', lessonError);
             return null;
         }
 
@@ -829,33 +746,17 @@ export async function getMemberRecordDetail(
  * 会員ホーム画面用の集約データを並列取得
  */
 export async function getMemberHomeData(student: any): Promise<PortalHomeData> {
-    const currentLevel = normalizeLevel(student?.current_level ?? 1);
-
-    const [skillsMaster, coach, quota, recordsAndVideos] = await Promise.all([
-        getSwimSkillsMaster(),
+    const [coach, quota, recordsAndVideos] = await Promise.all([
         getPortalCoachInfo(student),
         getPortalQuotaSummary(student),
         student?.id ? getMemberRecordsAndVideos(student.id) : Promise.resolve({ records: [], videos: [] }),
     ]);
-
-    const currentSkill =
-        skillsMaster.find((s) => s.level === currentLevel) ||
-        SWIM_SKILLS_MASTER[currentLevel - 1] ||
-        SWIM_SKILLS_MASTER[0];
-
-    const nextSkill =
-        currentLevel < 20
-            ? skillsMaster.find((s) => s.level === currentLevel + 1) || SWIM_SKILLS_MASTER[currentLevel] || null
-            : null;
 
     const latestRecord = recordsAndVideos.records[0] ?? null;
     const latestVideos = recordsAndVideos.videos.slice(0, 4);
 
     return {
         student,
-        currentLevel,
-        currentSkill,
-        nextSkill,
         coach,
         quota,
         latestRecord,

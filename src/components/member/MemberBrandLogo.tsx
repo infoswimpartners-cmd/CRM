@@ -60,14 +60,14 @@ interface CoachAvatarPlaceholderProps {
 }
 
 /**
- * コーチ未設定時・写真非設定時用のクリーンな線画SVGプレースホルダー
+ * コーチ未設定時・写真非設定時用のクリーンな線画SVGプレースホルダー（LP準拠3色パレット）
  */
 export function CoachAvatarPlaceholder({ className }: CoachAvatarPlaceholderProps) {
     return (
         <div
             aria-hidden="true"
             className={cn(
-                'flex items-center justify-center rounded-md border border-slate-200 bg-[#F8FAFC] text-[#0E4D64] shrink-0',
+                'flex items-center justify-center rounded-2xl border border-[#E6E2DC] bg-[#F3EFEA] text-[#0E4D64] shrink-0',
                 className
             )}
         >
@@ -81,20 +81,21 @@ export function CoachAvatarPlaceholder({ className }: CoachAvatarPlaceholderProp
                     cx="32"
                     cy="24"
                     r="10"
+                    fill="#FFFFFF"
                     stroke="#0E4D64"
-                    strokeWidth="1.75"
+                    strokeWidth="1.6"
                     strokeLinecap="round"
                 />
                 <path
                     d="M16 50C16 42.268 23.1634 36 32 36C40.8366 36 48 42.268 48 50"
                     stroke="#0E4D64"
-                    strokeWidth="1.75"
+                    strokeWidth="1.6"
                     strokeLinecap="round"
                 />
                 <path
                     d="M14 56C18.5 54 23 54 27.5 56C32 58 36.5 58 41 56C44.5 54.5 47.5 54.5 50 56"
-                    stroke="#94A3B8"
-                    strokeWidth="1.5"
+                    stroke="#A5D8E8"
+                    strokeWidth="2"
                     strokeLinecap="round"
                 />
             </svg>
@@ -107,7 +108,7 @@ interface VideoEmptyIllustrationProps {
 }
 
 /**
- * フォーム動画・記録の空状態向けクリーンな線画SVGプレースホルダー
+ * フォーム動画・記録の空状態向けクリーンな線画SVGプレースホルダー（LP準拠3色パレット）
  */
 export function VideoEmptyIllustration({ className }: VideoEmptyIllustrationProps) {
     return (
@@ -123,9 +124,9 @@ export function VideoEmptyIllustration({ className }: VideoEmptyIllustrationProp
                 y="14"
                 width="92"
                 height="52"
-                rx="6"
-                fill="#F8FAFC"
-                stroke="#CBD5E1"
+                rx="10"
+                fill="#FAF9F6"
+                stroke="#E6E2DC"
                 strokeWidth="1.5"
             />
             <circle
@@ -144,8 +145,8 @@ export function VideoEmptyIllustration({ className }: VideoEmptyIllustrationProp
             />
             <path
                 d="M24 58C31 55.5 38 55.5 45 58C52 60.5 59 60.5 66 58C73 55.5 80 55.5 87 58C90.5 59.2 93.5 59.5 96 58.8"
-                stroke="#94A3B8"
-                strokeWidth="1.5"
+                stroke="#A5D8E8"
+                strokeWidth="2"
                 strokeLinecap="round"
             />
         </svg>

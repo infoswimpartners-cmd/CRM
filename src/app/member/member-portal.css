@@ -1,14 +1,15 @@
-/* 会員マイページ専用デザイン基盤スタイル（管理画面へは影響させない） */
+/* 会員マイページ専用デザイン基盤スタイル（最新LP準拠：清潔感・温かみ・SOELU式編集デザイン） */
 
 .member-portal-root {
-  --member-bg-base: #f8fafc;
+  --member-bg-base: #faf9f6;
   --member-bg-surface: #ffffff;
-  --member-bg-muted: #f1f5f9;
-  --member-text-primary: #0f172a;
-  --member-text-secondary: #475569;
+  --member-bg-sand: #f3efea;
+  --member-text-primary: #2d3748;
+  --member-text-secondary: #64748b;
   --member-accent-primary: #0e4d64;
+  --member-accent-soft: #a5d8e8;
   --member-accent-line: #06c755;
-  --member-border: #e2e8f0;
+  --member-border: #e6e2dc;
   --member-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
   font-family: var(--font-plus-jakarta), var(--font-zen-kaku), "Hiragino Kaku Gothic ProN", "Hiragino Sans", Meiryo, sans-serif;
@@ -30,14 +31,33 @@
 .member-portal-root .member-heading {
   font-feature-settings: "palt";
   letter-spacing: -0.02em;
-  line-height: 1.3;
+  line-height: 1.35;
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
 
-/* 数値（Lv・回数・料金・日付）用等幅数字 */
+/* 数値（回数・料金・日付）用等幅数字 */
 .member-portal-root .member-tabular {
   font-variant-numeric: tabular-nums;
+}
+
+/* LP準拠の上品なカードホバー反応（枠線ティール＋2px軽浮上） */
+.member-portal-root .member-card-hover {
+  transition: border-color 0.4s var(--member-ease), transform 0.4s var(--member-ease);
+}
+
+.member-portal-root .member-card-hover:hover {
+  border-color: var(--member-accent-primary);
+  transform: translateY(-2px);
+}
+
+/* ボタン・リンク内の矢印スライド（4px） */
+.member-portal-root .member-arrow-shift {
+  transition: transform 0.4s var(--member-ease);
+}
+
+.member-portal-root .group:hover .member-arrow-shift {
+  transform: translateX(4px);
 }
 
 /* アコーディオン開閉トランジション（CSS grid-rows方式） */
@@ -62,11 +82,6 @@
 
 .member-portal-root .member-accordion-icon[data-open="true"] {
   transform: rotate(45deg);
-}
-
-/* 進捗バー（0% → 現在% へスムーズ伸長） */
-.member-portal-root .member-progress-fill {
-  transition: width 0.55s var(--member-ease);
 }
 
 /* タブ・ナビゲーションのスライドインジケーター */

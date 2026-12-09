@@ -57,12 +57,12 @@ export default function MemberMobileSidebar({
                 aria-label="モバイルメニュー"
                 aria-hidden={!isOpen}
                 className={cn(
-                    'fixed top-0 left-0 h-full w-80 max-w-[85vw] bg-white border-r border-slate-200 z-50 flex flex-col transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] lg:hidden',
+                    'fixed top-0 left-0 h-full w-80 max-w-[85vw] bg-white border-r border-[#E6E2DC] z-50 flex flex-col transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] lg:hidden',
                     isOpen ? 'translate-x-0' : '-translate-x-full'
                 )}
             >
                 {/* ヘッダー */}
-                <div className="h-16 px-4 border-b border-slate-200 flex items-center justify-between gap-3">
+                <div className="h-16 px-4 border-b border-[#E6E2DC] flex items-center justify-between gap-3">
                     <Link
                         href="/member/dashboard"
                         onClick={onClose}
@@ -76,27 +76,27 @@ export default function MemberMobileSidebar({
                         size="icon"
                         onClick={onClose}
                         aria-label="メニューを閉じる"
-                        className="w-10 h-10 rounded-md border border-slate-200 bg-white hover:bg-[#F1F5F9] text-[#0F172A] shrink-0"
+                        className="w-10 h-10 rounded-full border border-[#E6E2DC] bg-[#FAF9F6] hover:bg-[#F3EFEA] text-[#2D3748] shrink-0"
                     >
                         <X className="h-5 w-5 shrink-0" />
                     </Button>
                 </div>
 
                 {/* 会員プロフィール枠 */}
-                <div className="p-4 border-b border-slate-200">
-                    <div className="flex items-center gap-3 p-3.5 rounded-md bg-[#F8FAFC] border border-slate-200">
-                        <div className="w-10 h-10 rounded-md bg-white border border-slate-200 flex items-center justify-center text-[#0E4D64] shrink-0">
+                <div className="p-4 border-b border-[#E6E2DC]">
+                    <div className="flex items-center gap-3 p-3.5 rounded-xl bg-[#FAF9F6] border border-[#E6E2DC]">
+                        <div className="w-10 h-10 rounded-full bg-[#F3EFEA] border border-[#E6E2DC] flex items-center justify-center text-[#0E4D64] shrink-0">
                             <User className="w-5 h-5" aria-hidden="true" />
                         </div>
                         <div className="min-w-0 flex-1">
-                            <p className="text-[11px] font-medium text-[#475569] leading-none mb-1">
+                            <p className="text-[11px] font-medium text-[#64748B] leading-none mb-1">
                                 ご本人会員アカウント
                             </p>
-                            <p className="font-bold text-[#0F172A] text-base truncate">
+                            <p className="font-bold text-[#2D3748] text-base truncate">
                                 {studentName ? `${studentName} 様` : '会員 様'}
                             </p>
                             {planName && (
-                                <p className="text-xs text-[#475569] truncate mt-0.5">
+                                <p className="text-xs text-[#64748B] truncate mt-0.5">
                                     {planName}
                                 </p>
                             )}
@@ -119,17 +119,17 @@ export default function MemberMobileSidebar({
                                 onClick={onClose}
                                 aria-current={isActive ? 'page' : undefined}
                                 className={cn(
-                                    'flex items-center justify-between gap-3 w-full px-3.5 py-3.5 rounded-md border transition-colors duration-300',
+                                    'flex items-center justify-between gap-3 w-full px-3.5 py-3.5 rounded-xl border transition-colors duration-300',
                                     isActive
                                         ? 'bg-[#0E4D64] border-[#0E4D64] text-white'
-                                        : 'bg-white border-transparent text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A]'
+                                        : 'bg-white border-transparent text-[#64748B] hover:bg-[#FAF9F6] hover:text-[#2D3748]'
                                 )}
                             >
                                 <div className="flex items-center gap-3 min-w-0 flex-1">
                                     <Icon
                                         className={cn(
                                             'w-5 h-5 shrink-0',
-                                            isActive ? 'text-white' : 'text-[#475569]'
+                                            isActive ? 'text-white' : 'text-[#64748B]'
                                         )}
                                         aria-hidden="true"
                                     />
@@ -140,7 +140,7 @@ export default function MemberMobileSidebar({
                                         <p
                                             className={cn(
                                                 'text-xs leading-snug truncate',
-                                                isActive ? 'text-white/80' : 'text-[#475569]'
+                                                isActive ? 'text-white/80' : 'text-[#64748B]'
                                             )}
                                         >
                                             {item.subLabel}
@@ -150,7 +150,7 @@ export default function MemberMobileSidebar({
                                 <ChevronRight
                                     className={cn(
                                         'w-4 h-4 shrink-0',
-                                        isActive ? 'text-white/80' : 'text-slate-300'
+                                        isActive ? 'text-white/80' : 'text-[#64748B]/40'
                                     )}
                                     aria-hidden="true"
                                 />
@@ -160,7 +160,7 @@ export default function MemberMobileSidebar({
                 </nav>
 
                 {/* ログアウト */}
-                <div className="p-4 border-t border-slate-200 bg-[#F8FAFC]">
+                <div className="p-4 border-t border-[#E6E2DC] bg-[#FAF9F6]">
                     <Button
                         type="button"
                         variant="ghost"
@@ -168,7 +168,7 @@ export default function MemberMobileSidebar({
                             onClose();
                             handleLogout();
                         }}
-                        className="w-full justify-start text-[#475569] hover:text-rose-700 hover:bg-rose-50 border border-slate-200 bg-white rounded-md h-11 px-3.5 whitespace-nowrap"
+                        className="w-full justify-start text-[#64748B] hover:text-rose-700 hover:bg-rose-50 border border-[#E6E2DC] bg-white rounded-full h-11 px-4 whitespace-nowrap"
                     >
                         <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
                         <span className="font-medium text-sm">ログアウト</span>

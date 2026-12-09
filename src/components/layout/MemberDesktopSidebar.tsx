@@ -29,21 +29,21 @@ export const MEMBER_SIDEBAR_NAV_ITEMS = [
         href: '/member/dashboard',
         icon: Home,
         label: 'ホーム',
-        subLabel: '進捗・担当コーチ',
+        subLabel: '受講状況・担当コーチ',
         matchPrefixes: ['/member/dashboard'],
     },
     {
         href: '/member/skills',
         icon: Award,
         label: 'スキル',
-        subLabel: 'Lv.1〜20 習得マップ',
+        subLabel: '練習内容・習得解説',
         matchPrefixes: ['/member/skills'],
     },
     {
         href: '/member/reports',
         icon: FileText,
         label: '記録・動画',
-        subLabel: 'カルテ・フォーム動画',
+        subLabel: 'フィードバック・動画',
         matchPrefixes: ['/member/reports'],
     },
     {
@@ -80,29 +80,29 @@ export default function MemberDesktopSidebar({
     };
 
     return (
-        <aside className="sticky top-0 h-screen bg-white border-r border-slate-200 flex-col w-72 shrink-0 z-30 hidden lg:flex">
+        <aside className="sticky top-0 h-screen bg-white border-r border-[#E6E2DC] flex-col w-72 shrink-0 z-30 hidden lg:flex">
             {/* ブランドロゴ */}
-            <div className="h-16 px-6 border-b border-slate-200 flex items-center">
+            <div className="h-16 px-6 border-b border-[#E6E2DC] flex items-center">
                 <Link href="/member/dashboard" className="inline-flex items-center">
                     <MemberBrandLogo imgClassName="h-7 w-auto" />
                 </Link>
             </div>
 
             {/* 会員情報サマリー */}
-            <div className="p-4 border-b border-slate-200">
-                <div className="flex items-center gap-3 p-3 rounded-md bg-[#F8FAFC] border border-slate-200">
-                    <div className="w-10 h-10 rounded-md bg-white border border-slate-200 flex items-center justify-center text-[#0E4D64] shrink-0">
+            <div className="p-4 border-b border-[#E6E2DC]">
+                <div className="flex items-center gap-3 p-3.5 rounded-xl bg-[#FAF9F6] border border-[#E6E2DC]">
+                    <div className="w-10 h-10 rounded-full bg-[#F3EFEA] border border-[#E6E2DC] flex items-center justify-center text-[#0E4D64] shrink-0">
                         <User className="w-5 h-5" aria-hidden="true" />
                     </div>
                     <div className="min-w-0 flex-1">
-                        <p className="text-[11px] font-medium text-[#475569] leading-none mb-1">
+                        <p className="text-[11px] font-medium text-[#64748B] leading-none mb-1">
                             会員マイページ
                         </p>
-                        <p className="font-bold text-[#0F172A] text-sm truncate">
+                        <p className="font-bold text-[#2D3748] text-sm truncate">
                             {studentName ? `${studentName} 様` : '会員 様'}
                         </p>
                         {planName && (
-                            <p className="text-xs text-[#475569] truncate mt-0.5">
+                            <p className="text-xs text-[#64748B] truncate mt-0.5">
                                 {planName}
                             </p>
                         )}
@@ -124,17 +124,17 @@ export default function MemberDesktopSidebar({
                             href={item.href}
                             aria-current={isActive ? 'page' : undefined}
                             className={cn(
-                                'flex items-center justify-between gap-3 w-full px-3.5 py-3 rounded-md border transition-colors duration-300 group',
+                                'flex items-center justify-between gap-3 w-full px-3.5 py-3 rounded-xl border transition-colors duration-300 group',
                                 isActive
                                     ? 'bg-[#0E4D64] border-[#0E4D64] text-white'
-                                    : 'bg-white border-transparent text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A]'
+                                    : 'bg-white border-transparent text-[#64748B] hover:bg-[#FAF9F6] hover:text-[#2D3748]'
                             )}
                         >
                             <div className="flex items-center gap-3 min-w-0 flex-1">
                                 <Icon
                                     className={cn(
                                         'w-5 h-5 shrink-0',
-                                        isActive ? 'text-white' : 'text-[#475569] group-hover:text-[#0E4D64]'
+                                        isActive ? 'text-white' : 'text-[#64748B] group-hover:text-[#0E4D64]'
                                     )}
                                     aria-hidden="true"
                                 />
@@ -145,7 +145,7 @@ export default function MemberDesktopSidebar({
                                     <p
                                         className={cn(
                                             'text-xs leading-snug truncate',
-                                            isActive ? 'text-white/80' : 'text-[#475569]'
+                                            isActive ? 'text-white/80' : 'text-[#64748B]'
                                         )}
                                     >
                                         {item.subLabel}
@@ -154,8 +154,8 @@ export default function MemberDesktopSidebar({
                             </div>
                             <ChevronRight
                                 className={cn(
-                                    'w-4 h-4 shrink-0 transition-transform duration-300 group-hover:translate-x-0.5',
-                                    isActive ? 'text-white/80' : 'text-slate-300'
+                                    'w-4 h-4 shrink-0 member-arrow-shift',
+                                    isActive ? 'text-white/80' : 'text-[#64748B]/40'
                                 )}
                                 aria-hidden="true"
                             />
@@ -165,12 +165,12 @@ export default function MemberDesktopSidebar({
             </nav>
 
             {/* ログアウト */}
-            <div className="p-4 border-t border-slate-200 bg-[#F8FAFC]">
+            <div className="p-4 border-t border-[#E6E2DC] bg-[#FAF9F6]">
                 <Button
                     type="button"
                     variant="ghost"
                     onClick={handleLogout}
-                    className="w-full justify-start text-[#475569] hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 rounded-md h-11 px-3.5 whitespace-nowrap"
+                    className="w-full justify-start text-[#64748B] hover:text-rose-700 hover:bg-rose-50 border border-[#E6E2DC] bg-white hover:border-rose-200 rounded-full h-11 px-4 whitespace-nowrap"
                 >
                     <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span className="font-medium text-sm">ログアウト</span>

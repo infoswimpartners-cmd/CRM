@@ -19,12 +19,15 @@ export default function CoachContactCard({ coach, officeLineUrl }: CoachContactC
     return (
         <section
             aria-labelledby="coach-contact-heading"
-            className="bg-white border border-slate-200 rounded-md p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+            className="bg-white border border-[#E6E2DC] rounded-2xl p-5 sm:p-7"
         >
-            <div className="pb-4 border-b border-slate-200">
+            <div className="pb-4 border-b border-[#E6E2DC]">
+                <p className="text-xs font-semibold tracking-widest uppercase text-[#0E4D64]">
+                    Coach
+                </p>
                 <h2
                     id="coach-contact-heading"
-                    className="member-heading text-base sm:text-lg font-bold text-[#0F172A]"
+                    className="member-heading text-base sm:text-lg font-bold text-[#2D3748] mt-1"
                 >
                     担当コーチ・ご連絡窓口
                 </h2>
@@ -35,7 +38,7 @@ export default function CoachContactCard({ coach, officeLineUrl }: CoachContactC
                     <img
                         src={coach.avatarUrl}
                         alt={`${coach.fullName} コーチ`}
-                        className="w-16 h-16 sm:w-20 sm:h-20 rounded-md object-cover border border-slate-200 shrink-0 bg-[#F8FAFC]"
+                        className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover border border-[#E6E2DC] shrink-0 bg-[#FAF9F6]"
                     />
                 ) : (
                     <CoachAvatarPlaceholder className="w-16 h-16 sm:w-20 sm:h-20" />
@@ -44,27 +47,27 @@ export default function CoachContactCard({ coach, officeLineUrl }: CoachContactC
                 <div className="min-w-0 flex-1">
                     {coach ? (
                         <>
-                            <p className="member-heading text-lg font-bold text-[#0F172A]">
+                            <p className="member-heading text-lg font-bold text-[#2D3748]">
                                 {coach.fullName}
                             </p>
-                            <span className="inline-block mt-1 px-2.5 py-0.5 rounded bg-[#F1F5F9] border border-slate-200 text-xs font-semibold text-[#0E4D64]">
+                            <span className="inline-block mt-1.5 px-3 py-0.5 rounded-full bg-[#F3EFEA] border border-[#E6E2DC] text-xs font-semibold text-[#0E4D64]">
                                 {coach.title}
                             </span>
                             {coach.bio && (
-                                <p className="mt-3 text-[15px] leading-[1.85] tracking-[0.02em] text-[#475569]">
+                                <p className="mt-3 text-[15px] leading-[1.85] tracking-[0.02em] text-[#64748B]">
                                     {coach.bio}
                                 </p>
                             )}
                         </>
                     ) : (
                         <>
-                            <p className="member-heading text-lg font-bold text-[#0F172A]">
+                            <p className="member-heading text-lg font-bold text-[#2D3748]">
                                 SWIM PARTNERS コーチチーム
                             </p>
-                            <span className="inline-block mt-1 px-2.5 py-0.5 rounded bg-[#F1F5F9] border border-slate-200 text-xs font-semibold text-[#0E4D64]">
+                            <span className="inline-block mt-1.5 px-3 py-0.5 rounded-full bg-[#F3EFEA] border border-[#E6E2DC] text-xs font-semibold text-[#0E4D64]">
                                 運営事務局・専任担当
                             </span>
-                            <p className="mt-3 text-[15px] leading-[1.85] tracking-[0.02em] text-[#475569]">
+                            <p className="mt-3 text-[15px] leading-[1.85] tracking-[0.02em] text-[#64748B]">
                                 レッスンに関するご相談は、公式LINEよりいつでもお気軽にお問い合わせください。
                             </p>
                         </>
@@ -72,8 +75,8 @@ export default function CoachContactCard({ coach, officeLineUrl }: CoachContactC
                 </div>
             </div>
 
-            <div className="mt-5 p-4 bg-[#F8FAFC] border border-slate-200 rounded-md">
-                <p className="text-[15px] leading-[1.85] tracking-[0.02em] text-[#475569]">
+            <div className="mt-5 p-4 sm:p-5 bg-[#F3EFEA] border border-[#E6E2DC] rounded-xl">
+                <p className="text-[15px] leading-[1.85] tracking-[0.02em] text-[#2D3748]">
                     レッスンの日程調整・振替・当日のご連絡は、担当コーチ公式LINEより直接やり取りいただけます。
                 </p>
 
@@ -82,7 +85,7 @@ export default function CoachContactCard({ coach, officeLineUrl }: CoachContactC
                         href={targetLineUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="w-full sm:w-auto px-5 py-3.5 rounded-md bg-[#06C755] hover:bg-[#05B34C] text-white font-bold text-sm whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-300"
+                        className="w-full sm:w-auto px-6 py-3.5 rounded-full bg-[#06C755] hover:bg-[#05B34C] text-white font-bold text-sm whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-300"
                     >
                         <LineOfficialIcon className="w-5 h-5 shrink-0" />
                         <span>{hasCoachLine ? '担当コーチ公式LINEを開く' : '公式LINEで連絡する'}</span>

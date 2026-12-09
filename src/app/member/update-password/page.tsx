@@ -110,19 +110,19 @@ export default function UpdatePasswordPage() {
 
     return (
         <div className="min-h-[calc(100dvh-3rem)] flex flex-col items-center justify-center py-6">
-            <div className="w-full max-w-md bg-white border border-slate-200 rounded-md shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 sm:p-8 space-y-6">
+            <div className="w-full max-w-md bg-white border border-[#E6E2DC] rounded-2xl p-6 sm:p-8 space-y-6">
                 <div className="text-center space-y-4">
                     <div className="flex justify-center">
                         <MemberBrandLogo imgClassName="h-7 sm:h-8 w-auto" />
                     </div>
                     <div className="space-y-1">
-                        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#0E4D64]">
+                        <p className="text-xs font-semibold uppercase tracking-widest text-[#0E4D64]">
                             Update Password
                         </p>
-                        <h1 className="member-heading text-xl sm:text-2xl font-bold text-[#0F172A]">
+                        <h1 className="member-heading text-xl sm:text-2xl font-bold text-[#2D3748]">
                             パスワードの更新
                         </h1>
-                        <p className="text-sm text-[#475569]">
+                        <p className="text-sm text-[#64748B]">
                             新しいパスワードを設定してください
                         </p>
                     </div>
@@ -131,31 +131,31 @@ export default function UpdatePasswordPage() {
                 {checking ? (
                     <div className="flex flex-col items-center justify-center py-10 space-y-3">
                         <Loader2 className="h-8 w-8 text-[#0E4D64] animate-spin" />
-                        <p className="text-sm font-medium text-[#475569]">認証を確認中...</p>
+                        <p className="text-sm font-medium text-[#64748B]">認証を確認中...</p>
                     </div>
                 ) : success ? (
                     <div className="text-center space-y-5 py-2">
-                        <div className="w-14 h-14 bg-[#F1F5F9] border border-slate-200 rounded-md flex items-center justify-center mx-auto text-[#0E4D64]">
+                        <div className="w-14 h-14 bg-[#F3EFEA] border border-[#E6E2DC] rounded-2xl flex items-center justify-center mx-auto text-[#0E4D64]">
                             <CheckCircle2 className="h-7 w-7" aria-hidden="true" />
                         </div>
                         <div className="space-y-2">
-                            <p className="text-sm font-bold text-[#0F172A]">
+                            <p className="text-sm font-bold text-[#2D3748]">
                                 パスワードの設定が完了しました
                             </p>
-                            <p className="text-sm text-[#475569] leading-relaxed">
+                            <p className="text-sm text-[#64748B] leading-relaxed">
                                 自動的にログイン画面へ移動します。切り替わらない場合は下のボタンから移動してください。
                             </p>
                         </div>
                         <Button
                             asChild
-                            className="w-full h-12 px-4 bg-[#0E4D64] hover:bg-[#0B3D50] text-white font-bold text-sm rounded-md whitespace-nowrap"
+                            className="w-full h-12 px-5 bg-[#0E4D64] hover:bg-[#0B3D50] text-white font-bold text-sm rounded-full whitespace-nowrap"
                         >
                             <Link href="/member/login">ログイン画面へ</Link>
                         </Button>
                     </div>
                 ) : sessionError ? (
                     <div className="space-y-5">
-                        <div className="bg-rose-50 border border-rose-200 rounded-md p-4 flex items-start gap-3">
+                        <div className="bg-rose-50 border border-rose-200 rounded-xl p-4 flex items-start gap-3">
                             <AlertCircle
                                 className="h-5 w-5 text-rose-700 shrink-0 mt-0.5"
                                 aria-hidden="true"
@@ -167,7 +167,7 @@ export default function UpdatePasswordPage() {
                         <div className="space-y-2.5">
                             <Button
                                 asChild
-                                className="w-full h-12 px-4 bg-[#0E4D64] hover:bg-[#0B3D50] text-white font-bold text-sm rounded-md whitespace-nowrap"
+                                className="w-full h-12 px-5 bg-[#0E4D64] hover:bg-[#0B3D50] text-white font-bold text-sm rounded-full whitespace-nowrap"
                             >
                                 <Link href="/member/forgot-password">
                                     再設定メールをもう一度送る
@@ -176,7 +176,7 @@ export default function UpdatePasswordPage() {
                             <Button
                                 asChild
                                 variant="outline"
-                                className="w-full h-12 px-4 bg-white hover:bg-[#F1F5F9] border border-slate-200 text-[#0F172A] font-medium text-sm rounded-md whitespace-nowrap"
+                                className="w-full h-12 px-5 bg-[#FAF9F6] hover:bg-[#F3EFEA] border border-[#E6E2DC] text-[#2D3748] font-medium text-sm rounded-full whitespace-nowrap"
                             >
                                 <Link href="/member/login">ログイン画面に戻る</Link>
                             </Button>
@@ -188,13 +188,13 @@ export default function UpdatePasswordPage() {
                             <div className="space-y-2">
                                 <Label
                                     htmlFor="password"
-                                    className="text-xs font-bold text-[#475569] block"
+                                    className="text-xs font-bold text-[#64748B] block"
                                 >
                                     新しいパスワード（8文字以上）
                                 </Label>
                                 <div className="relative">
                                     <Lock
-                                        className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 shrink-0"
+                                        className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#64748B] shrink-0"
                                         aria-hidden="true"
                                     />
                                     <Input
@@ -205,7 +205,7 @@ export default function UpdatePasswordPage() {
                                         placeholder="8文字以上の英数字"
                                         required
                                         minLength={8}
-                                        className="h-12 pl-10 pr-11 bg-white border border-slate-200 rounded-md text-[#0F172A] placeholder:text-slate-400 focus-visible:border-[#0E4D64] focus-visible:ring-[#0E4D64]/20"
+                                        className="h-12 pl-10 pr-11 bg-white border border-[#E6E2DC] rounded-xl text-[#2D3748] placeholder:text-[#64748B]/60 focus-visible:border-[#0E4D64] focus-visible:ring-[#0E4D64]/20"
                                     />
                                     <button
                                         type="button"
@@ -213,7 +213,7 @@ export default function UpdatePasswordPage() {
                                         aria-label={
                                             showPassword ? 'パスワードを隠す' : 'パスワードを表示'
                                         }
-                                        className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-[#0F172A] transition-colors"
+                                        className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[#64748B] hover:text-[#2D3748] transition-colors"
                                     >
                                         {showPassword ? (
                                             <EyeOff className="h-4 w-4" />
@@ -227,13 +227,13 @@ export default function UpdatePasswordPage() {
                             <div className="space-y-2">
                                 <Label
                                     htmlFor="confirmPassword"
-                                    className="text-xs font-bold text-[#475569] block"
+                                    className="text-xs font-bold text-[#64748B] block"
                                 >
                                     パスワード（確認用再入力）
                                 </Label>
                                 <div className="relative">
                                     <Lock
-                                        className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 shrink-0"
+                                        className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#64748B] shrink-0"
                                         aria-hidden="true"
                                     />
                                     <Input
@@ -243,7 +243,7 @@ export default function UpdatePasswordPage() {
                                         autoComplete="new-password"
                                         placeholder="確認のためもう一度入力"
                                         required
-                                        className="h-12 pl-10 pr-11 bg-white border border-slate-200 rounded-md text-[#0F172A] placeholder:text-slate-400 focus-visible:border-[#0E4D64] focus-visible:ring-[#0E4D64]/20"
+                                        className="h-12 pl-10 pr-11 bg-white border border-[#E6E2DC] rounded-xl text-[#2D3748] placeholder:text-[#64748B]/60 focus-visible:border-[#0E4D64] focus-visible:ring-[#0E4D64]/20"
                                     />
                                     <button
                                         type="button"
@@ -255,7 +255,7 @@ export default function UpdatePasswordPage() {
                                                 ? '確認用パスワードを隠す'
                                                 : '確認用パスワードを表示'
                                         }
-                                        className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-[#0F172A] transition-colors"
+                                        className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[#64748B] hover:text-[#2D3748] transition-colors"
                                     >
                                         {showConfirmPassword ? (
                                             <EyeOff className="h-4 w-4" />
@@ -270,7 +270,7 @@ export default function UpdatePasswordPage() {
                         <Button
                             type="submit"
                             disabled={loading}
-                            className="w-full h-12 px-4 bg-[#0E4D64] hover:bg-[#0B3D50] text-white font-bold text-sm sm:text-base rounded-md whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors"
+                            className="w-full h-12 px-5 bg-[#0E4D64] hover:bg-[#0B3D50] text-white font-bold text-sm sm:text-base rounded-full whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors"
                         >
                             {loading ? (
                                 <Loader2 className="animate-spin h-5 w-5 shrink-0" />
