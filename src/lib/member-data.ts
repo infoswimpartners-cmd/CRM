@@ -32,6 +32,7 @@ export interface CachedMemberStudent {
     membership_started_at: string | null;
     is_two_person_lesson: boolean | null;
     apply_pair_pricing: boolean | null;
+    current_level?: number | null;
     membership_types: {
         id: string;
         name: string;
@@ -92,6 +93,7 @@ export const getCachedMemberData = cache(async () => {
             membership_started_at,
             is_two_person_lesson,
             apply_pair_pricing,
+            current_level,
             membership_types!students_membership_type_id_fkey(
                 id, name, monthly_lesson_limit, max_rollover_limit, fee, is_package
             )

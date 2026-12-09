@@ -1,93 +1,108 @@
-'use client'
+'use client';
 
-import { useEffect, useRef, useState } from 'react'
-import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
-import { Home, Crown, User, CreditCard } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { Home, Award, FileText, CreditCard } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { isMemberAuthRoute } from './MemberHeader';
+
+interface MemberBottomNavProps {
+    isMember?: boolean;
+}
+
+const BOTTOM_NAV_ITEMS = [
+    {
+        href: '/member/dashboard',
+        icon: Home,
+        label: 'ホーム',
+        matchPrefixes: ['/member/dashboard'],
+    },
+    {
+        href: '/member/skills',
+        icon: Award,
+        label: 'スキル',
+        matchPrefixes: ['/member/skills'],
+    },
+    {
+        href: '/member/reports',
+        icon: FileText,
+        label: '記録・動画',
+        matchPrefixes: ['/member/reports'],
+    },
+    {
+        href: '/member/billing',
+        icon: CreditCard,
+        label: '契約',
+        matchPrefixes: ['/member/billing', '/member/profile'],
+    },
+] as const;
 
 /**
- * MemberBottomNav
- * Apple HIG標準の画面下端フラット接地ボトムナビゲーション
+ * スマホ向け下部固定4タブナビゲーション
  */
-export default function MemberBottomNav({ 
-    isTrioMember = false,
-    isMember = false,
-}: { 
-    isTrioMember?: boolean 
-    isMember?: boolean
-}) {
-    const pathname = usePathname()
-    const router = useRouter()
-    const prefetchedRef = useRef<Set<string>>(new Set())
-    const [pendingHref, setPendingHref] = useState<string | null>(null)
+export default function MemberBottomNav({ isMember: _isMember }: MemberBottomNavProps) {
+    const pathname = usePathname();
 
-    useEffect(() => {
-        setPendingHref(null)
-    }, [pathname])
+    // 認証系・ポータル遷移ルートでは非表示
+    if (isMemberAuthRoute(pathname)) return null;
 
-    const handlePrefetch = (href: string) => {
-        if (prefetchedRef.current.has(href)) return
-        prefetchedRef.current.add(href)
-        router.prefetch(href)
-    }
-
-    const navItems = [
-        { href: '/member/dashboard', icon: Home, label: 'ホーム' },
-        ...(isMember ? [
-            { href: '/member/billing', icon: CreditCard, label: '契約・支払い' }
-        ] : []),
-        { href: '/member/profile', icon: User, label: 'マイページ' },
-    ];
-
-    if (pathname === '/member/login' || pathname === '/member/signup') return null;
+    const activeIndex = BOTTOM_NAV_ITEMS.findIndex((item) =>
+        item.matchPrefixes.some(
+            (prefix) => pathname === prefix || pathname?.startsWith(`${prefix}/`)
+        )
+    );
 
     return (
-        <div className="fixed bottom-0 left-0 right-0 z-50 bg-white/95 backdrop-blur-xl border-t border-sky-100/90 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_rgba(15,23,42,0.05)] md:hidden">
-            <nav className="max-w-lg mx-auto flex items-center justify-around h-16 px-2" aria-label="会員ナビゲーション">
-                {navItems.map((item) => {
-                    const isActive = pendingHref
-                        ? pendingHref === item.href
-                        : pathname === item.href || (item.href !== '/member/dashboard' && pathname.startsWith(item.href + '/'))
+        <div
+            data-member-bottom-nav="true"
+            className="fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-slate-200 pb-[env(safe-area-inset-bottom)] lg:hidden"
+        >
+            <nav
+                aria-label="会員メインメニュー"
+                className="relative max-w-lg mx-auto grid grid-cols-4 h-16"
+            >
+                {/* アクティブタブのスライドインジケーターバー */}
+                {activeIndex >= 0 && (
+                    <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute top-0 left-0 h-[2.5px] w-1/4 flex justify-center member-tab-indicator"
+                        style={{ transform: `translateX(${activeIndex * 100}%)` }}
+                    >
+                        <span className="w-10 h-full bg-[#0E4D64] rounded-b" />
+                    </div>
+                )}
+
+                {BOTTOM_NAV_ITEMS.map((item, idx) => {
+                    const isActive = idx === activeIndex;
+                    const Icon = item.icon;
 
                     return (
                         <Link
                             key={item.href}
                             href={item.href}
-                            onMouseEnter={() => handlePrefetch(item.href)}
-                            onFocus={() => handlePrefetch(item.href)}
-                            onTouchStart={() => handlePrefetch(item.href)}
-                            onClick={() => {
-                                if (pathname !== item.href) {
-                                    setPendingHref(item.href)
-                                }
-                            }}
                             aria-current={isActive ? 'page' : undefined}
                             className={cn(
-                                "relative flex flex-col items-center justify-center flex-1 min-w-0 h-full py-1.5 px-1 transition-all duration-200 active:scale-95",
-                                isActive 
-                                    ? "text-sky-600"
-                                    : "text-slate-500 hover:text-slate-700"
+                                'flex flex-col items-center justify-center gap-1 h-full px-1 transition-colors duration-300',
+                                isActive
+                                    ? 'text-[#0E4D64]'
+                                    : 'text-[#475569] hover:text-[#0F172A]'
                             )}
                         >
-                            {/* アクティブ時の上部インジケーターライン */}
-                            {isActive && (
-                                <span className="absolute top-0 w-10 h-[2.5px] rounded-full bg-sky-500" />
-                            )}
-
-                            <item.icon 
-                                className={cn("h-5 w-5 shrink-0 transition-transform duration-200", isActive && "scale-105")} 
-                                strokeWidth={isActive ? 2.3 : 1.9} 
+                            <Icon
+                                className="h-5 w-5 shrink-0"
+                                strokeWidth={isActive ? 2.2 : 1.75}
+                                aria-hidden="true"
                             />
-                            
-                            <span className={cn(
-                                "text-[11px] leading-tight mt-1 text-center whitespace-nowrap truncate w-full px-0.5 tracking-tight",
-                                isActive ? "font-bold text-sky-600" : "font-medium text-slate-600"
-                            )}>
+                            <span
+                                className={cn(
+                                    'text-[11px] leading-none whitespace-nowrap',
+                                    isActive ? 'font-bold text-[#0E4D64]' : 'font-medium'
+                                )}
+                            >
                                 {item.label}
                             </span>
                         </Link>
-                    )
+                    );
                 })}
             </nav>
         </div>

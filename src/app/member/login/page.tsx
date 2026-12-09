@@ -1,30 +1,28 @@
 'use client';
 
-import { useState } from 'react';
+import { useActionState, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { getCsrfToken } from 'next-auth/react';
+import { toast } from 'sonner';
+import { Loader2, KeyRound, Mail, UserPlus, Eye, EyeOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
-import Link from 'next/link';
-import Image from 'next/image';
-import { createClient } from '@/lib/supabase/client';
-import { toast } from 'sonner';
-import { Loader2, KeyRound, Mail, UserPlus, Eye, EyeOff } from 'lucide-react';
+import { MemberBrandLogo, LineOfficialIcon } from '@/components/member/MemberBrandLogo';
 import { login } from './actions';
-import { useRouter } from 'next/navigation';
-import { useActionState, useEffect } from 'react';
-import { signIn, getCsrfToken } from 'next-auth/react';
 
 const initialState = {
     error: '',
 };
 
+/**
+ * 会員マイページ ログイン画面
+ */
 export default function MemberLoginPage() {
     const [state, formAction, isPending] = useActionState(login, initialState);
     const [lineLoading, setLineLoading] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
-    const router = useRouter();
 
     useEffect(() => {
         if (state?.error) {
@@ -32,168 +30,207 @@ export default function MemberLoginPage() {
         }
     }, [state?.error]);
 
+    // NextAuth LINEログイン（中間確認ページをスキップしてPOST送信）
     const handleLineLogin = async () => {
         try {
             setLineLoading(true);
-            
-            // CSRFトークンを取得
+
             const csrfToken = await getCsrfToken();
             if (!csrfToken) {
-                throw new Error('CSRFトークンの取得に失敗しました。');
+                throw new Error('認証トークンの取得に失敗しました。');
             }
 
-            // 隠しフォームを作成して POST 送信する（中間ページをバイパスするための確実な手法）
             const form = document.createElement('form');
             form.method = 'POST';
             form.action = '/api/auth/signin/line';
-            
+
             const csrfInput = document.createElement('input');
             csrfInput.type = 'hidden';
             csrfInput.name = 'csrfToken';
             csrfInput.value = csrfToken;
-            
+
             const callbackInput = document.createElement('input');
             callbackInput.type = 'hidden';
             callbackInput.name = 'callbackUrl';
-            callbackInput.value = '/trio/dashboard';
-            
+            callbackInput.value = '/member/dashboard';
+
             form.appendChild(csrfInput);
             form.appendChild(callbackInput);
             document.body.appendChild(form);
             form.submit();
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error('LINE Login Error:', error);
-            toast.error(error.message || 'LINEログインの開始に失敗しました。');
+            const message =
+                error instanceof Error ? error.message : 'LINEログインの開始に失敗しました。';
+            toast.error(message);
             setLineLoading(false);
         }
     };
 
     return (
-        <div className="min-h-screen bg-gradient-to-b from-blue-50 to-white flex items-center justify-center p-4">
-            <Card className="w-full max-w-md shadow-2xl border-none rounded-[2.5rem] overflow-hidden bg-white/80 backdrop-blur-md">
-                <CardHeader className="text-center pt-10 pb-6 space-y-4">
-                    <div className="relative w-48 h-16 mx-auto">
-                        <Image
-                            src="/logo.png"
-                            alt="Swim Partners"
-                            fill
-                            className="object-contain"
-                            priority
-                        />
+        <div className="min-h-[calc(100dvh-3rem)] flex flex-col items-center justify-center py-6">
+            <div className="w-full max-w-md bg-white border border-slate-200 rounded-md shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 sm:p-8 space-y-7">
+                {/* ヘッダー・ブランドロゴ */}
+                <div className="text-center space-y-4">
+                    <div className="flex justify-center">
+                        <MemberBrandLogo imgClassName="h-8 sm:h-9 w-auto" />
                     </div>
                     <div className="space-y-1">
-                        <h1 className="text-2xl font-black text-blue-900 tracking-tight">マイページにログイン</h1>
-                        <CardDescription className="text-blue-400 font-medium"></CardDescription>
-                    </div>
-                </CardHeader>
-                <CardContent className="px-8 pb-10 space-y-8">
-                    <div className="space-y-4">
-                        <Button 
-                            variant="outline" 
-                            disabled={lineLoading}
-                            className="w-full h-14 bg-[#06C755] hover:bg-[#05b34d] text-white border-none rounded-2xl font-bold transition-all group flex items-center justify-center gap-3 shadow-lg shadow-emerald-100 disabled:opacity-70"
-                            onClick={handleLineLogin}
-                        >
-                            {lineLoading ? (
-                                <Loader2 className="w-6 h-6 animate-spin" />
-                            ) : (
-                                <>
-                                    <svg viewBox="0 0 24 24" className="w-6 h-6 fill-current">
-                                        <path d="M24 10.304c0-5.231-5.383-9.486-12-9.486-6.617 0-12 4.255-12 9.486 0 4.689 4.269 8.605 10.043 9.356.391.084.922.258 1.058.591.124.302.081.776.039 1.082l-.173 1.039c-.053.314-.256 1.226 1.104.669 1.36-.557 7.333-4.318 10.007-7.391 1.947-2.181 1.922-4.103 1.922-5.346zm-15.659 3.036h-1.895c-.156 0-.282-.126-.282-.282v-3.79c0-.156.126-.282.282-.282h1.895c.156 0 .282.126.282.282v.212c0 .156-.126.282-.282.282h-1.401v1.127h1.401c.156 0 .282.126.282.282v.212c0 .156-.126.282-.282.282h-1.401v1.127h1.401c.156 0 .282.126.282.282v.212c0 .157-.126.282-.282.282zm3.366 0h-1.895c-.156 0-.282-.126-.282-.282v-3.79c0-.156.126-.282.282-.282h.212c.156 0 .282.126.282.282v3.508h1.401c.156 0 .282.126.282.282v.212c0 .157-.126.282-.282.282zm1.611 0h-.212c-.156 0-.282-.126-.282-.282v-3.79c0-.156.126-.282.282-.282h.212c.156 0 .282.126.282.282v3.79c0 .156-.126.282-.282.282zm4.43 0h-1.895c-.156 0-.282-.126-.282-.282v-3.79c0-.156.126-.282.282-.282h.211c.156 0 .282.126.282.282v2.85l1.01-1.34c.05-.067.124-.105.203-.105h.219c.175 0 .296.166.254.336l-.768 1.022 1.02 1.488c.058.084.053.195-.011.274-.064.079-.163.125-.268.125h-.226c-.085 0-.164-.041-.212-.111l-.819-1.196v1.197c0 .156-.126.282-.282.282z" />
-                                    </svg>
-                                    LINEでログイン・登録
-                                </>
-                            )}
-                        </Button>
-
-                        <div className="relative py-2">
-                            <div className="absolute inset-0 flex items-center">
-                                <span className="w-full border-t border-blue-50" />
-                            </div>
-                            <div className="relative flex justify-center text-[10px] uppercase font-bold tracking-[0.2em] text-blue-100">
-                                <span className="bg-white px-4">またはメールアドレスでログイン</span>
-                            </div>
-                        </div>
-                    </div>
-                    <form action={formAction} className="space-y-5">
-                        <div className="space-y-2">
-                            <Label htmlFor="email" className="text-xs font-bold text-blue-900/40 ml-1 uppercase tracking-widest">メールアドレス</Label>
-                            <div className="relative">
-                                <Mail className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-blue-300" />
-                                <Input
-                                    id="email"
-                                    name="email"
-                                    type="email"
-                                    placeholder="example@mail.com"
-                                    required
-                                    className="bg-blue-50/50 border-none h-14 pl-12 rounded-2xl focus-visible:ring-2 focus-visible:ring-blue-400 transition-all font-medium placeholder:text-blue-100"
-                                />
-                            </div>
-                        </div>
-                        <div className="space-y-2">
-                            <div className="flex justify-between items-center ml-1">
-                                <Label htmlFor="password" className="text-xs font-bold text-blue-900/40 uppercase tracking-widest">パスワード</Label>
-                                <Link href="/member/forgot-password" hidden className="text-[10px] font-bold text-blue-400 hover:text-blue-600 transition-colors uppercase tracking-tighter">忘れた場合</Link>
-                            </div>
-                            <div className="relative">
-                                <KeyRound className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-blue-300" />
-                                <Input
-                                    id="password"
-                                    name="password"
-                                    type={showPassword ? "text" : "password"}
-                                    placeholder="••••••••"
-                                    required
-                                    className="bg-blue-50/50 border-none h-14 pl-12 pr-12 rounded-2xl focus-visible:ring-2 focus-visible:ring-blue-400 transition-all font-medium placeholder:text-blue-100"
-                                />
-                                <button
-                                    type="button"
-                                    onClick={() => setShowPassword(!showPassword)}
-                                    className="absolute right-4 top-1/2 -translate-y-1/2 text-blue-300 hover:text-blue-500 transition-colors"
-                                >
-                                    {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
-                                </button>
-                            </div>
-                        </div>
-
-                        <div className="flex items-center space-x-2 ml-1">
-                            <Checkbox
-                                id="remember"
-                                name="remember"
-                                value="true"
-                                className="border-blue-100 data-[state=checked]:bg-blue-600 data-[state=checked]:border-blue-600"
-                            />
-                            <Label
-                                htmlFor="remember"
-                                className="text-sm font-medium text-blue-900/60 cursor-pointer"
-                            >
-                                ログイン状態を維持する
-                            </Label>
-                        </div>
-
-                        <Button type="submit" className="w-full bg-blue-600 hover:bg-blue-700 text-white font-black h-14 rounded-2xl text-lg shadow-lg shadow-blue-200 active:scale-[0.98] transition-all mt-2" disabled={isPending}>
-                            {isPending ? <Loader2 className="animate-spin h-6 w-6" /> : "ログインする"}
-                        </Button>
-                    </form>
-
-                    <div className="space-y-4">
-                        <Button asChild variant="outline" className="w-full h-14 border-blue-100 border-2 rounded-2xl text-blue-600 font-bold hover:bg-blue-50 hover:text-blue-700 transition-all group">
-                            <Link href="/member/activate">
-                                <UserPlus className="mr-2 h-5 w-5 group-hover:scale-110 transition-transform" />
-                                初めての方はこちら（有効化）
-                            </Link>
-                        </Button>
-                        <p className="text-[10px] text-center text-blue-300 font-medium px-4">
-                            ※スクールに登録済みのメールアドレスと電話番号でアカウントを有効化できます。
+                        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#0E4D64]">
+                            Member Portal
                         </p>
+                        <h1 className="member-heading text-xl sm:text-2xl font-bold text-[#0F172A]">
+                            会員マイページにログイン
+                        </h1>
+                    </div>
+                </div>
+
+                {/* LINEログイン */}
+                <div className="space-y-5">
+                    <Button
+                        type="button"
+                        disabled={lineLoading}
+                        onClick={handleLineLogin}
+                        className="w-full h-12 px-4 bg-[#06C755] hover:bg-[#05b34d] text-white border-none rounded-md font-bold text-sm sm:text-base whitespace-nowrap inline-flex items-center justify-center gap-2.5 transition-colors disabled:opacity-70"
+                    >
+                        {lineLoading ? (
+                            <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                        ) : (
+                            <>
+                                <LineOfficialIcon className="w-5 h-5 shrink-0" />
+                                <span>LINEでログイン・登録</span>
+                            </>
+                        )}
+                    </Button>
+
+                    <div className="relative py-1">
+                        <div className="absolute inset-0 flex items-center" aria-hidden="true">
+                            <span className="w-full border-t border-slate-200" />
+                        </div>
+                        <div className="relative flex justify-center">
+                            <span className="bg-white px-3 text-xs font-medium text-[#475569]">
+                                またはメールアドレスでログイン
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+                {/* メールアドレス・パスワードフォーム */}
+                <form action={formAction} className="space-y-5">
+                    <div className="space-y-2">
+                        <Label
+                            htmlFor="email"
+                            className="text-xs font-bold text-[#475569] block"
+                        >
+                            メールアドレス
+                        </Label>
+                        <div className="relative">
+                            <Mail
+                                className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 shrink-0"
+                                aria-hidden="true"
+                            />
+                            <Input
+                                id="email"
+                                name="email"
+                                type="email"
+                                autoComplete="email"
+                                placeholder="example@mail.com"
+                                required
+                                className="h-12 pl-10 pr-3.5 bg-white border border-slate-200 rounded-md text-[#0F172A] placeholder:text-slate-400 focus-visible:border-[#0E4D64] focus-visible:ring-[#0E4D64]/20"
+                            />
+                        </div>
                     </div>
 
-                    <div className="text-center pt-2">
-                        <Link href="/member/forgot-password" data-id="forgot-password-link" className="text-xs font-bold text-blue-300 hover:text-blue-500 transition-colors">
+                    <div className="space-y-2">
+                        <Label
+                            htmlFor="password"
+                            className="text-xs font-bold text-[#475569] block"
+                        >
+                            パスワード
+                        </Label>
+                        <div className="relative">
+                            <KeyRound
+                                className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 shrink-0"
+                                aria-hidden="true"
+                            />
+                            <Input
+                                id="password"
+                                name="password"
+                                type={showPassword ? 'text' : 'password'}
+                                autoComplete="current-password"
+                                placeholder="パスワードを入力"
+                                required
+                                className="h-12 pl-10 pr-11 bg-white border border-slate-200 rounded-md text-[#0F172A] placeholder:text-slate-400 focus-visible:border-[#0E4D64] focus-visible:ring-[#0E4D64]/20"
+                            />
+                            <button
+                                type="button"
+                                onClick={() => setShowPassword(!showPassword)}
+                                aria-label={showPassword ? 'パスワードを隠す' : 'パスワードを表示'}
+                                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-[#0F172A] transition-colors"
+                            >
+                                {showPassword ? (
+                                    <EyeOff className="h-4 w-4" />
+                                ) : (
+                                    <Eye className="h-4 w-4" />
+                                )}
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="flex items-center gap-2.5">
+                        <Checkbox
+                            id="remember"
+                            name="remember"
+                            value="true"
+                            className="border-slate-300 data-[state=checked]:bg-[#0E4D64] data-[state=checked]:border-[#0E4D64]"
+                        />
+                        <Label
+                            htmlFor="remember"
+                            className="text-sm font-medium text-[#475569] cursor-pointer"
+                        >
+                            ログイン状態を維持する
+                        </Label>
+                    </div>
+
+                    <Button
+                        type="submit"
+                        disabled={isPending}
+                        className="w-full h-12 px-4 bg-[#0E4D64] hover:bg-[#0B3D50] text-white font-bold text-sm sm:text-base rounded-md whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors"
+                    >
+                        {isPending ? (
+                            <Loader2 className="animate-spin h-5 w-5 shrink-0" />
+                        ) : (
+                            'ログインする'
+                        )}
+                    </Button>
+                </form>
+
+                {/* 初回有効化・パスワード再設定 */}
+                <div className="pt-4 border-t border-slate-200 space-y-4">
+                    <Button
+                        asChild
+                        variant="outline"
+                        className="w-full h-12 px-4 bg-white hover:bg-[#F1F5F9] border border-slate-200 rounded-md text-[#0E4D64] font-bold text-sm whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors"
+                    >
+                        <Link href="/member/activate">
+                            <UserPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span>初めての方はこちら（有効化）</span>
+                        </Link>
+                    </Button>
+                    <p className="text-xs text-center text-[#475569] leading-relaxed">
+                        スクールに登録済みのメールアドレスと電話番号でアカウントを有効化できます。
+                    </p>
+                    <div className="text-center pt-1">
+                        <Link
+                            href="/member/forgot-password"
+                            data-id="forgot-password-link"
+                            className="text-xs font-medium text-[#0E4D64] hover:underline underline-offset-4"
+                        >
                             パスワードをお忘れの方はこちら
                         </Link>
                     </div>
-                </CardContent>
-            </Card>
+                </div>
+            </div>
         </div>
     );
 }

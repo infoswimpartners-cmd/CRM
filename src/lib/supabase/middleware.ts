@@ -50,11 +50,14 @@ export async function updateSession(request: NextRequest) {
     // supabase.auth.getUser(). A simple mistake could make it very hard to debug
     // issues with users being randomly logged out.
 
-    // List of reliable paths that don't need auth check if no cookies present
+    // 認証不要ページの判定（Cookieが無い場合は getUser をスキップ）
     const isAuthPage = request.nextUrl.pathname.startsWith('/login') ||
         request.nextUrl.pathname.startsWith('/forgot-password') ||
         request.nextUrl.pathname.startsWith('/member/login') ||
         request.nextUrl.pathname.startsWith('/member/activate') ||
+        request.nextUrl.pathname.startsWith('/member/signup') ||
+        request.nextUrl.pathname.startsWith('/member/link-error') ||
+        request.nextUrl.pathname.startsWith('/member/billing/stripe-portal') ||
         request.nextUrl.pathname.startsWith('/auth/callback')
 
     // If on an auth page and no cookies, we can skip the getUser call
@@ -88,17 +91,25 @@ export async function updateSession(request: NextRequest) {
         }
     }
 
-    // Member routes protection (Supabase Auth Only)
+    // 会員ルートの保護（Supabase Auth または NextAuth LINE セッションCookieを許可）
     const isMemberPage = request.nextUrl.pathname.startsWith('/member') &&
         !request.nextUrl.pathname.startsWith('/member/login') &&
         !request.nextUrl.pathname.startsWith('/member/activate') &&
+        !request.nextUrl.pathname.startsWith('/member/signup') &&
         !request.nextUrl.pathname.startsWith('/member/forgot-password') &&
-        !request.nextUrl.pathname.startsWith('/member/update-password')
+        !request.nextUrl.pathname.startsWith('/member/update-password') &&
+        !request.nextUrl.pathname.startsWith('/member/link-error') &&
+        !request.nextUrl.pathname.startsWith('/member/billing/stripe-portal')
+
+    const hasNextAuthSession = Boolean(
+        request.cookies.get('next-auth.session-token')?.value ||
+        request.cookies.get('__Secure-next-auth.session-token')?.value
+    )
 
     const isMemberLoginPage = request.nextUrl.pathname.startsWith('/member/login')
 
     if (isMemberPage) {
-        if (user) {
+        if (user || hasNextAuthSession) {
             return supabaseResponse
         }
         const url = request.nextUrl.clone()

@@ -1,34 +1,83 @@
-"use client";
+'use client';
 
-import Link from "next/link";
-import Image from "next/image";
-import { Button } from "@/components/ui/button";
-import { createClient } from "@/lib/supabase/client";
-import { signOut as nextAuthSignOut } from "next-auth/react";
-import { Bell, Menu, Crown, Sparkles } from "lucide-react";
-import { useState } from "react";
+import { useState } from 'react';
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import MemberMobileSidebar from "./MemberMobileSidebar";
-import { cn } from "@/lib/utils";
+import { Menu } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { createClient } from '@/lib/supabase/client';
+import { signOut as nextAuthSignOut } from 'next-auth/react';
+import { MemberBrandLogo } from '@/components/member/MemberBrandLogo';
+import MemberMobileSidebar from './MemberMobileSidebar';
+
+/**
+ * ナビゲーション（ヘッダー・サイドバー・ボトムナビ）を非表示にする認証・特殊ルート一覧
+ */
+export const MEMBER_AUTH_ROUTES = [
+    '/member/login',
+    '/member/activate',
+    '/member/forgot-password',
+    '/member/update-password',
+    '/member/link-error',
+    '/member/billing/stripe-portal',
+    '/member/signup',
+] as const;
+
+/**
+ * 現在のパスが認証・特殊ルートかどうかを判定する
+ */
+export function isMemberAuthRoute(pathname: string | null): boolean {
+    if (!pathname) return false;
+    return MEMBER_AUTH_ROUTES.some(
+        (route) => pathname === route || pathname.startsWith(`${route}/`)
+    );
+}
 
 interface MemberHeaderProps {
-    unreadCount?: number;
     studentName?: string;
     planName?: string;
-    isTrioMember?: boolean;
     isMember?: boolean;
 }
 
 /**
- * MemberHeader
- * 明るくクールな洗練されたヘッダー
+ * 現在のパスに応じた日本語ページタイトルを返す
  */
-export default function MemberHeader({ unreadCount = 0, studentName, planName, isTrioMember = false, isMember = false }: MemberHeaderProps) {
+function getPageTitle(pathname: string | null): string {
+    if (!pathname) return '会員マイページ';
+    if (pathname === '/member/dashboard' || pathname.startsWith('/member/dashboard/')) {
+        return 'ホーム';
+    }
+    if (pathname === '/member/skills' || pathname.startsWith('/member/skills/')) {
+        return '水泳スキル';
+    }
+    if (pathname === '/member/reports' || pathname.startsWith('/member/reports/')) {
+        return '記録・動画';
+    }
+    if (
+        pathname === '/member/billing' ||
+        pathname.startsWith('/member/billing/') ||
+        pathname === '/member/profile' ||
+        pathname.startsWith('/member/profile/')
+    ) {
+        return 'ご契約・設定';
+    }
+    return '会員マイページ';
+}
+
+/**
+ * 会員マイページ共通ヘッダー
+ */
+export default function MemberHeader({
+    studentName,
+    planName,
+}: MemberHeaderProps) {
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
     const pathname = usePathname();
 
-    if (pathname === '/member/login' || pathname === '/member/signup') return null;
+    // 認証系・ポータル遷移ルートではヘッダーを非表示
+    if (isMemberAuthRoute(pathname)) return null;
 
+    // Supabase Auth と NextAuth の両方を確実にサインアウトする
     const handleLogout = async () => {
         try {
             const supabase = createClient();
@@ -36,88 +85,57 @@ export default function MemberHeader({ unreadCount = 0, studentName, planName, i
         } catch (error) {
             console.error('Supabase signOut error:', error);
         } finally {
-            await nextAuthSignOut({ callbackUrl: "/member/login" });
+            await nextAuthSignOut({ callbackUrl: '/member/login' });
         }
     };
 
-    // 現在のページ名を判定
-    const getPageTitle = () => {
-        if (pathname === '/trio') return 'The Trio';
-        if (pathname === '/member/profile') return 'Account';
-        if (pathname === '/member/billing') return 'Billing';
-        return 'Home';
-    };
+    const pageTitle = getPageTitle(pathname);
 
     return (
         <>
-            <header className="sticky top-0 z-50 w-full bg-white/85 backdrop-blur-xl border-b border-sky-100/70 shadow-[0_4px_30px_rgba(56,189,248,0.04)]">
-                <div className="container mx-auto px-4 md:px-6 h-16 md:h-20 flex items-center justify-between gap-2 sm:gap-3 max-w-5xl min-w-0">
-                    {/* 左側：ロゴ／ページタイトル＋プラン名バッジ（360px幅でも省略表示で折り返し崩れを防止） */}
-                    <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0 flex-1">
-                        <Link href="/member/dashboard" className="flex items-center gap-3 group shrink-0">
-                            <div className="relative w-24 h-7 sm:w-28 sm:h-8 md:w-32 md:h-9 lg:hidden shrink-0">
-                                <Image
-                                    src="/logo.png"
-                                    alt="Swim Partners"
-                                    fill
-                                    className="object-contain"
-                                    priority
-                                />
-                            </div>
-                            <span className="hidden lg:inline-block text-xs text-sky-600 font-black uppercase tracking-[0.2em] group-hover:translate-x-0.5 transition-transform whitespace-nowrap">
-                                {getPageTitle()}
-                            </span>
+            <header className="sticky top-0 z-40 w-full bg-white border-b border-slate-200">
+                <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <Link
+                            href="/member/dashboard"
+                            className="lg:hidden inline-flex items-center shrink-0"
+                            aria-label="Swim Partners ホームへ"
+                        >
+                            <MemberBrandLogo imgClassName="h-6 sm:h-7 w-auto" />
                         </Link>
-
-                        {planName && (
-                            <div
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-50 border border-sky-200/80 text-sky-700 min-w-0 max-w-[140px] sm:max-w-[220px] lg:max-w-[260px]"
-                                title={planName}
-                            >
-                                <Crown className="w-3.5 h-3.5 text-sky-500 shrink-0" />
-                                <span className="text-[11px] sm:text-xs font-bold truncate">
-                                    {planName}
-                                </span>
-                            </div>
-                        )}
+                        <span
+                            aria-hidden="true"
+                            className="lg:hidden h-4 w-px bg-slate-200 shrink-0"
+                        />
+                        <p className="member-heading text-sm sm:text-base font-bold text-[#0F172A] truncate">
+                            {pageTitle}
+                        </p>
                     </div>
 
-                    {/* 右側：通知・メニュー・デスクトップ会員名 */}
-                    <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-                        {unreadCount > 0 && (
-                            <Link
-                                href="/member/notifications"
-                                aria-label={`未読のお知らせ ${unreadCount}件`}
-                                className="relative inline-flex items-center justify-center w-11 h-11 bg-sky-50/70 hover:bg-white border border-sky-200/70 rounded-2xl transition-all shadow-2xs group shrink-0"
-                            >
-                                <Bell className="w-5 h-5 text-slate-700 group-hover:rotate-12 transition-transform shrink-0" />
-                                <span className="absolute top-2 right-2 w-2.5 h-2.5 bg-rose-500 rounded-full border-2 border-white shadow-sm" />
-                            </Link>
+                    <div className="flex items-center gap-3 shrink-0">
+                        {studentName && (
+                            <div className="hidden lg:flex items-center gap-2 text-right">
+                                <span className="text-sm font-medium text-[#0F172A] whitespace-nowrap">
+                                    {studentName} 様
+                                </span>
+                                {planName && (
+                                    <span className="inline-flex items-center px-2.5 py-0.5 rounded border border-slate-200 bg-[#F8FAFC] text-xs font-medium text-[#475569] whitespace-nowrap">
+                                        {planName}
+                                    </span>
+                                )}
+                            </div>
                         )}
 
                         <Button
+                            type="button"
                             variant="ghost"
                             size="icon"
                             onClick={() => setIsSidebarOpen(true)}
                             aria-label="メニューを開く"
-                            className="lg:hidden w-11 h-11 bg-sky-50/70 hover:bg-white border border-sky-200/70 rounded-2xl text-slate-700 transition-all shrink-0"
+                            className="lg:hidden w-10 h-10 bg-white hover:bg-[#F1F5F9] border border-slate-200 rounded-md text-[#0F172A] shrink-0"
                         >
-                            <Menu className="h-5 w-5 text-slate-700 shrink-0" />
+                            <Menu className="h-5 w-5 shrink-0" />
                         </Button>
-
-                        <div
-                            className="hidden lg:flex items-center gap-2.5 pl-1.5 pr-3.5 py-1.5 bg-sky-50/60 border border-sky-100 rounded-2xl max-w-[240px] min-w-0"
-                            title={studentName ? `${studentName} 様` : undefined}
-                        >
-                            <div className="w-9 h-9 rounded-xl bg-white border border-sky-100 flex items-center justify-center shadow-2xs shrink-0">
-                                <Sparkles className="w-4 h-4 text-sky-500 shrink-0" />
-                            </div>
-                            {studentName && (
-                                <span className="text-xs font-bold text-slate-700 truncate">
-                                    {studentName} 様
-                                </span>
-                            )}
-                        </div>
                     </div>
                 </div>
             </header>
@@ -126,8 +144,7 @@ export default function MemberHeader({ unreadCount = 0, studentName, planName, i
                 isOpen={isSidebarOpen}
                 onClose={() => setIsSidebarOpen(false)}
                 studentName={studentName}
-                isTrioMember={isTrioMember}
-                isMember={isMember}
+                planName={planName}
                 handleLogout={handleLogout}
             />
         </>

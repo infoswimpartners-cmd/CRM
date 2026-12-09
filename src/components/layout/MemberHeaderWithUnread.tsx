@@ -39,10 +39,8 @@ export default async function MemberHeaderWithUnread({
 
     return (
         <MemberHeader
-            unreadCount={unreadCount}
             studentName={studentName}
             planName={planName}
-            isTrioMember={isTrioMember}
             isMember={isMember}
         />
     );
