@@ -32,7 +32,7 @@ export interface CompetitorPricingModel {
  * 自社（スイムパートナーズ）の差別化ポジショニング
  */
 export interface CompetitorDifferentiationMap {
-  /** 差別化の主軸（例: 完全明朗会計、動画カルテ、生体力学アプローチ） */
+  /** 差別化の主軸（例: 完全明朗会計、専任コーチ制、生体力学アプローチ） */
   axis: string;
   /** 対競合の訴求ピッチ */
   pitch: string;

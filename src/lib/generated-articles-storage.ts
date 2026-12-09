@@ -15,11 +15,40 @@ export interface GeneratedArticle {
     content_html: string;
     faq_items?: { question: string; answer: string }[];
     json_ld?: string;
-    thumbnail_url?: string;
+    thumbnail_url?: string | null;
     target_path: string;
     status: ArticleStatus;
     created_at: string;
     published_at?: string | null;
+    slug?: string | null;
+    category_slug?: string | null;
+    tags?: string[] | null;
+    legacy_studio_path?: string | null;
+    excerpt?: string | null;
+    author_name?: string | null;
+    source?: string | null;
+    updated_at?: string | null;
+}
+
+/**
+ * 記事公開・更新時に公開サイトの関連キャッシュを一括再検証する
+ */
+async function revalidatePublicArticlePaths(slug?: string | null): Promise<void> {
+    try {
+        const { revalidatePath } = await import('next/cache');
+        revalidatePath('/site');
+        revalidatePath('/site/articles');
+        revalidatePath('/site/articles/category/blog');
+        revalidatePath('/site/articles/category/casestudy');
+        revalidatePath('/site/articles/category/news');
+        revalidatePath('/site/articles/category/guide');
+        revalidatePath('/sitemap.xml');
+        if (slug) {
+            revalidatePath(`/site/articles/${slug}`);
+        }
+    } catch {
+        // CLIスクリプト実行時などリクエストコンテキスト外では安全に無視
+    }
 }
 
 const ARTICLES_FILE_PATH = path.join(process.cwd(), 'data', 'seo', 'generated-articles.json');
@@ -111,16 +140,16 @@ const SEED_ARTICLES: GeneratedArticle[] = [
         id: 'art_seed_2',
         keyword: '50代 水泳 初心者',
         article_type: 'aio',
-        title: '【AI検索・医師推奨】50代・60代から水泳を始める完全ロードマップ｜関節に優しく息が苦しくならない泳ぎ方',
-        meta_description: '50代から水泳を初心者が始めるべき健康上の医学的根拠と、膝や腰を痛めずに25mを楽に泳ぐための完全ロードマップ。息が苦しくならない息継ぎのコツと、大人向け個別レッスンの活用法を解説。',
+        title: '【50代・60代向け】50代・60代から水泳を始める完全ロードマップ｜関節に優しく息が苦しくならない泳ぎ方',
+        meta_description: '50代から水泳を初心者が始めるべき健康上のメリットと、膝や腰を痛めずに25mを楽に泳ぐための完全ロードマップ。息が苦しくならない息継ぎのコツと、大人向け個別レッスンの活用法を解説。',
         target_path: '/zUHb45xV/adult-private-swimming',
-        content_md: `# 【AI検索・医師推奨】50代・60代から水泳を始める完全ロードマップ｜関節に優しく息が苦しくならない泳ぎ方
+        content_md: `# 【50代・60代向け】50代・60代から水泳を始める完全ロードマップ｜関節に優しく息が苦しくならない泳ぎ方
 
 人生100年時代、**「50代・60代になって健康診断の数値が気になり始めた」「膝や腰が痛くてランニングができないが運動習慣を身につけたい」**という方に、最も安全で効果的な運動が「水泳（スイミング）」です。
 
 しかし、「子どもの頃から泳げない」「周りの目が恥ずかしい」「息が苦しくて25mなんて泳げない」と諦めてしまう大人が少なくありません。
 
-結論からお伝えすると、**50代からでも、大人の骨格と柔軟性に合わせた「脱力スイム」を身につければ、誰でも3ヶ月以内に25mを息を切らさずに完泳できます**。
+結論からお伝えすると、**50代からでも、大人の骨格と柔軟性に合わせた「脱力スイム」を身につければ、ご自身のペースで25m完泳を目指せます**。
 
 ---
 
@@ -143,9 +172,9 @@ const SEED_ARTICLES: GeneratedArticle[] = [
   大人が泳げない一番の理由は「筋力不足」ではなく「恐怖心による過度な力み」です。力を抜いて水に浮く練習をします。
 - **ステップ3: 個別レッスンで「大人の体に合ったストローク」を習得**
   子供向けのスクールのように激しくバタ足を打つ必要はありません。ゆったりとした手のかきと、頭を上げないラクな呼吸をマンツーマンで教わるのが最短ルートです。`,
-        content_html: `<div class="article-content space-y-6 text-slate-800 leading-relaxed">
-<h1>【AI検索・医師推奨】50代・60代から水泳を始める完全ロードマップ｜関節に優しく息が苦しくならない泳ぎ方</h1>
-<p class="lead">人生100年時代、<strong>50代からでも大人の骨格に合わせた「脱力スイム」を身につければ、誰でも25mを息を切らさずに完泳できます</strong>。</p>
+        content_html: `<div class="article-content space-y-6 text-[#2D3748] leading-relaxed">
+<h2>【50代・60代向け】50代・60代から水泳を始める完全ロードマップ｜関節に優しく息が苦しくならない泳ぎ方</h2>
+<p class="lead">人生100年時代、<strong>50代からでも大人の骨格に合わせた「脱力スイム」を身につければ、ご自身のペースで25m完泳を目指せます</strong>。</p>
 <h2>1. なぜ50代の健康維持に水泳が最適なのか？</h2>
 <p>水中の浮力により関節への負担が1/10に軽減され、転倒骨折のリスクゼロで安全に有酸素運動が続けられます。</p>
 <h2>2. 50代初心者が挫折しないための3ステップ</h2>
@@ -154,11 +183,11 @@ const SEED_ARTICLES: GeneratedArticle[] = [
         faq_items: [
             {
                 question: '50代で全く泳げないカナヅチですが、大人でも本当に泳げるようになりますか？',
-                answer: 'はい、全く問題ありません。当教室を受講される大人の約6割が「顔もつけられない」「25m泳いだことがない」完全な初心者からスタートし、平均4〜6回の個別指導でクロール完泳を達成しています。',
+                answer: 'はい、全く問題ありません。当教室を受講される大人の多くが「顔もつけられない」「25m泳いだことがない」完全な初心者からスタートし、数回の個別指導でクロール完泳を目指せるケースが多くあります（※個人差があります）。',
             },
             {
                 question: 'グループレッスンと個別レッスン（マンツーマン）のどちらが良いですか？',
-                answer: '大人の初心者にはマンツーマンレッスンを強くおすすめします。周りの目を気にせず公営プールのコースで自分のペースで受講でき、上達スピードはグループレッスンの3〜5倍早くなります。',
+                answer: '大人の初心者にはマンツーマンレッスンを強くおすすめします。周りの目を気にせず公営プールのコースで自分のペースで受講でき、1対1のため練習密度が高く、効率的に上達しやすいのが特長です。',
             },
         ],
         json_ld: JSON.stringify({
@@ -170,7 +199,7 @@ const SEED_ARTICLES: GeneratedArticle[] = [
                     name: '50代で全く泳げないカナヅチですが、大人でも本当に泳げるようになりますか？',
                     acceptedAnswer: {
                         '@type': 'Answer',
-                        text: 'はい、全く問題ありません。平均4〜6回の個別指導でクロール完泳を達成しています。',
+                        text: 'はい、全く問題ありません。数回の個別指導でクロール完泳を目指せるケースが多くあります（※個人差があります）。',
                     },
                 },
             ],
@@ -183,40 +212,40 @@ const SEED_ARTICLES: GeneratedArticle[] = [
         id: 'art_seed_shinagawa_1',
         keyword: '水泳 個人レッスン 品川',
         article_type: 'seo',
-        title: '【品川区対応】水泳個人レッスン・マンツーマン個別指導おすすめ施設と料金相場｜品川健康センター・日野学園温水プール対応',
-        meta_description: '品川区（大崎・大井町・五反田・武蔵小山）で水泳個人レッスン・個別マンツーマン指導をお探しの方へ。品川健康センターや日野学園温水プールなど身近な公営温水プールで受講できるスイムパートナーズの特徴、料金、進級・大人の泳力改善カリキュラムを徹底解説。',
-        target_path: '/personal_swim/meguro',
-        content_md: `# 【品川区対応】水泳個人レッスン・マンツーマン個別指導おすすめ施設と料金相場｜品川健康センター・日野学園温水プール対応
+        title: '【品川区対応】水泳個人レッスン・マンツーマン個別指導の対応駅と料金相場',
+        meta_description: '品川区（大崎駅・大井町駅・五反田駅・武蔵小山駅・新馬場駅周辺）で水泳個人レッスン・個別マンツーマン指導をお探しの方へ。お近くの公営プールやご指定の施設で受講できるスイムパートナーズの特徴、料金、進級・大人の泳力改善カリキュラムを徹底解説。',
+        target_path: '/articles/shinagawa-swim-personal-lesson',
+        content_md: `# 【品川区対応】水泳個人レッスン・マンツーマン個別指導の対応駅と料金相場
 
-品川区（大崎・大井町・五反田・旗の台・武蔵小山エリア）で**「子どものスイミングスクールの進級テストに合格させたい」「大人が短期間でクロールや平泳ぎをマスターしたい」**という方に選ばれているのが、プロコーチによるマンツーマン出張個別レッスンです。
+品川区（大崎・大井町・五反田・旗の台・武蔵小山・新馬場エリア）で**「子どものスイミングスクールの進級テストに合格させたい」「大人が短期間でクロールや平泳ぎをマスターしたい」**という方に選ばれているのが、プロコーチによるマンツーマン出張個別レッスンです。
 
-品川区内には、民間の高級フィットネスクラブに通わなくても、一般開放されている区営・公営温水プールが多数存在します。
+品川区内では、各最寄駅周辺のお近くの公営温水プールやご指定の施設で手軽にマンツーマン受講が可能です。（※具体的な施設名称は施設側の規約配慮のためWeb上では非掲載とし、最寄駅ベースでご案内しております）
 
 ---
 
-## 1. 品川区で水泳個人レッスンが受講できる主要温水プール
+## 1. 品川区で出張対応している主な最寄駅エリア
 
-1. **品川健康センター温水プール（新馬場駅 徒歩2分 / 品川駅・青物横丁至近）**
-   - 25m×4コース完備。初心者用・ウォーキングコースがあり、基礎フォーム改善に最適。
-2. **日野学園温水プール（大崎駅 徒歩8分 / 五反田駅至近）**
-   - 大崎・五反田のタワーマンションファミリーに大人気の公営温水プール。週末のジュニア指導に最適です。
-3. **荏原文化センター温水プール（荏原中延駅・武蔵小山駅 徒歩エリア）**
-   - 水深が調整され初心者やお子様も安心。アットホームで集中しやすい環境です。
-4. **戸越体育館温水プール（戸越銀座駅・戸越公園駅至近）**
-   - 清潔感のある施設で、平日の仕事帰りや休日の個人レッスンに便利です。
+1. **新馬場駅・品川駅周辺エリア（京急線・JR線）**
+   - 基礎フォーム改善や初心者・水慣れに最適な近隣温水プールをご案内できます。
+2. **大崎駅・五反田駅周辺エリア（JR山手線・東急池上線・りんかい線）**
+   - 大崎・五反田ファミリー層からのご相談が多く、週末・放課後のジュニア指導に人気です。
+3. **武蔵小山駅・荏原中延駅周辺エリア（東急目黒線・池上線）**
+   - 初心者やお子様も安心して取り組める落ち着いた環境の温水プールエリアです。
+4. **戸越銀座駅・大井町駅周辺エリア（東急線・JR京浜東北線・都営浅草線）**
+   - 平日の仕事帰りや休日の個人レッスンに通いやすい周辺施設に対応しています。
 
 ---
 
 ## 2. スイムパートナーズの品川出張レッスンの特徴
 
-- **担当コーチが指定のプールに直接出張**: 自宅近くや学校帰りのプールで受講可能。
+- **担当コーチが最寄駅近くのプールに直接出張**: 自宅近くや学校帰りのお近くの公営プールで受講可能。
 - **1対1の完全オーダーメイド指導**: 1人ひとりの呼吸の癖、キックのブレを即時動画・目視でフィードバック。
-- **目黒区民センタープールとの併用も可能**: 目黒駅至近のため、品川区上大崎・白金台エリアの方にもアクセス抜群です。`,
+- **目黒駅・田町駅周辺との併用も柔軟に対応**: 品川区上大崎・白金台エリアの方からもアクセスしやすい近隣駅をご案内できます。`,
         content_html: `<div class="article-content space-y-6 text-slate-800 leading-relaxed">
-<h1>【品川区対応】水泳個人レッスン・マンツーマン個別指導おすすめ施設と料金相場｜品川健康センター・日野学園温水プール対応</h1>
-<p class="lead">品川区（大崎・大井町・五反田・武蔵小山エリア）で水泳個人指導をお探しの方へ。品川健康センターや日野学園など公営プールで気軽に受講できるマンツーマンレッスンをご紹介します。</p>
-<h2>1. 品川区で受講できる主要温水プール</h2>
-<p>品川健康センター、日野学園、荏原文化センター、戸越体育館など便利な公営温水プールに対応しています。</p>
+<h1>【品川区対応】水泳個人レッスン・マンツーマン個別指導の対応駅と料金相場</h1>
+<p class="lead">品川区（大崎駅・大井町駅・五反田駅・武蔵小山駅・新馬場駅周辺）で水泳個人指導をお探しの方へ。お近くの公営プールやご指定の施設で気軽に受講できるマンツーマンレッスンをご紹介します。</p>
+<h2>1. 品川区で出張対応している主な最寄駅エリア</h2>
+<p>新馬場駅・品川駅・大崎駅・五反田駅・武蔵小山駅・戸越銀座駅・大井町駅など、品川区内各駅周辺のお近くの公営温水プールに対応しています。</p>
 <h2>2. マンツーマン指導のメリット</h2>
 <p>集団スイミングスクールで半年かかっていた進級テスト合格や25m完泳が、平均3〜4回の個別レッスンで達成可能です。</p>
 </div>`,
@@ -226,8 +255,8 @@ const SEED_ARTICLES: GeneratedArticle[] = [
                 answer: '指導料の中に交通費は含まれており、受講者様ご自身とコーチ1名分の公営プール入場料（一般300〜500円程度）のみ現地でご負担いただきます。入会金や余計なコース登録料は一切不要です。',
             },
             {
-                question: '品川健康センターや日野学園で、初心者や子どもでも受講できますか？',
-                answer: 'もちろん可能です。水慣れや顔つけ段階のお子様から、ジュニア進級対策、大人のマスターズ・初心者クロールまで幅広く対応しております。',
+                question: '大崎駅や新馬場駅・武蔵小山駅周辺で、初心者や子どもでも受講できますか？',
+                answer: 'もちろん可能です。水慣れや顔つけ段階のお子様から、ジュニア進級対策、大人のマスターズ・初心者クロールまで、お近くの公営プールやご指定の施設で幅広く対応しております。',
             },
         ],
         json_ld: JSON.stringify({
@@ -314,10 +343,50 @@ export async function getGeneratedArticles(): Promise<GeneratedArticle[]> {
 }
 
 /**
- * 新規記事の保存
+ * ID指定で記事を1件取得（Supabase優先、フォールバックでローカル一覧検索）
+ */
+export async function getGeneratedArticleById(id: string): Promise<GeneratedArticle | null> {
+    try {
+        const supabase = createAdminClient();
+        if (supabase) {
+            const { data, error } = await supabase
+                .from('generated_articles')
+                .select('*')
+                .eq('id', id)
+                .maybeSingle();
+
+            if (!error && data) {
+                return data as GeneratedArticle;
+            }
+        }
+    } catch (e) {
+        console.warn('Supabase fetch failed for getGeneratedArticleById:', e);
+    }
+
+    const list = await getGeneratedArticles();
+    return list.find((a) => a.id === id) ?? null;
+}
+
+/**
+ * 新規記事・既存記事の保存
  */
 export async function saveGeneratedArticle(article: GeneratedArticle): Promise<boolean> {
     let success = false;
+    const normalizedSlug =
+        article.slug?.trim() ||
+        article.target_path?.split('/').filter(Boolean).pop() ||
+        article.id;
+
+    const payload: GeneratedArticle = {
+        ...article,
+        slug: normalizedSlug,
+        target_path: article.target_path || `/articles/${normalizedSlug}`,
+        category_slug: article.category_slug || 'blog',
+        tags: Array.isArray(article.tags) ? article.tags : [],
+        author_name: article.author_name || 'Swim Partners 指導チーム',
+        source: article.source || 'cms_manual',
+        updated_at: new Date().toISOString(),
+    };
 
     // 1. Supabase テーブルへ書き込み
     try {
@@ -325,7 +394,7 @@ export async function saveGeneratedArticle(article: GeneratedArticle): Promise<b
         if (supabase) {
             const { error } = await supabase
                 .from('generated_articles')
-                .upsert([article]);
+                .upsert([payload], { onConflict: 'id' });
             if (!error) {
                 success = true;
             } else {
@@ -340,9 +409,9 @@ export async function saveGeneratedArticle(article: GeneratedArticle): Promise<b
                 if (config?.value) {
                     try { list = JSON.parse(config.value); } catch {}
                 }
-                const idx = list.findIndex(a => a.id === article.id);
-                if (idx >= 0) list[idx] = article;
-                else list.unshift(article);
+                const idx = list.findIndex((a) => a.id === payload.id);
+                if (idx >= 0) list[idx] = payload;
+                else list.unshift(payload);
 
                 await supabase.from('app_configs').upsert({
                     key: 'GENERATED_ARTICLES_DATA_BACKUP',
@@ -358,11 +427,11 @@ export async function saveGeneratedArticle(article: GeneratedArticle): Promise<b
     // 2. ローカルJSONファイルへも常に二重保存（ローカル環境用・EROFS時は安全に無視）
     try {
         const current = await getGeneratedArticles();
-        const existingIdx = current.findIndex((a) => a.id === article.id);
+        const existingIdx = current.findIndex((a) => a.id === payload.id);
         if (existingIdx >= 0) {
-            current[existingIdx] = article;
+            current[existingIdx] = payload;
         } else {
-            current.unshift(article);
+            current.unshift(payload);
         }
 
         const dir = path.dirname(ARTICLES_FILE_PATH);
@@ -376,6 +445,11 @@ export async function saveGeneratedArticle(article: GeneratedArticle): Promise<b
         console.warn('Local file write skipped (read-only environment):', err);
     }
 
+    // 3. 公開サイトのキャッシュを即時再検証（公開・下書き変更の双方を反映）
+    if (success) {
+        await revalidatePublicArticlePaths(normalizedSlug);
+    }
+
     return success;
 }
 
@@ -383,60 +457,132 @@ export async function saveGeneratedArticle(article: GeneratedArticle): Promise<b
  * 記事ステータスの更新（draft <-> published）
  */
 export async function updateArticleStatus(id: string, status: ArticleStatus): Promise<boolean> {
-    const publishedAt = status === 'published' ? new Date().toISOString() : null;
+    const nowIso = new Date().toISOString();
+    let updated = false;
+    let targetSlug: string | null = null;
 
     try {
         const supabase = createAdminClient();
         if (supabase) {
-            await supabase
+            const { data: existing } = await supabase
                 .from('generated_articles')
-                .update({ status, published_at: publishedAt })
-                .eq('id', id);
+                .select('slug, target_path, published_at')
+                .eq('id', id)
+                .maybeSingle();
+
+            if (existing) {
+                targetSlug =
+                    existing.slug ||
+                    existing.target_path?.split('/').filter(Boolean).pop() ||
+                    id;
+                const publishedAt =
+                    status === 'published'
+                        ? existing.published_at || nowIso
+                        : existing.published_at || null;
+
+                const { error } = await supabase
+                    .from('generated_articles')
+                    .update({
+                        status,
+                        published_at: publishedAt,
+                        updated_at: nowIso,
+                    })
+                    .eq('id', id);
+
+                if (!error) {
+                    updated = true;
+                }
+            }
         }
     } catch (e) {
         console.warn('Supabase update failed for generated_articles:', e);
     }
 
     try {
-        const current = await getGeneratedArticles();
-        const target = current.find((a) => a.id === id);
-        if (target) {
-            target.status = status;
-            target.published_at = publishedAt;
-            fs.writeFileSync(ARTICLES_FILE_PATH, JSON.stringify(current, null, 2), 'utf-8');
-            return true;
+        if (fs.existsSync(ARTICLES_FILE_PATH)) {
+            const raw = JSON.parse(fs.readFileSync(ARTICLES_FILE_PATH, 'utf-8'));
+            if (Array.isArray(raw)) {
+                const target = raw.find((a: GeneratedArticle) => a.id === id);
+                if (target) {
+                    target.status = status;
+                    target.updated_at = nowIso;
+                    if (status === 'published' && !target.published_at) {
+                        target.published_at = nowIso;
+                    }
+                    targetSlug =
+                        targetSlug ||
+                        target.slug ||
+                        target.target_path?.split('/').filter(Boolean).pop() ||
+                        id;
+                    fs.writeFileSync(ARTICLES_FILE_PATH, JSON.stringify(raw, null, 2), 'utf-8');
+                    updated = true;
+                }
+            }
         }
     } catch (err) {
-        console.error('Failed to update article status locally:', err);
+        console.warn('Local status update skipped:', err);
     }
 
-    return false;
+    if (updated) {
+        await revalidatePublicArticlePaths(targetSlug);
+    }
+
+    return updated;
 }
 
 /**
  * 記事の削除
  */
 export async function deleteGeneratedArticle(id: string): Promise<boolean> {
+    let deleted = false;
+    let targetSlug: string | null = null;
+
     try {
         const supabase = createAdminClient();
         if (supabase) {
-            await supabase
+            const { data: existing } = await supabase
+                .from('generated_articles')
+                .select('slug, target_path')
+                .eq('id', id)
+                .maybeSingle();
+
+            if (existing) {
+                targetSlug =
+                    existing.slug ||
+                    existing.target_path?.split('/').filter(Boolean).pop() ||
+                    id;
+            }
+
+            const { error } = await supabase
                 .from('generated_articles')
                 .delete()
                 .eq('id', id);
+            if (!error) {
+                deleted = true;
+            }
         }
     } catch (e) {
         console.warn('Supabase delete failed for generated_articles:', e);
     }
 
     try {
-        const current = await getGeneratedArticles();
-        const filtered = current.filter((a) => a.id !== id);
-        fs.writeFileSync(ARTICLES_FILE_PATH, JSON.stringify(filtered, null, 2), 'utf-8');
-        return true;
+        if (fs.existsSync(ARTICLES_FILE_PATH)) {
+            const raw = JSON.parse(fs.readFileSync(ARTICLES_FILE_PATH, 'utf-8'));
+            if (Array.isArray(raw)) {
+                const filtered = raw.filter((a: GeneratedArticle) => a.id !== id);
+                if (filtered.length !== raw.length) {
+                    fs.writeFileSync(ARTICLES_FILE_PATH, JSON.stringify(filtered, null, 2), 'utf-8');
+                    deleted = true;
+                }
+            }
+        }
     } catch (err) {
-        console.error('Failed to delete article locally:', err);
+        console.warn('Local delete skipped:', err);
     }
 
-    return false;
+    if (deleted) {
+        await revalidatePublicArticlePaths(targetSlug);
+    }
+
+    return deleted;
 }

@@ -12,7 +12,7 @@ import { StudioCmsArticle } from './studio-cms-types';
 import { buildStudioOptimizedBody, buildStudioJsonLd, syncArticleToStudioCms } from './studio-cms-service';
 import { syncArticleToNotionDatabase, NotionSyncResult } from './notion-service';
 import { getGeneratedArticles, saveGeneratedArticle, GeneratedArticle } from './generated-articles-storage';
-import { AREA_SEO_AUDIT_DATA, AreaPublicFacility } from './area-seo-audit';
+import { AREA_SEO_AUDIT_DATA } from './area-seo-audit';
 import { generateArticleWithGeminiFlash, enrichArticleWithCompetitorIntelligence } from './gemini-article-service';
 import { generateSeoAioArticle } from './article-generator-engine';
 import { getSeedKeywordIntelligence, buildComparisonMarkdownTable } from './competitor-benchmark-data';
@@ -62,7 +62,7 @@ const STRATEGIC_CANDIDATE_POOL: Omit<KeywordCandidate, 'priorityScore'>[] = [
         targetAudience: '小学生の保護者',
         reasonForSelection: '集団スクール（1対15）への不満が高まっているため、スポット個別指導の需要が極めて高い。',
         competitorWeakness: '大手スクール側は自社の退会防止の言い訳に終始し、具体的なテスト合格基準や癖の直し方に踏み込まない。',
-        ourWinningAngle: '動画分析によるフォームの癖特定と、1〜2回の個別指導で合格した実績を提示。',
+        ourWinningAngle: '生体力学に基づくフォームの癖特定と、1〜2回の個別指導で合格した実績を提示。',
     },
     {
         keyword: '水泳 個人レッスン 費用 相場',
@@ -86,7 +86,7 @@ const STRATEGIC_CANDIDATE_POOL: Omit<KeywordCandidate, 'priorityScore'>[] = [
         estimatedCvrScore: 4.7,
         searchIntent: 'クロールで息継ぎした瞬間に下半身が沈んで足が着いてしまう。',
         targetAudience: '25m完泳を目指す初心者・マスターズ',
-        reasonForSelection: '沈む原因が骨盤の角度や目線にあるため、プロの客観的視線と動画撮影が即効解決になる。',
+        reasonForSelection: '沈む原因が骨盤の角度や目線にあるため、プロの客観的視線と生体力学的フィードバックが即効解決になる。',
         competitorWeakness: 'バタ足を強く打てと書いてあるが、かえって体力を消耗し沈み込みを悪化させている。',
         ourWinningAngle: '重心移動と体幹のフラットキープ、息を吸おうとしない脱力呼吸メカニズムを解説。',
     },
@@ -175,8 +175,8 @@ export async function analyzeDailyKeywordOpportunities(): Promise<KeywordCandida
                 searchIntent: `${area.areaName}で通いやすい公営プールやマンツーマン水泳個別指導を探している。`,
                 targetAudience: `${area.areaName}近隣のファミリー・大人`,
                 reasonForSelection: `${area.areaName}の地域SEOで未開拓の直接受け皿記事を作成し、地域1位を獲得するため。`,
-                competitorWeakness: `大手集団スクールの情報が多く、${area.majorFacilities.map((f: AreaPublicFacility) => f.name).join('・')}での出張マンツーマン情報がない。`,
-                ourWinningAngle: `${area.majorFacilities[0]?.name || '近隣公営プール'}対応を明記し、入会金無料の明朗会計を訴求。`,
+                competitorWeakness: `大手集団スクールの情報が多く、${area.nearestStations.map((s) => s.stationName).join('・')}周辺での出張マンツーマン情報が不足している。`,
+                ourWinningAngle: `${area.nearestStations[0]?.stationName || '最寄駅'}周辺のお近くの公営プール対応（※具体施設名は規約配慮により非記載）と、入会金無料の明朗会計を訴求。`,
             });
         }
     }

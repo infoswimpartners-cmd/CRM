@@ -280,7 +280,7 @@ export default function BookingForm() {
     try {
       const urlParams = new URLSearchParams(window.location.search);
       const areaParam = urlParams.get("area")?.trim() || "";
-      const facilityParam = urlParams.get("facility")?.trim() || "";
+      const stationParam = (urlParams.get("station") || urlParams.get("facility") || "").trim();
       refFromUrl = (urlParams.get("ref") || urlParams.get("referrer") || "").trim();
       const fallbackUid = (urlParams.get("userId") || urlParams.get("line_user_id") || urlParams.get("uid") || "").trim();
 
@@ -288,15 +288,15 @@ export default function BookingForm() {
       const matchedArea = areaParam ? getAreaBySlugOrId(areaParam) : undefined;
       const areaName = matchedArea ? matchedArea.areaName.split("（")[0] : "";
 
-      if (matchedArea || facilityParam) {
-        const suggestedStation = facilityParam
-          ? (areaName ? `${areaName}（${facilityParam}）` : facilityParam)
+      if (matchedArea || stationParam) {
+        const suggestedStation = stationParam
+          ? (areaName ? `${areaName}（${stationParam}周辺）` : `${stationParam}周辺`)
           : areaName;
 
         setLpContext({
           slug: matchedArea?.slug || "",
           areaName,
-          facilityName: facilityParam,
+          facilityName: stationParam,
           suggestedStation,
         });
 
@@ -972,10 +972,10 @@ export default function BookingForm() {
   // ローディング表示
   if (!isLiffReady) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4">
+      <div className="min-h-screen flex items-center justify-center bg-transparent p-4">
         <div className="text-center space-y-3">
-          <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-sky-500 border-t-transparent"></div>
-          <p className="text-sm font-medium text-slate-600">予約フォームを読み込み中...</p>
+          <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-[#0E4D64] border-t-transparent"></div>
+          <p className="text-sm font-medium text-[#475569]">予約フォームを読み込み中...</p>
         </div>
       </div>
     );
@@ -987,33 +987,33 @@ export default function BookingForm() {
     const backLabel = lpContext?.slug ? `${lpContext.areaName}の案内ページへ戻る` : "公式サイトへ戻る";
 
     return (
-      <div className="min-h-screen bg-slate-50/70 py-10 px-4 sm:px-6 font-sans">
+      <div className="min-h-screen bg-transparent py-10 px-4 sm:px-6 font-sans">
         <div className="max-w-lg mx-auto space-y-6">
           {/* 3ステップ進捗インジケータ（完了） */}
-          <nav aria-label="お申し込みステップ" className="bg-white border border-slate-200 rounded-2xl p-3 shadow-xs">
+          <nav aria-label="お申し込みステップ" className="bg-white/94 border border-[#D6EAF2] rounded-2xl p-3">
             <ol className="grid grid-cols-3 gap-1.5 text-center text-[11px] sm:text-xs font-bold">
-              <li className="flex items-center justify-center gap-1 py-1.5 px-2 rounded-xl bg-emerald-50 text-emerald-700 whitespace-nowrap">
+              <li className="flex items-center justify-center gap-1 py-1.5 px-2 rounded-full bg-[#E6F4F9] text-[#0E4D64] whitespace-nowrap">
                 <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                 <span>1. 入力</span>
               </li>
-              <li className="flex items-center justify-center gap-1 py-1.5 px-2 rounded-xl bg-emerald-50 text-emerald-700 whitespace-nowrap">
+              <li className="flex items-center justify-center gap-1 py-1.5 px-2 rounded-full bg-[#E6F4F9] text-[#0E4D64] whitespace-nowrap">
                 <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                 <span>2. 確認</span>
               </li>
-              <li aria-current="step" className="flex items-center justify-center gap-1 py-1.5 px-2 rounded-xl bg-emerald-600 text-white whitespace-nowrap">
+              <li aria-current="step" className="flex items-center justify-center gap-1 py-1.5 px-2 rounded-full bg-[#0E4D64] text-white whitespace-nowrap">
                 <Check className="h-3.5 w-3.5 shrink-0" />
                 <span>3. 完了</span>
               </li>
             </ol>
           </nav>
 
-          <Card className="border-emerald-200 bg-white shadow-sm rounded-2xl overflow-hidden">
-            <div className="bg-gradient-to-r from-emerald-500 to-teal-500 p-6 text-white text-center space-y-2">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-white/20 backdrop-blur-xs">
+          <Card className="border-[#D6EAF2] bg-white/94 rounded-2xl overflow-hidden shadow-none">
+            <div className="bg-[#0E4D64] p-6 text-white text-center space-y-2">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-white/15 border border-white/25">
                 <Check className="h-8 w-8 text-white stroke-[3]" />
               </div>
-              <h1 className="text-xl sm:text-2xl font-black">体験予約を受け付けました</h1>
-              <p className="text-emerald-100 text-xs sm:text-sm">
+              <h1 className="text-xl sm:text-2xl font-bold">体験予約を受け付けました</h1>
+              <p className="text-[#E6F4F9] text-xs sm:text-sm">
                 お申し込みありがとうございます。内容を確認の上、担当者よりご連絡いたします。
               </p>
             </div>
@@ -1030,12 +1030,12 @@ export default function BookingForm() {
               {/* 今後の流れ */}
               <div className="space-y-3">
                 <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                  <Clock className="h-4 w-4 text-sky-500" />
+                  <Clock className="h-4 w-4 text-[#0E4D64]" />
                   <span>今後の流れ</span>
                 </h2>
                 <div className="space-y-3 text-xs leading-relaxed text-slate-600">
                   <div className="flex gap-3 items-start">
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sky-700 font-bold text-[11px]">
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#E6F4F9] text-[#0E4D64] font-bold text-[11px]">
                       1
                     </span>
                     <div>
@@ -1046,7 +1046,7 @@ export default function BookingForm() {
                     </div>
                   </div>
                   <div className="flex gap-3 items-start">
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sky-700 font-bold text-[11px]">
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#E6F4F9] text-[#0E4D64] font-bold text-[11px]">
                       2
                     </span>
                     <div>
@@ -1057,7 +1057,7 @@ export default function BookingForm() {
                     </div>
                   </div>
                   <div className="flex gap-3 items-start">
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sky-700 font-bold text-[11px]">
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#E6F4F9] text-[#0E4D64] font-bold text-[11px]">
                       3
                     </span>
                     <div>
@@ -1089,7 +1089,7 @@ export default function BookingForm() {
                         window.location.href = backHref;
                       }
                     }}
-                    className="w-full bg-[#06C755] hover:bg-[#05b34c] text-white font-bold rounded-xl h-12 shadow-xs"
+                    className="w-full bg-[#05A847] hover:bg-[#04913D] text-white font-bold rounded-full h-12"
                   >
                     LINEトーク画面へ戻る
                   </Button>
@@ -1100,8 +1100,8 @@ export default function BookingForm() {
                     variant={isLiffEnvironment ? "outline" : "default"}
                     className={
                       isLiffEnvironment
-                        ? "w-full border-slate-300 text-slate-700 hover:bg-slate-100 font-bold rounded-xl h-12"
-                        : "w-full bg-sky-500 hover:bg-sky-600 text-white font-bold rounded-xl h-12 shadow-xs"
+                        ? "w-full border-[#0E4D64] text-[#0E4D64] hover:bg-[#E6F4F9] font-bold rounded-full h-12"
+                        : "w-full bg-[#0E4D64] hover:bg-[#0b3e50] text-white font-bold rounded-full h-12"
                     }
                   >
                     <Link href={`/personal_swim/${lpContext.slug}`}>{backLabel}</Link>
@@ -1112,8 +1112,8 @@ export default function BookingForm() {
                     variant={isLiffEnvironment ? "outline" : "default"}
                     className={
                       isLiffEnvironment
-                        ? "w-full border-slate-300 text-slate-700 hover:bg-slate-100 font-bold rounded-xl h-12"
-                        : "w-full bg-sky-500 hover:bg-sky-600 text-white font-bold rounded-xl h-12 shadow-xs"
+                        ? "w-full border-[#0E4D64] text-[#0E4D64] hover:bg-[#E6F4F9] font-bold rounded-full h-12"
+                        : "w-full bg-[#0E4D64] hover:bg-[#0b3e50] text-white font-bold rounded-full h-12"
                     }
                   >
                     <a href="https://swim-partners.com/">{backLabel}</a>
@@ -1129,14 +1129,14 @@ export default function BookingForm() {
 
   // 予約入力フォーム
   return (
-    <div className="min-h-screen bg-slate-50/60 py-6 sm:py-12 px-3 sm:px-6 font-sans text-slate-900">
+    <div className="min-h-screen bg-transparent py-6 sm:py-12 px-3 sm:px-6 font-sans text-[#2D3748]">
       <div className="max-w-xl mx-auto space-y-5 sm:space-y-6">
         {/* ヘッダー・戻るリンク */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           {lpContext?.slug ? (
             <Link
               href={`/personal_swim/${lpContext.slug}`}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800 transition-colors min-w-0"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#475569] hover:text-[#0E4D64] transition-colors min-w-0"
             >
               <ArrowLeft className="h-4 w-4 shrink-0" />
               <span className="truncate">{lpContext.areaName}の案内ページへ戻る</span>
@@ -1144,19 +1144,18 @@ export default function BookingForm() {
           ) : (
             <a
               href="https://swim-partners.com/"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800 transition-colors"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#475569] hover:text-[#0E4D64] transition-colors"
             >
               <ArrowLeft className="h-4 w-4 shrink-0" />
               <span>公式サイトへ戻る</span>
             </a>
           )}
           <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
-            <div className="flex items-center gap-1 text-[11px] font-medium text-slate-400 whitespace-nowrap" title="入力内容は自動保存されます。予定確認などで画面を閉じても消えません。">
-              <span>💾</span>
+            <div className="flex items-center gap-1 text-[11px] font-medium text-[#475569] whitespace-nowrap" title="入力内容は自動保存されます。予定確認などで画面を閉じても消えません。">
               <span>入力自動保存中</span>
             </div>
-            <div className="flex items-center gap-1 text-xs text-slate-500 whitespace-nowrap">
-              <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
+            <div className="flex items-center gap-1 text-xs text-[#475569] whitespace-nowrap">
+              <ShieldCheck className="h-4 w-4 text-[#0E4D64] shrink-0" />
               <span>SSL暗号化通信</span>
             </div>
           </div>
@@ -1164,27 +1163,27 @@ export default function BookingForm() {
 
         {/* ページタイトル */}
         <div className="text-center space-y-2">
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-sky-100/80 px-3 py-1 text-xs font-bold text-sky-700">
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-[#E6F4F9] border border-[#CBE6F0] px-3.5 py-1 text-xs font-bold text-[#0E4D64]">
             <Sparkles className="h-3.5 w-3.5 shrink-0" />
             <span>完全専任マンツーマン指導</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
+          <h1 className="text-2xl sm:text-3xl font-bold text-[#2D3748] tracking-tight">
             体験レッスンお申し込み
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
-            近所の公営プールでプロコーチによるマンツーマンレッスンをお試しいただけます。
+          <p className="text-xs sm:text-sm text-[#475569] max-w-md mx-auto leading-relaxed">
+            お近くの公営プールやマンション共用プール等で、1対1の体験レッスンをお試しいただけます。
           </p>
         </div>
 
         {/* 3ステップ進捗インジケータ */}
-        <nav aria-label="お申し込みステップ" className="bg-white border border-slate-200 rounded-2xl p-2.5 sm:p-3 shadow-xs">
+        <nav aria-label="お申し込みステップ" className="bg-white/94 border border-[#D6EAF2] rounded-2xl p-2.5 sm:p-3">
           <ol className="grid grid-cols-3 gap-1.5 text-center text-[11px] sm:text-xs font-bold">
             <li
               aria-current={!isConfirming ? "step" : undefined}
-              className={`flex items-center justify-center gap-1 py-1.5 px-2 rounded-xl whitespace-nowrap transition-colors ${
+              className={`flex items-center justify-center gap-1 py-1.5 px-2 rounded-full whitespace-nowrap transition-colors ${
                 !isConfirming
-                  ? "bg-sky-600 text-white shadow-xs"
-                  : "bg-emerald-50 text-emerald-700"
+                  ? "bg-[#0E4D64] text-white"
+                  : "bg-[#E6F4F9] text-[#0E4D64]"
               }`}
             >
               {isConfirming && <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />}
@@ -1192,15 +1191,15 @@ export default function BookingForm() {
             </li>
             <li
               aria-current={isConfirming ? "step" : undefined}
-              className={`flex items-center justify-center gap-1 py-1.5 px-2 rounded-xl whitespace-nowrap transition-colors ${
+              className={`flex items-center justify-center gap-1 py-1.5 px-2 rounded-full whitespace-nowrap transition-colors ${
                 isConfirming
-                  ? "bg-sky-600 text-white shadow-xs"
-                  : "bg-slate-100 text-slate-500"
+                  ? "bg-[#0E4D64] text-white"
+                  : "bg-[#F4FAFC] text-[#475569]"
               }`}
             >
               <span>2. 確認</span>
             </li>
-            <li className="flex items-center justify-center gap-1 py-1.5 px-2 rounded-xl bg-slate-100 text-slate-500 whitespace-nowrap">
+            <li className="flex items-center justify-center gap-1 py-1.5 px-2 rounded-full bg-[#F4FAFC] text-[#475569] whitespace-nowrap">
               <span>3. 完了</span>
             </li>
           </ol>
@@ -1208,17 +1207,17 @@ export default function BookingForm() {
 
         {/* 商圏LP経由時の選択中エリア・施設コンテキストバッジ */}
         {lpContext && (
-          <div className="bg-sky-50 border border-sky-200 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-xs">
+          <div className="bg-[#E6F4F9]/92 border border-[#CBE6F0] rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div className="flex items-start gap-2.5 min-w-0">
-              <MapPin className="h-4 w-4 text-sky-600 shrink-0 mt-0.5" />
-              <div className="text-xs text-sky-950 min-w-0">
+              <MapPin className="h-4 w-4 text-[#0E4D64] shrink-0 mt-0.5" />
+              <div className="text-xs text-[#2D3748] min-w-0">
                 <span className="font-bold block">
-                  選択中のエリア・施設：
+                  選択中のエリア・最寄駅：
                   {lpContext.areaName
-                    ? `${lpContext.areaName}${lpContext.facilityName ? `（${lpContext.facilityName}）` : ""}`
-                    : lpContext.facilityName}
+                    ? `${lpContext.areaName}${lpContext.facilityName ? `（${lpContext.facilityName}周辺）` : ""}`
+                    : `${lpContext.facilityName}周辺`}
                 </span>
-                <span className="text-[11px] text-sky-700 block mt-0.5">
+                <span className="text-[11px] text-[#0E4D64] block mt-0.5">
                   ご希望エリア欄に自動で引き継がれています（変更も可能です）。
                 </span>
               </div>
@@ -1227,50 +1226,50 @@ export default function BookingForm() {
               <button
                 type="button"
                 onClick={() => setFormData(prev => ({ ...prev, station: lpContext.suggestedStation }))}
-                className="shrink-0 text-xs font-bold px-3 py-1.5 rounded-lg bg-white border border-sky-300 text-sky-700 hover:bg-sky-100 transition-colors whitespace-nowrap"
+                className="shrink-0 text-xs font-bold px-3.5 py-1.5 rounded-full bg-white border border-[#0E4D64] text-[#0E4D64] hover:bg-[#0E4D64] hover:text-white transition-colors whitespace-nowrap"
               >
-                この施設を入力欄に反映
+                この駅・エリアを入力欄に反映
               </button>
             )}
           </div>
         )}
 
         {/* お申し込み前の安心ポイント（料金・支払タイミング・勧誘なし） */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-2.5">
+        <div className="bg-white/94 border border-[#D6EAF2] rounded-2xl p-4 sm:p-5 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-xs sm:text-sm font-bold text-slate-900 flex items-center gap-1.5">
-              <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
+            <h2 className="text-xs sm:text-sm font-bold text-[#2D3748] flex items-center gap-1.5">
+              <ShieldCheck className="h-4 w-4 text-[#0E4D64] shrink-0" />
               <span>お申し込み前の安心ポイント</span>
             </h2>
-            <span className="text-[11px] font-bold text-sky-700 bg-sky-50 px-2.5 py-0.5 rounded-full border border-sky-100 whitespace-nowrap">
+            <span className="text-[11px] font-bold text-[#0E4D64] bg-[#E6F4F9] px-3 py-0.5 rounded-full border border-[#CBE6F0] whitespace-nowrap">
               この画面での決済はありません
             </span>
           </div>
-          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] sm:text-xs text-slate-600 leading-relaxed">
+          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] sm:text-xs text-[#475569] leading-relaxed">
             <li className="flex items-start gap-1.5">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
+              <CheckCircle2 className="h-3.5 w-3.5 text-[#0E4D64] shrink-0 mt-0.5" />
               <span><strong>体験料金：</strong>通常 {TRIAL_REGULAR_PRICE.toLocaleString()}円 / 紹介 {TRIAL_REFERRAL_PRICE.toLocaleString()}円（税込）</span>
             </li>
             <li className="flex items-start gap-1.5">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
-              <span><strong>交通費0円：</strong>現地プール入場料（ご自身＋コーチ分）のみ実費</span>
+              <CheckCircle2 className="h-3.5 w-3.5 text-[#0E4D64] shrink-0 mt-0.5" />
+              <span><strong>交通費・コーチ入場料込み：</strong>ご自身の入場料のみ実費（※コーチ入場料1,000円超は超過分実費）</span>
             </li>
             <li className="flex items-start gap-1.5">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
+              <CheckCircle2 className="h-3.5 w-3.5 text-[#0E4D64] shrink-0 mt-0.5" />
               <span><strong>お支払い：</strong>日程・コーチ確定後に事前決済をご案内</span>
             </li>
             <li className="flex items-start gap-1.5">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
+              <CheckCircle2 className="h-3.5 w-3.5 text-[#0E4D64] shrink-0 mt-0.5" />
               <span><strong>調整目安：</strong>最大3日以内にご連絡／無理な勧誘なし</span>
             </li>
           </ul>
-          <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-500">
+          <div className="pt-2 border-t border-[#D6EAF2] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-[#475569]">
             <span>日程やプールを相談してから決めたい方はこちら：</span>
             <a
               href="/go/line?type=inquiry&pos=trial_form&page=/trial"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#06C755]/10 hover:bg-[#06C755]/20 text-[#059640] font-bold transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#05A847] hover:bg-[#04913D] text-white font-bold transition-colors whitespace-nowrap shrink-0"
             >
               <MessageCircle className="h-3.5 w-3.5 shrink-0" />
               <span>公式LINEで事前相談する</span>
@@ -1279,13 +1278,19 @@ export default function BookingForm() {
         </div>
 
         {/* お友達紹介キャンペーン案内バナー */}
-        <div className="bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200/90 rounded-2xl p-4 sm:p-5 shadow-xs">
-          <div className="flex items-center gap-2 font-bold text-amber-900 text-sm mb-1.5">
-            <span className="text-base">🎁</span>
-            <span>お友達紹介キャンペーン実施中！</span>
+        <div className="bg-[#E6F4F9]/92 border border-[#CBE6F0] rounded-2xl p-4 sm:p-5">
+          <div className="flex items-center gap-2 font-bold text-[#0E4D64] text-sm mb-1.5">
+            <Sparkles className="h-4 w-4 text-[#0E4D64] shrink-0" aria-hidden="true" />
+            <span>お友達紹介キャンペーン実施中</span>
           </div>
-          <p className="text-xs text-amber-800 leading-relaxed">
-            ご紹介でお申し込みの方は、初回体験が<strong>特別価格 {TRIAL_REFERRAL_PRICE.toLocaleString()}円（通常 {TRIAL_REGULAR_PRICE.toLocaleString()}円）</strong>となります。<br />
+          <p className="text-xs text-[#475569] leading-relaxed">
+            ご紹介でお申し込みの方は、初回体験が
+            <strong className="text-[#2D3748]">
+              <span className="whitespace-nowrap">特別価格 {TRIAL_REFERRAL_PRICE.toLocaleString()}円</span>
+              <span className="whitespace-nowrap">（通常 {TRIAL_REGULAR_PRICE.toLocaleString()}円）</span>
+            </strong>
+            となります。
+            <br />
             ご紹介者様のお名前は、フォーム一番下（利用規約の上）の紹介欄にご記入ください。
           </p>
         </div>
@@ -1298,17 +1303,17 @@ export default function BookingForm() {
         )}
 
         {/* フォームカード */}
-        <Card className="border-slate-200 bg-white shadow-sm rounded-2xl overflow-hidden">
+        <Card className="border-[#D6EAF2] bg-white/94 shadow-none rounded-2xl overflow-hidden">
           <CardContent className="p-5 sm:p-8">
             {isConfirming ? (
               <div className="space-y-6">
                 {/* 確認画面ヘッダー案内 */}
-                <div className="bg-gradient-to-r from-sky-50 to-blue-50 border border-sky-200 rounded-2xl p-4 sm:p-5">
-                  <div className="flex items-center gap-2 text-sky-900 font-bold text-sm mb-1">
-                    <Sparkles className="h-4 w-4 text-sky-600" />
+                <div className="bg-[#E6F4F9]/92 border border-[#CBE6F0] rounded-2xl p-4 sm:p-5">
+                  <div className="flex items-center gap-2 text-[#2D3748] font-bold text-sm mb-1">
+                    <Sparkles className="h-4 w-4 text-[#0E4D64]" />
                     <span>まだお申し込みは完了していません</span>
                   </div>
-                  <p className="text-xs text-sky-800 leading-relaxed">
+                  <p className="text-xs text-[#475569] leading-relaxed">
                     入力内容をご確認の上、ページ下部の「上記内容で体験予約を完了する」ボタンを押して送信してください。
                   </p>
                 </div>
@@ -1317,7 +1322,7 @@ export default function BookingForm() {
                 <div className="divide-y divide-slate-100 border border-slate-200 rounded-2xl overflow-hidden bg-slate-50/50">
                   {/* 1. 受講者基本情報 */}
                   <div className="p-4 sm:p-5 space-y-3 bg-white">
-                    <div className="text-xs font-bold text-sky-700 uppercase tracking-wider flex items-center gap-1.5">
+                    <div className="text-xs font-bold text-[#0E4D64] uppercase tracking-wider flex items-center gap-1.5">
                       <User className="h-4 w-4" />
                       <span>受講者様情報</span>
                     </div>
@@ -1341,7 +1346,7 @@ export default function BookingForm() {
 
                   {/* 2. 連絡先・希望エリア */}
                   <div className="p-4 sm:p-5 space-y-3 bg-white">
-                    <div className="text-xs font-bold text-sky-700 uppercase tracking-wider flex items-center gap-1.5">
+                    <div className="text-xs font-bold text-[#0E4D64] uppercase tracking-wider flex items-center gap-1.5">
                       <Phone className="h-4 w-4" />
                       <span>ご連絡先・希望エリア</span>
                     </div>
@@ -1366,13 +1371,13 @@ export default function BookingForm() {
 
                   {/* 3. 希望日時 */}
                   <div className="p-4 sm:p-5 space-y-3 bg-white">
-                    <div className="text-xs font-bold text-sky-700 uppercase tracking-wider flex items-center gap-1.5">
+                    <div className="text-xs font-bold text-[#0E4D64] uppercase tracking-wider flex items-center gap-1.5">
                       <Calendar className="h-4 w-4" />
                       <span>体験レッスンの希望日時</span>
                     </div>
                     <div className="space-y-2 text-xs">
                       <div className="flex items-start gap-2">
-                        <Badge variant="outline" className="text-[10px] shrink-0 font-bold border-sky-300 text-sky-700 bg-sky-50">第1希望</Badge>
+                        <Badge variant="outline" className="text-[10px] shrink-0 font-bold border-[#CBE6F0] text-[#0E4D64] bg-[#E6F4F9]">第1希望</Badge>
                         <span className="font-bold text-slate-900">{formData.date1} {formData.time1Start && formData.time1End ? `${formData.time1Start}〜${formData.time1End}` : formData.time1Slot}</span>
                       </div>
                       {formData.date2 && (
@@ -1397,7 +1402,7 @@ export default function BookingForm() {
 
                   {/* 4. 泳力・お悩み・目標 */}
                   <div className="p-4 sm:p-5 space-y-3 bg-white">
-                    <div className="text-xs font-bold text-sky-700 uppercase tracking-wider flex items-center gap-1.5">
+                    <div className="text-xs font-bold text-[#0E4D64] uppercase tracking-wider flex items-center gap-1.5">
                       <Waves className="h-4 w-4" />
                       <span>現在の泳力・お悩み</span>
                     </div>
@@ -1439,12 +1444,12 @@ export default function BookingForm() {
                     type="button"
                     disabled={isSubmitting}
                     onClick={handleFinalSubmit}
-                    className={`w-full h-14 rounded-2xl text-base font-bold shadow-lg transition-all ${
+                    className={`w-full h-14 rounded-full text-base font-bold transition-all ${
                       isSubmitting
                         ? "bg-slate-300 text-slate-500 cursor-not-allowed"
                         : isLiffEnvironment
-                        ? "bg-[#06C755] hover:bg-[#05b34c] text-white shadow-emerald-200"
-                        : "bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-200"
+                        ? "bg-[#05A847] hover:bg-[#04913D] text-white"
+                        : "bg-[#0E4D64] hover:bg-[#0b3e50] text-white"
                     }`}
                   >
                     {isSubmitting ? (
@@ -1502,7 +1507,7 @@ export default function BookingForm() {
               <div className="space-y-4">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                   <span className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
-                    <User className="h-4 w-4 text-sky-500 shrink-0" />
+                    <User className="h-4 w-4 text-[#0E4D64] shrink-0" />
                     <span>受講者様の基本情報</span>
                   </span>
                   <Badge className="bg-rose-500 text-white text-[10px] hover:bg-rose-500 shrink-0">必須</Badge>
@@ -1523,7 +1528,7 @@ export default function BookingForm() {
                       enterKeyHint="next"
                       required
                       placeholder="例：山田 太郎"
-                      className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
+                      className="h-11 text-base sm:text-sm rounded-xl border-[#CBE6F0] focus-visible:ring-[#0E4D64]"
                     />
                   </div>
 
@@ -1545,7 +1550,7 @@ export default function BookingForm() {
                       enterKeyHint="next"
                       aria-invalid={!!fieldErrors.kana}
                       placeholder="例：ヤマダ タロウ"
-                      className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
+                      className="h-11 text-base sm:text-sm rounded-xl border-[#CBE6F0] focus-visible:ring-[#0E4D64]"
                     />
                     {formData.kana.trim() && formData.kana.includes("@") ? (
                       <p className="text-[11px] text-rose-600 font-medium">
@@ -1567,7 +1572,7 @@ export default function BookingForm() {
                       <Label htmlFor="dob" className="text-xs font-semibold text-slate-700">
                         生年月日 <span className="text-rose-500">*</span>
                       </Label>
-                      <span className="text-[11px] text-sky-600 font-medium">年代ボタンでワンタップ入力も可能</span>
+                      <span className="text-[11px] text-[#0E4D64] font-medium">年代ボタンでワンタップ入力も可能</span>
                     </div>
 
                     {/* 年代・学年のクイック入力チップ */}
@@ -1583,7 +1588,7 @@ export default function BookingForm() {
                             }}
                             className={`text-xs px-2.5 py-1 rounded-lg border transition-all ${
                               isSelected
-                                ? "bg-sky-500 border-sky-500 text-white font-bold shadow-xs scale-102"
+                                ? "bg-[#0E4D64] border-[#0E4D64] text-white font-bold shadow-xs scale-102"
                                 : "bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700"
                             }`}
                           >
@@ -1602,7 +1607,7 @@ export default function BookingForm() {
                           value={formData.dob}
                           onChange={handleChange}
                           required
-                          className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500 bg-white"
+                          className="h-11 text-base sm:text-sm rounded-xl border-[#CBE6F0] focus-visible:ring-[#0E4D64] bg-white"
                         />
                         <p className="text-[11px] text-slate-500">
                           ※上の年代ボタンを押すか、カレンダーから日付をお選びください（年代ボタンの概算でも可）
@@ -1616,7 +1621,7 @@ export default function BookingForm() {
                           value={formData.gender}
                           onChange={handleChange}
                           required
-                          className="w-full h-11 px-3 text-base sm:text-sm rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent"
+                          className="w-full h-11 px-3 text-base sm:text-sm rounded-xl border border-[#CBE6F0] bg-white focus:outline-none focus:ring-2 focus:ring-[#0E4D64] focus:border-transparent"
                         >
                           <option value="">性別を選択してください *</option>
                           <option value="男性">男性</option>
@@ -1674,7 +1679,7 @@ export default function BookingForm() {
                           value={formData.name2}
                           onChange={handleChange}
                           placeholder="例：山田 花子"
-                          className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500 bg-white"
+                          className="h-11 text-base sm:text-sm rounded-xl border-[#CBE6F0] focus-visible:ring-[#0E4D64] bg-white"
                         />
                       </div>
                       <div className="space-y-1.5">
@@ -1689,7 +1694,7 @@ export default function BookingForm() {
                           autoCapitalize="none"
                           spellCheck={false}
                           placeholder="例：ヤマダ ハナコ"
-                          className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500 bg-white"
+                          className="h-11 text-base sm:text-sm rounded-xl border-[#CBE6F0] focus-visible:ring-[#0E4D64] bg-white"
                         />
                         {formData.kana2.trim() && formData.kana2.includes("@") ? (
                           <p className="text-[11px] text-rose-600 font-medium">
@@ -1709,7 +1714,7 @@ export default function BookingForm() {
                           <Label htmlFor="dob2" className="text-xs font-semibold text-slate-700">
                             生年月日（2人目）
                           </Label>
-                          <span className="text-[11px] text-sky-600 font-medium">年代ボタンでワンタップ入力も可能</span>
+                          <span className="text-[11px] text-[#0E4D64] font-medium">年代ボタンでワンタップ入力も可能</span>
                         </div>
 
                         {/* 年代・学年のクイック入力チップ */}
@@ -1725,7 +1730,7 @@ export default function BookingForm() {
                                 }}
                                 className={`text-xs px-2.5 py-1 rounded-lg border transition-all ${
                                   isSelected
-                                    ? "bg-sky-500 border-sky-500 text-white font-bold shadow-xs scale-102"
+                                    ? "bg-[#0E4D64] border-[#0E4D64] text-white font-bold shadow-xs scale-102"
                                     : "bg-white hover:bg-slate-100 border-slate-200 text-slate-700"
                                 }`}
                               >
@@ -1743,7 +1748,7 @@ export default function BookingForm() {
                               name="dob2"
                               value={formData.dob2}
                               onChange={handleChange}
-                              className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500 bg-white"
+                              className="h-11 text-base sm:text-sm rounded-xl border-[#CBE6F0] focus-visible:ring-[#0E4D64] bg-white"
                             />
                             <p className="text-[11px] text-slate-500">
                               ※上の年代ボタンを押すか、カレンダーから日付をお選びください
@@ -1756,7 +1761,7 @@ export default function BookingForm() {
                               name="gender2"
                               value={formData.gender2}
                               onChange={handleChange}
-                              className="w-full h-11 px-3 text-base sm:text-sm rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent"
+                              className="w-full h-11 px-3 text-base sm:text-sm rounded-xl border border-[#CBE6F0] bg-white focus:outline-none focus:ring-2 focus:ring-[#0E4D64] focus:border-transparent"
                             >
                               <option value="">性別を選択してください</option>
                               <option value="男性">男性</option>
@@ -1775,7 +1780,7 @@ export default function BookingForm() {
               <div className="space-y-4">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                   <span className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
-                    <Mail className="h-4 w-4 text-sky-500" />
+                    <Mail className="h-4 w-4 text-[#0E4D64]" />
                     <span>ご連絡先 ＆ 希望エリア</span>
                   </span>
                   <Badge className="bg-rose-500 text-white text-[10px] hover:bg-rose-500">必須</Badge>
@@ -1801,7 +1806,7 @@ export default function BookingForm() {
                       aria-invalid={!!fieldErrors.email}
                       required
                       placeholder="example@mail.com"
-                      className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
+                      className="h-11 text-base sm:text-sm rounded-xl border-[#CBE6F0] focus-visible:ring-[#0E4D64]"
                     />
                     {fieldErrors.email && (
                       <p className="text-[11px] text-rose-600 font-medium">{fieldErrors.email}</p>
@@ -1825,7 +1830,7 @@ export default function BookingForm() {
                       aria-invalid={!!fieldErrors.phone}
                       required
                       placeholder="090-1234-5678"
-                      className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
+                      className="h-11 text-base sm:text-sm rounded-xl border-[#CBE6F0] focus-visible:ring-[#0E4D64]"
                     />
                     {fieldErrors.phone && (
                       <p className="text-[11px] text-rose-600 font-medium">{fieldErrors.phone}</p>
@@ -1846,7 +1851,7 @@ export default function BookingForm() {
                     enterKeyHint="next"
                     required
                     placeholder="例：恵比寿駅、目黒駅、品川区周辺、横浜駅など"
-                    className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
+                    className="h-11 text-base sm:text-sm rounded-xl border-[#CBE6F0] focus-visible:ring-[#0E4D64]"
                   />
                   <div className="rounded-xl bg-emerald-50 border border-emerald-200/80 p-2.5 text-[11px] text-emerald-800 leading-relaxed">
                     💡 具体的なプール施設が決まっていなくても大丈夫です。ご自宅の最寄り駅を教えていただければ、利用可能な近隣公営温水プールを事務局よりご提案します。
@@ -1858,19 +1863,19 @@ export default function BookingForm() {
               <div className="space-y-4">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                   <span className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
-                    <Calendar className="h-4 w-4 text-sky-500" />
+                    <Calendar className="h-4 w-4 text-[#0E4D64]" />
                     <span>レッスン希望日時</span>
                   </span>
                   <span className="text-[11px] text-slate-500">第1希望のみ必須</span>
                 </div>
 
                 {/* 第1希望日時（必須） */}
-                <div className="rounded-xl border-2 border-sky-200 bg-white p-4 space-y-2.5">
+                <div className="rounded-2xl border-2 border-[#CBE6F0] bg-white p-4 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <Label htmlFor="date1" className="text-xs font-bold text-slate-800">
                       第1希望日時 <span className="text-rose-500">*必須</span>
                     </Label>
-                    <Badge className="bg-sky-500 text-white text-[10px]">第1希望</Badge>
+                    <Badge className="bg-[#0E4D64] text-white text-[10px]">第1希望</Badge>
                   </div>
                   <Input
                     id="date1"
@@ -1879,7 +1884,7 @@ export default function BookingForm() {
                     value={formData.date1}
                     onChange={handleChange}
                     required
-                    className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
+                    className="h-11 text-base sm:text-sm rounded-xl border-[#CBE6F0] focus-visible:ring-[#0E4D64]"
                   />
                   <div className="pt-1">
                     <div className="text-[11px] font-semibold text-slate-500 mb-1.5">時間帯を選択:</div>
@@ -1893,7 +1898,7 @@ export default function BookingForm() {
                             onClick={() => handleSlotSelect(1, p.value)}
                             className={`text-xs px-2.5 py-1.5 rounded-lg border font-medium transition-colors ${
                               isSelected
-                                ? "bg-sky-500 border-sky-500 text-white font-bold"
+                                ? "bg-[#0E4D64] border-[#0E4D64] text-white font-bold"
                                 : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
                             }`}
                           >
@@ -1911,7 +1916,7 @@ export default function BookingForm() {
                         }}
                         className={`text-xs px-2.5 py-1.5 rounded-lg border border-dashed font-medium transition-colors ${
                           customTimeMode1
-                            ? "bg-sky-50 border-sky-400 text-sky-700 font-bold"
+                            ? "bg-[#E6F4F9] border-[#0E4D64] text-[#0E4D64] font-bold"
                             : "bg-white border-slate-300 text-slate-600 hover:bg-slate-50"
                         }`}
                       >
@@ -1946,7 +1951,7 @@ export default function BookingForm() {
                 <button
                   type="button"
                   onClick={() => setShowExtraDates((prev) => !prev)}
-                  className="w-full flex items-center justify-between px-4 py-3 rounded-xl border border-dashed border-sky-300 bg-sky-50/40 hover:bg-sky-50 text-xs font-bold text-sky-800 transition-colors"
+                  className="w-full flex items-center justify-between px-4 py-3 rounded-xl border border-dashed border-[#93CDE2] bg-[#F4FAFC] hover:bg-[#E6F4F9] text-xs font-bold text-[#0E4D64] transition-colors"
                 >
                   <span className="flex items-center gap-2 text-left">
                     <span>{showExtraDates ? "第2・第3希望日時を閉じる" : "＋ 第2・第3希望日時も追加する（任意・確定が早くなります）"}</span>
@@ -1957,9 +1962,9 @@ export default function BookingForm() {
                     )}
                   </span>
                   {showExtraDates ? (
-                    <ChevronUp className="h-4 w-4 shrink-0 text-sky-700" />
+                    <ChevronUp className="h-4 w-4 shrink-0 text-[#0E4D64]" />
                   ) : (
-                    <ChevronDown className="h-4 w-4 shrink-0 text-sky-700" />
+                    <ChevronDown className="h-4 w-4 shrink-0 text-[#0E4D64]" />
                   )}
                 </button>
 
@@ -1979,7 +1984,7 @@ export default function BookingForm() {
                         name="date2"
                         value={formData.date2}
                         onChange={handleChange}
-                        className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
+                        className="h-11 text-base sm:text-sm rounded-xl border-[#CBE6F0] focus-visible:ring-[#0E4D64]"
                       />
                       <div className="pt-1">
                         <div className="flex flex-wrap gap-1.5">
@@ -1992,7 +1997,7 @@ export default function BookingForm() {
                                 onClick={() => handleSlotSelect(2, p.value)}
                                 className={`text-xs px-2.5 py-1.5 rounded-lg border font-medium transition-colors ${
                                   isSelected
-                                    ? "bg-sky-500 border-sky-500 text-white font-bold"
+                                    ? "bg-[#0E4D64] border-[#0E4D64] text-white font-bold"
                                     : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
                                 }`}
                               >
@@ -2010,7 +2015,7 @@ export default function BookingForm() {
                             }}
                             className={`text-xs px-2.5 py-1.5 rounded-lg border border-dashed font-medium transition-colors ${
                               customTimeMode2
-                                ? "bg-sky-50 border-sky-400 text-sky-700 font-bold"
+                                ? "bg-[#E6F4F9] border-[#0E4D64] text-[#0E4D64] font-bold"
                                 : "bg-white border-slate-300 text-slate-600 hover:bg-slate-50"
                             }`}
                           >
@@ -2055,7 +2060,7 @@ export default function BookingForm() {
                         name="date3"
                         value={formData.date3}
                         onChange={handleChange}
-                        className="h-11 text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
+                        className="h-11 text-base sm:text-sm rounded-xl border-[#CBE6F0] focus-visible:ring-[#0E4D64]"
                       />
                       <div className="pt-1">
                         <div className="flex flex-wrap gap-1.5">
@@ -2068,7 +2073,7 @@ export default function BookingForm() {
                                 onClick={() => handleSlotSelect(3, p.value)}
                                 className={`text-xs px-2.5 py-1.5 rounded-lg border font-medium transition-colors ${
                                   isSelected
-                                    ? "bg-sky-500 border-sky-500 text-white font-bold"
+                                    ? "bg-[#0E4D64] border-[#0E4D64] text-white font-bold"
                                     : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
                                 }`}
                               >
@@ -2086,7 +2091,7 @@ export default function BookingForm() {
                             }}
                             className={`text-xs px-2.5 py-1.5 rounded-lg border border-dashed font-medium transition-colors ${
                               customTimeMode3
-                                ? "bg-sky-50 border-sky-400 text-sky-700 font-bold"
+                                ? "bg-[#E6F4F9] border-[#0E4D64] text-[#0E4D64] font-bold"
                                 : "bg-white border-slate-300 text-slate-600 hover:bg-slate-50"
                             }`}
                           >
@@ -2124,7 +2129,7 @@ export default function BookingForm() {
               <div className="space-y-4">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                   <span className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
-                    <Waves className="h-4 w-4 text-sky-500" />
+                    <Waves className="h-4 w-4 text-[#0E4D64]" />
                     <span>現在の泳力・お悩み・目標</span>
                   </span>
                   <Badge className="bg-rose-500 text-white text-[10px] hover:bg-rose-500">必須</Badge>
@@ -2145,7 +2150,7 @@ export default function BookingForm() {
                           onClick={() => handleQuickChipClick(chip)}
                           className={`text-xs px-2.5 py-1.5 rounded-full border transition-all ${
                             isSelected
-                              ? "bg-sky-500 border-sky-500 text-white font-bold shadow-xs scale-102"
+                              ? "bg-[#0E4D64] border-[#0E4D64] text-white font-bold shadow-xs scale-102"
                               : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
                           }`}
                         >
@@ -2162,7 +2167,7 @@ export default function BookingForm() {
                     onChange={handleChange}
                     required
                     placeholder="例：水に顔をつけるのが苦手、クロールで息継ぎをすると沈んでしまう、25m完泳したい等（上のボタンから選択も可能です）"
-                    className="min-h-[90px] text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500 mt-2"
+                    className="min-h-[90px] text-base sm:text-sm rounded-xl border-[#CBE6F0] focus-visible:ring-[#0E4D64] mt-2"
                   />
                 </div>
 
@@ -2175,7 +2180,7 @@ export default function BookingForm() {
                     name="frequency"
                     value={formData.frequency}
                     onChange={handleChange}
-                    className="w-full h-11 px-3 text-base sm:text-sm rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent"
+                    className="w-full h-11 px-3 text-base sm:text-sm rounded-xl border border-[#CBE6F0] bg-white focus:outline-none focus:ring-2 focus:ring-[#0E4D64] focus:border-transparent"
                   >
                     <option value="まずは体験してから決めたい">まずは体験してから決めたい（未定）</option>
                     <option value="毎週">毎週定期的に受講したい</option>
@@ -2201,7 +2206,7 @@ export default function BookingForm() {
                         (selectedTimeSlots.length > 0 ||
                           formData.availableTimes.trim().length > 0 ||
                           formData.notes.trim().length > 0) && (
-                          <Badge className="bg-sky-100 text-sky-700 border-sky-200 hover:bg-sky-100 text-[10px]">
+                          <Badge className="bg-[#E6F4F9] text-[#0E4D64] border-[#CBE6F0] hover:bg-[#E6F4F9] text-[10px]">
                             入力済
                           </Badge>
                         )}
@@ -2218,7 +2223,7 @@ export default function BookingForm() {
                       {/* ざっくり調整可能な時間帯（チェックボックス複数選択） */}
                       <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2">
                         <div className="text-xs font-bold text-slate-700 flex items-center gap-1">
-                          <Clock className="h-3.5 w-3.5 text-sky-600" />
+                          <Clock className="h-3.5 w-3.5 text-[#0E4D64]" />
                           <span>調整しやすい大まかな時間帯（複数選択可・任意）</span>
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
@@ -2229,7 +2234,7 @@ export default function BookingForm() {
                                 key={slot}
                                 className={`flex items-center gap-2 p-2 rounded-lg text-xs cursor-pointer border transition-colors select-none ${
                                   isChecked
-                                    ? "bg-sky-50 border-sky-300 text-sky-800 font-semibold"
+                                    ? "bg-[#E6F4F9] border-[#0E4D64] text-[#0E4D64] font-semibold"
                                     : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
                                 }`}
                               >
@@ -2237,7 +2242,7 @@ export default function BookingForm() {
                                   type="checkbox"
                                   checked={isChecked}
                                   onChange={() => handleTimeSlotCheckboxToggle(slot)}
-                                  className="rounded border-slate-300 text-sky-600 focus:ring-sky-500 h-3.5 w-3.5"
+                                  className="rounded border-slate-300 text-[#0E4D64] focus:ring-[#0E4D64] h-3.5 w-3.5"
                                 />
                                 <span>{slot}</span>
                               </label>
@@ -2256,7 +2261,7 @@ export default function BookingForm() {
                           value={formData.availableTimes}
                           onChange={handleChange}
                           placeholder="例：土曜日の午前中、水曜日の16時以降など"
-                          className="min-h-[60px] text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
+                          className="min-h-[60px] text-base sm:text-sm rounded-xl border-[#CBE6F0] focus-visible:ring-[#0E4D64]"
                         />
                       </div>
 
@@ -2270,7 +2275,7 @@ export default function BookingForm() {
                           value={formData.notes}
                           onChange={handleChange}
                           placeholder="気になる点やコーチへのご要望など、何でもご自由にご記入ください"
-                          className="min-h-[70px] text-base sm:text-sm rounded-xl border-slate-200 focus-visible:ring-sky-500"
+                          className="min-h-[70px] text-base sm:text-sm rounded-xl border-[#CBE6F0] focus-visible:ring-[#0E4D64]"
                         />
                       </div>
                     </div>
@@ -2316,8 +2321,10 @@ export default function BookingForm() {
                       >
                         🎁 お友達・既存会員様からのご紹介の方はこちら（特別価格 {TRIAL_REFERRAL_PRICE.toLocaleString()}円）
                       </label>
-                      <p className="text-[11px] text-amber-800">
-                        ご紹介者がいらっしゃる場合はチェックを入れてお名前をご記入ください
+                      <p className="text-[11px] text-amber-800 leading-relaxed">
+                        ご紹介者がいる場合はチェックを入れ、
+                        <br className="sm:hidden" />
+                        お名前をご記入ください
                       </p>
                     </div>
                   </div>
@@ -2357,18 +2364,38 @@ export default function BookingForm() {
                 )}
               </div>
 
-              {/* セクション: 利用規約 */}
-              <div className="space-y-3 pt-2 border-t border-slate-100">
-                <div className="text-xs font-bold text-slate-800">利用規約への同意</div>
-                <div className="h-36 overflow-y-auto p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-600 whitespace-pre-wrap leading-relaxed">
+              {/* セクション: 利用規約・プライバシーポリシー */}
+              <div className="space-y-3 pt-2 border-t border-[#D6EAF2]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-bold text-[#2D3748]">利用規約・個人情報の取り扱いへの同意</div>
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold">
+                    <a
+                      href="/privacy"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[#0E4D64] underline underline-offset-2 hover:text-[#2D3748]"
+                    >
+                      プライバシーポリシー
+                    </a>
+                    <a
+                      href="/legal/tokushoho"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[#0E4D64] underline underline-offset-2 hover:text-[#2D3748]"
+                    >
+                      特定商取引法に基づく表記
+                    </a>
+                  </div>
+                </div>
+                <div className="h-36 overflow-y-auto p-3.5 bg-[#F4FAFC] border border-[#D6EAF2] rounded-xl text-xs text-[#475569] whitespace-pre-wrap leading-relaxed">
                   {termsText === null ? "利用規約を読み込み中..." : termsText}
                 </div>
 
                 <div 
                   className={`flex items-center gap-3 p-3.5 rounded-xl border transition-all cursor-pointer select-none ${
                     formData.agreed 
-                      ? "bg-sky-50/80 border-sky-300 ring-1 ring-sky-200" 
-                      : "bg-slate-50 border-slate-200 hover:bg-slate-100/70"
+                      ? "bg-[#E6F4F9]/92 border-[#0E4D64] ring-1 ring-[#CBE6F0]" 
+                      : "bg-[#F4FAFC] border-[#D6EAF2] hover:bg-[#E6F4F9]/50"
                   }`}
                   onClick={() => setFormData(prev => ({ ...prev, agreed: !prev.agreed }))}
                 >
@@ -2378,14 +2405,14 @@ export default function BookingForm() {
                     checked={formData.agreed}
                     onCheckedChange={(checked) => setFormData(prev => ({ ...prev, agreed: !!checked }))}
                     onClick={(e) => e.stopPropagation()}
-                    className="h-5 w-5 data-[state=checked]:bg-sky-500 data-[state=checked]:border-sky-500"
+                    className="h-5 w-5 data-[state=checked]:bg-[#0E4D64] data-[state=checked]:border-[#0E4D64]"
                   />
                   <Label 
                     htmlFor="agreed" 
-                    className="text-xs sm:text-sm font-bold text-slate-800 cursor-pointer flex-1"
+                    className="text-xs sm:text-sm font-bold text-[#2D3748] cursor-pointer flex-1"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    上記の利用規約に同意する <span className="text-rose-500">*</span>
+                    上記の利用規約およびプライバシーポリシーに同意する <span className="text-rose-500">*</span>
                   </Label>
                 </div>
               </div>
@@ -2400,10 +2427,10 @@ export default function BookingForm() {
 
                 <Button
                   type="submit"
-                  className={`w-full h-14 rounded-2xl text-sm sm:text-base font-bold shadow-md transition-all ${
+                  className={`w-full h-14 rounded-full text-sm sm:text-base font-bold transition-all ${
                     isLiffEnvironment
-                      ? "bg-[#06C755] hover:bg-[#05b34c] text-white shadow-emerald-100"
-                      : "bg-sky-500 hover:bg-sky-600 text-white shadow-sky-100"
+                      ? "bg-[#05A847] hover:bg-[#04913D] text-white"
+                      : "bg-[#0E4D64] hover:bg-[#0b3e50] text-white"
                   }`}
                 >
                   入力内容を確認する
@@ -2417,7 +2444,7 @@ export default function BookingForm() {
                     href="/go/line?type=inquiry&pos=trial_form&page=/trial"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-[#059640] hover:underline py-1"
+                    className="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-[#05A847] hover:underline py-1"
                   >
                     <MessageCircle className="h-3.5 w-3.5 shrink-0" />
                     <span>入力に迷ったら・日程が合わない場合は公式LINEで相談</span>

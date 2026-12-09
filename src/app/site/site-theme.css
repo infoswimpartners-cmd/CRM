@@ -1,0 +1,241 @@
+/* 公開サイト（swim-partners.com）専用のタイポグラフィ・モーション定義（Ver.3 女性向け・SOELU準拠） */
+
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.sp-site-root) {
+    scroll-behavior: smooth;
+  }
+}
+
+html:has(.sp-site-root) {
+  scroll-padding-top: 84px;
+  scroll-padding-bottom: 84px;
+}
+
+.sp-site-root {
+  font-family: var(--font-site-sans);
+  color: #2D3748;
+  letter-spacing: 0.02em;
+  line-height: 1.85;
+}
+
+.sp-site-root a,
+.sp-site-root button,
+.sp-site-root summary {
+  touch-action: manipulation;
+}
+
+.sp-site-root h1,
+.sp-site-root h2 {
+  font-feature-settings: "palt";
+  letter-spacing: -0.02em;
+  line-height: 1.35;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.sp-body {
+  font-size: 15px;
+  line-height: 1.85;
+  letter-spacing: 0.02em;
+}
+
+@media (min-width: 640px) {
+  .sp-body {
+    font-size: 16px;
+  }
+}
+
+.sp-num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 横スワイプカルーセル用スクロールバー非表示 */
+.sp-no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.sp-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Hero スクロールインジケーターの控えめな動き */
+@keyframes sp-scroll-line {
+  0% {
+    transform: scaleY(0);
+    transform-origin: top;
+    opacity: 0;
+  }
+  30% {
+    transform: scaleY(1);
+    transform-origin: top;
+    opacity: 1;
+  }
+  70% {
+    transform: scaleY(1);
+    transform-origin: bottom;
+    opacity: 1;
+  }
+  100% {
+    transform: scaleY(0);
+    transform-origin: bottom;
+    opacity: 0;
+  }
+}
+
+.sp-scroll-line {
+  animation: sp-scroll-line 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+/* 背景の水の泡アニメーション（GPU合成のみ使用・軽量ループ） */
+@keyframes sp-bubble-float {
+  0% {
+    transform: translate3d(0, 28px, 0) scale(0.92);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.92;
+  }
+  50% {
+    transform: translate3d(8px, -44px, 0) scale(1);
+    opacity: 0.88;
+  }
+  82% {
+    opacity: 0.82;
+  }
+  100% {
+    transform: translate3d(-6px, -108px, 0) scale(1.04);
+    opacity: 0;
+  }
+}
+
+.sp-bubble {
+  will-change: transform, opacity;
+  animation-name: sp-bubble-float;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  animation-iteration-count: infinite;
+}
+
+/* 全画面水中演出用：底から水面へ穏やかに蛇行しながら昇る泡 */
+@keyframes sp-bubble-rise-left {
+  0% {
+    transform: translate3d(0, 108vh, 0) scale(0.86);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.92;
+  }
+  35% {
+    transform: translate3d(-16px, 70vh, 0) scale(0.95);
+  }
+  65% {
+    transform: translate3d(14px, 32vh, 0) scale(1);
+    opacity: 0.9;
+  }
+  88% {
+    opacity: 0.78;
+  }
+  100% {
+    transform: translate3d(-10px, -14vh, 0) scale(1.06);
+    opacity: 0;
+  }
+}
+
+@keyframes sp-bubble-rise-right {
+  0% {
+    transform: translate3d(0, 108vh, 0) scale(0.86);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.9;
+  }
+  38% {
+    transform: translate3d(16px, 68vh, 0) scale(0.96);
+  }
+  68% {
+    transform: translate3d(-12px, 30vh, 0) scale(1.01);
+    opacity: 0.88;
+  }
+  88% {
+    opacity: 0.76;
+  }
+  100% {
+    transform: translate3d(10px, -14vh, 0) scale(1.06);
+    opacity: 0;
+  }
+}
+
+.sp-bubble-global {
+  will-change: transform, opacity;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+/* 水面から差し込むやわらかな光のゆらぎ */
+@keyframes sp-caustic-drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(24px, 14px, 0) scale(1.06);
+  }
+}
+
+.sp-caustic {
+  will-change: transform;
+  animation: sp-caustic-drift 18s ease-in-out infinite;
+}
+
+/* FV直下のSWIM PARTNERS 無限ループマーキー帯 */
+@keyframes sp-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.sp-marquee-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: sp-marquee 30s linear infinite;
+}
+
+/* FAQアコーディオンの高さ・開閉トランジション（水面のような滑らかさ） */
+.sp-site-root details::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+
+.sp-site-root details:not([open])::details-content {
+  block-size: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sp-site-root details::details-content {
+    transition: block-size 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+      content-visibility 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    transition-behavior: allow-discrete;
+  }
+}
+
+/* アクセシビリティ：モーション抑制設定時はすべての遷移を無効化 */
+@media (prefers-reduced-motion: reduce) {
+  .sp-site-root *,
+  .sp-site-root *::before,
+  .sp-site-root *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .sp-bubble-global {
+    top: var(--sp-static-top, 50%) !important;
+    transform: none !important;
+    opacity: 0.45 !important;
+  }
+}

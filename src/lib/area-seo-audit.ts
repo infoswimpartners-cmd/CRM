@@ -1,7 +1,8 @@
 /**
  * 商圏エリア別 SEO対策状況・診断モジュール
- * 東京都23区、多摩・八王子、神奈川（横浜・八景・川崎）、千葉（浦安・市川・船橋・千葉市）、埼玉など
- * 主要商圏ごとのSEO対策度（専用LP有無、検索順位、需要、公営プール、競合状況）を厳密に診断
+ * 東京都23区、多摩・八王子、神奈川（横浜・八景・川崎）、千葉（浦安・市川・船橋・千葉市）、埼玉、大阪まで
+ * 主要商圏ごとのSEO対策度（専用LP有無、検索順位、需要、最寄駅エリア、競合状況）を診断
+ * ※公開コンプライアンス遵守のため、具体的な公営プール施設名は掲載せず最寄駅ベースの表現のみを保持します。
  */
 
 export interface AreaPublicFacility {
@@ -11,42 +12,53 @@ export interface AreaPublicFacility {
     features: string;
 }
 
-export type AreaSeoStatus = 
+export interface AreaNearestStation {
+    stationName: string; // 例: '目黒駅'
+    lineInfo: string;    // 例: 'JR山手線・東急目黒線・南北線・三田線'
+    areaNote: string;    // 例: '目黒・上大崎・白金台エリア周辺のお近くの温水プールへ出張対応'
+    targetHint: string;  // 例: '小学生の進級対策・大人初心者の泳ぎ直しともにご相談多数'
+}
+
+export type AreaDemandFocus = 'kids_progress' | 'adult_beginner' | 'family_wangan' | 'balanced';
+
+export type AreaSeoStatus =
     | 'completed'           // 1位獲得・専用LPあり・高CVR
     | 'needs_lp'            // 検索需要・アクセス大だが専用LPなし（最優先ボトルネック）
     | 'in_progress'         // 専用LPあり・順位上昇中
-    | 'untapped_opportunity';// 未開拓・競合皆無のブルーオーシャン（即LP作成推奨）
+    | 'untapped_opportunity'; // 未開拓・競合皆無のブルーオーシャン（即LP作成推奨）
 
 export interface AreaSeoAuditItem {
     id: string;
     slug: string;
     areaKey: string;
     areaName: string;
-    prefecture: 'tokyo' | 'kanagawa' | 'chiba' | 'saitama';
+    prefecture: 'tokyo' | 'kanagawa' | 'chiba' | 'saitama' | 'osaka';
     prefectureJa: string;
     parentRegionLabel: string; // 例: '東京都23区', '神奈川エリア', '千葉エリア', '多摩・東京市部'
-    
+
     // SEO診断指標
     seoScore: number; // 100点満点
     status: AreaSeoStatus;
     statusLabel: string;
-    
+
     // キーワード & 専用ページ
     primaryKeyword: string;
     currentRank: number | null; // 順位（nullは圏外/未対策）
     targetRank: number;
     dedicatedLpPath: string | null; // 専用LPのURL（nullは専用LPなし）
     hasDedicatedLp: boolean;
-    
+
     // 市場・需要分析
     monthlySearchVolume: number; // 月間推定検索数
     ga4RecentSessions: number;  // 直近実測セッション
     competitorDensity: 'Low' | 'Medium' | 'High'; // 競合の強さ
     cvrPotential: number; // 1.0〜5.0
-    
-    // 出張対応の主要公営プール
+    demandFocus?: AreaDemandFocus;
+
+    // 最寄駅エリア（公開LP・SEO用）および後方互換用サマリ
+    nearestStations: AreaNearestStation[];
     majorFacilities: AreaPublicFacility[];
-    
+
     // 診断インサイト & 具体アクション
     diagnosisSummary: string;
     actionAdvice: string;
@@ -56,16 +68,16 @@ export interface AreaSeoAuditItem {
         suggestedSlug: string;
     };
 
-    // ⚡ 登録URL & リアルタイム実測検証拡張フィールド
-    customUrl?: string | null;         // ユーザーが登録・変更したURLパスまたはフルURL
-    lastAuditedAt?: string | null;     // 最終再検証日時（例: "2026/10/13 23:25 JST"）
-    auditStatus?: 'success' | 'not_found' | 'error' | 'pending'; // 検証ステータス
-    detectedTitle?: string | null;     // 検出されたページタイトル
-    detectedH1?: string | null;        // 検出されたH1
-    detectedH2List?: string[];         // 検出されたH2見出しリスト
-    hasLdJson?: boolean;               // 構造化データの有無
-    httpStatus?: number | null;        // HTTPステータス（200, 404等）
-    auditFeedback?: string[];          // 発見された長所・改善点リスト
+    // 登録URL & リアルタイム実測検証拡張フィールド
+    customUrl?: string | null;
+    lastAuditedAt?: string | null;
+    auditStatus?: 'success' | 'not_found' | 'error' | 'pending';
+    detectedTitle?: string | null;
+    detectedH1?: string | null;
+    detectedH2List?: string[];
+    hasLdJson?: boolean;
+    httpStatus?: number | null;
+    auditFeedback?: string[];
 }
 
 export interface AreaRegionGroup {
@@ -76,19 +88,218 @@ export interface AreaRegionGroup {
 }
 
 /**
- * 全商圏エリアのSEO対策状況 実測＆診断データ
+ * 公開出力を禁止する具体的な公営・商業プール施設名パターン一覧
+ * （規約上・施設側の規定により公開Webページ等での名指し記載を避けるべき施設名）
+ */
+export const CONCRETE_POOL_NAME_PATTERNS: readonly string[] = [
+    '目黒区民センター屋内プール',
+    '目黒区民センター温水プール',
+    '目黒区民センタープール',
+    '目黒区民センター',
+    '港区スポーツセンタープール',
+    '港区スポーツセンター',
+    '品川健康センター温水プール',
+    '品川健康センタープール',
+    '品川健康センター',
+    '日野学園温水プール',
+    '日野学園プール',
+    '日野学園',
+    '荏原文化センター温水プール',
+    '荏原文化センター',
+    '戸越体育館温水プール',
+    '戸越体育館',
+    '世田谷区総合運動場温水プール',
+    '世田谷区総合運動場',
+    '渋谷区スポーツセンター温水プール',
+    '渋谷区スポーツセンタープール',
+    '渋谷区スポーツセンター',
+    '渋谷区ひがし健康プラザ温水プール',
+    '渋谷区ひがし健康プラザ',
+    '新宿コズミックスポーツセンター',
+    '横浜国際プール',
+    '保土ケ谷プール',
+    '都筑・港北・西スポーツセンター',
+    '横浜プールセンター',
+    '金沢スポーツセンター温水プール',
+    '金沢スポーツセンター',
+    '横須賀市温水プール（すこやかん）',
+    '横須賀市温水プール',
+    'すこやかん',
+    '川崎市とどろきアリーナプール',
+    'とどろきアリーナ',
+    '中原市民館・高津スポーツセンター',
+    '高津スポーツセンター',
+    '八王子市富士森公園温水プール',
+    '富士森公園温水プール',
+    '富士森公園',
+    '町田市立室内プール',
+    '多摩市立温水プール（アクアブルー多摩）',
+    'アクアブルー多摩',
+    '千葉県国際総合水泳場',
+    '千葉市みつわ台温水プール',
+    'みつわ台温水プール',
+    '美浜区中高層スポーツ施設プール',
+    '船橋市運動公園プール',
+    'グラスポ（法典公園プール）',
+    'グラスポ',
+    '法典公園プール',
+    '市川市市民プール温水館',
+    '市川市市民プール',
+    '塩浜市民体育館温水プール',
+    '塩浜市民体育館',
+    '浦安市運動公園総合体育館プール',
+    '浦安市運動公園プール',
+    '浦安市運動公園',
+    '浦安市中央武道館プール',
+    '浦安市中央武道館',
+    'さいたま市下落合プール',
+    '下落合プール',
+    '川口市青木町公園総合運動場プール',
+    '青木町公園総合運動場プール',
+    '青木町公園',
+    '東京アクアティクスセンター',
+    '杉並区上井草スポーツセンター温水プール',
+    '上井草スポーツセンター',
+    '杉並区高井戸温水プール',
+    '高井戸温水プール',
+    '江戸川区スポーツセンター温水プール',
+    '江戸川区スポーツセンター',
+    '江戸川区総合体育館温水プール',
+    '江戸川区総合体育館',
+    '江東区深川スポーツセンター温水プール',
+    '深川スポーツセンター',
+    '江東区有明スポーツセンター温水プール',
+    '有明スポーツセンター',
+    '羽村市スイミングセンター',
+    '青梅市住友金属鉱山アリーナ青梅周辺施設',
+    '住友金属鉱山アリーナ青梅',
+    '大阪市中央屋内プール',
+    '大阪市立北スポーツセンター・都島屋内プール',
+    '大阪市立北スポーツセンター',
+    '都島屋内プール',
+    '摂津市立温水プール',
+    '高槻市立芝生総合体育館・市民プール',
+    '芝生総合体育館',
+    '豊中市豊島温水プール',
+    '豊島温水プール',
+    'マリンフード豊中スイミングスタジアム',
+    '池田市五月山体育館・周辺温水プール',
+    '五月山体育館',
+    '吹田市立片山市民プール',
+    '片山市民プール',
+    '吹田市立北千里市民プール',
+    '北千里市民プール',
+];
+
+/**
+ * テキスト内に具体的なプール施設名が含まれていないかを検査し、一致した施設名一覧を返す
+ */
+export function containsConcretePoolName(text: string): string[] {
+    if (!text) return [];
+    const found = new Set<string>();
+    for (const pattern of CONCRETE_POOL_NAME_PATTERNS) {
+        if (text.includes(pattern)) {
+            found.add(pattern);
+        }
+    }
+    return Array.from(found);
+}
+
+/**
+ * テキスト内の具体的なプール施設名を安全な表現（「お近くの公営プール等」）へ置換して除去する
+ */
+export function sanitizeConcretePoolNames(text: string): string {
+    if (!text) return text;
+    let sanitized = text;
+    // 長い語句から優先して置換する（部分一致による残りカス防止）
+    const sorted = [...CONCRETE_POOL_NAME_PATTERNS].sort((a, b) => b.length - a.length);
+    for (const pattern of sorted) {
+        if (sanitized.includes(pattern)) {
+            sanitized = sanitized.split(pattern).join('お近くの公営温水プール');
+        }
+    }
+    return sanitized;
+}
+
+/**
+ * 事実と異なる「動画カルテ・標準動画撮影送付」の訴求パターンを検出する
+ */
+export const FALSE_VIDEO_CLAIM_PATTERNS: readonly RegExp[] = [
+    /動画カルテ/g,
+    /アドバイス動画/g,
+    /スマホ水中動画/g,
+    /水中動画撮影/g,
+    /水中動画分析/g,
+    /動画撮影＆成長カルテ/g,
+    /動画付き成長カルテ/g,
+    /動画付き復習カルテ/g,
+    /動画フィードバック/g,
+    /指導カルテ/g,
+];
+
+export function containsFalseVideoClaims(text: string): string[] {
+    if (!text) return [];
+    const found = new Set<string>();
+    for (const regex of FALSE_VIDEO_CLAIM_PATTERNS) {
+        const cloned = new RegExp(regex.source, regex.flags);
+        const matches = text.match(cloned);
+        if (matches) {
+            for (const m of matches) {
+                found.add(m);
+            }
+        }
+    }
+    return Array.from(found);
+}
+
+/**
+ * 事実と異なる動画カルテ・毎回の無料動画送付表現を正確な指導方針表現へサニタイズする
+ * （通常の公営プールは撮影不可のため動画カルテは存在せず、撮影可能なプールをオプション利用した場合のみ動画対応可）
+ */
+export function sanitizeFalseVideoClaims(text: string): string {
+    if (!text) return text;
+    let out = text;
+    const replacements: Array<[RegExp, string]> = [
+        [/毎レッスン(?:の)?(?:水中[＆・]陸上|スマホ|水中)?「?動画カルテ」?(?:を)?(?:無料送付|送付|付き)?/g, '専任コーチによる個別フォーム解説（撮影可能プールのオプション利用時のみ動画対応可）'],
+        [/毎回(?:の)?(?:水中[＆・]陸上|スマホ|水中)?「?動画カルテ」?(?:を)?(?:無料送付|送付|付き)?/g, '毎回の丁寧な個別フォーム解説'],
+        [/水中[＆・]陸上からの(?:スマホ撮影動画によるフォーム分析カルテ|動画撮影＆成長カルテ)/g, '専任コーチの1対1によるフォーム分析・わかりやすい言語解説'],
+        [/スマホや水中カメラで撮影した自身の泳ぎを客観視し、?/g, '専任コーチがその場でフォームの癖をわかりやすく言語化し、'],
+        [/個別指導なら動画でその場で客観視し、/g, '個別指導なら専任コーチがすぐそばで客観的にフォームを確認し、'],
+        [/動画でその場で客観視し、?/g, '専任コーチがすぐそばでフォームを客観的に確認し、'],
+        [/【統合ドリル】動画フィードバックを活用したフォーム連動/g, '【統合ドリル】言語化フィードバックを活用したフォーム連動'],
+        [/水中でスマートフォン動画を撮影してフォームの癖をその場でチェック。?/g, '専任コーチがすぐそばで泳ぎを確認し、フォームの癖をその場でわかりやすく言語化して解説。'],
+        [/毎レッスン後にコーチから親御様へ動画付きの成長カルテをお送りし、改善ポイントをご報告します。/g, 'レッスン後には、良かった点やご家庭で意識できる改善ポイントを親御様へ丁寧にご報告します（※撮影可能なプールをオプションでご利用いただいた場合のみ動画での共有にも対応可）。'],
+        [/(?:スマホ)?水中動画カルテ/g, '生体力学に基づく個別フォーム解説'],
+        [/動画付きの?(?:成長|復習)カルテ/g, '丁寧なレッスン後フィードバック'],
+        [/動画カルテ(?:DX|送付|共有|提供|付き|訴求)?/g, '専任コーチの個別フォーム解説'],
+        [/アドバイス動画/g, '個別アドバイス（撮影可能なプールをオプション利用された場合の動画データを含む）'],
+        [/指導カルテ/g, '指導記録'],
+        [/動画撮影＆成長カルテ/g, '専任コーチによる個別フォーム解説'],
+        [/動画フィードバック/g, '丁寧な言語フィードバック'],
+        [/水中動画撮影/g, 'プロコーチによる客観的なフォーム確認'],
+        [/水中動画分析/g, '生体力学に基づくフォーム分析'],
+        [/スマホ水中動画/g, '1対1のフォーム確認'],
+    ];
+    for (const [pattern, replacement] of replacements) {
+        out = out.replace(pattern, replacement);
+    }
+    return out;
+}
+
+/**
+ * 全商圏エリアのSEO対策状況 実測＆最寄駅マッピングデータ
  */
 export const AREA_SEO_AUDIT_DATA: AreaSeoAuditItem[] = [
     // --- 1. 東京都23区 ---
     {
         id: 'area_tokyo_meguro',
         slug: 'meguro',
-        areaKey: 'meguro_minato',
-        areaName: '目黒・港区・品川',
+        areaKey: 'meguro',
+        areaName: '目黒区（目黒・中目黒・学芸大学・自由が丘）',
         prefecture: 'tokyo',
         prefectureJa: '東京都',
         parentRegionLabel: '東京都23区（都心・城南）',
-        seoScore: 92,
+        seoScore: 93,
         status: 'completed',
         statusLabel: '対策完了（1〜2位維持）',
         primaryKeyword: 'スイミング マンツーマン 目黒',
@@ -100,17 +311,92 @@ export const AREA_SEO_AUDIT_DATA: AreaSeoAuditItem[] = [
         ga4RecentSessions: 32,
         competitorDensity: 'High',
         cvrPotential: 4.9,
-        majorFacilities: [
-            { name: '目黒区民センタープール', address: '目黒区目黒2-10-26', poolSpecs: '屋内50m/25m温水', features: '個人指導利用実績多数・駅近' },
-            { name: '港区スポーツセンタープール', address: '港区芝浦1-16-1', poolSpecs: '25m温水（6コース）', features: '設備最高峰・清潔' },
-            { name: '品川健康センタープール', address: '品川区北品川3-11-22', poolSpecs: '25m温水', features: '水深浅めで初心者安心' },
+        demandFocus: 'balanced',
+        nearestStations: [
+            {
+                stationName: '目黒駅・不動前駅',
+                lineInfo: 'JR山手線・東急目黒線・東京メトロ南北線・都営三田線',
+                areaNote: '目黒・下目黒・上大崎周辺のお近くの公営温水プールやマンション共用プール・ホテルプールへ出張対応',
+                targetHint: '大人初心者の泳ぎ直しから小学生のクロール25m完泳までご相談多数',
+            },
+            {
+                stationName: '中目黒駅・祐天寺駅・学芸大学駅',
+                lineInfo: '東急東横線・東京メトロ日比谷線',
+                areaNote: '中目黒・駒沢通り沿い周辺のお近くの温水プールやご指定施設へ出張対応',
+                targetHint: '放課後キッズの進級対策や平日日中の大人マンツーマンに選ばれるエリア',
+            },
+            {
+                stationName: '自由が丘駅・都立大学駅・洗足駅',
+                lineInfo: '東急東横線・東急大井町線・東急目黒線',
+                areaNote: '八雲・碑文谷・自由が丘エリア周辺のお近くの公営温水プールをご案内',
+                targetHint: 'ご兄弟ペア受講（2人目半額）や水慣れ・顔つけ克服のご相談が豊富',
+            },
         ],
-        diagnosisSummary: '専用LP（/personal_swim/meguro）が稼働中。検索順位2位をキープし、閲覧者のCVRも良好。公営プール詳細と動画カルテ訴求で1位奪取体制。',
-        actionAdvice: '目黒・港区・品川エリアの公営プール出張実績を前面に押し出し、地域検索流入を独占。',
+        majorFacilities: [
+            { name: '目黒駅・不動前駅周辺エリア', address: '目黒区下目黒・上大崎周辺', poolSpecs: '25m温水プール等', features: '個人指導のご相談実績が豊富な都心エリア' },
+            { name: '中目黒駅・学芸大学駅周辺エリア', address: '目黒区中目黒・中央町周辺', poolSpecs: '25m温水プール等', features: '東横線沿線から通いやすい好立地' },
+            { name: '自由が丘駅・都立大学駅周辺エリア', address: '目黒区八雲・自由が丘周辺', poolSpecs: '25m温水プール等', features: 'お子様・初心者も安心して取り組める環境' },
+        ],
+        diagnosisSummary: '目黒区特化LP（/personal_swim/meguro）が稼働中。目黒駅・中目黒駅・学芸大学駅・自由が丘駅周辺の需要を捉え検索2位を維持し1位を狙う。',
+        actionAdvice: '目黒区内の各最寄駅周辺への出張実績を前面に押し出し、大人初心者と進級対策キッズの両軸で体験導線を強化。',
         recommendedAction: {
             actionType: 'optimize_lp',
-            label: '目黒LPを1位へ最適化',
+            label: '目黒区LPを1位へ最適化',
             suggestedSlug: '/personal_swim/meguro',
+        },
+    },
+    {
+        id: 'area_tokyo_minato',
+        slug: 'minato',
+        areaKey: 'minato',
+        areaName: '港区（田町・白金高輪・麻布十番・赤坂）',
+        prefecture: 'tokyo',
+        prefectureJa: '東京都',
+        parentRegionLabel: '東京都23区（都心・城南）',
+        seoScore: 93,
+        status: 'completed',
+        statusLabel: '対策完了（専用LP稼働中・高適合）',
+        primaryKeyword: '水泳 個人レッスン 港区',
+        currentRank: null,
+        targetRank: 1,
+        dedicatedLpPath: '/personal_swim/minato',
+        hasDedicatedLp: true,
+        monthlySearchVolume: 720,
+        ga4RecentSessions: 24,
+        competitorDensity: 'High',
+        cvrPotential: 5.0,
+        demandFocus: 'balanced',
+        nearestStations: [
+            {
+                stationName: '田町駅・浜松町駅',
+                lineInfo: 'JR山手線・京浜東北線・都営浅草線・三田線',
+                areaNote: '芝浦・港南・三田エリアのお近くの公営温水プールやマンション共用プール・ホテルプールへ出張対応',
+                targetHint: '平日午前の大人マンツーマンや湾岸タワマンのお子様レッスンに人気',
+            },
+            {
+                stationName: '白金高輪駅・品川駅（高輪口）',
+                lineInfo: '東京メトロ南北線・都営三田線・JR各線',
+                areaNote: '高輪・白金・三田周辺のお近くの温水プールやご自宅マンション共用プールへ出張対応',
+                targetHint: '幼児・小学生の水慣れから進級対策・大人初心者までご相談多数',
+            },
+            {
+                stationName: '麻布十番駅・六本木駅・赤坂駅',
+                lineInfo: '東京メトロ南北線・日比谷線・千代田線・都営大江戸線',
+                areaNote: '麻布・青山・赤坂エリアのホテルプールやご指定施設・近隣温水プールで落ち着いた1対1指導',
+                targetHint: '人目を気にせず受けたい大人初心者・親子レッスンに選ばれるエリア',
+            },
+        ],
+        majorFacilities: [
+            { name: '田町駅・芝浦・港南周辺エリア', address: '港区芝浦・港南周辺', poolSpecs: '25m温水プール・マンション共用施設等', features: 'ベイエリア・タワマン居住世帯からのご依頼多数' },
+            { name: '白金高輪駅・高輪周辺エリア', address: '港区白金・高輪周辺', poolSpecs: '25m温水プール等', features: 'お子様の進級対策・水慣れに好アクセス' },
+            { name: '麻布十番駅・赤坂・六本木周辺エリア', address: '港区麻布・赤坂周辺', poolSpecs: '温水プール・ホテルプール等', features: '大人の泳ぎ直し・初心者指導にも最適' },
+        ],
+        diagnosisSummary: '港区専用LP（/personal_swim/minato）が新設稼働中。田町・白金高輪・麻布十番・赤坂周辺の公営プール・マンション・ホテル出張に対応。',
+        actionAdvice: '港区特有のタワマン共用プール・ホテルプール出張ニーズと最寄駅周辺公営プールの両軸で検索1位を獲得。',
+        recommendedAction: {
+            actionType: 'optimize_lp',
+            label: '港区LPを最適化',
+            suggestedSlug: '/personal_swim/minato',
         },
     },
     {
@@ -133,14 +419,34 @@ export const AREA_SEO_AUDIT_DATA: AreaSeoAuditItem[] = [
         ga4RecentSessions: 18,
         competitorDensity: 'Medium',
         cvrPotential: 4.9,
-        majorFacilities: [
-            { name: '品川健康センター温水プール', address: '品川区北品川3-11-22', poolSpecs: '25m温水（初心者対応）', features: '新馬場駅近・個人指導人気' },
-            { name: '日野学園温水プール（大崎）', address: '品川区東五反田2-11-2', poolSpecs: '25m温水', features: '大崎駅近・タワマンファミリー多数' },
-            { name: '荏原文化センター温水プール', address: '品川区中延1-9-15', poolSpecs: '25m温水', features: '武蔵小山・荏原中延エリアの拠点' },
-            { name: '戸越体育館温水プール', address: '品川区豊町2-1-17', poolSpecs: '25m温水', features: '戸越銀座至近・清潔' },
+        demandFocus: 'kids_progress',
+        nearestStations: [
+            {
+                stationName: '大崎駅・五反田駅',
+                lineInfo: 'JR山手線・湘南新宿ライン・りんかい線・東急池上線',
+                areaNote: '大崎・東五反田周辺のお近くの公営プールやマンション共用施設等へ出張対応',
+                targetHint: '小学生の進級テスト対策・クロール息継ぎのご相談が多いエリア',
+            },
+            {
+                stationName: '新馬場駅・大井町駅',
+                lineInfo: '京急本線・JR京浜東北線・東急大井町線',
+                areaNote: '北品川・大井町エリア周辺から通いやすい温水プールをご提案',
+                targetHint: '水が苦手なお子様の顔つけから25m完泳まで段階的にサポート',
+            },
+            {
+                stationName: '武蔵小山駅・戸越駅',
+                lineInfo: '東急目黒線・東急池上線・都営浅草線',
+                areaNote: '武蔵小山・荏原中延・戸越銀座周辺のご指定プールへ出張可能',
+                targetHint: 'ご兄弟2名での同時受講（2人目半額）も好評の住宅エリア',
+            },
         ],
-        diagnosisSummary: '品川専用LP（/personal_swim/shinagawa）が稼働。品川健康センター・日野学園・荏原文化センターなど区内4大拠点を網羅し、高CVR体制を確立。',
-        actionAdvice: '品川専用LPにより検索1位を狙撃。体験レッスン予約フォーム（/trial）への直結導線でCVRを最大化。',
+        majorFacilities: [
+            { name: '大崎駅・五反田駅周辺エリア', address: '品川区大崎・五反田周辺', poolSpecs: '25m温水プール等', features: 'ファミリー層からのご依頼多数' },
+            { name: '新馬場駅・大井町駅周辺エリア', address: '品川区北品川・大井町周辺', poolSpecs: '25m温水プール等', features: 'アクセス良好・初心者安心環境' },
+            { name: '武蔵小山駅・戸越駅周辺エリア', address: '品川区中延・戸越周辺', poolSpecs: '25m温水プール等', features: '放課後や土日のキッズ指導に最適' },
+        ],
+        diagnosisSummary: '品川専用LP（/personal_swim/shinagawa）が稼働。大崎・五反田・大井町・武蔵小山の主要駅周辺を網羅し高CVR体制を確立。',
+        actionAdvice: '品川エリア各駅からの出張実績とLINE・Web予約フォームのスムーズな導線で地域検索1位を狙撃。',
         recommendedAction: {
             actionType: 'optimize_lp',
             label: '品川専用LPを最適化',
@@ -150,11 +456,11 @@ export const AREA_SEO_AUDIT_DATA: AreaSeoAuditItem[] = [
     {
         id: 'area_tokyo_setagaya_shibuya',
         slug: 'setagaya',
-        areaKey: 'setagaya_shibuya',
-        areaName: '世田谷・渋谷・新宿',
+        areaKey: 'setagaya',
+        areaName: '世田谷区（二子玉川・三軒茶屋・祖師ヶ谷大蔵）',
         prefecture: 'tokyo',
         prefectureJa: '東京都',
-        parentRegionLabel: '東京都23区（城西・都心）',
+        parentRegionLabel: '東京都23区（城西エリア）',
         seoScore: 94,
         status: 'completed',
         statusLabel: '対策完了（専用LP稼働中・高適合）',
@@ -167,16 +473,37 @@ export const AREA_SEO_AUDIT_DATA: AreaSeoAuditItem[] = [
         ga4RecentSessions: 89,
         competitorDensity: 'High',
         cvrPotential: 4.8,
-        majorFacilities: [
-            { name: '世田谷区総合運動場温水プール', address: '世田谷区大蔵4-6-1', poolSpecs: '50m公認温水', features: '駐車場完備・ファミリー層最多' },
-            { name: '渋谷区スポーツセンタープール', address: '渋谷区西原1-40-1', poolSpecs: '25m温水', features: '幡ヶ谷駅近' },
-            { name: '新宿コズミックスポーツセンター', address: '新宿区大久保3-1-2', poolSpecs: '25m温水（8コース）', features: 'アクセス抜群' },
+        demandFocus: 'kids_progress',
+        nearestStations: [
+            {
+                stationName: '二子玉川駅・等々力駅・用賀駅',
+                lineInfo: '東急田園都市線・東急大井町線',
+                areaNote: '玉川・等々力・瀬田エリア周辺のお近くの公営温水プールやマンション共用プールへ出張対応',
+                targetHint: '東急沿線の小学生・大人初心者双方からのお問い合わせが多数',
+            },
+            {
+                stationName: '三軒茶屋駅・駒沢大学駅・桜新町駅',
+                lineInfo: '東急田園都市線・東急世田谷線',
+                areaNote: '三軒茶屋・駒沢・弦巻エリアのお近くの温水プールやご指定施設へ出張対応',
+                targetHint: '集団スクールの進級対策やご兄弟・親子同時受講が人気のエリア',
+            },
+            {
+                stationName: '祖師ヶ谷大蔵駅・千歳船橋駅・成城学園前駅',
+                lineInfo: '小田急小田原線・京王線周辺',
+                areaNote: '砧・祖師谷・上北沢エリア周辺から通いやすい近隣温水プールをご案内',
+                targetHint: '学校のプール授業対策や4泳法フォーム改善のニーズが高いエリア',
+            },
         ],
-        diagnosisSummary: '最大需要商圏の世田谷専用LP（/personal_swim/setagaya）が稼働。世田谷区総合運動場等の主要公営プールと個別指導強みを網羅。',
-        actionAdvice: 'アクセス最多の世田谷・渋谷・新宿エリアで専用LPが稼働したため、直帰を防ぎ月4〜5件以上の体験申込獲得を目指す。',
+        majorFacilities: [
+            { name: '二子玉川駅・等々力駅・用賀駅周辺', address: '世田谷区玉川・等々力・用賀周辺', poolSpecs: '25m/50m温水プール等', features: '東急沿線ファミリー層のご利用多数' },
+            { name: '三軒茶屋駅・駒沢大学駅周辺', address: '世田谷区駒沢・三軒茶屋周辺', poolSpecs: '25m温水プール等', features: 'キッズ進級と大人初心者の両立' },
+            { name: '祖師ヶ谷大蔵駅・千歳船橋駅周辺', address: '世田谷区砧・祖師谷周辺', poolSpecs: '屋内温水プール等', features: '小田急・京王沿線から通いやすい拠点' },
+        ],
+        diagnosisSummary: '世田谷区特化LP（/personal_swim/setagaya）が稼働中。二子玉川・等々力・三軒茶屋・祖師ヶ谷大蔵等の最寄駅ニーズに対応。',
+        actionAdvice: '世田谷区内の沿線最寄駅別の即応導線を強化し、体験予約の成約率を最大化。',
         recommendedAction: {
             actionType: 'optimize_lp',
-            label: '世田谷専用LPを最適化',
+            label: '世田谷区専用LPを最適化',
             suggestedSlug: '/personal_swim/setagaya',
         },
     },
@@ -202,13 +529,34 @@ export const AREA_SEO_AUDIT_DATA: AreaSeoAuditItem[] = [
         ga4RecentSessions: 45,
         competitorDensity: 'Medium',
         cvrPotential: 5.0,
-        majorFacilities: [
-            { name: '横浜国際プール', address: '横浜市都筑区北山田7-3-1', poolSpecs: '50m国際公認・サブ25m', features: '日本屈指のメガ施設・駐車場豊富' },
-            { name: '保土ケ谷プール', address: '横浜市保土ケ谷区狩場町223-2', poolSpecs: '25m温水', features: 'アットホームで水深調節あり' },
-            { name: '都筑・港北・西スポーツセンター', address: '横浜市各区', poolSpecs: '各25m温水', features: '区民に身近な出張拠点' },
+        demandFocus: 'kids_progress',
+        nearestStations: [
+            {
+                stationName: '横浜駅・桜木町駅・保土ケ谷駅',
+                lineInfo: 'JR各線・東急東横線・相鉄線・横浜市営地下鉄',
+                areaNote: '西区・中区・保土ケ谷区周辺のお近くの公営温水プールへ出張対応',
+                targetHint: '大人の泳ぎ直しからジュニアの水慣れ・クロール習得まで対応',
+            },
+            {
+                stationName: 'センター北駅・北山田駅・新横浜駅',
+                lineInfo: '横浜市営地下鉄ブルーライン・グリーンライン・JR横浜線',
+                areaNote: '都筑区・港北区エリア周辺のご指定温水プールへ出張指導',
+                targetHint: '子育て世帯の進級テスト対策・25m完泳コースご相談多数',
+            },
+            {
+                stationName: 'あざみ野駅・たまプラーザ駅・青葉台駅',
+                lineInfo: '東急田園都市線・横浜市営地下鉄ブルーライン',
+                areaNote: '青葉区周辺からアクセスしやすい近隣温水プールをご案内',
+                targetHint: 'ご兄弟同時レッスンや短期集中フォーム矯正の人気エリア',
+            },
         ],
-        diagnosisSummary: '「水泳 マンツーマン 横浜」向け専用LP（/personal_swim/yokohama）が稼働。横浜国際プール・各区スポーツセンター対応を明記し、CVR急上昇中。',
-        actionAdvice: '専用LPへのアクセス集中を活かし、都筑・港北・西区の公営プール出張予約を確実に刈り取る。',
+        majorFacilities: [
+            { name: '北山田駅・センター北駅周辺エリア', address: '横浜市都筑区・港北区周辺', poolSpecs: '25m/50m温水プール等', features: '港北ニュータウン周辺の人気エリア' },
+            { name: '横浜駅・保土ケ谷駅周辺エリア', address: '横浜市西区・保土ケ谷区周辺', poolSpecs: '25m温水プール等', features: '初心者向け・落ち着いた練習環境' },
+            { name: 'あざみ野駅・青葉台駅周辺エリア', address: '横浜市青葉区周辺', poolSpecs: '各25m温水プール等', features: '田園都市線沿線の送迎しやすい周辺施設' },
+        ],
+        diagnosisSummary: '「水泳 マンツーマン 横浜」向け専用LP（/personal_swim/yokohama）が稼働。横浜駅・北山田駅・あざみ野駅等の主要駅導線で高CVRを維持。',
+        actionAdvice: '都筑・港北・西区・青葉区の各駅周辺での出張実績を活かし、体験予約への転換率をさらに高める。',
         recommendedAction: {
             actionType: 'optimize_lp',
             label: '横浜専用LPを最適化',
@@ -235,13 +583,34 @@ export const AREA_SEO_AUDIT_DATA: AreaSeoAuditItem[] = [
         ga4RecentSessions: 8,
         competitorDensity: 'Low',
         cvrPotential: 4.8,
-        majorFacilities: [
-            { name: '横浜プールセンター（本牧・磯子）', address: '横浜市中区・磯子区', poolSpecs: '屋外・温水併設', features: '南部エリアの拠点' },
-            { name: '金沢スポーツセンター温水プール', address: '横浜市金沢区泥亀2-14-1', poolSpecs: '25m温水', features: '金沢文庫・八景至近' },
-            { name: '横須賀市温水プール（すこやかん）', address: '横須賀市西逸見町1-38-11', poolSpecs: '25m温水（リハビリ対応）', features: 'シニア・大人の健康志向最多' },
+        demandFocus: 'balanced',
+        nearestStations: [
+            {
+                stationName: '金沢八景駅・金沢文庫駅',
+                lineInfo: '京急本線・逗子線・シーサイドライン',
+                areaNote: '金沢区・泥亀周辺のお近くの公営温水プールへ出張対応',
+                targetHint: 'お子様の進級対策や大人の基礎泳力アップが中心',
+            },
+            {
+                stationName: '磯子駅・新杉田駅・本牧周辺',
+                lineInfo: 'JR根岸線・シーサイドライン',
+                areaNote: '磯子区・中区南部周辺のご指定施設へ出張可能',
+                targetHint: '水慣れ〜4泳法までマンツーマンで無理なく習得',
+            },
+            {
+                stationName: '横須賀中央駅・逸見駅',
+                lineInfo: '京急本線・JR横須賀線',
+                areaNote: '横須賀市周辺のお近くの屋内温水プールをご案内',
+                targetHint: 'シニア・大人の方の健康維持や息継ぎ練習のご相談も増加中',
+            },
         ],
-        diagnosisSummary: '競合皆無の八景・金沢・横須賀エリア専用LP（/personal_swim/hakkei）が稼働。地域唯一の出張マンツーマン指導として独占首位を狙う。',
-        actionAdvice: '金沢スポーツセンターやすこやかん等の出張利便性をアピールし、安定した集客基盤を確立。',
+        majorFacilities: [
+            { name: '金沢八景駅・金沢文庫駅周辺エリア', address: '横浜市金沢区周辺', poolSpecs: '25m温水プール等', features: '京急沿線から通いやすい出張エリア' },
+            { name: '磯子駅・新杉田駅周辺エリア', address: '横浜市磯子区・中区周辺', poolSpecs: '屋内温水プール等', features: '横浜南部エリアの拠点周辺' },
+            { name: '逸見駅・横須賀中央駅周辺エリア', address: '横須賀市周辺', poolSpecs: '25m温水プール等', features: 'シニア・大人の健康志向レッスンに対応' },
+        ],
+        diagnosisSummary: '競合が少ない八景・金沢・横須賀エリア専用LP（/personal_swim/hakkei）が稼働。京急沿線の出張マンツーマン指導として安定首位。',
+        actionAdvice: '金沢八景・磯子・横須賀の各駅周辺の利便性をアピールし、安定した集客基盤を維持。',
         recommendedAction: {
             actionType: 'optimize_lp',
             label: '八景専用LPを最適化',
@@ -268,12 +637,34 @@ export const AREA_SEO_AUDIT_DATA: AreaSeoAuditItem[] = [
         ga4RecentSessions: 14,
         competitorDensity: 'Medium',
         cvrPotential: 4.9,
-        majorFacilities: [
-            { name: '川崎市とどろきアリーナプール', address: '川崎市中原区等々力1-3', poolSpecs: '25m温水（6コース）', features: '武蔵小杉駅近・駐車場完備' },
-            { name: '中原市民館・高津スポーツセンター', address: '川崎市中原区・高津区', poolSpecs: '25m温水', features: 'ファミリー層密集体幹' },
+        demandFocus: 'kids_progress',
+        nearestStations: [
+            {
+                stationName: '武蔵小杉駅・武蔵中原駅',
+                lineInfo: '東急東横線・目黒線・JR南武線・横須賀線',
+                areaNote: '中原区・等々力周辺のお近くの公営温水プールへ出張対応',
+                targetHint: '子育てファミリー層からの進級テスト合格・25m完泳対策が人気',
+            },
+            {
+                stationName: '久地駅・溝の口駅・高津駅',
+                lineInfo: 'JR南武線・東急田園都市線・大井町線',
+                areaNote: '高津区・多摩区エリア周辺の温水プール等をご案内',
+                targetHint: '学校授業前の短期集中やクロール・平泳ぎフォーム矯正のご相談多数',
+            },
+            {
+                stationName: '川崎駅・京急川崎駅',
+                lineInfo: 'JR東海道線・京浜東北線・京急線',
+                areaNote: '川崎区・幸区周辺の通いやすい公営プールへ出張指導',
+                targetHint: '大人の方の平日朝・夕方マンツーマン指導にも対応',
+            },
         ],
-        diagnosisSummary: '武蔵小杉周辺のタワーマンション子育てファミリー向け専用LP（/personal_swim/kawasaki）が稼働。とどろきアリーナ出張を明記し、進級テスト対策需要を独占。',
-        actionAdvice: '「武蔵小杉・とどろきアリーナ出張個別水泳」を強力訴求し、地域検索1位を奪取。',
+        majorFacilities: [
+            { name: '武蔵小杉駅・武蔵中原駅周辺エリア', address: '川崎市中原区周辺', poolSpecs: '25m温水プール等', features: 'ファミリー層のご相談が集中する人気エリア' },
+            { name: '久地駅・溝の口駅・高津駅周辺エリア', address: '川崎市高津区周辺', poolSpecs: '25m温水プール等', features: '南武線・田園都市線からアクセス良好' },
+            { name: '川崎駅周辺エリア', address: '川崎市川崎区・幸区周辺', poolSpecs: '25m温水プール等', features: '仕事帰りや週末の個人指導に便利' },
+        ],
+        diagnosisSummary: '武蔵小杉・久地・川崎周辺の子育てファミリー・成人向け専用LP（/personal_swim/kawasaki）が稼働。進級テスト対策需要を捕捉。',
+        actionAdvice: '武蔵小杉・溝の口・久地など沿線駅ごとの通いやすさを訴求し、地域検索1位を奪取。',
         recommendedAction: {
             actionType: 'optimize_lp',
             label: '川崎専用LPを最適化',
@@ -302,13 +693,27 @@ export const AREA_SEO_AUDIT_DATA: AreaSeoAuditItem[] = [
         ga4RecentSessions: 11,
         competitorDensity: 'Low',
         cvrPotential: 4.7,
-        majorFacilities: [
-            { name: '八王子市富士森公園温水プール', address: '八王子市台町2-3-7', poolSpecs: '25m温水（可動床あり）', features: '八王子最大の拠点・水深調整可能' },
-            { name: '町田市立室内プール', address: '町田市図師町199-1', poolSpecs: '50m温水・25m温水', features: '広大・初心者専用レーン完備' },
-            { name: '多摩市立温水プール（アクアブルー多摩）', address: '多摩市南野3-3', poolSpecs: '50m/流れるプール', features: '水恐怖症克服に最適' },
+        demandFocus: 'balanced',
+        nearestStations: [
+            {
+                stationName: '八王子駅・西八王子駅',
+                lineInfo: 'JR中央線・横浜線・八高線',
+                areaNote: '八王子市台町・中心部周辺のお近くの公営温水プール等へ出張対応',
+                targetHint: '水深調整のあるプール環境等を活かした水慣れ・基礎指導にも対応',
+            },
+            {
+                stationName: '町田駅・多摩センター駅',
+                lineInfo: '小田急線・JR横浜線・京王相模原線',
+                areaNote: '町田市・多摩市周辺の温水プール施設へ出張可能',
+                targetHint: '水が怖いお子様の克服から大人のクロール完泳まで幅広く対応',
+            },
         ],
-        diagnosisSummary: '多摩最大商圏の八王子・町田向け専用LP（/personal_swim/hachioji）が稼働。富士森公園プール出張を明記し、キャンセル待ち多発の大手からの転換を促進。',
-        actionAdvice: '富士森公園・アクアブルー多摩への出張実績をアピールし、多摩地区の独占シェアを獲得。',
+        majorFacilities: [
+            { name: '西八王子駅・八王子駅周辺エリア', address: '八王子市中心部周辺', poolSpecs: '25m温水プール等', features: '水慣れ〜25m完泳まで多摩西部の主要対応圏' },
+            { name: '町田駅・多摩センター駅周辺エリア', address: '町田市・多摩市周辺', poolSpecs: '25m/50m温水プール等', features: '初心者向けレーンを備えた近隣施設をご案内' },
+        ],
+        diagnosisSummary: '多摩最大商圏の八王子・町田・多摩エリア専用LP（/personal_swim/hachioji）が稼働。最寄駅案内でキャンセル待ち多発の大手からの転換を促進。',
+        actionAdvice: '八王子・町田・多摩センター駅周辺での出張実績をアピールし、多摩地区の独占シェアを獲得。',
         recommendedAction: {
             actionType: 'optimize_lp',
             label: '八王子専用LPを最適化',
@@ -337,13 +742,27 @@ export const AREA_SEO_AUDIT_DATA: AreaSeoAuditItem[] = [
         ga4RecentSessions: 26,
         competitorDensity: 'Medium',
         cvrPotential: 4.9,
-        majorFacilities: [
-            { name: '千葉県国際総合水泳場（新習志野）', address: '習志野市茜浜2-3-3', poolSpecs: '50m国際公認・サブ25m', features: '千葉最大の水泳聖地' },
-            { name: '千葉市みつわ台温水プール', address: '千葉市若葉区みつわ台2-15-1', poolSpecs: '25m温水', features: '住宅街直結で通いやすい' },
-            { name: '美浜区中高層スポーツ施設プール', address: '千葉市美浜区', poolSpecs: '25m温水', features: 'ベイエリアファミリー多数' },
+        demandFocus: 'balanced',
+        nearestStations: [
+            {
+                stationName: '新習志野駅・海浜幕張駅・検見川浜駅',
+                lineInfo: 'JR京葉線',
+                areaNote: '習志野市・美浜区ベイエリア周辺のお近くの公営温水プールへ出張対応',
+                targetHint: '習志野・美浜ファミリーからの25m完泳・進級相談が急増中',
+            },
+            {
+                stationName: '千葉駅・稲毛駅・みつわ台駅',
+                lineInfo: 'JR総武線・千葉都市モノレール',
+                areaNote: '中央区・稲毛区・若葉区周辺の温水プールへ柔軟に出張指導',
+                targetHint: '小学生のクロール習得から大人初心者の健康水泳まで幅広く対応',
+            },
         ],
-        diagnosisSummary: '専用LP（/personal_swim/chiba）が稼働し、アクセス者の84%が千葉県民と高適合。検索順位4位から1位へのスプリントが進行中。',
-        actionAdvice: '既存の千葉LPに「千葉市内の公営プール利用ガイド」を追記し、体験予約フォームへの遷移率を最大化。',
+        majorFacilities: [
+            { name: '新習志野駅・海浜幕張駅周辺エリア', address: '習志野市・千葉市美浜区周辺', poolSpecs: '25m/50m温水プール等', features: '京葉線沿線ファミリーのご利用多数' },
+            { name: '千葉駅・みつわ台駅・稲毛駅周辺', address: '千葉市中央区・若葉区・稲毛区周辺', poolSpecs: '25m温水プール等', features: '住宅街から通いやすい近隣施設をご案内' },
+        ],
+        diagnosisSummary: '専用LP（/personal_swim/chiba）が稼働し高適合。新習志野・千葉・稲毛等の最寄駅訴求により検索4位から1位を狙う。',
+        actionAdvice: '千葉市・習志野エリアの最寄駅周辺での柔軟な出張対応を明記し、体験予約フォームへの遷移率を最大化。',
         recommendedAction: {
             actionType: 'optimize_lp',
             label: '千葉LPを1位へ最適化',
@@ -370,12 +789,27 @@ export const AREA_SEO_AUDIT_DATA: AreaSeoAuditItem[] = [
         ga4RecentSessions: 23,
         competitorDensity: 'Medium',
         cvrPotential: 4.8,
-        majorFacilities: [
-            { name: '船橋市運動公園プール', address: '船橋市夏見台6-4-1', poolSpecs: '屋外・屋内温水ドーム', features: '船橋市民のメイン拠点' },
-            { name: 'グラスポ（法典公園プール）', address: '船橋市藤原5-9-10', poolSpecs: '25m温水', features: '西船橋・法典至近' },
+        demandFocus: 'kids_progress',
+        nearestStations: [
+            {
+                stationName: '船橋駅・西船橋駅・船橋法典駅',
+                lineInfo: 'JR総武線・武蔵野線・東武アーバンパークライン・京成本線',
+                areaNote: '船橋市中心部・夏見・藤原エリア周辺のお近くの温水プール等へ出張対応',
+                targetHint: '小学生のクロール・平泳ぎ進級対策やテスト前短期指導が人気',
+            },
+            {
+                stationName: '船橋日大前駅・北習志野駅',
+                lineInfo: '東葉高速線・新京成線',
+                areaNote: '坪井・習志野台周辺から通いやすい近隣温水プールをご案内',
+                targetHint: '実際の申込実績も多い船橋北東部の主要対応駅',
+            },
         ],
-        diagnosisSummary: '船橋市専用LP（/personal_swim/funabashi）が稼働。船橋市運動公園プール・グラスポ出張を明記し、市区町村別第3位のアクセスを確実に成約へ転換。',
-        actionAdvice: '船橋市内の具体プール施設を訴求した専用LPにより、千葉総合LPからの分散離脱を防止。',
+        majorFacilities: [
+            { name: '船橋駅・西船橋駅周辺エリア', address: '船橋市夏見・西船周辺', poolSpecs: '25m温水プール等', features: '複数路線からアクセスしやすい主要エリア' },
+            { name: '船橋法典駅・船橋日大前駅周辺', address: '船橋市藤原・坪井周辺', poolSpecs: '25m温水プール等', features: '実申込実績のある住宅地周辺エリア' },
+        ],
+        diagnosisSummary: '船橋市専用LP（/personal_swim/funabashi）が稼働。船橋駅・船橋日大前駅等の実申込傾向を反映し高成約率を維持。',
+        actionAdvice: '船橋市内・沿線駅からのアクセス利便性を訴求し、地域検索1位を確実に獲得。',
         recommendedAction: {
             actionType: 'optimize_lp',
             label: '船橋専用LPを最適化',
@@ -402,12 +836,27 @@ export const AREA_SEO_AUDIT_DATA: AreaSeoAuditItem[] = [
         ga4RecentSessions: 9,
         competitorDensity: 'Low',
         cvrPotential: 4.7,
-        majorFacilities: [
-            { name: '市川市市民プール温水館', address: '市川市北方町4-2270-3', poolSpecs: '25m温水', features: '本八幡・下総中山エリア' },
-            { name: '塩浜市民体育館温水プール', address: '市川市塩浜4-9-1', poolSpecs: '25m温水', features: '行徳・南行徳至近' },
+        demandFocus: 'kids_progress',
+        nearestStations: [
+            {
+                stationName: '本八幡駅・下総中山駅・市川駅',
+                lineInfo: 'JR総武線・都営新宿線・京成本線',
+                areaNote: '市川市北部・北方エリア周辺のお近くの公営温水プールへ出張対応',
+                targetHint: '進級テストで伸び悩む小学生の1対1フォーム修正が好評',
+            },
+            {
+                stationName: '行徳駅・南行徳駅・妙典駅',
+                lineInfo: '東京メトロ東西線',
+                areaNote: '行徳・塩浜・湾岸周辺から通いやすい近隣温水プールをご案内',
+                targetHint: '都内勤務のご家族やお子様の放課後・週末レッスン多数',
+            },
         ],
-        diagnosisSummary: '東京隣接の市川市専用LP（/personal_swim/ichikawa）が稼働。市川市民プール温水館・塩浜体育館対応を明記し、都内通勤・ファミリー層を獲得。',
-        actionAdvice: '本八幡・行徳エリアの公営プール出張体制を強調し、地域内1位の成約率を達成。',
+        majorFacilities: [
+            { name: '本八幡駅・下総中山駅周辺エリア', address: '市川市北方・本八幡周辺', poolSpecs: '25m温水プール等', features: '総武線・都営新宿線から通いやすい環境' },
+            { name: '行徳駅・南行徳駅周辺エリア', address: '市川市行徳・塩浜周辺', poolSpecs: '25m温水プール等', features: '東西線沿線ファミリーに好評のエリア' },
+        ],
+        diagnosisSummary: '市川市専用LP（/personal_swim/ichikawa）が稼働。本八幡・下総中山・行徳の東西線・総武線沿線需要を確実に獲得。',
+        actionAdvice: '本八幡・行徳エリアの通いやすい最寄駅案内を強調し、地域内1位の成約率を達成。',
         recommendedAction: {
             actionType: 'optimize_lp',
             label: '市川専用LPを最適化',
@@ -434,12 +883,33 @@ export const AREA_SEO_AUDIT_DATA: AreaSeoAuditItem[] = [
         ga4RecentSessions: 6,
         competitorDensity: 'Low',
         cvrPotential: 5.0,
-        majorFacilities: [
-            { name: '浦安市運動公園総合体育館プール', address: '浦安市舞浜2-27', poolSpecs: '屋内50m/25m温水・健康プール', features: '舞浜駅近・設備最高峰・リゾート感' },
-            { name: '浦安市中央武道館プール', address: '浦安市猫実1-18-15', poolSpecs: '25m温水', features: '元町エリアの拠点' },
+        demandFocus: 'family_wangan',
+        nearestStations: [
+            {
+                stationName: '新浦安駅',
+                lineInfo: 'JR京葉線・武蔵野線',
+                areaNote: '日の出・明海・高洲・美浜周辺のお近くの公営プールやご指定施設へ出張対応',
+                targetHint: '実申込最多クラスの人気駅。小学校授業対策・25m完泳・兄弟同時受講が多数',
+            },
+            {
+                stationName: '舞浜駅',
+                lineInfo: 'JR京葉線・武蔵野線',
+                areaNote: '舞浜・富士見エリア周辺の充実した公営温水プール環境をご案内',
+                targetHint: '初めての水慣れから4泳法タイム短縮まで丁寧にマンツーマン指導',
+            },
+            {
+                stationName: '浦安駅',
+                lineInfo: '東京メトロ東西線',
+                areaNote: '猫実・北栄・元町エリア周辺のお近くの施設へ柔軟に出張指導',
+                targetHint: '東西線沿線の大人初心者・お子様レッスンともにご相談多数',
+            },
         ],
-        diagnosisSummary: '浦安市専用LP（/personal_swim/urayasu）が稼働。舞浜の浦安市運動公園プール等の最高峰設備での個別指導を明記し、高所得ファミリー層の需要を完全捕捉。',
-        actionAdvice: '浦安市運動公園プール出張対応を前面に打ち出し、新浦安エリアの富裕層顧客を獲得。',
+        majorFacilities: [
+            { name: '舞浜駅・新浦安駅周辺エリア', address: '浦安市舞浜・新浦安周辺', poolSpecs: '25m/50m温水プール等', features: '実績最多のベイサイド人気エリア' },
+            { name: '浦安駅（元町）周辺エリア', address: '浦安市猫実・北栄周辺', poolSpecs: '25m温水プール等', features: '東西線沿線から通いやすい拠点周辺' },
+        ],
+        diagnosisSummary: '実申込件数トップクラスの新浦安・浦安専用LP（/personal_swim/urayasu）が稼働。新浦安・舞浜・浦安各駅で子育て・兄弟ペア需要を捕捉。',
+        actionAdvice: '新浦安駅・浦安駅周辺のファミリー需要（25m完泳・進級テスト・兄弟半額）を前面に出して1位を獲得。',
         recommendedAction: {
             actionType: 'optimize_lp',
             label: '浦安専用LPを最適化',
@@ -468,16 +938,636 @@ export const AREA_SEO_AUDIT_DATA: AreaSeoAuditItem[] = [
         ga4RecentSessions: 16,
         competitorDensity: 'Low',
         cvrPotential: 4.6,
-        majorFacilities: [
-            { name: 'さいたま市下落合プール（与野）', address: 'さいたま市中央区下落合5-11-10', poolSpecs: '25m温水', features: '大宮・浦和からアクセス良' },
-            { name: '川口市青木町公園総合運動場プール', address: '川口市西青木4-8-1', poolSpecs: '50m公認温水', features: '京浜東北線沿線最大' },
+        demandFocus: 'balanced',
+        nearestStations: [
+            {
+                stationName: '与野駅・大宮駅・浦和駅',
+                lineInfo: 'JR京浜東北線・宇都宮線・高崎線・埼京線',
+                areaNote: 'さいたま市中央区・大宮区・浦和区周辺のお近くの公営温水プールへ出張対応',
+                targetHint: '小学生の進級テスト対策から大人の初心者レッスンまで幅広く対応',
+            },
+            {
+                stationName: '西川口駅・川口駅',
+                lineInfo: 'JR京浜東北線',
+                areaNote: '川口市中心部・西青木周辺のご指定プールへ出張可能',
+                targetHint: '都内通勤前後の大人マンツーマンや放課後キッズ指導に便利',
+            },
         ],
-        diagnosisSummary: '埼玉・京浜東北線エリア専用LP（/personal_swim/saitama）が稼働。川口・浦和・大宮の公営プール出張体制を整え、顕在化する需要を着実に獲得。',
-        actionAdvice: '青木町公園プール・下落合プール出張を明記し、都内隣接エリアからの体験申込を促進。',
+        majorFacilities: [
+            { name: '与野駅・大宮駅・浦和駅周辺エリア', address: 'さいたま市中央区・大宮区周辺', poolSpecs: '25m温水プール等', features: '京浜東北線・埼京線沿線から好アクセス' },
+            { name: '西川口駅・川口駅周辺エリア', address: '川口市周辺', poolSpecs: '25m/50m温水プール等', features: '川口・戸田エリア周辺から通いやすい環境' },
+        ],
+        diagnosisSummary: '埼玉・京浜東北線エリア専用LP（/personal_swim/saitama）が稼働。川口・浦和・大宮の最寄駅周辺への出張体制を整え需要を獲得。',
+        actionAdvice: '大宮・浦和・川口駅周辺の出張対応を明記し、都内隣接エリアからの体験申込を促進。',
         recommendedAction: {
             actionType: 'optimize_lp',
             label: '埼玉専用LPを最適化',
             suggestedSlug: '/personal_swim/saitama',
+        },
+    },
+
+    // --- 6. Studio移行追加エリア（東京・大阪） ---
+    {
+        id: 'area_tokyo_all',
+        slug: 'tokyo',
+        areaKey: 'tokyo',
+        areaName: '東京都内全域（23区・多摩エリア）',
+        prefecture: 'tokyo',
+        prefectureJa: '東京都',
+        parentRegionLabel: '東京都全域',
+        seoScore: 90,
+        status: 'in_progress',
+        statusLabel: '専用LP稼働中',
+        primaryKeyword: '水泳 個人レッスン 東京',
+        currentRank: 4,
+        targetRank: 1,
+        dedicatedLpPath: '/personal_swim/tokyo',
+        hasDedicatedLp: true,
+        monthlySearchVolume: 2400,
+        ga4RecentSessions: 65,
+        competitorDensity: 'High',
+        cvrPotential: 4.8,
+        demandFocus: 'balanced',
+        nearestStations: [
+            {
+                stationName: '東京駅・水天宮前駅・人形町駅',
+                lineInfo: 'JR各線・東京メトロ半蔵門線・日比谷線・都営浅草線',
+                areaNote: '都心・中央区周辺のお近くの温水プールやご指定施設へ出張対応',
+                targetHint: '仕事帰りの大人レッスンや都心在住ファミリーからご相談多数',
+            },
+            {
+                stationName: '目黒駅・渋谷駅・田町駅',
+                lineInfo: 'JR山手線・東急線・東京メトロ各線',
+                areaNote: '城南・都心エリア周辺の公営温水プールへ幅広く出張指導',
+                targetHint: 'クロール・息継ぎ改善とキッズ進級対策の二大需要をカバー',
+            },
+            {
+                stationName: '新宿駅・目白駅・池袋駅',
+                lineInfo: 'JR山手線・中央線・副都心線・丸ノ内線',
+                areaNote: '城西・新宿エリア周辺のアクセスしやすい温水プールをご案内',
+                targetHint: '初心者の水慣れからトライアスロン対策まで対応可能',
+            },
+        ],
+        majorFacilities: [
+            { name: '辰巳駅・豊洲駅周辺エリア', address: '江東区湾岸周辺', poolSpecs: '25m/50m温水プール等', features: '広域からアクセスしやすい都内エリア' },
+            { name: '田町駅・目黒駅・新宿駅周辺エリア', address: '都心・山手線沿線周辺', poolSpecs: '25m温水プール等', features: '駅近で仕事帰り・通学帰りにも便利' },
+        ],
+        diagnosisSummary: '東京都内の広域検索に対応する総合エリアLP。実申込の多い山手線・中央線・湾岸最寄駅を網羅。',
+        actionAdvice: '都内主要区・駅エリアへの内部リンクと初心者〜進級実績で広域需要をカバー。',
+        recommendedAction: {
+            actionType: 'optimize_lp',
+            label: '東京総合LPを最適化',
+            suggestedSlug: '/personal_swim/tokyo',
+        },
+    },
+    {
+        id: 'area_tokyo_shibuya',
+        slug: 'shibuya',
+        areaKey: 'shibuya',
+        areaName: '渋谷区（恵比寿・代々木・千駄ヶ谷）',
+        prefecture: 'tokyo',
+        prefectureJa: '東京都',
+        parentRegionLabel: '東京都23区（都心・城南）',
+        seoScore: 86,
+        status: 'in_progress',
+        statusLabel: '専用LP稼働中',
+        primaryKeyword: '水泳 個人レッスン 渋谷',
+        currentRank: 4,
+        targetRank: 1,
+        dedicatedLpPath: '/personal_swim/shibuya',
+        hasDedicatedLp: true,
+        monthlySearchVolume: 640,
+        ga4RecentSessions: 22,
+        competitorDensity: 'High',
+        cvrPotential: 4.7,
+        demandFocus: 'adult_beginner',
+        nearestStations: [
+            {
+                stationName: '恵比寿駅・渋谷駅',
+                lineInfo: 'JR山手線・埼京線・東京メトロ日比谷線・銀座線・東急東横線',
+                areaNote: '恵比寿・渋谷・広尾エリア周辺のお近くの公営温水プールへ出張対応',
+                targetHint: '大人の泳ぎ直し・人目を気にしない平日レッスン需要が高いエリア',
+            },
+            {
+                stationName: '幡ヶ谷駅・代々木公園駅・初台駅',
+                lineInfo: '京王新線・東京メトロ千代田線・小田急線',
+                areaNote: '西原・富ヶ谷・千駄ヶ谷周辺のお近くの温水プールをご案内',
+                targetHint: '近隣ファミリーのお子様指導・25m完泳コースも多数受講中',
+            },
+        ],
+        majorFacilities: [
+            { name: '恵比寿駅・渋谷駅周辺エリア', address: '渋谷区東・渋谷周辺', poolSpecs: '25m温水プール等', features: '恵比寿・渋谷から通いやすい駅近圏' },
+            { name: '幡ヶ谷駅・初台駅周辺エリア', address: '渋谷区西原・初台周辺', poolSpecs: '25m温水プール等', features: '大人も子どもも通いやすい周辺環境' },
+        ],
+        diagnosisSummary: '渋谷・恵比寿・幡ヶ谷エリアの大人およびジュニア個人指導に対応。大人初心者比率が高く訴求を最適化。',
+        actionAdvice: '平日朝活・仕事帰りの大人マンツーマン需要とキッズ水慣れの両軸で強化。',
+        recommendedAction: {
+            actionType: 'optimize_lp',
+            label: '渋谷LPを最適化',
+            suggestedSlug: '/personal_swim/shibuya',
+        },
+    },
+    {
+        id: 'area_tokyo_shinjuku',
+        slug: 'shinjuku',
+        areaKey: 'shinjuku',
+        areaName: '新宿区（高田馬場・四ツ谷・神楽坂・落合）',
+        prefecture: 'tokyo',
+        prefectureJa: '東京都',
+        parentRegionLabel: '東京都23区（城西・都心）',
+        seoScore: 92,
+        status: 'completed',
+        statusLabel: '対策完了（専用LP稼働中・高適合）',
+        primaryKeyword: '水泳 個人レッスン 新宿区',
+        currentRank: null,
+        targetRank: 1,
+        dedicatedLpPath: '/personal_swim/shinjuku',
+        hasDedicatedLp: true,
+        monthlySearchVolume: 880,
+        ga4RecentSessions: 22,
+        competitorDensity: 'High',
+        cvrPotential: 4.8,
+        demandFocus: 'balanced',
+        nearestStations: [
+            {
+                stationName: '新宿駅・西新宿駅・初台駅',
+                lineInfo: 'JR各線・東京メトロ丸ノ内線・都営大江戸線・京王新線',
+                areaNote: '西新宿・代々木周辺のお近くの公営温水プールやホテルプール・マンション共用プールへ出張対応',
+                targetHint: '仕事帰りや平日昼間の大人初心者・泳ぎ直しレッスンに人気',
+            },
+            {
+                stationName: '高田馬場駅・早稲田駅・落合駅',
+                lineInfo: 'JR山手線・東京メトロ東西線・西武新宿線',
+                areaNote: '高田馬場・早稲田・中井エリアの通いやすい近隣温水プールへ出張対応',
+                targetHint: '小学生の25m完泳・進級テスト対策からご兄弟ペア受講までご相談多数',
+            },
+            {
+                stationName: '四ツ谷駅・市ヶ谷駅・神楽坂駅',
+                lineInfo: 'JR中央線・総武線・東京メトロ南北線・東西線・有楽町線',
+                areaNote: '四谷・市ヶ谷・神楽坂エリアのお近くの公営プールやご指定施設で1対1指導',
+                targetHint: '水慣れ・クロール息継ぎから大人のフォーム改善まで幅広く対応',
+            },
+        ],
+        majorFacilities: [
+            { name: '新宿駅・西新宿駅周辺エリア', address: '新宿区西新宿・新宿周辺', poolSpecs: '25m温水プール・ホテルプール等', features: 'ビジネス・都心居住層の大人マンツーマン需要が高い拠点' },
+            { name: '高田馬場駅・早稲田駅周辺エリア', address: '新宿区高田馬場・戸山周辺', poolSpecs: '25m温水プール等', features: 'キッズ進級対策と学校プール対策のご相談が豊富' },
+            { name: '四ツ谷駅・神楽坂駅周辺エリア', address: '新宿区四谷・神楽坂周辺', poolSpecs: '25m温水プール等', features: 'JR・メトロ複数路線から好アクセス' },
+        ],
+        diagnosisSummary: '新宿区専用LP（/personal_swim/shinjuku）が新設稼働中。新宿・高田馬場・四ツ谷・神楽坂周辺での出張個人指導に対応。',
+        actionAdvice: '大人初心者の仕事帰り・平日受講と住宅エリアのキッズ進級対策の両軸で検索1位を獲得。',
+        recommendedAction: {
+            actionType: 'optimize_lp',
+            label: '新宿区LPを最適化',
+            suggestedSlug: '/personal_swim/shinjuku',
+        },
+    },
+    {
+        id: 'area_tokyo_suginami',
+        slug: 'suginami',
+        areaKey: 'suginami',
+        areaName: '杉並区（荻窪・阿佐ヶ谷・高井戸）',
+        prefecture: 'tokyo',
+        prefectureJa: '東京都',
+        parentRegionLabel: '東京都23区（城西エリア）',
+        seoScore: 85,
+        status: 'in_progress',
+        statusLabel: '専用LP稼働中',
+        primaryKeyword: '水泳 個人レッスン 杉並区',
+        currentRank: 4,
+        targetRank: 1,
+        dedicatedLpPath: '/personal_swim/suginami',
+        hasDedicatedLp: true,
+        monthlySearchVolume: 520,
+        ga4RecentSessions: 18,
+        competitorDensity: 'Medium',
+        cvrPotential: 4.6,
+        demandFocus: 'kids_progress',
+        nearestStations: [
+            {
+                stationName: '上井草駅・荻窪駅・阿佐ヶ谷駅',
+                lineInfo: '西武新宿線・JR中央線・東京メトロ丸ノ内線',
+                areaNote: '上井草・荻窪・阿佐ヶ谷周辺のお近くの公営温水プール等へ出張対応',
+                targetHint: '小学生の水慣れ・進級テスト合格サポートのご依頼が多いエリア',
+            },
+            {
+                stationName: '高井戸駅・浜田山駅・永福町駅',
+                lineInfo: '京王井の頭線',
+                areaNote: '高井戸・浜田山エリア周辺から通いやすい近隣温水プールをご案内',
+                targetHint: '親子・ご兄弟での2名同時受講も選ばれる落ち着いた住宅エリア',
+            },
+        ],
+        majorFacilities: [
+            { name: '上井草駅・荻窪駅周辺エリア', address: '杉並区上井草・荻窪周辺', poolSpecs: '25m温水プール等', features: '西武新宿線・中央線沿線から好アクセス' },
+            { name: '高井戸駅・浜田山駅周辺エリア', address: '杉並区高井戸・永福周辺', poolSpecs: '25m温水プール等', features: '井の頭線沿線の住宅街周辺エリア' },
+        ],
+        diagnosisSummary: '杉並区・中央線/井の頭線/西武新宿線沿線のジュニア・大人向け専用LP。',
+        actionAdvice: '上井草・荻窪・高井戸周辺の駅アクセスと親子向け指導事例を充実。',
+        recommendedAction: {
+            actionType: 'optimize_lp',
+            label: '杉並LPを最適化',
+            suggestedSlug: '/personal_swim/suginami',
+        },
+    },
+    {
+        id: 'area_tokyo_edogawa',
+        slug: 'edogawa',
+        areaKey: 'edogawa',
+        areaName: '江戸川区（葛西・小岩・船堀）',
+        prefecture: 'tokyo',
+        prefectureJa: '東京都',
+        parentRegionLabel: '東京都23区（城東エリア）',
+        seoScore: 84,
+        status: 'in_progress',
+        statusLabel: '専用LP稼働中',
+        primaryKeyword: '水泳 個人レッスン 江戸川区',
+        currentRank: 5,
+        targetRank: 1,
+        dedicatedLpPath: '/personal_swim/edogawa',
+        hasDedicatedLp: true,
+        monthlySearchVolume: 480,
+        ga4RecentSessions: 14,
+        competitorDensity: 'Low',
+        cvrPotential: 4.5,
+        demandFocus: 'kids_progress',
+        nearestStations: [
+            {
+                stationName: '西葛西駅・葛西駅',
+                lineInfo: '東京メトロ東西線',
+                areaNote: '葛西・西葛西エリア周辺のお近くの公営温水プールへ出張対応',
+                targetHint: '東西線沿線の子育て世帯からクロール・バタ足のご相談多数',
+            },
+            {
+                stationName: '船堀駅・新小岩駅・小岩駅',
+                lineInfo: '都営新宿線・JR総武線',
+                areaNote: '船堀・松本・小岩エリア周辺のご指定プールへ柔軟に出張指導',
+                targetHint: '初めての顔つけや学校のプール授業に向けた基礎練習に最適',
+            },
+        ],
+        majorFacilities: [
+            { name: '西葛西駅・葛西駅周辺エリア', address: '江戸川区西葛西周辺', poolSpecs: '25m温水プール等', features: 'ご家族でのご利用相談が多いエリア' },
+            { name: '船堀駅・新小岩駅周辺エリア', address: '江戸川区船堀・松本周辺', poolSpecs: '25m温水プール等', features: '基礎練習から進級対策まで幅広く対応' },
+        ],
+        diagnosisSummary: '江戸川区・東西線/都営新宿線沿線のファミリー需要をカバー。浦安・市川・江東エリアとの連携を最適化。',
+        actionAdvice: '隣接する浦安・江東エリアとの相互導線と実申込の多い小学生25m完泳訴求を強化。',
+        recommendedAction: {
+            actionType: 'optimize_lp',
+            label: '江戸川LPを最適化',
+            suggestedSlug: '/personal_swim/edogawa',
+        },
+    },
+    {
+        id: 'area_tokyo_koto',
+        slug: 'koto',
+        areaKey: 'koto',
+        areaName: '江東区（豊洲・東陽町・辰巳・有明）',
+        prefecture: 'tokyo',
+        prefectureJa: '東京都',
+        parentRegionLabel: '東京都23区（湾岸・城東）',
+        seoScore: 87,
+        status: 'in_progress',
+        statusLabel: '専用LP稼働中',
+        primaryKeyword: '水泳 個人レッスン 江東区 豊洲',
+        currentRank: 3,
+        targetRank: 1,
+        dedicatedLpPath: '/personal_swim/koto',
+        hasDedicatedLp: true,
+        monthlySearchVolume: 720,
+        ga4RecentSessions: 24,
+        competitorDensity: 'Medium',
+        cvrPotential: 4.8,
+        demandFocus: 'family_wangan',
+        nearestStations: [
+            {
+                stationName: '豊洲駅・有明駅・国際展示場駅',
+                lineInfo: '東京メトロ有楽町線・ゆりかもめ・りんかい線',
+                areaNote: '豊洲・有明・東雲湾岸エリア周辺のお近くの公営プールやご指定施設へ出張対応',
+                targetHint: '小学生の進級テスト突破・25m完泳・兄弟ペア指導のご相談が特に多いエリア',
+            },
+            {
+                stationName: '門前仲町駅・越中島駅・東陽町駅',
+                lineInfo: '東京メトロ東西線・都営大江戸線・JR京葉線',
+                areaNote: '深川・東陽町エリア周辺から通いやすい近隣温水プールをご案内',
+                targetHint: '大人の方のクロール息継ぎ習得や健康維持にも好評',
+            },
+        ],
+        majorFacilities: [
+            { name: '門前仲町駅・越中島駅周辺エリア', address: '江東区越中島・深川周辺', poolSpecs: '25m温水プール等', features: '東西線・京葉線沿線から至近のエリア' },
+            { name: '豊洲駅・有明駅周辺エリア', address: '江東区豊洲・有明周辺', poolSpecs: '25m温水プール等', features: '湾岸ファミリー層からのお問い合わせ多数' },
+        ],
+        diagnosisSummary: '豊洲・有明・東陽町エリアの湾岸ファミリー層に強い需要。兄弟ペア特典や25m完泳訴求で高CVRを実現。',
+        actionAdvice: '湾岸エリアの小学生進級・25m完泳コースと大人初心者の両方を訴求。',
+        recommendedAction: {
+            actionType: 'optimize_lp',
+            label: '江東LPを最適化',
+            suggestedSlug: '/personal_swim/koto',
+        },
+    },
+    {
+        id: 'area_tokyo_ome_hamura',
+        slug: 'ome-hamura',
+        areaKey: 'ome_hamura',
+        areaName: '青梅市・羽村市エリア',
+        prefecture: 'tokyo',
+        prefectureJa: '東京都',
+        parentRegionLabel: '多摩・東京市部',
+        seoScore: 82,
+        status: 'in_progress',
+        statusLabel: '専用LP稼働中',
+        primaryKeyword: '水泳 個人レッスン 青梅 羽村',
+        currentRank: 3,
+        targetRank: 1,
+        dedicatedLpPath: '/personal_swim/ome-hamura',
+        hasDedicatedLp: true,
+        monthlySearchVolume: 260,
+        ga4RecentSessions: 9,
+        competitorDensity: 'Low',
+        cvrPotential: 4.4,
+        demandFocus: 'balanced',
+        nearestStations: [
+            {
+                stationName: '羽村駅・小作駅',
+                lineInfo: 'JR青梅線',
+                areaNote: '羽村市羽加美・小作周辺のお近くの公営温水プール等へ出張対応',
+                targetHint: 'お子様の水慣れから大人の健康水泳まで丁寧に伴走',
+            },
+            {
+                stationName: '河辺駅・青梅駅',
+                lineInfo: 'JR青梅線',
+                areaNote: '青梅市河辺町周辺のご指定屋内温水プールへ出張指導',
+                targetHint: '地域密着で無理のないペースの個人指導を実施',
+            },
+        ],
+        majorFacilities: [
+            { name: '羽村駅・小作駅周辺エリア', address: '羽村市羽加美周辺', poolSpecs: '25m温水プール等', features: '初心者・お子様指導に適した周辺環境' },
+            { name: '河辺駅・青梅駅周辺エリア', address: '青梅市河辺町周辺', poolSpecs: '屋内温水プール等', features: '青梅線沿線密着での出張指導' },
+        ],
+        diagnosisSummary: '青梅・羽村エリアの希少なマンツーマン出張指導LP。駅案内で安心感を訴求。',
+        actionAdvice: '競合が少ないブルーオーシャン商圏として地域1位を維持。',
+        recommendedAction: {
+            actionType: 'maintain',
+            label: '青梅・羽村LPを維持',
+            suggestedSlug: '/personal_swim/ome-hamura',
+        },
+    },
+    {
+        id: 'area_osaka_central',
+        slug: 'osaka',
+        areaKey: 'osaka',
+        areaName: '大阪市・大阪エリア',
+        prefecture: 'osaka',
+        prefectureJa: '大阪府',
+        parentRegionLabel: '関西（大阪エリア）',
+        seoScore: 85,
+        status: 'in_progress',
+        statusLabel: '専用LP稼働中',
+        primaryKeyword: '水泳 個人レッスン 大阪',
+        currentRank: 4,
+        targetRank: 1,
+        dedicatedLpPath: '/personal_swim/osaka',
+        hasDedicatedLp: true,
+        monthlySearchVolume: 1400,
+        ga4RecentSessions: 28,
+        competitorDensity: 'Medium',
+        cvrPotential: 4.7,
+        demandFocus: 'balanced',
+        nearestStations: [
+            {
+                stationName: 'なんば駅・長堀橋駅・心斎橋駅',
+                lineInfo: 'Osaka Metro 御堂筋線・堺筋線・長堀鶴見緑地線',
+                areaNote: '大阪市中央区・島之内周辺のお近くの屋内温水プール等へ出張対応',
+                targetHint: 'お仕事帰りの大人マンツーマンからお子様までご相談多数',
+            },
+            {
+                stationName: '天満橋駅・都島駅・大阪駅',
+                lineInfo: 'Osaka Metro 谷町線・JR大阪環状線',
+                areaNote: '北区・都島区周辺の通いやすい公営温水プールをご案内',
+                targetHint: '水苦手克服〜4泳法の美しいフォーム習得に対応',
+            },
+        ],
+        majorFacilities: [
+            { name: '長堀橋駅・なんば駅周辺エリア', address: '大阪市中央区周辺', poolSpecs: '25m温水プール等', features: '市内中心部でアクセス良好な周辺エリア' },
+            { name: '都島駅・大阪駅周辺エリア', address: '大阪市北区・都島区周辺', poolSpecs: '25m温水プール等', features: '子ども〜大人まで対応する主要商圏' },
+        ],
+        diagnosisSummary: '大阪エリアの総合LP。市内主要駅および北摂エリア各市へのハブとして機能。',
+        actionAdvice: '吹田・豊中・高槻など北摂エリアの最寄駅情報と連携し地域シェアを拡大。',
+        recommendedAction: {
+            actionType: 'optimize_lp',
+            label: '大阪総合LPを最適化',
+            suggestedSlug: '/personal_swim/osaka',
+        },
+    },
+    {
+        id: 'area_osaka_settsu',
+        slug: 'settsu',
+        areaKey: 'settsu',
+        areaName: '摂津市エリア',
+        prefecture: 'osaka',
+        prefectureJa: '大阪府',
+        parentRegionLabel: '関西（大阪エリア）',
+        seoScore: 80,
+        status: 'in_progress',
+        statusLabel: '専用LP稼働中',
+        primaryKeyword: '水泳 個人レッスン 摂津市',
+        currentRank: 3,
+        targetRank: 1,
+        dedicatedLpPath: '/personal_swim/settsu',
+        hasDedicatedLp: true,
+        monthlySearchVolume: 210,
+        ga4RecentSessions: 8,
+        competitorDensity: 'Low',
+        cvrPotential: 4.3,
+        demandFocus: 'kids_progress',
+        nearestStations: [
+            {
+                stationName: '摂津駅・摂津市駅・千里丘駅',
+                lineInfo: '大阪モノレール・阪急京都線・JR京都線',
+                areaNote: '摂津市三島・千里丘周辺のお近くの公営温水プール等へ出張対応',
+                targetHint: '地域密着で初めてのお子様も安心して通える指導を実施',
+            },
+        ],
+        majorFacilities: [
+            { name: '摂津駅・千里丘駅周辺エリア', address: '摂津市三島・千里丘周辺', poolSpecs: '25m温水プール等', features: '地域密着・初心者安心の周辺環境' },
+        ],
+        diagnosisSummary: '摂津市の主要駅周辺のお近くの公営温水プールに出張対応する専用LP。',
+        actionAdvice: '吹田・高槻と合わせた北摂エリア導線を維持。',
+        recommendedAction: {
+            actionType: 'maintain',
+            label: '摂津LPを維持',
+            suggestedSlug: '/personal_swim/settsu',
+        },
+    },
+    {
+        id: 'area_osaka_takatsuki',
+        slug: 'takatsuki',
+        areaKey: 'takatsuki',
+        areaName: '高槻市エリア',
+        prefecture: 'osaka',
+        prefectureJa: '大阪府',
+        parentRegionLabel: '関西（大阪エリア）',
+        seoScore: 82,
+        status: 'in_progress',
+        statusLabel: '専用LP稼働中',
+        primaryKeyword: '水泳 個人レッスン 高槻市',
+        currentRank: 3,
+        targetRank: 1,
+        dedicatedLpPath: '/personal_swim/takatsuki',
+        hasDedicatedLp: true,
+        monthlySearchVolume: 360,
+        ga4RecentSessions: 12,
+        competitorDensity: 'Low',
+        cvrPotential: 4.5,
+        demandFocus: 'kids_progress',
+        nearestStations: [
+            {
+                stationName: '高槻駅・高槻市駅・富田駅',
+                lineInfo: 'JR京都線・阪急京都線',
+                areaNote: '高槻市中心部・芝生周辺のお近くの公営温水プール等へ出張対応',
+                targetHint: '小学生の進級対策から大人初心者のクロールまで対応',
+            },
+        ],
+        majorFacilities: [
+            { name: '高槻駅・高槻市駅周辺エリア', address: '高槻市芝生町・中心部周辺', poolSpecs: '25m温水プール等', features: 'ファミリー層のご相談が活発なエリア' },
+        ],
+        diagnosisSummary: '高槻市エリアの小学生進級・大人レッスン向け専用LP。',
+        actionAdvice: '高槻駅・高槻市駅周辺の最寄駅訴求で地域1位を狙う。',
+        recommendedAction: {
+            actionType: 'optimize_lp',
+            label: '高槻LPを最適化',
+            suggestedSlug: '/personal_swim/takatsuki',
+        },
+    },
+    {
+        id: 'area_osaka_toyonaka',
+        slug: 'toyonaka',
+        areaKey: 'toyonaka',
+        areaName: '豊中市エリア',
+        prefecture: 'osaka',
+        prefectureJa: '大阪府',
+        parentRegionLabel: '関西（大阪エリア）',
+        seoScore: 84,
+        status: 'in_progress',
+        statusLabel: '専用LP稼働中',
+        primaryKeyword: '水泳 個人レッスン 豊中市',
+        currentRank: 3,
+        targetRank: 1,
+        dedicatedLpPath: '/personal_swim/toyonaka',
+        hasDedicatedLp: true,
+        monthlySearchVolume: 480,
+        ga4RecentSessions: 15,
+        competitorDensity: 'Medium',
+        cvrPotential: 4.6,
+        demandFocus: 'kids_progress',
+        nearestStations: [
+            {
+                stationName: '服部天神駅・曽根駅・豊中駅',
+                lineInfo: '阪急宝塚線',
+                areaNote: '豊中市服部・曽根周辺のお近くの公営温水プール等へ出張対応',
+                targetHint: '25m完泳・進級テスト対策・大人の泳ぎ直しまで幅広くご相談多数',
+            },
+            {
+                stationName: '千里中央駅・緑地公園駅',
+                lineInfo: '北大阪急行線・大阪モノレール',
+                areaNote: '千里エリア周辺の温水プール施設へも柔軟に出張指導',
+                targetHint: 'ご兄弟・親子での2名同時受講も好評のエリア',
+            },
+        ],
+        majorFacilities: [
+            { name: '服部天神駅・曽根駅周辺エリア', address: '豊中市服部周辺', poolSpecs: '25m/50m温水プール等', features: '阪急宝塚線沿線から好アクセス' },
+            { name: '豊中駅・千里中央駅周辺エリア', address: '豊中市北部周辺', poolSpecs: '25m温水プール等', features: '教育熱心なファミリー層に人気' },
+        ],
+        diagnosisSummary: '豊中市のファミリー・成人向け専用LP。阪急・北急沿線の最寄駅案内で最適化。',
+        actionAdvice: '25m完泳・進級テスト対策の実績訴求を強化。',
+        recommendedAction: {
+            actionType: 'optimize_lp',
+            label: '豊中LPを最適化',
+            suggestedSlug: '/personal_swim/toyonaka',
+        },
+    },
+    {
+        id: 'area_osaka_ikeda',
+        slug: 'ikeda',
+        areaKey: 'ikeda',
+        areaName: '池田市エリア',
+        prefecture: 'osaka',
+        prefectureJa: '大阪府',
+        parentRegionLabel: '関西（大阪エリア）',
+        seoScore: 80,
+        status: 'in_progress',
+        statusLabel: '専用LP稼働中',
+        primaryKeyword: '水泳 個人レッスン 池田市',
+        currentRank: 3,
+        targetRank: 1,
+        dedicatedLpPath: '/personal_swim/ikeda',
+        hasDedicatedLp: true,
+        monthlySearchVolume: 240,
+        ga4RecentSessions: 8,
+        competitorDensity: 'Low',
+        cvrPotential: 4.4,
+        demandFocus: 'balanced',
+        nearestStations: [
+            {
+                stationName: '池田駅・石橋阪大前駅',
+                lineInfo: '阪急宝塚線・箕面線',
+                areaNote: '池田市綾羽・石橋周辺のお近くの屋内温水プール等へ出張対応',
+                targetHint: '落ち着いた環境で水慣れから4泳法までマンツーマン指導',
+            },
+        ],
+        majorFacilities: [
+            { name: '池田駅・石橋阪大前駅周辺エリア', address: '池田市綾羽周辺', poolSpecs: '屋内温水プール等', features: '落ち着いた指導環境周辺' },
+        ],
+        diagnosisSummary: '池田市・北摂エリアの出張指導専用LP。',
+        actionAdvice: '豊中・吹田との連携で北摂エリアの信頼性を訴求。',
+        recommendedAction: {
+            actionType: 'maintain',
+            label: '池田LPを維持',
+            suggestedSlug: '/personal_swim/ikeda',
+        },
+    },
+    {
+        id: 'area_osaka_suita',
+        slug: 'suita',
+        areaKey: 'suita',
+        areaName: '吹田市（江坂・千里山・万博エリア）',
+        prefecture: 'osaka',
+        prefectureJa: '大阪府',
+        parentRegionLabel: '関西（大阪エリア）',
+        seoScore: 84,
+        status: 'in_progress',
+        statusLabel: '専用LP稼働中',
+        primaryKeyword: '水泳 個人レッスン 吹田市',
+        currentRank: 3,
+        targetRank: 1,
+        dedicatedLpPath: '/personal_swim/suita',
+        hasDedicatedLp: true,
+        monthlySearchVolume: 510,
+        ga4RecentSessions: 17,
+        competitorDensity: 'Medium',
+        cvrPotential: 4.7,
+        demandFocus: 'kids_progress',
+        nearestStations: [
+            {
+                stationName: '吹田駅・江坂駅・豊津駅',
+                lineInfo: 'JR京都線・Osaka Metro 御堂筋線・阪急千里線',
+                areaNote: '吹田市出口町・江坂周辺のお近くの公営温水プールへ出張対応',
+                targetHint: '通年で受講しやすく、小学生の進級・クロール習得のご相談多数',
+            },
+            {
+                stationName: '北千里駅・山田駅・千里山駅',
+                lineInfo: '阪急千里線・大阪モノレール',
+                areaNote: '千里ニュータウン・万博周辺エリアの温水プールをご案内',
+                targetHint: '親子・兄弟ペアでの受講や大人初心者コースも人気',
+            },
+        ],
+        majorFacilities: [
+            { name: '吹田駅・江坂駅周辺エリア', address: '吹田市出口町・江坂周辺', poolSpecs: '25m温水プール等', features: '年間通じて利用しやすいファミリー人気圏' },
+            { name: '北千里駅・山田駅周辺エリア', address: '吹田市藤白台・千里山周辺', poolSpecs: '25m温水プール等', features: '千里線・モノレール沿線から至近' },
+        ],
+        diagnosisSummary: '吹田・江坂・千里ニュータウンエリアの専用LP。最寄駅案内と完全マンツーマン・明朗会計訴求で最適化。',
+        actionAdvice: '江坂・北千里・吹田駅周辺への出張対応を前面アピール。',
+        recommendedAction: {
+            actionType: 'optimize_lp',
+            label: '吹田LPを最適化',
+            suggestedSlug: '/personal_swim/suita',
         },
     },
 ];
@@ -488,24 +1578,27 @@ export const AREA_SEO_AUDIT_DATA: AreaSeoAuditItem[] = [
 export function getAreaRegionGroups(customList?: AreaSeoAuditItem[]): AreaRegionGroup[] {
     const list = customList || AREA_SEO_AUDIT_DATA;
     const groupMap: Record<string, { label: string; areas: AreaSeoAuditItem[] }> = {
-        'tokyo_23': { label: '東京都23区（都心・城南・城西）', areas: [] },
-        'kanagawa': { label: '神奈川エリア（横浜・八景・川崎）', areas: [] },
-        'chiba': { label: '千葉エリア（浦安・市川・船橋・千葉市）', areas: [] },
-        'tokyo_tama': { label: '多摩・東京市部（八王子・町田）', areas: [] },
-        'saitama': { label: '提案エリア（さいたま・川口）', areas: [] },
+        tokyo_23: { label: '東京都23区（都心・城南・城西）', areas: [] },
+        kanagawa: { label: '神奈川エリア（横浜・八景・川崎）', areas: [] },
+        chiba: { label: '千葉エリア（浦安・市川・船橋・千葉市）', areas: [] },
+        tokyo_tama: { label: '多摩・東京市部（八王子・町田）', areas: [] },
+        saitama: { label: '提案エリア（さいたま・川口）', areas: [] },
+        osaka: { label: '関西エリア（大阪・北摂）', areas: [] },
     };
 
     for (const item of list) {
-        if (item.areaKey === 'hachioji_machida') {
-            groupMap['tokyo_tama'].areas.push(item);
+        if (item.areaKey === 'hachioji_machida' || item.areaKey === 'ome_hamura') {
+            groupMap.tokyo_tama.areas.push(item);
         } else if (item.prefecture === 'tokyo') {
-            groupMap['tokyo_23'].areas.push(item);
+            groupMap.tokyo_23.areas.push(item);
         } else if (item.prefecture === 'kanagawa') {
-            groupMap['kanagawa'].areas.push(item);
+            groupMap.kanagawa.areas.push(item);
         } else if (item.prefecture === 'chiba') {
-            groupMap['chiba'].areas.push(item);
+            groupMap.chiba.areas.push(item);
         } else if (item.prefecture === 'saitama') {
-            groupMap['saitama'].areas.push(item);
+            groupMap.saitama.areas.push(item);
+        } else if (item.prefecture === 'osaka') {
+            groupMap.osaka.areas.push(item);
         }
     }
 
@@ -523,6 +1616,7 @@ export function getAreaRegionGroups(customList?: AreaSeoAuditItem[]): AreaRegion
 
 /**
  * 登録URLのLiveAudit実測データ（最新HTML）からAreaSeoAuditItemを再診断・更新
+ * （最寄駅キーワードの網羅状況と、具体的プール施設名の非掲載コンプライアンスを厳格評価）
  */
 export function evaluateAreaItemWithLiveAudit(
     baseItem: AreaSeoAuditItem,
@@ -557,8 +1651,8 @@ export function evaluateAreaItemWithLiveAudit(
         updated.seoScore = Math.min(baseItem.seoScore, 35);
         updated.status = baseItem.monthlySearchVolume > 500 ? 'needs_lp' : 'untapped_opportunity';
         updated.statusLabel = '要改善（登録URLが404未検出）';
-        updated.diagnosisSummary = `登録URL「${targetUrl}」を検証した結果、HTTP 404（ページ未検出）でした。STUDIOまたはCMSでページを公開するか、正しいURLを登録してください。`;
-        updated.actionAdvice = `登録URL「${targetUrl}」が存在しません。新規にエリア専用LPを作成するか、既存ページのURLを登録してください。`;
+        updated.diagnosisSummary = `登録URL「${targetUrl}」を検証した結果、HTTP 404（ページ未検出）でした。CMSでページを公開するか、正しいURLを登録してください。`;
+        updated.actionAdvice = `登録URL「${targetUrl}」が存在しません。エリア専用LPの公開状態を確認してください。`;
         updated.auditFeedback = ['⚠️ HTTP 404: 登録されたURLが存在しません'];
         return updated;
     }
@@ -571,17 +1665,21 @@ export function evaluateAreaItemWithLiveAudit(
     let calculatedScore = 50; // ベース点（公開ページあり）
 
     const title = (auditData.liveTitle || '').toLowerCase();
+    const desc = (auditData.liveDescription || '').toLowerCase();
     const h1 = (auditData.h1 || '').toLowerCase();
     const allH2 = (auditData.h2List || []).join(' ').toLowerCase();
-    const combinedContent = `${title} ${h1} ${allH2}`;
+    const combinedContent = `${title} ${desc} ${h1} ${allH2}`;
+    const rawCombined = `${auditData.liveTitle || ''} ${auditData.liveDescription || ''} ${auditData.h1 || ''} ${(auditData.h2List || []).join(' ')}`;
 
     // エリア名の出現確認
     const areaKeywords = [
         baseItem.areaName.split('（')[0],
-        ...baseItem.primaryKeyword.split(/[\s　]+/)
-    ].filter(w => w.length >= 2);
+        ...baseItem.primaryKeyword.split(/[\s　]+/),
+    ].filter((w) => w.length >= 2);
 
-    const matchedAreaKw = areaKeywords.filter(kw => title.includes(kw.toLowerCase()) || combinedContent.includes(kw.toLowerCase()));
+    const matchedAreaKw = areaKeywords.filter(
+        (kw) => title.includes(kw.toLowerCase()) || combinedContent.includes(kw.toLowerCase())
+    );
     if (matchedAreaKw.length > 0) {
         calculatedScore += 25;
         feedback.push(`✅ エリア・キーワード適合（${matchedAreaKw.slice(0, 3).join('・')}が含まれています）`);
@@ -589,21 +1687,33 @@ export function evaluateAreaItemWithLiveAudit(
         feedback.push(`⚠️ タイトルまたは見出しに対象エリア名「${baseItem.areaName}」が明記されていません`);
     }
 
-    // 主要プール名の言及確認
-    const matchedFacilities = baseItem.majorFacilities.filter(f => 
-        combinedContent.includes(f.name.toLowerCase().replace(/（.*?）/g, ''))
+    // 主要最寄駅キーワードの言及確認（具体プール名ではなく駅名で評価）
+    const stationTokens = baseItem.nearestStations.flatMap((s) =>
+        s.stationName.split('・').map((part) => part.replace(/周辺$/, '').trim())
     );
-    if (matchedFacilities.length > 0) {
+    const matchedStations = stationTokens.filter((st) =>
+        combinedContent.includes(st.replace(/駅$/, '').toLowerCase())
+    );
+    if (matchedStations.length > 0) {
         calculatedScore += 15;
-        feedback.push(`✅ 出張対応公営プール（${matchedFacilities.map(f => f.name).slice(0, 2).join('、')}）の言及を確認`);
+        feedback.push(`✅ 主要最寄駅（${Array.from(new Set(matchedStations)).slice(0, 3).join('・')}）の記載を確認`);
     } else {
-        feedback.push(`💡 公営プール名（${baseItem.majorFacilities[0]?.name}等）を見出しに追記すると成約率が大幅向上します`);
+        feedback.push(`💡 最寄駅（${baseItem.nearestStations[0]?.stationName || '周辺駅'}等）を明記すると検索適合度と安心感が向上します`);
+    }
+
+    // コンプライアンス検査：具体的プール施設名の漏洩チェック
+    const concretePoolMatches = containsConcretePoolName(rawCombined);
+    if (concretePoolMatches.length > 0) {
+        calculatedScore -= 20;
+        feedback.push(
+            `⚠️ コンプライアンス警告：具体的プール施設名（${concretePoolMatches.slice(0, 2).join('、')}等）が検出されました。最寄駅表現へ置換してください`
+        );
     }
 
     // 構造化データの有無
     if (auditData.hasLdJson) {
         calculatedScore += 10;
-        feedback.push('✅ FAQ/Article等の構造化データ（JSON-LD）が検出されました');
+        feedback.push('✅ Service/FAQ/BreadcrumbList等の構造化データ（JSON-LD）が検出されました');
     } else {
         feedback.push('💡 FAQ等の構造化データ（JSON-LD）を追加することでGoogleリッチリザルト獲得が期待できます');
     }
@@ -612,18 +1722,22 @@ export function evaluateAreaItemWithLiveAudit(
     updated.auditFeedback = feedback;
 
     // ステータス判定
-    if (updated.seoScore >= 85) {
+    if (concretePoolMatches.length > 0) {
+        updated.status = 'in_progress';
+        updated.statusLabel = '要修正（具体的施設名の記載検出）';
+        updated.diagnosisSummary = `登録URL「${targetUrl}」に具体的プール施設名が含まれています。規約配慮のため最寄駅表現のみに統一してください。`;
+    } else if (updated.seoScore >= 85) {
         updated.status = 'completed';
         updated.statusLabel = '対策完了（高適合・上位獲得体制）';
-        updated.diagnosisSummary = `登録URL「${targetUrl}」を検証完了（HTTP 200）。タイトル「${auditData.liveTitle || ''}」に地域名および主要公営プールが網羅され、最高水準のSEO対策が確認されました。`;
+        updated.diagnosisSummary = `登録URL「${targetUrl}」を検証完了（HTTP 200）。タイトル「${auditData.liveTitle || ''}」および主要最寄駅が網羅され、最高水準のSEO・コンプライアンス状態が確認されました。`;
     } else if (updated.seoScore >= 60) {
         updated.status = 'in_progress';
         updated.statusLabel = '対策進行中（専用ページ確認済み）';
-        updated.diagnosisSummary = `登録URL「${targetUrl}」を検証完了（HTTP 200）。専用ページが稼働中ですが、見出しへのプール名記載や構造化データの追加で1位奪取が狙えます。`;
+        updated.diagnosisSummary = `登録URL「${targetUrl}」を検証完了（HTTP 200）。専用ページが稼働中ですが、最寄駅案内や構造化データの充実で1位奪取が狙えます。`;
     } else {
         updated.status = 'needs_lp';
         updated.statusLabel = '要強化（コンテンツ適合度向上推奨）';
-        updated.diagnosisSummary = `登録URL「${targetUrl}」を検証完了（HTTP 200）。ページは存在しますが、対象エリア「${baseItem.areaName}」に特化した見出し・内容への強化が推奨されます。`;
+        updated.diagnosisSummary = `登録URL「${targetUrl}」を検証完了（HTTP 200）。ページは存在しますが、対象エリア「${baseItem.areaName}」の最寄駅に特化した見出し強化が推奨されます。`;
     }
 
     return updated;
@@ -634,13 +1748,16 @@ export function evaluateAreaItemWithLiveAudit(
  */
 export function getAreaBySlugOrId(identifier: string): AreaSeoAuditItem | undefined {
     if (!identifier) return undefined;
-    const norm = identifier.toLowerCase().trim();
-    return AREA_SEO_AUDIT_DATA.find((item) =>
-        item.id.toLowerCase() === norm ||
-        item.slug.toLowerCase() === norm ||
-        item.areaKey.toLowerCase() === norm ||
-        item.dedicatedLpPath?.toLowerCase() === `/personal_swim/${norm}` ||
-        item.dedicatedLpPath?.toLowerCase().endsWith(`/${norm}`)
+    const rawNorm = identifier.toLowerCase().trim();
+    // Studio旧スペル（hachiouji）から標準スラッグ（hachioji）へのエイリアス解決
+    const norm = rawNorm === 'hachiouji' ? 'hachioji' : rawNorm;
+    return AREA_SEO_AUDIT_DATA.find(
+        (item) =>
+            item.id.toLowerCase() === norm ||
+            item.slug.toLowerCase() === norm ||
+            item.areaKey.toLowerCase() === norm ||
+            item.dedicatedLpPath?.toLowerCase() === `/personal_swim/${norm}` ||
+            item.dedicatedLpPath?.toLowerCase().endsWith(`/${norm}`)
     );
 }
 
@@ -657,4 +1774,59 @@ export function getAllAreaStaticParams(): { area: string }[] {
     return Array.from(paramSet).map((area) => ({ area }));
 }
 
+/**
+ * エリア別の正式自治体名マッピング（構造化データ areaServed・AIOエンティティ強化用）
+ */
+const AREA_MUNICIPALITY_MAP: Record<string, string[]> = {
+    meguro: ['東京都目黒区'],
+    minato: ['東京都港区'],
+    shinagawa: ['東京都品川区'],
+    setagaya: ['東京都世田谷区'],
+    shinjuku: ['東京都新宿区'],
+    yokohama: ['神奈川県横浜市', '横浜市都筑区', '横浜市港北区', '横浜市西区', '横浜市青葉区'],
+    hakkei: ['神奈川県横浜市金沢区', '神奈川県横浜市磯子区', '神奈川県横須賀市'],
+    kawasaki: ['神奈川県川崎市', '川崎市中原区', '川崎市高津区'],
+    hachioji: ['東京都八王子市', '東京都町田市', '東京都多摩市'],
+    chiba: ['千葉県千葉市', '千葉市美浜区', '千葉市中央区', '千葉市稲毛区'],
+    funabashi: ['千葉県船橋市'],
+    ichikawa: ['千葉県市川市'],
+    urayasu: ['千葉県浦安市'],
+    saitama: ['埼玉県さいたま市', '埼玉県川口市'],
+    tokyo: ['東京都23区', '東京都多摩地域'],
+    shibuya: ['東京都渋谷区'],
+    suginami: ['東京都杉並区'],
+    edogawa: ['東京都江戸川区'],
+    koto: ['東京都江東区'],
+    'ome-hamura': ['東京都青梅市', '東京都羽村市'],
+    osaka: ['大阪府大阪市'],
+    settsu: ['大阪府摂津市'],
+    takatsuki: ['大阪府高槻市'],
+    toyonaka: ['大阪府豊中市'],
+    ikeda: ['大阪府池田市'],
+    suita: ['大阪府吹田市'],
+};
 
+/**
+ * 指定エリアに対応する正式な自治体名配列を取得する
+ */
+export function getOfficialMunicipalityNames(area: AreaSeoAuditItem): string[] {
+    const mapped = AREA_MUNICIPALITY_MAP[area.slug];
+    if (mapped && mapped.length > 0) {
+        return mapped;
+    }
+    const baseName = area.areaName.split('（')[0].trim();
+    return [`${area.prefectureJa}${baseName}`];
+}
+
+/**
+ * トップページの Service JSON-LD 用に、5都府県および全24商圏の正式自治体名を重複排除して返却する
+ */
+export function getAllStructuredAreaServedNames(): string[] {
+    const set = new Set<string>(['東京都', '神奈川県', '千葉県', '埼玉県', '大阪府']);
+    for (const area of AREA_SEO_AUDIT_DATA) {
+        for (const name of getOfficialMunicipalityNames(area)) {
+            set.add(name);
+        }
+    }
+    return Array.from(set);
+}

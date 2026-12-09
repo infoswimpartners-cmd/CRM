@@ -5,10 +5,15 @@ import {
     ArticleType,
     ArticleStatus,
     getGeneratedArticles,
+    getGeneratedArticleById,
     saveGeneratedArticle,
     updateArticleStatus,
     deleteGeneratedArticle,
 } from '@/lib/generated-articles-storage';
+import { getCachedProfile } from '@/lib/auth-cache';
+import { markdownToHtml, sanitizeArticleHtml } from '@/lib/site/cms';
+import { ARTICLE_CATEGORIES, SITE_CONFIG } from '@/lib/site/site-data';
+import { sanitizeConcretePoolNames, sanitizeFalseVideoClaims } from '@/lib/area-seo-audit';
 import { generateSeoAioArticle } from '@/lib/article-generator-engine';
 import { KeywordCompetitorIntelligence } from '@/types/competitor-benchmark';
 import {
@@ -95,7 +100,7 @@ const STRATEGIC_NEW_KEYWORD_OPPORTUNITIES: ArticleSuggestion[] = [
         competitorAnalysis: {
             topCompetitorSites: ['大手スクール公式FAQ', '教育系ポータルサイト', '保護者ブログ'],
             competitorWeakness: '大手スクール側の記事は「焦らず続けましょう」「個人差があります」と自社の退会防止の言い訳に終始しており、具体的なテスト採点ポイントや癖の治し方に踏み込んでいない。',
-            differentiationStrategy: '一斉指導で放置されやすい「バタ足の膝折れ」や「息継ぎの腰沈み」を客観的エビデンス（動画分析）で指摘。「1〜2回の個別指導で合格した実績カルテ」を掲載して即効性を訴求。',
+            differentiationStrategy: '一斉指導で放置されやすい「バタ足の膝折れ」や「息継ぎの腰沈み」を専任コーチによる生体力学に基づくフォーム分析で指摘。「1〜2回の個別指導で合格した実績」を提示して即効性を訴求。',
         },
         estimatedImpact: '月間推定 +280〜420セッション獲得見込み、体験レッスン予約 +3〜5件/月',
     },
@@ -138,7 +143,7 @@ const STRATEGIC_NEW_KEYWORD_OPPORTUNITIES: ArticleSuggestion[] = [
             searchIntent: '10〜15mまでは勢いで進むが、途中で急に息が苦しくなって足がついてしまう人。何が悪いのか分からず悩んでいる初心者・大人・中高生。',
             seoDifficulty: 'Low',
             conversionPotential: 4.7,
-            conversionReason: '「自分の何が間違っているか」を知りたい強い課題意識があるため、動画撮影による無料フォーム診断付き体験レッスンへの誘導が非常にスムーズです。',
+            conversionReason: '「自分の何が間違っているか」を知りたい強い課題意識があるため、専任コーチによる個別フォーム診断付き体験レッスンへの誘導が非常にスムーズです（※撮影可能なプールをオプション利用時のみ動画確認可）。',
         },
         competitorAnalysis: {
             topCompetitorSites: ['水泳用品メーカーブログ', '個人スイマーのnote', 'スポーツクラブサイト'],
@@ -248,6 +253,21 @@ export async function generateArticleAction(params: GenerateArticleParams): Prom
 }
 
 /**
+ * 管理者権限チェック（CMS・SEO記事の操作保護）
+ */
+async function requireAdminRole(): Promise<{ ok: boolean; error?: string }> {
+    try {
+        const { user, profile } = await getCachedProfile();
+        if (!user || profile?.role !== 'admin') {
+            return { ok: false, error: '管理者権限が必要です。再ログインしてお試しください。' };
+        }
+        return { ok: true };
+    } catch {
+        return { ok: false, error: '認証情報の確認に失敗しました。' };
+    }
+}
+
+/**
  * 記事一覧の取得アクション
  */
 export async function getGeneratedArticlesAction(): Promise<GeneratedArticle[]> {
@@ -255,9 +275,186 @@ export async function getGeneratedArticlesAction(): Promise<GeneratedArticle[]> 
 }
 
 /**
+ * 記事詳細の取得アクション（CMS編集用）
+ */
+export async function getCmsArticleByIdAction(id: string): Promise<GeneratedArticle | null> {
+    const auth = await requireAdminRole();
+    if (!auth.ok) return null;
+    return await getGeneratedArticleById(id);
+}
+
+export interface CmsArticleUpsertInput {
+    id?: string;
+    slug: string;
+    title: string;
+    keyword: string;
+    articleType: ArticleType;
+    categorySlug: string;
+    tags: string[];
+    metaDescription: string;
+    contentMd: string;
+    contentHtml: string;
+    editorMode: 'markdown' | 'html';
+    thumbnailUrl?: string | null;
+    authorName?: string;
+    status: ArticleStatus;
+    faqItems: { question: string; answer: string }[];
+}
+
+/**
+ * CMS記事の作成・更新アクション（SEO/AIO構造化データ生成＋公開サイト即時反映）
+ */
+export async function upsertCmsArticleAction(
+    input: CmsArticleUpsertInput
+): Promise<{ success: boolean; data?: GeneratedArticle; error?: string }> {
+    const auth = await requireAdminRole();
+    if (!auth.ok) {
+        return { success: false, error: auth.error };
+    }
+
+    const rawTitle = sanitizeFalseVideoClaims(sanitizeConcretePoolNames((input.title || '').trim()));
+    if (!rawTitle) {
+        return { success: false, error: '記事タイトルを入力してください。' };
+    }
+
+    // スラッグのURL安全化
+    let normalizedSlug = (input.slug || '')
+        .trim()
+        .replace(/^\/+|\/+$/g, '')
+        .replace(/^articles\//, '')
+        .replace(/[^a-zA-Z0-9_-]/g, '-')
+        .replace(/-+/g, '-')
+        .replace(/^-|-$/g, '');
+
+    if (!normalizedSlug) {
+        normalizedSlug = `post-${Date.now()}`;
+    }
+
+    // カテゴリ妥当性チェック
+    const validCategories = new Set<string>(ARTICLE_CATEGORIES.map((c) => c.slug));
+    const categorySlug = validCategories.has(input.categorySlug) ? input.categorySlug : 'blog';
+
+    // スラッグ重複チェック
+    const existingList = await getGeneratedArticles();
+    const editingId = input.id?.trim() || '';
+    const existingRecord = editingId
+        ? existingList.find((a) => a.id === editingId) ?? (await getGeneratedArticleById(editingId))
+        : null;
+
+    const duplicate = existingList.find((a) => {
+        const aSlug =
+            (a.slug && a.slug.trim()) ||
+            a.target_path?.split('/').filter(Boolean).pop() ||
+            a.id;
+        return aSlug === normalizedSlug && a.id !== editingId;
+    });
+
+    if (duplicate) {
+        return {
+            success: false,
+            error: `URLスラッグ「${normalizedSlug}」は既に別記事（${duplicate.title}）で使用されています。別のスラッグを指定してください。`,
+        };
+    }
+
+    const cleanDesc = sanitizeFalseVideoClaims(
+        sanitizeConcretePoolNames((input.metaDescription || '').trim())
+    );
+    const cleanKeyword = (input.keyword || '').trim() || rawTitle.slice(0, 30);
+    const cleanMd = sanitizeFalseVideoClaims(sanitizeConcretePoolNames(input.contentMd || ''));
+
+    // 編集モードに応じてHTML本文をサニタイズ生成
+    const rawHtmlSource =
+        input.editorMode === 'html' && (input.contentHtml || '').trim()
+            ? input.contentHtml
+            : markdownToHtml(cleanMd);
+    const cleanHtml = sanitizeArticleHtml(rawHtmlSource);
+
+    const cleanFaqs = (input.faqItems || [])
+        .map((f) => ({
+            question: sanitizeFalseVideoClaims(sanitizeConcretePoolNames((f.question || '').trim())),
+            answer: sanitizeFalseVideoClaims(sanitizeConcretePoolNames((f.answer || '').trim())),
+        }))
+        .filter((f) => f.question.length > 0 && f.answer.length > 0);
+
+    const nowIso = new Date().toISOString();
+    const publishedAt =
+        input.status === 'published'
+            ? existingRecord?.published_at || nowIso
+            : existingRecord?.published_at || null;
+
+    const jsonLdGraph: any[] = [
+        {
+            '@type': 'Article',
+            headline: rawTitle,
+            description: cleanDesc,
+            datePublished: publishedAt || nowIso,
+            dateModified: nowIso,
+            author: {
+                '@type': 'Organization',
+                name: (input.authorName || '').trim() || 'Swim Partners 指導チーム',
+            },
+            publisher: {
+                '@type': 'Organization',
+                name: 'Swim Partners（スイムパートナーズ）',
+                url: SITE_CONFIG.siteUrl,
+            },
+            mainEntityOfPage: `${SITE_CONFIG.siteUrl}/articles/${normalizedSlug}`,
+        },
+    ];
+
+    if (cleanFaqs.length > 0) {
+        jsonLdGraph.push({
+            '@type': 'FAQPage',
+            mainEntity: cleanFaqs.map((f) => ({
+                '@type': 'Question',
+                name: f.question,
+                acceptedAnswer: {
+                    '@type': 'Answer',
+                    text: f.answer,
+                },
+            })),
+        });
+    }
+
+    const articleToSave: GeneratedArticle = {
+        id: existingRecord?.id || editingId || `cms_${Date.now()}`,
+        slug: normalizedSlug,
+        keyword: cleanKeyword,
+        article_type: input.articleType === 'aio' ? 'aio' : 'seo',
+        title: rawTitle,
+        meta_description: cleanDesc,
+        excerpt: cleanDesc,
+        content_md: cleanMd,
+        content_html: cleanHtml,
+        faq_items: cleanFaqs,
+        json_ld: JSON.stringify({ '@context': 'https://schema.org', '@graph': jsonLdGraph }),
+        category_slug: categorySlug,
+        tags: Array.isArray(input.tags) ? input.tags.filter(Boolean) : [],
+        thumbnail_url: input.thumbnailUrl?.trim() ? input.thumbnailUrl.trim() : null,
+        legacy_studio_path: existingRecord?.legacy_studio_path ?? null,
+        author_name: (input.authorName || '').trim() || 'Swim Partners 指導チーム',
+        source: existingRecord?.source || 'cms_manual',
+        target_path: `/articles/${normalizedSlug}`,
+        status: input.status === 'published' ? 'published' : 'draft',
+        created_at: existingRecord?.created_at || nowIso,
+        updated_at: nowIso,
+        published_at: publishedAt,
+    };
+
+    const ok = await saveGeneratedArticle(articleToSave);
+    if (!ok) {
+        return { success: false, error: '記事の保存に失敗しました。' };
+    }
+
+    return { success: true, data: articleToSave };
+}
+
+/**
  * 記事ステータス変更アクション
  */
-export async function updateArticleStatusAction(id: string, status: ArticleStatus): Promise<{ success: boolean }> {
+export async function updateArticleStatusAction(id: string, status: ArticleStatus): Promise<{ success: boolean; error?: string }> {
+    const auth = await requireAdminRole();
+    if (!auth.ok) return { success: false, error: auth.error };
     const success = await updateArticleStatus(id, status);
     return { success };
 }
@@ -265,7 +462,9 @@ export async function updateArticleStatusAction(id: string, status: ArticleStatu
 /**
  * 記事削除アクション
  */
-export async function deleteArticleAction(id: string): Promise<{ success: boolean }> {
+export async function deleteArticleAction(id: string): Promise<{ success: boolean; error?: string }> {
+    const auth = await requireAdminRole();
+    if (!auth.ok) return { success: false, error: auth.error };
     const success = await deleteGeneratedArticle(id);
     return { success };
 }

@@ -45,8 +45,8 @@ export async function generateArticleWithGeminiFlash(
 
 2. ベースプラス (BASE PLUS 関東) 対比:
    - 競合の想定状況: ${basePlus?.assumedPositioning || '集団スクール乗り換え特化・2名受講割安'}
-   - 競合の弱点・不足点: ${basePlus?.topRankWeakness || '初期費用（入会金＋年会費＋保険料＝約1.8万円）が重く、毎回の動画カルテがない'}
-   - 当教室の勝ち筋: ${basePlus?.ourWinningAngle || '初期費用完全0円・毎レッスン水中動画カルテ送付・専任プロコーチ60分完全密着'}
+   - 競合の弱点・不足点: ${basePlus?.topRankWeakness || '初期費用（入会金＋年会費＋保険料＝約1.8万円）が重く、2名分割で1対1密着指導ではない'}
+   - 当教室の勝ち筋: ${basePlus?.ourWinningAngle || '初期費用完全0円・専任プロコーチ60分完全1対1密着・生体力学アプローチ'}
    - 料金・形態比較: 初年度固定費用17,650円不要。2名指導ではなく完全1対1で密度2倍。
 
 3. スイサポ 対比:
@@ -59,7 +59,7 @@ export async function generateArticleWithGeminiFlash(
 ${competitorIntelligence.blindSpots?.map((b, i) => `  - 盲点${i + 1}: ${b}`).join('\n') || '  - 一般論の精神論や回数重視にとどまり、大人の沈み込みや進級テストの生体力学的メカニズムが不足'}
 
 ■ 自社（スイムパートナーズ）の必勝総合戦略:
-${competitorIntelligence.ourWinningStrategy || '完全明朗会計、専任プロコーチ制、毎回の動画カルテ、生体力学（重心・浮力・脱力）ピンポイント指導の4大優位性を提示'}
+${competitorIntelligence.ourWinningStrategy || '完全明朗会計、専任プロコーチ制、60分完全密着、生体力学（重心・浮力・脱力）ピンポイント指導の4大優位性を提示'}
 
 ■ 推奨CTA設計:
 - 見出し: ${competitorIntelligence.recommendedCta?.headline || '60分で悩みを解消する出張マンツーマン体験レッスン'}
@@ -88,7 +88,7 @@ ${buildComparisonMarkdownTable(keyword)}
   2. 大人（25m完泳したい初心者、息継ぎで沈んでしまう方、ジムで泳ぎ直したい50代〜60代、水恐怖症の方）
 - 強み:
   - 生徒1人にコーチ1名の専属60分。大手スクールの一斉指導（1対10〜15名で1人の実質指導は2〜3分）に比べ圧倒的な上達速度（平均3〜5回で完泳）。
-  - 水中・陸上からのスマホ・動画撮影によるフォーム分析＆レッスンカルテ送付。
+  - 生体力学（浮力・重心移動・脱力）に基づく1対1のわかりやすい言語化指導（※通常の公営プールは撮影禁止のため動画カルテの標準付帯はなく、撮影可能なプールをオプションで利用した場合のみ動画撮影対応可）。
   - 公営プール利用なので入会金不要、レッスン料とプール入場料実費（300〜500円）のみの明朗会計。
 - ゴール: 読者の悩みに寄り添い、科学的・生体力学的な理由で納得させ、安心感を与えて「体験レッスン（60分）」への申し込み（CVR向上）を促すこと。
 
@@ -101,6 +101,10 @@ ${competitorContext?.competitorWeakness ? `- 競合他社の弱点補足: ${comp
 ${competitorContext?.differentiationStrategy ? `- 差別化戦略補足: ${competitorContext.differentiationStrategy}` : ''}
 ${intentContext?.searchIntent ? `- 読者のリアルな悩み・検索意図: ${intentContext.searchIntent}` : ''}
 ${customPrompt ? `- ユーザーからの追加リクエスト: ${customPrompt}` : ''}
+
+【事実厳守の絶対制約】
+- 「動画カルテ」「毎回の動画撮影・無料送付」等のサービスは実在しないため、絶対に記載しないこと。動画撮影に触れる場合は「通常の公営プールは撮影禁止のため動画カルテはなく、撮影可能なプールをオプションで利用した場合のみ対応可能」と正確に記載すること。
+- 具体的な公営プール施設名は規約配慮のため記載せず、最寄駅周辺の表現（「〇〇駅周辺のお近くの公営温水プールやご指定の施設」）に留めること。
 
 【Markdown本文執筆の厳格ルール】
 - 抽象的な定型文や一般論の羅列は厳禁です。
@@ -333,7 +337,7 @@ ${table}
 ${blindSpotsSection}
 
 ### 🎯 スイムパートナーズの必勝アプローチ
-${intelligence.ourWinningStrategy || '完全明朗会計、専任プロコーチ制、毎回の動画カルテ、生体力学（重心・浮力・脱力）ピンポイント指導の4大優位性を提示'}
+${intelligence.ourWinningStrategy || '完全明朗会計、専任プロコーチ制、60分完全密着、生体力学（重心・浮力・脱力）ピンポイント指導の4大優位性を提示'}
 
 ### 🚀 【先着枠限定】${intelligence.recommendedCta?.headline || '60分で悩みを解消する出張マンツーマン体験レッスン'}
 ${intelligence.recommendedCta?.subheadline || '入会金0円・交通費込み。身近な公営プールでプロコーチが専任指導'}

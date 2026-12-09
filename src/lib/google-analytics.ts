@@ -308,7 +308,10 @@ export function getCityNameJa(city: string): string {
 export function getPageNameJa(path: string): string {
     if (!path || path === '/') return 'トップページ（公式LP）';
     if (path.startsWith('/personal_swim/chiba')) return '千葉エリア個別指導LP';
-    if (path.startsWith('/personal_swim/meguro')) return '目黒エリア個別指導LP';
+    if (path.startsWith('/personal_swim/meguro')) return '目黒区個別指導LP';
+    if (path.startsWith('/personal_swim/minato')) return '港区個別指導LP';
+    if (path.startsWith('/personal_swim/shinjuku')) return '新宿区個別指導LP';
+    if (path.startsWith('/personal_swim/setagaya')) return '世田谷区個別指導LP';
     if (path.startsWith('/personal_swim')) return '個人レッスン総合LP';
     if (path.startsWith('/zUHb45xV/swimming_tips_up')) return '進級の早い子ノウハウ記事';
     if (path.startsWith('/zUHb45xV/adult-private-swimming')) return '大人向け水泳ノウハウ記事';

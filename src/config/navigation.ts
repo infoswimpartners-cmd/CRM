@@ -18,6 +18,7 @@ import {
     Sparkles,
     Database,
     Share2,
+    FileText,
     type LucideIcon,
 } from 'lucide-react'
 
@@ -140,6 +141,13 @@ export const navigationConfig: NavigationConfig = {
                 domain: 'marketing',
                 title: 'マーケティング・SEO',
                 items: [
+                    {
+                        title: '記事CMS・ブログ管理',
+                        href: '/admin/cms',
+                        icon: FileText,
+                        badge: 'CMS',
+                        description: '記事の作成・編集・公開・SEO設定',
+                    },
                     {
                         title: 'SNS一括配信 (swimmers device)',
                         href: '/admin/swimmers-device',
