@@ -5,10 +5,21 @@ import { CreditCard, ExternalLink, Loader2 } from 'lucide-react';
 import { createStripePortalSession } from '@/actions/member/profile';
 import { toast } from 'sonner';
 
-export default function StripePortalButton() {
+interface StripePortalButtonProps {
+    /** Stripe顧客IDが登録済みかどうか */
+    hasStripeCustomer?: boolean;
+}
+
+/**
+ * Stripeカスタマーポータル（カード変更・領収書・請求履歴）への遷移ボタン
+ */
+export default function StripePortalButton({
+    hasStripeCustomer = true,
+}: StripePortalButtonProps) {
     const [loading, setLoading] = useState(false);
 
     const handleClick = async () => {
+        if (!hasStripeCustomer || loading) return;
         setLoading(true);
         try {
             const res = await createStripePortalSession();
@@ -17,24 +28,38 @@ export default function StripePortalButton() {
             } else if (res.error) {
                 toast.error(res.error);
             }
-        } catch (err) {
-            toast.error('通信エラーが発生しました');
+        } catch {
+            toast.error('通信エラーが発生しました。時間をおいて再度お試しください。');
         } finally {
             setLoading(false);
         }
     };
 
+    if (!hasStripeCustomer) {
+        return (
+            <div className="rounded-md border border-slate-200 bg-[#F8FAFC] px-4 py-3 text-xs sm:text-sm text-[#475569]">
+                お支払いカード情報がまだ登録されていません。ご登録が必要な場合は事務局公式LINEよりお問い合わせください。
+            </div>
+        );
+    }
+
     return (
         <button
+            type="button"
             onClick={handleClick}
             disabled={loading}
-            className="w-full max-w-md bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white font-black py-4 px-8 rounded-2xl shadow-xl shadow-indigo-100 transition-all flex items-center justify-center gap-3 group"
+            className="w-full sm:w-auto bg-[#0E4D64] hover:bg-[#0B3D50] disabled:bg-slate-400 text-white font-bold py-3 px-5 rounded-md transition-colors duration-300 inline-flex items-center justify-center gap-2 text-sm whitespace-nowrap"
         >
-            {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : (
+            {loading ? (
                 <>
-                    <CreditCard className="w-5 h-5 group-hover:scale-110 transition-transform" />
-                    <span>クレジットカード情報を変更する</span>
-                    <ExternalLink className="w-4 h-4 ml-1 opacity-70" />
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+                    <span>Stripe画面を準備中...</span>
+                </>
+            ) : (
+                <>
+                    <CreditCard className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>お支払い方法・領収書を確認</span>
+                    <ExternalLink className="w-4 h-4 shrink-0 opacity-80" aria-hidden="true" />
                 </>
             )}
         </button>

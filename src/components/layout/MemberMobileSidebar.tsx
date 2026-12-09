@@ -1,148 +1,180 @@
-'use client'
+'use client';
 
-import { useEffect } from 'react'
-import Link from 'next/link'
-import {
-    X,
-    Home,
-    Calendar,
-    FileText,
-    LogOut,
-    ChevronRight,
-    User,
-    Settings,
-    Crown,
-    Sparkles,
-    CreditCard
-} from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { usePathname } from 'next/navigation'
-import { cn } from '@/lib/utils'
+import { useEffect } from 'react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { X, LogOut, ChevronRight, User } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+import { MemberBrandLogo } from '@/components/member/MemberBrandLogo';
+import { MEMBER_SIDEBAR_NAV_ITEMS } from './MemberDesktopSidebar';
 
 interface MemberMobileSidebarProps {
-    isOpen: boolean
-    onClose: () => void
-    studentName?: string
-    isTrioMember?: boolean
-    isMember?: boolean
-    handleLogout: () => Promise<void>
+    isOpen: boolean;
+    onClose: () => void;
+    studentName?: string;
+    planName?: string;
+    handleLogout: () => Promise<void>;
 }
 
 /**
- * MemberMobileSidebar
- * 明るくクールなサイドナビゲーション
+ * モバイル向けドロワーナビゲーション（4タブ構成）
  */
 export default function MemberMobileSidebar({
     isOpen,
     onClose,
     studentName,
-    isTrioMember = false,
-    isMember = false,
-    handleLogout
+    planName,
+    handleLogout,
 }: MemberMobileSidebarProps) {
-    const pathname = usePathname()
+    const pathname = usePathname();
 
     useEffect(() => {
         if (isOpen) {
-            document.body.style.overflow = 'hidden'
+            document.body.style.overflow = 'hidden';
         } else {
-            document.body.style.overflow = 'unset'
+            document.body.style.overflow = '';
         }
-        return () => { document.body.style.overflow = 'unset' }
-    }, [isOpen])
-
-    const navItems = [
-        { href: '/member/dashboard', icon: Home, label: 'ホーム', subLabel: 'Dashboard' },
-        ...(isMember ? [
-            { href: '/member/billing', icon: CreditCard, label: 'ご契約・お支払い', subLabel: 'Billing & Payments' }
-        ] : []),
-        { href: '/member/profile', icon: Settings, label: 'アカウント設定', subLabel: 'Profile Settings' },
-    ];
+        return () => {
+            document.body.style.overflow = '';
+        };
+    }, [isOpen]);
 
     return (
         <>
+            {/* 背景オーバーレイ */}
             <div
+                aria-hidden="true"
                 className={cn(
-                    "fixed inset-0 bg-slate-900/40 z-[100] backdrop-blur-sm transition-opacity duration-500",
-                    isOpen ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
+                    'fixed inset-0 bg-slate-900/35 z-50 transition-opacity duration-400 lg:hidden',
+                    isOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
                 )}
                 onClick={onClose}
             />
 
-            <div className={cn(
-                "fixed top-0 left-0 h-full w-80 max-w-[85vw] bg-white z-[110] shadow-2xl transform transition-transform duration-500 cubic-bezier(0.16, 1, 0.3, 1)",
-                isOpen ? "translate-x-0" : "-translate-x-full"
-            )}>
-                {/* Header */}
-                <div className="p-8 flex flex-col gap-6">
-                    <div className="flex items-center justify-between">
-                        <div className="w-12 h-12 rounded-2xl bg-sky-50 border border-sky-100 flex items-center justify-center text-sky-500 shadow-sm">
-                            <Sparkles className="w-6 h-6" />
-                        </div>
-                        <Button variant="ghost" size="icon" onClick={onClose} className="rounded-2xl hover:bg-slate-50 text-slate-400 w-12 h-12 border border-slate-100">
-                            <X className="h-6 w-6" />
-                        </Button>
-                    </div>
+            {/* スライドドロワー */}
+            <aside
+                aria-label="モバイルメニュー"
+                aria-hidden={!isOpen}
+                className={cn(
+                    'fixed top-0 left-0 h-full w-80 max-w-[85vw] bg-white border-r border-slate-200 z-50 flex flex-col transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] lg:hidden',
+                    isOpen ? 'translate-x-0' : '-translate-x-full'
+                )}
+            >
+                {/* ヘッダー */}
+                <div className="h-16 px-4 border-b border-slate-200 flex items-center justify-between gap-3">
+                    <Link
+                        href="/member/dashboard"
+                        onClick={onClose}
+                        className="inline-flex items-center shrink-0"
+                    >
+                        <MemberBrandLogo imgClassName="h-6 w-auto" />
+                    </Link>
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={onClose}
+                        aria-label="メニューを閉じる"
+                        className="w-10 h-10 rounded-md border border-slate-200 bg-white hover:bg-[#F1F5F9] text-[#0F172A] shrink-0"
+                    >
+                        <X className="h-5 w-5 shrink-0" />
+                    </Button>
+                </div>
 
-                    <div className="space-y-1">
-                        <p className="text-[10px] text-sky-500 font-bold tracking-[0.25em] uppercase">Authenticated Member</p>
-                        <h2 className="font-bold text-slate-900 text-2xl tracking-tight">{studentName || 'Explorer'} <span className="text-slate-300 font-normal">様</span></h2>
+                {/* 会員プロフィール枠 */}
+                <div className="p-4 border-b border-slate-200">
+                    <div className="flex items-center gap-3 p-3.5 rounded-md bg-[#F8FAFC] border border-slate-200">
+                        <div className="w-10 h-10 rounded-md bg-white border border-slate-200 flex items-center justify-center text-[#0E4D64] shrink-0">
+                            <User className="w-5 h-5" aria-hidden="true" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                            <p className="text-[11px] font-medium text-[#475569] leading-none mb-1">
+                                ご本人会員アカウント
+                            </p>
+                            <p className="font-bold text-[#0F172A] text-base truncate">
+                                {studentName ? `${studentName} 様` : '会員 様'}
+                            </p>
+                            {planName && (
+                                <p className="text-xs text-[#475569] truncate mt-0.5">
+                                    {planName}
+                                </p>
+                            )}
+                        </div>
                     </div>
                 </div>
 
-                {/* Nav Items */}
-                <nav className="px-6 space-y-2 h-[calc(100vh-320px)] overflow-y-auto">
-                    {navItems.map((item) => {
-                        const isActive = pathname === item.href || (item.href !== '/member/dashboard' && pathname.startsWith(item.href + '/'))
-                        
+                {/* 4タブナビゲーション */}
+                <nav className="p-4 space-y-1.5 flex-1 overflow-y-auto">
+                    {MEMBER_SIDEBAR_NAV_ITEMS.map((item) => {
+                        const isActive = item.matchPrefixes.some(
+                            (prefix) => pathname === prefix || pathname?.startsWith(`${prefix}/`)
+                        );
+                        const Icon = item.icon;
+
                         return (
-                            <Link key={item.href} href={item.href} onClick={onClose} className="block group">
-                                <div className={cn(
-                                    "flex items-center justify-between w-full p-4 rounded-2xl transition-all duration-300",
+                            <Link
+                                key={item.href}
+                                href={item.href}
+                                onClick={onClose}
+                                aria-current={isActive ? 'page' : undefined}
+                                className={cn(
+                                    'flex items-center justify-between gap-3 w-full px-3.5 py-3.5 rounded-md border transition-colors duration-300',
                                     isActive
-                                        ? "bg-sky-600 text-white font-semibold shadow-md shadow-sky-100"
-                                        : "text-slate-500 hover:bg-sky-50/60 hover:text-sky-900"
-                                )}>
-                                    <div className="flex items-center gap-4">
-                                        <div className={cn(
-                                            "w-10 h-10 rounded-xl flex items-center justify-center transition-all duration-300",
-                                            isActive ? "bg-white/20 text-white" : "bg-sky-50/80 group-hover:bg-white text-slate-500"
-                                        )}>
-                                            <item.icon className={cn("w-5 h-5", isActive && "stroke-[2.5px]")} />
-                                        </div>
-                                        <div>
-                                            <p className="font-semibold text-sm tracking-tight">{item.label}</p>
-                                            <p className={cn(
-                                                "text-[9px] uppercase tracking-wider",
-                                                isActive ? "text-white/80" : "text-slate-400"
-                                            )}>{item.subLabel}</p>
-                                        </div>
+                                        ? 'bg-[#0E4D64] border-[#0E4D64] text-white'
+                                        : 'bg-white border-transparent text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A]'
+                                )}
+                            >
+                                <div className="flex items-center gap-3 min-w-0 flex-1">
+                                    <Icon
+                                        className={cn(
+                                            'w-5 h-5 shrink-0',
+                                            isActive ? 'text-white' : 'text-[#475569]'
+                                        )}
+                                        aria-hidden="true"
+                                    />
+                                    <div className="min-w-0 flex-1">
+                                        <p className="font-bold text-sm leading-snug whitespace-nowrap">
+                                            {item.label}
+                                        </p>
+                                        <p
+                                            className={cn(
+                                                'text-xs leading-snug truncate',
+                                                isActive ? 'text-white/80' : 'text-[#475569]'
+                                            )}
+                                        >
+                                            {item.subLabel}
+                                        </p>
                                     </div>
-                                    <ChevronRight className={cn(
-                                        "w-4 h-4 transition-transform duration-300 group-hover:translate-x-1",
-                                        isActive ? "text-white/60" : "text-slate-300"
-                                    )} />
                                 </div>
+                                <ChevronRight
+                                    className={cn(
+                                        'w-4 h-4 shrink-0',
+                                        isActive ? 'text-white/80' : 'text-slate-300'
+                                    )}
+                                    aria-hidden="true"
+                                />
                             </Link>
-                        )
+                        );
                     })}
                 </nav>
 
-                {/* Footer / Logout */}
-                <div className="absolute bottom-0 left-0 right-0 p-8 border-t border-slate-100">
+                {/* ログアウト */}
+                <div className="p-4 border-t border-slate-200 bg-[#F8FAFC]">
                     <Button
+                        type="button"
                         variant="ghost"
                         onClick={() => {
-                            onClose()
-                            handleLogout()
+                            onClose();
+                            handleLogout();
                         }}
-                        className="w-full justify-start text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-2xl transition-all h-12 px-4 group"
+                        className="w-full justify-start text-[#475569] hover:text-rose-700 hover:bg-rose-50 border border-slate-200 bg-white rounded-md h-11 px-3.5 whitespace-nowrap"
                     >
-                        <LogOut className="mr-3 h-5 w-5 group-hover:-translate-x-1 transition-transform" />
-                        <span className="font-bold text-xs uppercase tracking-widest">Logout</span>
+                        <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span className="font-medium text-sm">ログアウト</span>
                     </Button>
                 </div>
-            </div>
+            </aside>
         </>
-    )
+    );
 }
