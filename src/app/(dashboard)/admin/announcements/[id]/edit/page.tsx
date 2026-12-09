@@ -12,7 +12,7 @@ export default async function EditAnnouncementPage({
 
     const { data: announcement, error } = await supabase
         .from("announcements")
-        .select("id, title, content, priority")
+        .select("id, title, content, priority, audience, category")
         .eq("id", id)
         .single();
 

@@ -6,6 +6,7 @@ export async function AnnouncementsWidget() {
     const { data: announcements } = await supabase
         .from('announcements')
         .select('*')
+        .in('audience', ['coach', 'all'])
         .order('published_at', { ascending: false })
         .limit(5); // Increased limit slightly
 

@@ -6,9 +6,17 @@ import {
     type SwimStageNumber,
     type SwimStepItem,
 } from '@/lib/swim-steps-master';
+import {
+    buildMemberRecommendationProfile,
+    rankArticlesForMember,
+    resolveArticleCategoryLabel,
+    type PortalArticleCard,
+    type RawGeneratedArticleRow,
+} from '@/lib/member-article-recommender';
 
 export type { SwimSkillItem } from '@/lib/swim-skills-master';
 export type { SwimStageNumber, SwimStepItem } from '@/lib/swim-steps-master';
+export type { PortalArticleCard } from '@/lib/member-article-recommender';
 
 /** 担当コーチ情報 */
 export interface PortalCoachInfo {
@@ -100,6 +108,24 @@ export interface PortalStepsData {
     homePracticeDoneCount: number;
 }
 
+/** 会員向けお知らせ項目 */
+export interface PortalMemberAnnouncement {
+    id: string;
+    title: string;
+    content: string;
+    priority: 'normal' | 'high';
+    category: 'notice' | 'campaign' | 'schedule' | 'important';
+    publishedAt: string;
+    isRead: boolean;
+}
+
+/** ホームページ連動お役立ち記事詳細 */
+export interface PortalArticleDetail extends PortalArticleCard {
+    contentMd: string;
+    contentHtml: string;
+    faqItems: Array<{ question: string; answer: string }>;
+}
+
 /** 会員ホーム画面集約データ */
 export interface PortalHomeData {
     student: any;
@@ -108,6 +134,9 @@ export interface PortalHomeData {
     latestRecord: PortalLessonRecord | null;
     latestVideos: PortalFormVideo[];
     stepSummary: PortalStepSummary;
+    announcements: PortalMemberAnnouncement[];
+    unreadAnnouncementCount: number;
+    recommendedArticles: PortalArticleCard[];
     officeLineUrl: string;
 }
 
@@ -935,24 +964,242 @@ export async function getMemberRecordDetail(
 }
 
 /**
+ * 会員向けお知らせ一覧と未読件数を取得（audience が member / all のみ対象）
+ */
+export async function getMemberAnnouncements(
+    studentId: string,
+    limit?: number
+): Promise<{ announcements: PortalMemberAnnouncement[]; unreadCount: number }> {
+    if (!studentId) return { announcements: [], unreadCount: 0 };
+
+    try {
+        const supabaseAdmin = createAdminClient();
+        const nowIso = new Date().toISOString();
+
+        const [annRes, readsRes] = await Promise.all([
+            supabaseAdmin
+                .from('announcements')
+                .select('id, title, content, priority, category, published_at, created_at, audience')
+                .in('audience', ['member', 'all'])
+                .lte('published_at', nowIso)
+                .order('published_at', { ascending: false }),
+            supabaseAdmin
+                .from('member_announcement_reads')
+                .select('announcement_id')
+                .eq('student_id', studentId),
+        ]);
+
+        if (annRes.error) {
+            if (!isSchemaFallbackError(annRes.error)) {
+                console.warn('[member-portal-data] getMemberAnnouncements error:', annRes.error);
+            }
+            return { announcements: [], unreadCount: 0 };
+        }
+
+        const readIds = new Set<string>(
+            !readsRes.error && Array.isArray(readsRes.data)
+                ? readsRes.data.map((r: any) => String(r.announcement_id))
+                : []
+        );
+
+        const allItems: PortalMemberAnnouncement[] = (annRes.data || []).map((row: any) => {
+            const rawCat = row.category;
+            const category: PortalMemberAnnouncement['category'] =
+                rawCat === 'campaign' || rawCat === 'schedule' || rawCat === 'important'
+                    ? rawCat
+                    : 'notice';
+
+            return {
+                id: String(row.id),
+                title: String(row.title || ''),
+                content: String(row.content || ''),
+                priority: row.priority === 'high' ? 'high' : 'normal',
+                category,
+                publishedAt: String(row.published_at || row.created_at || ''),
+                isRead: readIds.has(String(row.id)),
+            };
+        });
+
+        const unreadCount = allItems.filter((item) => !item.isRead).length;
+        const sliced = typeof limit === 'number' && limit > 0 ? allItems.slice(0, limit) : allItems;
+
+        return { announcements: sliced, unreadCount };
+    } catch (err) {
+        console.warn('[member-portal-data] getMemberAnnouncements exception:', err);
+        return { announcements: [], unreadCount: 0 };
+    }
+}
+
+/**
+ * ヘッダーベルアイコン用の未読お知らせ件数を軽量取得
+ */
+export async function getMemberUnreadAnnouncementCount(studentId: string): Promise<number> {
+    if (!studentId) return 0;
+    const { unreadCount } = await getMemberAnnouncements(studentId);
+    return unreadCount;
+}
+
+/**
+ * ホームページ連動記事（generated_articles）を取得し、顧客情報に合わせておすすめ順に並べて返却
+ */
+export async function getRecommendedArticlesForMember(
+    student: any,
+    currentStep: number,
+    stageNumber: SwimStageNumber
+): Promise<PortalArticleCard[]> {
+    try {
+        const supabaseAdmin = createAdminClient();
+        const selectWithPersonalization =
+            'id, title, slug, category_slug, excerpt, meta_description, tags, thumbnail_url, published_at, created_at, author_name, show_in_member_portal, target_stages, target_age_groups';
+
+        let rows: RawGeneratedArticleRow[] = [];
+        const { data, error } = await supabaseAdmin
+            .from('generated_articles')
+            .select(selectWithPersonalization)
+            .eq('status', 'published')
+            .eq('show_in_member_portal', true)
+            .order('published_at', { ascending: false });
+
+        if (!error && Array.isArray(data)) {
+            rows = data as RawGeneratedArticleRow[];
+        } else if (error && isSchemaFallbackError(error)) {
+            const { data: fallbackData, error: fallbackError } = await supabaseAdmin
+                .from('generated_articles')
+                .select(
+                    'id, title, slug, category_slug, excerpt, meta_description, tags, thumbnail_url, published_at, created_at, author_name'
+                )
+                .eq('status', 'published')
+                .order('published_at', { ascending: false });
+            if (!fallbackError && Array.isArray(fallbackData)) {
+                rows = fallbackData as RawGeneratedArticleRow[];
+            }
+        } else if (error) {
+            console.warn('[member-portal-data] getRecommendedArticlesForMember error:', error);
+            return [];
+        }
+
+        const profile = buildMemberRecommendationProfile(student, currentStep, stageNumber);
+        return rankArticlesForMember(rows, profile);
+    } catch (err) {
+        console.warn('[member-portal-data] getRecommendedArticlesForMember exception:', err);
+        return [];
+    }
+}
+
+/**
+ * マイページ内記事詳細（/member/articles/[slug]）および関連おすすめ記事3件を取得
+ */
+export async function getMemberArticleDetail(
+    slug: string,
+    student: any,
+    currentStep: number,
+    stageNumber: SwimStageNumber
+): Promise<{
+    article: PortalArticleDetail;
+    relatedArticles: PortalArticleCard[];
+} | null> {
+    if (!slug) return null;
+
+    try {
+        const supabaseAdmin = createAdminClient();
+        const { data: row, error } = await supabaseAdmin
+            .from('generated_articles')
+            .select(
+                'id, title, slug, category_slug, excerpt, meta_description, content_md, content_html, faq_items, tags, thumbnail_url, published_at, created_at, author_name, show_in_member_portal, target_stages, target_age_groups'
+            )
+            .eq('slug', slug)
+            .eq('status', 'published')
+            .maybeSingle();
+
+        if (error || !row) {
+            if (error && !isSchemaFallbackError(error)) {
+                console.warn('[member-portal-data] getMemberArticleDetail error:', error);
+            }
+            return null;
+        }
+
+        const profile = buildMemberRecommendationProfile(student, currentStep, stageNumber);
+        const rankedThis = rankArticlesForMember(
+            [{ ...(row as RawGeneratedArticleRow), show_in_member_portal: true }],
+            profile
+        )[0];
+
+        const faqList = Array.isArray((row as any).faq_items)
+            ? (row as any).faq_items
+                  .filter((f: any) => f && (f.question || f.answer))
+                  .map((f: any) => ({
+                      question: String(f.question || ''),
+                      answer: String(f.answer || ''),
+                  }))
+            : [];
+
+        const article: PortalArticleDetail = rankedThis
+            ? {
+                  ...rankedThis,
+                  contentMd: String((row as any).content_md || ''),
+                  contentHtml: String((row as any).content_html || ''),
+                  faqItems: faqList,
+              }
+            : {
+                  id: String(row.id),
+                  slug: String(row.slug),
+                  title: String(row.title || ''),
+                  summary: String(row.excerpt || row.meta_description || ''),
+                  categorySlug: String(row.category_slug || 'blog'),
+                  categoryLabel: resolveArticleCategoryLabel(row.category_slug),
+                  tags: Array.isArray(row.tags) ? row.tags.map(String) : [],
+                  thumbnailUrl: row.thumbnail_url || null,
+                  publishedAt: row.published_at || row.created_at || null,
+                  authorName: row.author_name || 'スイムパートナーズ編集部',
+                  theme: 'water_comfort',
+                  score: 0,
+                  isRecommended: false,
+                  recommendReason: null,
+                  contentMd: String((row as any).content_md || ''),
+                  contentHtml: String((row as any).content_html || ''),
+                  faqItems: faqList,
+              };
+
+        const allRanked = await getRecommendedArticlesForMember(student, currentStep, stageNumber);
+        const relatedArticles = allRanked.filter((a) => a.slug !== slug).slice(0, 3);
+
+        return { article, relatedArticles };
+    } catch (err) {
+        console.warn('[member-portal-data] getMemberArticleDetail exception:', err);
+        return null;
+    }
+}
+
+/**
  * 会員ホーム画面用の集約データを並列取得
  */
 export async function getMemberHomeData(student: any): Promise<PortalHomeData> {
-    const [coach, quota, recordsAndVideos, stepsData] = await Promise.all([
+    const [coach, quota, recordsAndVideos, stepsData, announcementRes] = await Promise.all([
         getPortalCoachInfo(student),
         getPortalQuotaSummary(student),
         student?.id ? getMemberRecordsAndVideos(student.id) : Promise.resolve({ records: [], videos: [] }),
         getMemberStepsData(student?.id || ''),
+        student?.id
+            ? getMemberAnnouncements(student.id, 2)
+            : Promise.resolve({ announcements: [], unreadCount: 0 }),
     ]);
 
     const currentStepMeta =
         stepsData.steps.find((s) => s.step_number === stepsData.currentStep) ??
         stepsData.steps[0];
 
+    const stageNumber: SwimStageNumber = currentStepMeta?.stage_number ?? 1;
+
+    const allArticles = await getRecommendedArticlesForMember(
+        student,
+        stepsData.currentStep,
+        stageNumber
+    );
+
     const stepSummary: PortalStepSummary = {
         currentStep: stepsData.currentStep,
         currentStepTitle: currentStepMeta?.title || 'プールへの入水と水しぶきに慣れる',
-        stageNumber: currentStepMeta?.stage_number ?? 1,
+        stageNumber,
         stageName: currentStepMeta?.stage_name || '水慣れ',
         coachStepMemo: stepsData.coachStepMemo,
         clearedCount: stepsData.clearedCount,
@@ -970,6 +1217,9 @@ export async function getMemberHomeData(student: any): Promise<PortalHomeData> {
         latestRecord,
         latestVideos,
         stepSummary,
+        announcements: announcementRes.announcements,
+        unreadAnnouncementCount: announcementRes.unreadCount,
+        recommendedArticles: allArticles.slice(0, 3),
         officeLineUrl: resolveOfficeLineUrl(),
     };
 }

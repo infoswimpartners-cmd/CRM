@@ -32,7 +32,7 @@ export default async function AdminAnnouncementsPage() {
                 <div>
                     <h1 className="text-2xl font-bold tracking-tight">お知らせ管理</h1>
                     <p className="text-muted-foreground">
-                        全コーチ向けのお知らせを作成・管理します。
+                        コーチ向け（社内）および会員マイページ向けのお知らせを作成・管理します。
                     </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -56,6 +56,7 @@ export default async function AdminAnnouncementsPage() {
                     <TableHeader>
                         <TableRow>
                             <TableHead className="w-[150px]">公開日</TableHead>
+                            <TableHead className="w-[130px]">公開対象</TableHead>
                             <TableHead>タイトル</TableHead>
                             <TableHead className="w-[100px]">優先度</TableHead>
                             <TableHead className="w-[150px]">作成者</TableHead>
@@ -65,7 +66,7 @@ export default async function AdminAnnouncementsPage() {
                     <TableBody>
                         {!announcements || announcements.length === 0 ? (
                             <TableRow>
-                                <TableCell colSpan={4} className="h-24 text-center">
+                                <TableCell colSpan={6} className="h-24 text-center">
                                     お知らせはありません。
                                 </TableCell>
                             </TableRow>
@@ -74,6 +75,15 @@ export default async function AdminAnnouncementsPage() {
                                 <TableRow key={item.id}>
                                     <TableCell>
                                         {format(new Date(item.published_at), 'yyyy/MM/dd HH:mm', { locale: ja })}
+                                    </TableCell>
+                                    <TableCell>
+                                        {item.audience === 'member' ? (
+                                            <Badge className="bg-[#0E4D64] hover:bg-[#0E4D64] text-white">会員向け</Badge>
+                                        ) : item.audience === 'all' ? (
+                                            <Badge variant="outline">全員向け</Badge>
+                                        ) : (
+                                            <Badge variant="secondary">コーチ向け</Badge>
+                                        )}
                                     </TableCell>
                                     <TableCell className="font-medium">
                                         {item.title}
