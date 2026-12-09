@@ -21,7 +21,11 @@ import {
     SelectValue,
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { createAnnouncementAction } from "@/actions/announcement";
+import {
+    createAnnouncementAction,
+    type AnnouncementAudience,
+    type AnnouncementCategory,
+} from "@/actions/announcement";
 import { getChatWebhooksAction, ChatWebhook } from "@/actions/gchat_webhook";
 import { toast } from "sonner";
 import { Loader2, BellRing, MessageSquare } from "lucide-react";
@@ -65,12 +69,16 @@ export default function CreateAnnouncementPage() {
         const title = formData.get('title') as string;
         const content = formData.get('content') as string;
         const priority = formData.get('priority') as 'normal' | 'high';
+        const audience = (formData.get('audience') as AnnouncementAudience) || 'coach';
+        const category = (formData.get('category') as AnnouncementCategory) || 'notice';
 
         try {
             const result = await createAnnouncementAction({
                 title,
                 content,
                 priority,
+                audience,
+                category,
                 notifyGChat,
                 gchatWebhookId: notifyGChat ? selectedWebhookId : null
             });
@@ -103,7 +111,7 @@ export default function CreateAnnouncementPage() {
                 <CardHeader className="bg-slate-50/50 pb-5">
                     <CardTitle className="text-lg font-bold text-slate-800">新規お知らせ</CardTitle>
                     <CardDescription>
-                        作成されたお知らせは、生徒およびコーチのダッシュボードに掲示されます。
+                        公開対象に応じてコーチ向けダッシュボード、または会員マイページへ掲示されます。
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="pt-6">
@@ -118,17 +126,48 @@ export default function CreateAnnouncementPage() {
                             />
                         </div>
 
-                        <div className="space-y-2">
-                            <Label htmlFor="priority" className="font-semibold text-slate-700">優先度</Label>
-                            <Select name="priority" defaultValue="normal">
-                                <SelectTrigger className="border-slate-200 bg-white">
-                                    <SelectValue placeholder="優先度を選択" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="normal">通常</SelectItem>
-                                    <SelectItem value="high">重要（赤字表示）</SelectItem>
-                                </SelectContent>
-                            </Select>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            <div className="space-y-2">
+                                <Label htmlFor="audience" className="font-semibold text-slate-700">公開対象</Label>
+                                <Select name="audience" defaultValue="coach">
+                                    <SelectTrigger id="audience" className="border-slate-200 bg-white">
+                                        <SelectValue placeholder="公開対象を選択" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="coach">コーチ向け（社内）</SelectItem>
+                                        <SelectItem value="member">会員マイページ向け</SelectItem>
+                                        <SelectItem value="all">コーチ・会員の両方</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+
+                            <div className="space-y-2">
+                                <Label htmlFor="category" className="font-semibold text-slate-700">カテゴリ</Label>
+                                <Select name="category" defaultValue="notice">
+                                    <SelectTrigger id="category" className="border-slate-200 bg-white">
+                                        <SelectValue placeholder="カテゴリを選択" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="notice">お知らせ</SelectItem>
+                                        <SelectItem value="campaign">キャンペーン</SelectItem>
+                                        <SelectItem value="schedule">スケジュール</SelectItem>
+                                        <SelectItem value="important">重要なお知らせ</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+
+                            <div className="space-y-2">
+                                <Label htmlFor="priority" className="font-semibold text-slate-700">優先度</Label>
+                                <Select name="priority" defaultValue="normal">
+                                    <SelectTrigger className="border-slate-200 bg-white">
+                                        <SelectValue placeholder="優先度を選択" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="normal">通常</SelectItem>
+                                        <SelectItem value="high">重要（赤字表示）</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
                         </div>
 
                         <div className="space-y-2">
