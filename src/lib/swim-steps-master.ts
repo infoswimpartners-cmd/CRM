@@ -19,6 +19,12 @@ export interface SwimStageMeta {
     english_label: string;
 }
 
+export interface MextSourceRef {
+    title: string;
+    url: string;
+    sectionNote?: string;
+}
+
 export interface SchoolSwimmingGuideline {
     id: SchoolGradeBand;
     gradeLabel: string;
@@ -28,11 +34,7 @@ export interface SchoolSwimmingGuideline {
     summary: string;
     distanceOrTimeNote: string | null;
     relatedStageNumber: SwimStageNumber;
-}
-
-export interface MextSourceRef {
-    title: string;
-    url: string;
+    sources: readonly MextSourceRef[];
 }
 
 export interface SwimStepItem {
@@ -59,6 +61,14 @@ export const SWIM_STAGES: readonly SwimStageMeta[] = [
     { stage_number: 4, stage_name: '4泳法', english_label: 'Stage 4' },
 ] as const;
 
+const MEXT_ELEMENTARY_PE_PDF =
+    'https://www.mext.go.jp/content/20240918-mxt_kyoiku01-100002607.pdf';
+const MEXT_ELEMENTARY_INDEX = 'https://www.mext.go.jp/a_menu/shotou/new-cs/1387014.htm';
+const MEXT_JUNIOR_HIGH_PE_PDF =
+    'https://www.mext.go.jp/content/20250213-mxt_kyoiku01-100002608_2.pdf';
+const MEXT_JUNIOR_HIGH_INDEX = 'https://www.mext.go.jp/a_menu/shotou/new-cs/1387016.htm';
+const MEXT_SWIM_HANDBOOK = 'https://www.mext.go.jp/a_menu/sports/jyujitsu/1348589.htm';
+
 export const SCHOOL_SWIMMING_GUIDELINES: readonly SchoolSwimmingGuideline[] = [
     {
         id: 'low_elementary',
@@ -70,6 +80,18 @@ export const SCHOOL_SWIMMING_GUIDELINES: readonly SchoolSwimmingGuideline[] = [
             '水につかって歩く・走る、息を止めたり吐いたりしながらもぐる・浮く（だるま浮き・くらげ浮き等）など、水に慣れ親しむ動きを身につけます。',
         distanceOrTimeNote: null,
         relatedStageNumber: 1,
+        sources: [
+            {
+                title: '文部科学省『【体育編】小学校学習指導要領（平成29年告示）解説』（PDF）',
+                url: MEXT_ELEMENTARY_PE_PDF,
+                sectionNote: '第2章 第1節 体育科の内容「第1学年及び第2学年 E 水遊び」',
+            },
+            {
+                title: '文部科学省『学校体育実技指導資料第4集「水泳指導の手引（三訂版）」』',
+                url: MEXT_SWIM_HANDBOOK,
+                sectionNote: '水遊び・初歩の指導要点',
+            },
+        ],
     },
     {
         id: 'mid_elementary',
@@ -81,6 +103,18 @@ export const SCHOOL_SWIMMING_GUIDELINES: readonly SchoolSwimmingGuideline[] = [
             'けのび姿勢で真っすぐ進むことや、ビート板などの補助具も活用しながら呼吸を伴う初歩的な泳ぎ（バタ足など）で浮いて進む動きを学びます。',
         distanceOrTimeNote: null,
         relatedStageNumber: 2,
+        sources: [
+            {
+                title: '文部科学省『【体育編】小学校学習指導要領（平成29年告示）解説』（PDF）',
+                url: MEXT_ELEMENTARY_PE_PDF,
+                sectionNote: '第2章 第2節 体育科の内容「第3学年及び第4学年 E 水泳運動」',
+            },
+            {
+                title: '文部科学省『学校体育実技指導資料第4集「水泳指導の手引（三訂版）」』',
+                url: MEXT_SWIM_HANDBOOK,
+                sectionNote: '浮いて進む運動・初歩的な泳ぎ',
+            },
+        ],
     },
     {
         id: 'high_elementary',
@@ -93,6 +127,19 @@ export const SCHOOL_SWIMMING_GUIDELINES: readonly SchoolSwimmingGuideline[] = [
         distanceOrTimeNote:
             '泳距離の目安例：25m〜50m程度（クロール・平泳ぎ）／安全確保の背浮き：10〜20秒程度',
         relatedStageNumber: 3,
+        sources: [
+            {
+                title: '文部科学省『【体育編】小学校学習指導要領（平成29年告示）解説』（PDF）',
+                url: MEXT_ELEMENTARY_PE_PDF,
+                sectionNote:
+                    '第2章 第3節 体育科の内容「第5学年及び第6学年 E 水泳運動（クロール・平泳ぎ・安全確保につながる運動）」',
+            },
+            {
+                title: '文部科学省『学校体育実技指導資料第4集「水泳指導の手引（三訂版）」』',
+                url: MEXT_SWIM_HANDBOOK,
+                sectionNote: '泳法指導の要点・水泳指導と安全',
+            },
+        ],
     },
     {
         id: 'junior_high',
@@ -105,23 +152,59 @@ export const SCHOOL_SWIMMING_GUIDELINES: readonly SchoolSwimmingGuideline[] = [
         distanceOrTimeNote:
             '平成29年告示の学習指導要領より「バタフライ」が明示されています',
         relatedStageNumber: 4,
+        sources: [
+            {
+                title: '文部科学省『【保健体育編】中学校学習指導要領（平成29年告示）解説』（PDF）',
+                url: MEXT_JUNIOR_HIGH_PE_PDF,
+                sectionNote: '第2章 第2節 体育分野の内容「E 水泳（クロール・平泳ぎ・背泳ぎ・バタフライ）」',
+            },
+            {
+                title: '文部科学省『学校体育実技指導資料第4集「水泳指導の手引（三訂版）」』',
+                url: MEXT_SWIM_HANDBOOK,
+                sectionNote: '中学校における泳法の系統的指導',
+            },
+        ],
     },
 ] as const;
 
 export const MEXT_SWIMMING_SOURCES: readonly MextSourceRef[] = [
     {
-        title: '文部科学省『小学校学習指導要領（平成29年告示）解説 体育編』（PDF）',
-        url: 'https://www.mext.go.jp/component/a_menu/education/micro_detail/__icsFiles/afieldfile/2019/03/18/1384098_17.pdf',
+        title: '文部科学省『【体育編】小学校学習指導要領（平成29年告示）解説』（PDF）',
+        url: MEXT_ELEMENTARY_PE_PDF,
     },
     {
-        title: 'スポーツ庁『小学校体育（運動領域）指導の手引』',
-        url: 'https://www.mext.go.jp/sports/content/20210511-spt_gakko-000003847_06.htm',
+        title: '文部科学省「小学校学習指導要領解説」公式ページ',
+        url: MEXT_ELEMENTARY_INDEX,
     },
     {
-        title: '文部科学省『中学校学習指導要領（平成29年告示）解説 保健体育編』',
-        url: 'https://www.mext.go.jp/a_menu/shotou/new-cs/cat87/1384091.htm',
+        title: '文部科学省『【保健体育編】中学校学習指導要領（平成29年告示）解説』（PDF）',
+        url: MEXT_JUNIOR_HIGH_PE_PDF,
+    },
+    {
+        title: '文部科学省「中学校学習指導要領解説」公式ページ',
+        url: MEXT_JUNIOR_HIGH_INDEX,
+    },
+    {
+        title: '文部科学省『学校体育実技指導資料第4集「水泳指導の手引（三訂版）」』',
+        url: MEXT_SWIM_HANDBOOK,
     },
 ] as const;
+
+/**
+ * 学齢区分に応じた文部科学省の一次出典リソースを返す
+ */
+export function getSchoolGuidelineSourceForBand(band?: SchoolGradeBand): MextSourceRef {
+    if (band === 'junior_high') {
+        return {
+            title: '文部科学省『【保健体育編】中学校学習指導要領（平成29年告示）解説』（PDF）',
+            url: MEXT_JUNIOR_HIGH_PE_PDF,
+        };
+    }
+    return {
+        title: '文部科学省『【体育編】小学校学習指導要領（平成29年告示）解説』（PDF）',
+        url: MEXT_ELEMENTARY_PE_PDF,
+    };
+}
 
 /**
  * 生年月日から日本の学齢基準（4月2日〜翌年4月1日）で学校体育の学年帯を判定する

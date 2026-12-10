@@ -198,6 +198,9 @@ export default function PortalHomeView({ data, lineLinkedJustNow = false }: Port
                                     ? `${studentSchoolGuideline.gradeLabel}の目安：${studentSchoolGuideline.officialUnits.join('・')}`
                                     : '練習の意味・おうちでの1分練習・学校体育の目安'}
                             </p>
+                            <p className="text-[11px] sm:text-xs text-[#4A657C] leading-relaxed">
+                                出典：文部科学省 学習指導要領（平成29年告示）解説
+                            </p>
                         </div>
 
                         <Link
