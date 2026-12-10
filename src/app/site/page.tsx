@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
+import heroKickboardPhoto from '../../../public/images/site/hero/fv-hero-kickboard.jpg';
 import { ArrowRight, Check, Plus, Star } from 'lucide-react';
 import {
     AREA_SEO_AUDIT_DATA,
@@ -20,9 +21,6 @@ import {
     FeatureCoachIllustration,
     FeatureLineIllustration,
     FeaturePaceIllustration,
-    HeroCenterWaterCircle,
-    HeroSwimmerAccent,
-    HeroWaterRippleAccent,
     ServiceAdultIllustration,
     ServiceKidsIllustration,
 } from '@/components/site/EditorialIllustrations';
@@ -35,6 +33,10 @@ import {
     StaggerList,
 } from '@/components/site/SiteMotion';
 import { SwipeCarousel } from '@/components/site/SwipeCarousel';
+import {
+    OpeningDiveIntro,
+    OpeningDiveReplayButton,
+} from '@/components/site/OpeningDiveIntro';
 
 export const revalidate = 300;
 
@@ -245,134 +247,60 @@ export default async function PublicTopPage() {
                 type="application/ld+json"
                 dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredDataJsonLd) }}
             />
+            <OpeningDiveIntro />
 
-            {/* 1. ファーストビュー (#F4FAFC/68)：belleclub.jp 忠実模倣イラスト構成（単一H1・離脱最小化） */}
-            <section className="relative overflow-hidden bg-[#F4FAFC]/68 border-b border-[#D6EAF2]">
-                <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-0 pt-5 pb-8 lg:py-0 lg:min-h-[680px] lg:h-[min(780px,calc(100vh-84px))] space-y-5 lg:space-y-0">
-                    {/* --- PC用ビジュアル層 (lg以上のみ表示・絶対配置) --- */}
-                    <div className="hidden lg:block pointer-events-none" aria-hidden="true">
-                        {/* 中央シンボル円（澄んだ水面サークル） */}
-                        <div className="absolute left-1/2 top-[46%] -translate-x-1/2 -translate-y-1/2 w-[390px] xl:w-[460px] aspect-square">
-                            <HeroCenterWaterCircle className="w-full h-full" />
-                        </div>
-
-                        {/* 余白の細いティール線画ワンポイント */}
-                        <div className="absolute top-9 left-[56%]">
-                            <HeroSwimmerAccent className="w-24 xl:w-28 h-auto" />
-                        </div>
-                        <div className="absolute bottom-10 left-[44%]">
-                            <HeroWaterRippleAccent className="w-24 xl:w-28 h-auto" />
-                        </div>
-                    </div>
-
-                    <div className="hidden lg:block">
-                        {/* イラスト1（左上）：水慣れ・浮く体験 */}
-                        <div className="absolute top-6 left-[3%] xl:left-[5%] w-[260px] xl:w-[320px] aspect-[4/3] z-10 overflow-hidden rounded-[46%_54%_52%_48%/48%_44%_56%_52%] border border-[#CBE6F0] bg-white">
-                            <Image
-                                src="/images/site/hero/fv-kids-float.png"
-                                alt="優しいコーチに支えられて水に浮く水慣れレッスンのイラスト"
-                                fill
-                                priority
-                                fetchPriority="high"
-                                sizes="(max-width: 1280px) 260px, 320px"
-                                className="object-cover object-center"
-                            />
-                        </div>
-
-                        {/* イラスト2（右上）：大人のリラックス水泳 */}
-                        <div className="absolute top-7 right-[3%] xl:right-[4%] w-[245px] xl:w-[300px] aspect-[5/4] z-10 overflow-hidden rounded-[52%_48%_44%_56%/46%_52%_48%_54%] border border-[#CBE6F0] bg-white">
-                            <Image
-                                src="/images/site/hero/fv-adult-swim.png"
-                                alt="自分のペースでリラックスしてクロールを泳ぐ大人の女性のイラスト"
-                                fill
-                                priority
-                                sizes="(max-width: 1280px) 245px, 300px"
-                                className="object-cover object-center"
-                            />
-                        </div>
-
-                        {/* イラスト3（右下）：できた！を分かち合う笑顔 */}
-                        <div className="absolute bottom-7 right-[4%] xl:right-[6%] w-[260px] xl:w-[320px] aspect-[4/3] z-10 overflow-hidden rounded-[48%_52%_54%_46%/52%_46%_54%_48%] border border-[#CBE6F0] bg-white">
-                            <Image
-                                src="/images/site/hero/fv-success-smile.png"
-                                alt="マンツーマンレッスンで泳げるようになり笑顔でハイタッチするイラスト"
-                                fill
-                                priority
-                                sizes="(max-width: 1280px) 260px, 320px"
-                                className="object-cover object-center"
-                            />
-                        </div>
-                    </div>
-
-                    {/* --- モバイル・タブレット用ビジュアル層 (lg未満のみ表示) --- */}
-                    <div className="lg:hidden relative h-[258px] sm:h-[310px] max-w-[350px] sm:max-w-[440px] mx-auto">
-                        <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[205px] sm:w-[250px] aspect-square">
-                            <HeroCenterWaterCircle className="w-full h-full" />
-                        </div>
-
-                        {/* 左上イラスト */}
-                        <div className="absolute top-0 left-0 w-[148px] sm:w-[185px] aspect-[4/3] overflow-hidden rounded-[46%_54%_52%_48%/48%_44%_56%_52%] border border-[#CBE6F0] bg-white">
-                            <Image
-                                src="/images/site/hero/fv-kids-float.png"
-                                alt="優しいコーチに支えられて水に浮く子ども向け水慣れレッスンのイラスト"
-                                fill
-                                priority
-                                fetchPriority="high"
-                                sizes="(max-width: 640px) 148px, 185px"
-                                className="object-cover object-center"
-                            />
-                        </div>
-
-                        {/* 右下イラスト：大人女性も安心して通えるレッスン */}
-                        <div className="absolute bottom-0 right-0 w-[156px] sm:w-[195px] aspect-[4/3] overflow-hidden rounded-[48%_52%_54%_46%/52%_46%_54%_48%] border border-[#CBE6F0] bg-white">
-                            <Image
-                                src="/images/site/hero/fv-adult-swim.png"
-                                alt="自分のペースでリラックスしてクロールを泳ぐ大人の女性のイラスト"
-                                fill
-                                priority
-                                sizes="(max-width: 640px) 156px, 195px"
-                                className="object-cover object-center"
-                            />
-                        </div>
-
-                        <HeroWaterRippleAccent className="pointer-events-none w-20 h-auto absolute bottom-3 left-2" />
-                    </div>
-
-                    {/* --- 共通コピー＆即行動CTAブロック（単一H1：1ページ1つのみ） --- */}
-                    <div className="relative z-20 max-w-md mx-auto lg:mx-0 lg:max-w-[490px] lg:absolute lg:bottom-7 lg:left-[3%] xl:left-[5%] lg:bg-white/82 lg:backdrop-blur-[3px] lg:rounded-[32px] lg:border lg:border-[#E6F4F9] lg:p-6 xl:p-7 space-y-3 lg:space-y-4">
-                        <div className="inline-flex items-center px-3 lg:px-3.5 py-1 rounded-full bg-[#E6F4F9] border border-[#CBE6F0] text-[10px] sm:text-xs lg:text-[11px] font-bold tracking-wider text-[#0E4D64]">
-                            <span className="lg:hidden">東京・神奈川・千葉・埼玉・大阪 出張対応</span>
-                            <span className="hidden lg:inline">東京・神奈川・千葉・埼玉・大阪 出張対応｜初心者専門</span>
-                        </div>
-
-                        <div className="space-y-1.5 lg:space-y-2">
-                            <p className="text-[28px] sm:text-3xl lg:text-4xl xl:text-[48px] font-bold leading-[1.06] tracking-[-0.02em] text-[#0E4D64]">
-                                Where
-                                <br />
-                                Confidence
-                                <br />
-                                Begins.
+            {/* 1. ファーストビュー：脱AI・引き算エディトリアル構成（単一H1・スマホ最優先） */}
+            <section className="relative overflow-hidden bg-[#F4FAFC]/75 border-b border-[#D6EAF2]">
+                <div className="relative z-10 max-w-6xl mx-auto px-5 sm:px-6 lg:px-8 pt-7 pb-8 sm:pt-10 sm:pb-12 lg:py-16 xl:py-20">
+                    <div className="grid grid-cols-1 lg:grid-cols-12 lg:grid-rows-[auto_auto] gap-y-5 sm:gap-y-6 lg:gap-y-7 lg:gap-x-12 items-center">
+                        {/* ブロック1：アイブロウ＋主役日本語H1＋簡潔リード */}
+                        <div className="lg:col-span-5 lg:col-start-1 lg:row-start-1 lg:self-end space-y-3.5 sm:space-y-4">
+                            <p className="inline-flex items-center gap-2.5 text-[11px] sm:text-xs font-semibold tracking-[0.14em] text-[#0E4D64]/80">
+                                <span className="w-5 h-px bg-[#0E4D64]/45" aria-hidden="true" />
+                                <span>東京・関東・大阪 出張対応</span>
                             </p>
 
-                            <h1 className="text-[19px] sm:text-xl lg:text-xl xl:text-2xl font-bold text-[#2D3748] lg:pt-1">
-                                「泳げる楽しさ」が、ここから始まる。
+                            <h1 className="text-[27px] sm:text-[34px] lg:text-[38px] xl:text-[42px] font-bold leading-[1.36] tracking-[-0.025em] text-[#0E4D64]">
+                                「泳げる楽しさ」が、
+                                <br />
+                                ここから始まる。
                                 <span className="sr-only">
                                     ｜東京・関東・大阪の初心者専門・出張マンツーマン水泳個人レッスン「スイムパートナーズ」
                                 </span>
                             </h1>
+
+                            <p className="text-[13.5px] sm:text-[15px] text-[#475569] leading-[1.8]">
+                                水が苦手でも、自分のペースで。
+                                <br />
+                                お近くのプールへ専任コーチが伺う、初心者専門の1対1水泳レッスン。
+                            </p>
                         </div>
 
-                        <p className="hidden lg:block text-xs xl:text-sm text-[#475569] leading-relaxed">
-                            水が苦手でも自分のペースで。お近くの公営プール・マンション共用プール・ホテルのプール等（※施設規約の範囲内）へ伺う完全1対1の出張水泳レッスン。
-                        </p>
+                        {/* ブロック2：主役ビジュアル1枚（高画質実写＋静的インポートによるLCP・ブラー最適化） */}
+                        <div className="lg:col-span-7 lg:col-start-6 lg:row-start-1 lg:row-span-2">
+                            <div className="relative aspect-[3/2] w-full overflow-hidden rounded-2xl border border-[#D6EAF2] bg-white">
+                                <Image
+                                    src={heroKickboardPhoto}
+                                    alt="ビート板を持ってプールで笑顔で泳ぐ子ども（スイムパートナーズの水泳個人レッスンイメージ）"
+                                    fill
+                                    priority
+                                    fetchPriority="high"
+                                    quality={85}
+                                    placeholder="blur"
+                                    sizes="(max-width: 639px) calc(100vw - 40px), (max-width: 1023px) calc(100vw - 48px), 640px"
+                                    className="object-cover object-center transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-[1.02]"
+                                />
+                            </div>
+                        </div>
 
-                        <div className="space-y-2 pt-1">
-                            <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
+                        {/* ブロック3：シンプルな1本化CTA＋事実1行＋控えめWebリンク */}
+                        <div className="lg:col-span-5 lg:col-start-1 lg:row-start-2 lg:self-start space-y-3">
+                            <div>
                                 <a
                                     href={lineApplyHeroHref}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="group w-full lg:w-auto px-6 py-3.5 rounded-full bg-[#05A847] hover:bg-[#04913D] text-white text-xs sm:text-sm lg:text-xs xl:text-sm font-bold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-200"
+                                    className="group w-full lg:w-auto px-7 py-3.5 rounded-full bg-[#05A847] hover:bg-[#04913D] text-white text-sm font-bold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-200"
                                 >
                                     <LineIcon className="w-4 h-4" />
                                     <span>LINEで体験予約・相談</span>
@@ -381,31 +309,27 @@ export default async function PublicTopPage() {
                                         aria-hidden="true"
                                     />
                                 </a>
-                                <Link
-                                    href="/trial"
-                                    className="hidden lg:inline-flex group px-5 py-3.5 rounded-full border border-[#0E4D64] bg-white hover:bg-[#0E4D64] text-[#0E4D64] hover:text-white text-xs xl:text-sm font-bold whitespace-nowrap items-center justify-center gap-1.5 transition-colors duration-200"
-                                >
-                                    <span>Webフォーム</span>
-                                    <ArrowRight
-                                        className="w-3.5 h-3.5 shrink-0 group-hover:translate-x-1 transition-transform duration-200"
-                                        aria-hidden="true"
-                                    />
-                                </Link>
                             </div>
 
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] xl:text-xs text-[#475569]">
-                                <span className="sp-num">
-                                    <span className="lg:hidden">初回6,000円・入会金0円・強引な勧誘なし</span>
-                                    <span className="hidden lg:inline">初回6,000円（60分）・入会金0円・強引な勧誘なし</span>
-                                </span>
+                            <p className="sp-num text-[11px] sm:text-xs text-[#5B7482]">
+                                初回6,000円（60分）／入会金0円／勧誘なし
+                            </p>
+
+                            <div>
                                 <Link
                                     href="/trial"
-                                    className="lg:hidden font-bold text-[#0E4D64] underline underline-offset-2 whitespace-nowrap"
+                                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#0E4D64] underline underline-offset-4 decoration-[#0E4D64]/35 hover:decoration-[#0E4D64] transition-colors duration-200"
                                 >
-                                    Webフォームから申し込む
+                                    <span>Webフォームからの体験申込はこちら</span>
+                                    <ArrowRight className="w-3 h-3 shrink-0" aria-hidden="true" />
                                 </Link>
                             </div>
                         </div>
+                    </div>
+
+                    {/* ヒーロー右下隅のごく控えめな再再生リンク */}
+                    <div className="mt-6 lg:mt-8 flex justify-end">
+                        <OpeningDiveReplayButton />
                     </div>
                 </div>
             </section>

@@ -239,3 +239,20 @@ html:has(.sp-site-root) {
     opacity: 0.45 !important;
   }
 }
+
+/* 初回表示・リプレイ時のFOUC（本体チラつき）防止カーテン（Canvas初回フレームで解除） */
+@keyframes sp-curtain-failsafe {
+  to {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+html.sp-intro-pending::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 85;
+  background: linear-gradient(180deg, #EBF8FD 0%, #E4F4FA 55%, #D3EEF8 100%);
+  animation: sp-curtain-failsafe 0.25s ease 2.8s forwards;
+}

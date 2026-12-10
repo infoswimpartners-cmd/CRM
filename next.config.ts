@@ -51,6 +51,8 @@ const nextConfig: NextConfig = {
   // 画像最適化の強化
   images: {
     formats: ['image/avif', 'image/webp'],
+    qualities: [75, 85, 90],
+    minimumCacheTTL: 31536000,
     remotePatterns: [
       {
         protocol: 'https',

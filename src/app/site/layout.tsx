@@ -71,6 +71,11 @@ export default async function PublicSiteLayout({
             style={SITE_FONT_STYLE}
             className="sp-site-root relative min-h-screen flex flex-col bg-[#F2F9FC] text-[#2D3748] overflow-x-clip pb-[76px] md:pb-0"
         >
+            <script
+                dangerouslySetInnerHTML={{
+                    __html: `(function(){try{var p=window.location.pathname;if(p!=='/'&&p!=='/site')return;var q=new URLSearchParams(window.location.search);var force=q.get('replay_intro')==='1';var rm=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;var seen=window.sessionStorage.getItem('sp_opening_dive_seen')==='1';if(force||(!rm&&!seen)){document.documentElement.classList.add('sp-intro-pending');}}catch(e){}})();`,
+                }}
+            />
             <link rel="preconnect" href="https://fonts.googleapis.com" />
             <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
             <link
