@@ -284,7 +284,7 @@ export default function SwimStepsRoadmap({
             {/* 1. 学校体育の目安（文部科学省 学習指導要領準拠） */}
             <section
                 aria-labelledby="school-swimming-guidelines-heading"
-                className="bg-white border border-[#CFE7F5] rounded-2xl p-5 sm:p-7 space-y-5"
+                className="bg-white border border-[#CFE7F5] rounded-2xl p-4 sm:p-7 space-y-5 overflow-hidden"
             >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#CFE7F5]">
                     <div className="space-y-1 min-w-0">
@@ -349,7 +349,7 @@ export default function SwimStepsRoadmap({
                 {/* 選択中 学年帯の詳細カード */}
                 <div
                     role="tabpanel"
-                    className="rounded-xl bg-[#F3FAFE] border border-[#CFE7F5] p-4 sm:p-5 space-y-4"
+                    className="rounded-xl bg-[#F3FAFE] border border-[#CFE7F5] p-3.5 sm:p-5 space-y-4 overflow-hidden"
                 >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
@@ -378,7 +378,7 @@ export default function SwimStepsRoadmap({
                         ))}
                     </div>
 
-                    <p className="text-[15px] leading-[1.85] tracking-[0.02em] text-[#0F2940]">
+                    <p className="text-[14px] sm:text-[15px] leading-[1.8] tracking-[0.02em] text-[#0F2940]">
                         {activeGuideline.summary}
                     </p>
 
@@ -428,7 +428,7 @@ export default function SwimStepsRoadmap({
                             onClick={() =>
                                 handleJumpToStageFromGuideline(activeGuideline.relatedStageNumber)
                             }
-                            className="group w-full sm:w-auto min-h-[46px] px-5 py-2.5 rounded-full bg-white hover:bg-[#E8F6FD] active:bg-[#D9F0FC] border border-[#CFE7F5] text-sm font-semibold text-[#0369A1] whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors"
+                            className="group w-full sm:w-auto min-h-[46px] px-4 sm:px-6 py-3 rounded-full bg-white hover:bg-[#E8F6FD] active:bg-[#D9F0FC] border border-[#CFE7F5] text-xs sm:text-sm font-semibold leading-snug text-center text-[#0369A1] sm:whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors"
                         >
                             <span>関連する練習ガイドを見る</span>
                             <ArrowRight className="w-4 h-4 shrink-0 member-arrow-shift" />
@@ -466,7 +466,7 @@ export default function SwimStepsRoadmap({
             {matchedGuideItems.length > 0 && (
                 <section
                     aria-labelledby="matched-guides-heading"
-                    className="bg-white border border-[#CFE7F5] rounded-2xl p-5 sm:p-7 space-y-4"
+                    className="bg-white border border-[#CFE7F5] rounded-2xl p-4 sm:p-7 space-y-4 overflow-hidden"
                 >
                     <div className="space-y-1">
                         <p className="text-[11px] font-semibold tracking-widest uppercase text-[#0369A1]">
@@ -646,7 +646,7 @@ export default function SwimStepsRoadmap({
                                 setSearchQuery('');
                                 handleSelectStage('all');
                             }}
-                            className="min-h-[46px] px-6 py-2.5 rounded-full bg-[#0277B6] hover:bg-[#036096] active:scale-[0.98] text-white text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center transition-all"
+                            className="w-full sm:w-auto min-h-[46px] px-4 sm:px-6 py-3 rounded-full bg-[#0277B6] hover:bg-[#036096] active:scale-[0.98] text-white text-xs sm:text-sm font-semibold leading-snug text-center sm:whitespace-nowrap inline-flex items-center justify-center transition-all"
                         >
                             絞り込みを解除
                         </button>
@@ -676,7 +676,7 @@ export default function SwimStepsRoadmap({
                                         aria-expanded={isOpen}
                                         aria-controls={panelId}
                                         onClick={() => toggleStepAccordion(step.step_number)}
-                                        className="w-full text-left p-5 sm:p-6 flex items-center justify-between gap-3.5 hover:bg-[#F3FAFE] active:bg-[#E8F6FD] transition-colors duration-200"
+                                        className="w-full text-left p-4 sm:p-6 flex items-center justify-between gap-3 sm:gap-3.5 hover:bg-[#F3FAFE] active:bg-[#E8F6FD] transition-colors duration-200"
                                     >
                                         <div className="min-w-0 flex-1 space-y-2.5">
                                             <div className="flex flex-wrap items-center gap-2">
@@ -708,23 +708,23 @@ export default function SwimStepsRoadmap({
                                         }`}
                                     >
                                         <div className="overflow-hidden">
-                                            <div className="px-5 pb-6 pt-5 sm:px-6 sm:pb-6 border-t border-[#CFE7F5] bg-white space-y-4">
+                                            <div className="px-4 pb-5 pt-4 sm:px-6 sm:pb-6 border-t border-[#CFE7F5] bg-white space-y-4">
                                                 {/* 1. この練習の意味 */}
-                                                <div className="bg-[#F3FAFE] border border-[#CFE7F5] rounded-xl p-4 sm:p-5">
+                                                <div className="bg-[#F3FAFE] border border-[#CFE7F5] rounded-xl p-3.5 sm:p-5">
                                                     <h4 className="text-xs font-bold tracking-wider text-[#0369A1]">
                                                         この練習の意味
                                                     </h4>
-                                                    <p className="mt-2 text-[15px] leading-[1.85] tracking-[0.02em] text-[#0F2940]">
+                                                    <p className="mt-2 text-[14px] sm:text-[15px] leading-[1.8] tracking-[0.02em] text-[#0F2940]">
                                                         {step.why_important}
                                                     </p>
                                                 </div>
 
                                                 {/* 2. 上達・学校水泳へのつながり */}
-                                                <div className="bg-[#E8F6FD] border border-[#CFE7F5] rounded-xl p-4 sm:p-5 space-y-2.5">
+                                                <div className="bg-[#E8F6FD] border border-[#CFE7F5] rounded-xl p-3.5 sm:p-5 space-y-2.5">
                                                     <h4 className="text-xs font-bold tracking-wider text-[#0369A1]">
                                                         上達・学校水泳へのつながり
                                                     </h4>
-                                                    <p className="text-[15px] leading-[1.85] tracking-[0.02em] text-[#0F2940]">
+                                                    <p className="text-[14px] sm:text-[15px] leading-[1.8] tracking-[0.02em] text-[#0F2940]">
                                                         {step.goal_connection}
                                                     </p>
                                                     {step.school_guideline_note && (() => {
@@ -787,7 +787,7 @@ export default function SwimStepsRoadmap({
                                                         )}
 
                                                         {step.home_practice_desc && (
-                                                            <p className="text-[15px] leading-[1.85] tracking-[0.02em] text-[#4A657C]">
+                                                            <p className="text-[14px] sm:text-[15px] leading-[1.8] tracking-[0.02em] text-[#4A657C]">
                                                                 {step.home_practice_desc}
                                                             </p>
                                                         )}

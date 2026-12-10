@@ -138,29 +138,29 @@ export default function MembershipBillingCard({ quota }: MembershipBillingCardPr
                     </div>
 
                     {/* 4項目の内訳グリッド */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                        <div className="rounded-xl border border-[#CFE7F5] bg-white px-4 py-3.5">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+                        <div className="rounded-xl border border-[#CFE7F5] bg-white px-3.5 py-3 sm:px-4 sm:py-3.5">
                             <p className="text-xs text-[#4A657C]">今月基本枠</p>
                             <p className="text-base sm:text-lg font-bold text-[#0F2940] member-tabular tabular-nums mt-0.5">
                                 {quota.monthlyQuota}回
                             </p>
                         </div>
 
-                        <div className="rounded-xl border border-[#CFE7F5] bg-white px-4 py-3.5">
+                        <div className="rounded-xl border border-[#CFE7F5] bg-white px-3.5 py-3 sm:px-4 sm:py-3.5">
                             <p className="text-xs text-[#4A657C]">前月繰越枠</p>
                             <p className="text-base sm:text-lg font-bold text-[#0F2940] member-tabular tabular-nums mt-0.5">
                                 {quota.rolloverCount}回
                             </p>
                         </div>
 
-                        <div className="rounded-xl border border-[#CFE7F5] bg-white px-4 py-3.5">
+                        <div className="rounded-xl border border-[#CFE7F5] bg-white px-3.5 py-3 sm:px-4 sm:py-3.5">
                             <p className="text-xs text-[#4A657C]">今月消化回数</p>
                             <p className="text-base sm:text-lg font-bold text-[#0F2940] member-tabular tabular-nums mt-0.5">
                                 {quota.usedSessions}回
                             </p>
                         </div>
 
-                        <div className="rounded-xl border border-[#0277B6] bg-[#E8F6FD] px-4 py-3.5">
+                        <div className="rounded-xl border border-[#0277B6] bg-[#E8F6FD] px-3.5 py-3 sm:px-4 sm:py-3.5">
                             <p className="text-xs font-medium text-[#0369A1]">今月残回数</p>
                             <p className="text-base sm:text-lg font-bold text-[#0277B6] member-tabular tabular-nums mt-0.5">
                                 {quota.remainingSessions}回
@@ -255,7 +255,7 @@ export function MemberLogoutButton() {
             type="button"
             onClick={handleLogout}
             disabled={isLoggingOut}
-            className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full border border-[#CFE7F5] bg-white hover:bg-rose-50 hover:border-rose-200 text-sm font-bold text-[#4A657C] hover:text-rose-700 disabled:opacity-60 whitespace-nowrap transition-colors duration-300"
+            className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 px-4 sm:px-6 py-3 rounded-full border border-[#CFE7F5] bg-white hover:bg-rose-50 hover:border-rose-200 text-xs sm:text-sm font-bold leading-snug text-center text-[#4A657C] hover:text-rose-700 disabled:opacity-60 sm:whitespace-nowrap transition-colors duration-300"
         >
             {isLoggingOut ? (
                 <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />

@@ -270,7 +270,7 @@ export default function MemberNewsAndArticlesView({
                 >
                     {/* あなたへのおすすめピックアップ */}
                     {articleFilter === 'all' && recommendedTop.length > 0 && (
-                        <div className="bg-white border border-[#CFE7F5] rounded-2xl p-5 sm:p-6 space-y-4">
+                        <div className="bg-white border border-[#CFE7F5] rounded-2xl p-4 sm:p-6 space-y-4 overflow-hidden">
                             <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#CFE7F5]">
                                 <div>
                                     <p className="text-[11px] font-semibold tracking-widest uppercase text-[#0369A1]">
@@ -360,7 +360,7 @@ export default function MemberNewsAndArticlesView({
                                 <Link
                                     key={article.id}
                                     href={`/member/articles/${article.slug}`}
-                                    className="member-card-hover group bg-white border border-[#CFE7F5] rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-4"
+                                    className="member-card-hover group bg-white border border-[#CFE7F5] rounded-2xl p-4 sm:p-6 flex flex-col justify-between gap-4 overflow-hidden"
                                 >
                                     <div className="space-y-2.5 min-w-0">
                                         <div className="flex flex-wrap items-center gap-1.5">
@@ -449,7 +449,7 @@ export default function MemberNewsAndArticlesView({
                                             type="button"
                                             onClick={() => handleToggleAnnouncement(item)}
                                             aria-expanded={isExpanded}
-                                            className="w-full text-left p-5 sm:p-6 hover:bg-[#F3FAFE] active:bg-[#E8F6FD] transition-colors space-y-2.5"
+                                            className="w-full text-left p-4 sm:p-6 hover:bg-[#F3FAFE] active:bg-[#E8F6FD] transition-colors space-y-2.5"
                                         >
                                             <div className="flex flex-wrap items-center justify-between gap-2">
                                                 <div className="flex flex-wrap items-center gap-1.5">

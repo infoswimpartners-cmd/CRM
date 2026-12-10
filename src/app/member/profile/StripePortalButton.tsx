@@ -48,7 +48,7 @@ export default function StripePortalButton({
             type="button"
             onClick={handleClick}
             disabled={loading}
-            className="w-full sm:w-auto min-h-[48px] bg-[#0277B6] hover:bg-[#036096] active:opacity-90 disabled:bg-slate-400 text-white font-bold py-3.5 px-6 rounded-full transition-colors duration-300 inline-flex items-center justify-center gap-2 text-sm whitespace-nowrap"
+            className="w-full sm:w-auto min-h-[48px] bg-[#0277B6] hover:bg-[#036096] active:opacity-90 disabled:bg-slate-400 text-white font-bold py-3 px-4 sm:px-6 rounded-full transition-colors duration-300 inline-flex items-center justify-center gap-2 text-xs sm:text-sm leading-snug text-center sm:whitespace-nowrap"
         >
             {loading ? (
                 <>

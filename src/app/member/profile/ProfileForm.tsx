@@ -243,7 +243,7 @@ export default function ProfileForm({
                 <Button
                     type="submit"
                     disabled={isPending}
-                    className="w-full sm:w-auto min-w-[200px] min-h-[48px] bg-[#0277B6] hover:bg-[#036096] active:opacity-90 text-white font-bold px-6 rounded-full text-sm whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-300"
+                    className="w-full sm:w-auto sm:min-w-[200px] min-h-[48px] bg-[#0277B6] hover:bg-[#036096] active:opacity-90 text-white font-bold px-4 sm:px-6 py-3 rounded-full text-xs sm:text-sm leading-snug text-center sm:whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-300"
                 >
                     {isPending ? (
                         <>
