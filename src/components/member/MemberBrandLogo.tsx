@@ -67,7 +67,7 @@ export function CoachAvatarPlaceholder({ className }: CoachAvatarPlaceholderProp
         <div
             aria-hidden="true"
             className={cn(
-                'flex items-center justify-center rounded-2xl border border-[#E6E2DC] bg-[#F3EFEA] text-[#0E4D64] shrink-0',
+                'flex items-center justify-center rounded-2xl border border-[#CFE7F5] bg-[#E8F6FD] text-[#0277B6] shrink-0',
                 className
             )}
         >
@@ -82,19 +82,19 @@ export function CoachAvatarPlaceholder({ className }: CoachAvatarPlaceholderProp
                     cy="24"
                     r="10"
                     fill="#FFFFFF"
-                    stroke="#0E4D64"
+                    stroke="#0277B6"
                     strokeWidth="1.6"
                     strokeLinecap="round"
                 />
                 <path
                     d="M16 50C16 42.268 23.1634 36 32 36C40.8366 36 48 42.268 48 50"
-                    stroke="#0E4D64"
+                    stroke="#0277B6"
                     strokeWidth="1.6"
                     strokeLinecap="round"
                 />
                 <path
                     d="M14 56C18.5 54 23 54 27.5 56C32 58 36.5 58 41 56C44.5 54.5 47.5 54.5 50 56"
-                    stroke="#A5D8E8"
+                    stroke="#7DD3FC"
                     strokeWidth="2"
                     strokeLinecap="round"
                 />
@@ -117,7 +117,7 @@ export function VideoEmptyIllustration({ className }: VideoEmptyIllustrationProp
             fill="none"
             xmlns="http://www.w3.org/2000/svg"
             aria-hidden="true"
-            className={cn('w-24 h-16 text-[#0E4D64]', className)}
+            className={cn('w-24 h-16 text-[#0277B6]', className)}
         >
             <rect
                 x="14"
@@ -125,8 +125,8 @@ export function VideoEmptyIllustration({ className }: VideoEmptyIllustrationProp
                 width="92"
                 height="52"
                 rx="10"
-                fill="#FAF9F6"
-                stroke="#E6E2DC"
+                fill="#F3FAFE"
+                stroke="#CFE7F5"
                 strokeWidth="1.5"
             />
             <circle
@@ -134,18 +134,18 @@ export function VideoEmptyIllustration({ className }: VideoEmptyIllustrationProp
                 cy="38"
                 r="13"
                 fill="#FFFFFF"
-                stroke="#0E4D64"
+                stroke="#0277B6"
                 strokeWidth="1.5"
             />
             <path
                 d="M56.5 33L65.5 38L56.5 43V33Z"
-                stroke="#0E4D64"
+                stroke="#0277B6"
                 strokeWidth="1.5"
                 strokeLinejoin="round"
             />
             <path
                 d="M24 58C31 55.5 38 55.5 45 58C52 60.5 59 60.5 66 58C73 55.5 80 55.5 87 58C90.5 59.2 93.5 59.5 96 58.8"
-                stroke="#A5D8E8"
+                stroke="#7DD3FC"
                 strokeWidth="2"
                 strokeLinecap="round"
             />

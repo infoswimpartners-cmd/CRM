@@ -37,7 +37,7 @@ export default function StripePortalButton({
 
     if (!hasStripeCustomer) {
         return (
-            <div className="rounded-xl border border-[#E6E2DC] bg-[#FAF9F6] px-4 py-3 text-xs sm:text-sm text-[#64748B]">
+            <div className="rounded-xl border border-[#CFE7F5] bg-[#F3FAFE] px-4 py-3.5 text-xs sm:text-sm text-[#4A657C]">
                 お支払いカード情報がまだ登録されていません。ご登録が必要な場合は事務局公式LINEよりお問い合わせください。
             </div>
         );
@@ -48,7 +48,7 @@ export default function StripePortalButton({
             type="button"
             onClick={handleClick}
             disabled={loading}
-            className="w-full sm:w-auto bg-[#0E4D64] hover:bg-[#0B3D50] disabled:bg-slate-400 text-white font-bold py-3 px-6 rounded-full transition-colors duration-300 inline-flex items-center justify-center gap-2 text-sm whitespace-nowrap"
+            className="w-full sm:w-auto min-h-[48px] bg-[#0277B6] hover:bg-[#036096] active:opacity-90 disabled:bg-slate-400 text-white font-bold py-3.5 px-6 rounded-full transition-colors duration-300 inline-flex items-center justify-center gap-2 text-sm whitespace-nowrap"
         >
             {loading ? (
                 <>

@@ -68,18 +68,18 @@ export default function MemberLoginPage() {
     };
 
     return (
-        <div className="min-h-[calc(100dvh-3rem)] flex flex-col items-center justify-center py-6">
-            <div className="w-full max-w-md bg-white border border-[#E6E2DC] rounded-2xl p-6 sm:p-8 space-y-7">
+        <div className="min-h-[calc(100dvh-3rem)] flex flex-col items-center justify-center py-6 px-4">
+            <div className="w-full max-w-md bg-white border border-[#CFE7F5] rounded-2xl p-6 sm:p-8 space-y-7">
                 {/* ヘッダー・ブランドロゴ */}
                 <div className="text-center space-y-4">
                     <div className="flex justify-center">
                         <MemberBrandLogo imgClassName="h-8 sm:h-9 w-auto" />
                     </div>
                     <div className="space-y-1">
-                        <p className="text-xs font-semibold uppercase tracking-widest text-[#0E4D64]">
+                        <p className="text-xs font-semibold uppercase tracking-widest text-[#0369A1]">
                             Member Portal
                         </p>
-                        <h1 className="member-heading text-xl sm:text-2xl font-bold text-[#2D3748]">
+                        <h1 className="member-heading text-xl sm:text-2xl font-bold text-[#0F2940]">
                             会員マイページにログイン
                         </h1>
                     </div>
@@ -91,7 +91,7 @@ export default function MemberLoginPage() {
                         type="button"
                         disabled={lineLoading}
                         onClick={handleLineLogin}
-                        className="w-full h-12 px-5 bg-[#06C755] hover:bg-[#05b34d] text-white border-none rounded-full font-bold text-sm sm:text-base whitespace-nowrap inline-flex items-center justify-center gap-2.5 transition-colors disabled:opacity-70"
+                        className="w-full min-h-[48px] px-5 bg-[#06C755] hover:bg-[#05B34C] active:scale-[0.98] text-white border-none rounded-full font-bold text-sm sm:text-base whitespace-nowrap inline-flex items-center justify-center gap-2.5 transition-all disabled:opacity-70"
                     >
                         {lineLoading ? (
                             <Loader2 className="w-5 h-5 animate-spin shrink-0" />
@@ -105,10 +105,10 @@ export default function MemberLoginPage() {
 
                     <div className="relative py-1">
                         <div className="absolute inset-0 flex items-center" aria-hidden="true">
-                            <span className="w-full border-t border-[#E6E2DC]" />
+                            <span className="w-full border-t border-[#CFE7F5]" />
                         </div>
                         <div className="relative flex justify-center">
-                            <span className="bg-white px-3 text-xs font-medium text-[#64748B]">
+                            <span className="bg-white px-3 text-xs font-medium text-[#4A657C]">
                                 またはメールアドレスでログイン
                             </span>
                         </div>
@@ -120,13 +120,13 @@ export default function MemberLoginPage() {
                     <div className="space-y-2">
                         <Label
                             htmlFor="email"
-                            className="text-xs font-bold text-[#64748B] block"
+                            className="text-xs font-bold text-[#4A657C] block"
                         >
                             メールアドレス
                         </Label>
                         <div className="relative">
                             <Mail
-                                className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#64748B] shrink-0"
+                                className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#4A657C] shrink-0"
                                 aria-hidden="true"
                             />
                             <Input
@@ -136,7 +136,7 @@ export default function MemberLoginPage() {
                                 autoComplete="email"
                                 placeholder="example@mail.com"
                                 required
-                                className="h-12 pl-10 pr-3.5 bg-white border border-[#E6E2DC] rounded-xl text-[#2D3748] placeholder:text-[#64748B]/60 focus-visible:border-[#0E4D64] focus-visible:ring-[#0E4D64]/20"
+                                className="h-12 pl-10 pr-4 bg-[#F3FAFE] border border-[#CFE7F5] rounded-xl text-[#0F2940] placeholder:text-[#4A657C]/60 focus-visible:border-[#0277B6] focus-visible:ring-[#0277B6]/20"
                             />
                         </div>
                     </div>
@@ -144,13 +144,13 @@ export default function MemberLoginPage() {
                     <div className="space-y-2">
                         <Label
                             htmlFor="password"
-                            className="text-xs font-bold text-[#64748B] block"
+                            className="text-xs font-bold text-[#4A657C] block"
                         >
                             パスワード
                         </Label>
                         <div className="relative">
                             <KeyRound
-                                className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#64748B] shrink-0"
+                                className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#4A657C] shrink-0"
                                 aria-hidden="true"
                             />
                             <Input
@@ -160,13 +160,13 @@ export default function MemberLoginPage() {
                                 autoComplete="current-password"
                                 placeholder="パスワードを入力"
                                 required
-                                className="h-12 pl-10 pr-11 bg-white border border-[#E6E2DC] rounded-xl text-[#2D3748] placeholder:text-[#64748B]/60 focus-visible:border-[#0E4D64] focus-visible:ring-[#0E4D64]/20"
+                                className="h-12 pl-10 pr-12 bg-[#F3FAFE] border border-[#CFE7F5] rounded-xl text-[#0F2940] placeholder:text-[#4A657C]/60 focus-visible:border-[#0277B6] focus-visible:ring-[#0277B6]/20"
                             />
                             <button
                                 type="button"
                                 onClick={() => setShowPassword(!showPassword)}
                                 aria-label={showPassword ? 'パスワードを隠す' : 'パスワードを表示'}
-                                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[#64748B] hover:text-[#2D3748] transition-colors"
+                                className="absolute right-1.5 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center rounded-lg text-[#4A657C] hover:text-[#0F2940] active:bg-[#E8F6FD] transition-colors"
                             >
                                 {showPassword ? (
                                     <EyeOff className="h-4 w-4" />
@@ -177,16 +177,16 @@ export default function MemberLoginPage() {
                         </div>
                     </div>
 
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-2.5 min-h-[44px]">
                         <Checkbox
                             id="remember"
                             name="remember"
                             value="true"
-                            className="border-[#E6E2DC] data-[state=checked]:bg-[#0E4D64] data-[state=checked]:border-[#0E4D64]"
+                            className="border-[#CFE7F5] data-[state=checked]:bg-[#0277B6] data-[state=checked]:border-[#0277B6]"
                         />
                         <Label
                             htmlFor="remember"
-                            className="text-sm font-medium text-[#64748B] cursor-pointer"
+                            className="text-sm font-medium text-[#4A657C] cursor-pointer py-2"
                         >
                             ログイン状態を維持する
                         </Label>
@@ -195,7 +195,7 @@ export default function MemberLoginPage() {
                     <Button
                         type="submit"
                         disabled={isPending}
-                        className="w-full h-12 px-5 bg-[#0E4D64] hover:bg-[#0B3D50] text-white font-bold text-sm sm:text-base rounded-full whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors"
+                        className="w-full min-h-[48px] px-5 bg-[#0277B6] hover:bg-[#036096] active:scale-[0.98] text-white font-bold text-sm sm:text-base rounded-full whitespace-nowrap inline-flex items-center justify-center gap-2 transition-all"
                     >
                         {isPending ? (
                             <Loader2 className="animate-spin h-5 w-5 shrink-0" />
@@ -206,25 +206,25 @@ export default function MemberLoginPage() {
                 </form>
 
                 {/* 初回有効化・パスワード再設定 */}
-                <div className="pt-5 border-t border-[#E6E2DC] space-y-4">
+                <div className="pt-5 border-t border-[#CFE7F5] space-y-4">
                     <Button
                         asChild
                         variant="outline"
-                        className="w-full h-12 px-5 bg-[#FAF9F6] hover:bg-[#F3EFEA] border border-[#E6E2DC] rounded-full text-[#0E4D64] font-bold text-sm whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors"
+                        className="w-full min-h-[48px] px-5 bg-[#F3FAFE] hover:bg-[#E8F6FD] active:bg-[#D9F0FC] border border-[#CFE7F5] rounded-full text-[#0369A1] font-bold text-sm whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors"
                     >
                         <Link href="/member/activate">
                             <UserPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
                             <span>初めての方はこちら（有効化）</span>
                         </Link>
                     </Button>
-                    <p className="text-xs text-center text-[#64748B] leading-relaxed">
+                    <p className="text-xs text-center text-[#4A657C] leading-relaxed">
                         スクールに登録済みのメールアドレスと電話番号でアカウントを有効化できます。
                     </p>
-                    <div className="text-center pt-1">
+                    <div className="text-center">
                         <Link
                             href="/member/forgot-password"
                             data-id="forgot-password-link"
-                            className="text-xs font-medium text-[#0E4D64] hover:underline underline-offset-4"
+                            className="inline-flex items-center justify-center min-h-[44px] px-3 text-xs font-medium text-[#0369A1] hover:underline underline-offset-4"
                         >
                             パスワードをお忘れの方はこちら
                         </Link>

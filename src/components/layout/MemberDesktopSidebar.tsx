@@ -80,29 +80,29 @@ export default function MemberDesktopSidebar({
     };
 
     return (
-        <aside className="sticky top-0 h-screen bg-white border-r border-[#E6E2DC] flex-col w-72 shrink-0 z-30 hidden lg:flex">
+        <aside className="sticky top-0 h-screen bg-white border-r border-[#CFE7F5] flex-col w-72 shrink-0 z-30 hidden lg:flex">
             {/* ブランドロゴ */}
-            <div className="h-16 px-6 border-b border-[#E6E2DC] flex items-center">
+            <div className="h-16 px-6 border-b border-[#CFE7F5] flex items-center">
                 <Link href="/member/dashboard" className="inline-flex items-center">
                     <MemberBrandLogo imgClassName="h-7 w-auto" />
                 </Link>
             </div>
 
             {/* 会員情報サマリー */}
-            <div className="p-4 border-b border-[#E6E2DC]">
-                <div className="flex items-center gap-3 p-3.5 rounded-xl bg-[#FAF9F6] border border-[#E6E2DC]">
-                    <div className="w-10 h-10 rounded-full bg-[#F3EFEA] border border-[#E6E2DC] flex items-center justify-center text-[#0E4D64] shrink-0">
+            <div className="p-4 border-b border-[#CFE7F5]">
+                <div className="flex items-center gap-3 p-4 rounded-xl bg-[#F3FAFE] border border-[#CFE7F5]">
+                    <div className="w-10 h-10 rounded-full bg-[#E8F6FD] border border-[#CFE7F5] flex items-center justify-center text-[#0277B6] shrink-0">
                         <User className="w-5 h-5" aria-hidden="true" />
                     </div>
                     <div className="min-w-0 flex-1">
-                        <p className="text-[11px] font-medium text-[#64748B] leading-none mb-1">
+                        <p className="text-[11px] font-medium text-[#4A657C] leading-none mb-1">
                             会員マイページ
                         </p>
-                        <p className="font-bold text-[#2D3748] text-sm truncate">
+                        <p className="font-bold text-[#0F2940] text-sm truncate">
                             {studentName ? `${studentName} 様` : '会員 様'}
                         </p>
                         {planName && (
-                            <p className="text-xs text-[#64748B] truncate mt-0.5">
+                            <p className="text-xs text-[#4A657C] truncate mt-0.5">
                                 {planName}
                             </p>
                         )}
@@ -124,17 +124,17 @@ export default function MemberDesktopSidebar({
                             href={item.href}
                             aria-current={isActive ? 'page' : undefined}
                             className={cn(
-                                'flex items-center justify-between gap-3 w-full px-3.5 py-3 rounded-xl border transition-colors duration-300 group',
+                                'flex items-center justify-between gap-3 w-full px-4 py-3 rounded-xl border transition-colors duration-300 group',
                                 isActive
-                                    ? 'bg-[#0E4D64] border-[#0E4D64] text-white'
-                                    : 'bg-white border-transparent text-[#64748B] hover:bg-[#FAF9F6] hover:text-[#2D3748]'
+                                    ? 'bg-[#0277B6] border-[#0277B6] text-white'
+                                    : 'bg-white border-transparent text-[#4A657C] hover:bg-[#F3FAFE] hover:text-[#0F2940]'
                             )}
                         >
                             <div className="flex items-center gap-3 min-w-0 flex-1">
                                 <Icon
                                     className={cn(
                                         'w-5 h-5 shrink-0',
-                                        isActive ? 'text-white' : 'text-[#64748B] group-hover:text-[#0E4D64]'
+                                        isActive ? 'text-white' : 'text-[#4A657C] group-hover:text-[#0277B6]'
                                     )}
                                     aria-hidden="true"
                                 />
@@ -145,7 +145,7 @@ export default function MemberDesktopSidebar({
                                     <p
                                         className={cn(
                                             'text-xs leading-snug truncate',
-                                            isActive ? 'text-white/80' : 'text-[#64748B]'
+                                            isActive ? 'text-white/85' : 'text-[#4A657C]'
                                         )}
                                     >
                                         {item.subLabel}
@@ -155,7 +155,7 @@ export default function MemberDesktopSidebar({
                             <ChevronRight
                                 className={cn(
                                     'w-4 h-4 shrink-0 member-arrow-shift',
-                                    isActive ? 'text-white/80' : 'text-[#64748B]/40'
+                                    isActive ? 'text-white/85' : 'text-[#4A657C]/40'
                                 )}
                                 aria-hidden="true"
                             />
@@ -165,12 +165,12 @@ export default function MemberDesktopSidebar({
             </nav>
 
             {/* ログアウト */}
-            <div className="p-4 border-t border-[#E6E2DC] bg-[#FAF9F6]">
+            <div className="p-4 border-t border-[#CFE7F5] bg-[#F3FAFE]">
                 <Button
                     type="button"
                     variant="ghost"
                     onClick={handleLogout}
-                    className="w-full justify-start text-[#64748B] hover:text-rose-700 hover:bg-rose-50 border border-[#E6E2DC] bg-white hover:border-rose-200 rounded-full h-11 px-4 whitespace-nowrap"
+                    className="w-full justify-start text-[#4A657C] hover:text-rose-700 hover:bg-rose-50 border border-[#CFE7F5] bg-white hover:border-rose-200 rounded-full h-11 px-4 whitespace-nowrap"
                 >
                     <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span className="font-medium text-sm">ログアウト</span>

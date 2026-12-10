@@ -65,20 +65,20 @@ export default async function ReportDetailPage({
             <header className="space-y-3">
                 <Link
                     href="/member/reports"
-                    className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-[#64748B] hover:text-[#0E4D64] whitespace-nowrap transition-colors"
+                    className="inline-flex items-center gap-1.5 min-h-[44px] -my-2 text-xs sm:text-sm font-medium text-[#4A657C] hover:text-[#0369A1] whitespace-nowrap transition-colors"
                 >
                     <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>記録・動画一覧へ戻る</span>
                 </Link>
 
                 <div className="space-y-1.5">
-                    <p className="text-xs font-semibold tracking-widest uppercase text-[#0E4D64]">
+                    <p className="text-xs font-semibold tracking-widest uppercase text-[#0369A1]">
                         Lesson Report
                     </p>
-                    <h1 className="member-heading text-xl sm:text-2xl font-bold text-[#2D3748] member-tabular tabular-nums">
+                    <h1 className="member-heading text-xl sm:text-2xl font-bold text-[#0F2940] member-tabular tabular-nums">
                         {dateLabel} のレッスン記録
                     </h1>
-                    <p className="text-sm text-[#64748B]">
+                    <p className="text-sm text-[#4A657C]">
                         担当: {record.coachName} コーチ
                     </p>
                 </div>
@@ -87,19 +87,19 @@ export default async function ReportDetailPage({
             {/* レッスン基本情報 */}
             <section
                 aria-label="レッスン基本情報"
-                className="bg-white border border-[#E6E2DC] rounded-2xl p-5 grid grid-cols-1 sm:grid-cols-3 gap-4"
+                className="bg-white border border-[#CFE7F5] rounded-2xl p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-3 gap-4"
             >
                 <div className="flex items-start gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-xl bg-[#F3EFEA] border border-[#E6E2DC] flex items-center justify-center shrink-0 text-[#0E4D64]">
+                    <div className="w-10 h-10 rounded-xl bg-[#E8F6FD] border border-[#CFE7F5] flex items-center justify-center shrink-0 text-[#0277B6]">
                         <Calendar className="w-4 h-4 shrink-0" aria-hidden="true" />
                     </div>
                     <div className="min-w-0 flex-1">
-                        <p className="text-xs font-medium text-[#64748B]">実施日時</p>
-                        <p className="text-sm font-bold text-[#2D3748] member-tabular tabular-nums">
+                        <p className="text-xs font-medium text-[#4A657C]">実施日時</p>
+                        <p className="text-sm font-bold text-[#0F2940] member-tabular tabular-nums">
                             {dateLabel}
                         </p>
                         {timeLabel && (
-                            <p className="text-xs text-[#64748B] member-tabular tabular-nums inline-flex items-center gap-1 mt-0.5">
+                            <p className="text-xs text-[#4A657C] member-tabular tabular-nums inline-flex items-center gap-1 mt-0.5">
                                 <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
                                 {timeLabel}
                             </p>
@@ -108,24 +108,24 @@ export default async function ReportDetailPage({
                 </div>
 
                 <div className="flex items-start gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-xl bg-[#F3EFEA] border border-[#E6E2DC] flex items-center justify-center shrink-0 text-[#0E4D64]">
+                    <div className="w-10 h-10 rounded-xl bg-[#E8F6FD] border border-[#CFE7F5] flex items-center justify-center shrink-0 text-[#0277B6]">
                         <MapPin className="w-4 h-4 shrink-0" aria-hidden="true" />
                     </div>
                     <div className="min-w-0 flex-1">
-                        <p className="text-xs font-medium text-[#64748B]">レッスン場所</p>
-                        <p className="text-sm font-bold text-[#2D3748]">
+                        <p className="text-xs font-medium text-[#4A657C]">レッスン場所</p>
+                        <p className="text-sm font-bold text-[#0F2940]">
                             {record.location}
                         </p>
                     </div>
                 </div>
 
                 <div className="flex items-start gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-xl bg-[#F3EFEA] border border-[#E6E2DC] flex items-center justify-center shrink-0 text-[#0E4D64]">
+                    <div className="w-10 h-10 rounded-xl bg-[#E8F6FD] border border-[#CFE7F5] flex items-center justify-center shrink-0 text-[#0277B6]">
                         <User className="w-4 h-4 shrink-0" aria-hidden="true" />
                     </div>
                     <div className="min-w-0 flex-1">
-                        <p className="text-xs font-medium text-[#64748B]">担当コーチ</p>
-                        <p className="text-sm font-bold text-[#2D3748]">
+                        <p className="text-xs font-medium text-[#4A657C]">担当コーチ</p>
+                        <p className="text-sm font-bold text-[#0F2940]">
                             {record.coachName} コーチ
                         </p>
                     </div>
@@ -135,19 +135,19 @@ export default async function ReportDetailPage({
             {/* コーチからのご連絡（フォーム「お客様へのフィードバック」連動） */}
             <section
                 aria-labelledby="coach-message-heading"
-                className="bg-white border border-[#E6E2DC] rounded-2xl p-5 sm:p-6 space-y-4"
+                className="bg-white border border-[#CFE7F5] rounded-2xl p-5 sm:p-6 space-y-4"
             >
-                <div className="flex items-center gap-2.5 pb-3 border-b border-[#E6E2DC]">
-                    <div className="w-8 h-8 rounded-xl bg-[#F3EFEA] border border-[#E6E2DC] flex items-center justify-center shrink-0 text-[#0E4D64]">
+                <div className="flex items-center gap-3 pb-3 border-b border-[#CFE7F5]">
+                    <div className="w-9 h-9 rounded-xl bg-[#E8F6FD] border border-[#CFE7F5] flex items-center justify-center shrink-0 text-[#0277B6]">
                         <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />
                     </div>
                     <div>
-                        <p className="text-[11px] font-semibold tracking-widest uppercase text-[#0E4D64]">
+                        <p className="text-[11px] font-semibold tracking-widest uppercase text-[#0369A1]">
                             Feedback
                         </p>
                         <h2
                             id="coach-message-heading"
-                            className="member-heading text-base sm:text-lg font-bold text-[#2D3748]"
+                            className="member-heading text-base sm:text-lg font-bold text-[#0F2940]"
                         >
                             コーチからのご連絡
                         </h2>
@@ -155,11 +155,11 @@ export default async function ReportDetailPage({
                 </div>
 
                 {record.hasCoachMessage ? (
-                    <div className="rounded-xl bg-[#FAF9F6] border border-[#E6E2DC] border-l-4 border-l-[#0E4D64] p-4 sm:p-5 text-[15px] sm:text-base leading-[1.85] tracking-[0.02em] text-[#2D3748] whitespace-pre-wrap">
+                    <div className="member-accent-box bg-[#F3FAFE] border border-[#CFE7F5] text-[15px] sm:text-base leading-[1.85] tracking-[0.02em] text-[#0F2940] whitespace-pre-wrap">
                         {record.coachMessage}
                     </div>
                 ) : (
-                    <div className="rounded-xl bg-[#FAF9F6] border border-[#E6E2DC] p-4 text-[15px] leading-[1.85] tracking-[0.02em] text-[#64748B]">
+                    <div className="rounded-xl bg-[#F3FAFE] border border-[#CFE7F5] p-4 sm:p-5 text-[15px] leading-[1.85] tracking-[0.02em] text-[#4A657C]">
                         担当コーチからのご連絡はまだありません。
                     </div>
                 )}
@@ -169,26 +169,26 @@ export default async function ReportDetailPage({
             {mediaItems.length > 0 && (
                 <section
                     aria-labelledby="lesson-media-heading"
-                    className="bg-white border border-[#E6E2DC] rounded-2xl p-5 sm:p-6 space-y-4"
+                    className="bg-white border border-[#CFE7F5] rounded-2xl p-5 sm:p-6 space-y-4"
                 >
-                    <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E6E2DC]">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="w-8 h-8 rounded-xl bg-[#F3EFEA] border border-[#E6E2DC] flex items-center justify-center shrink-0 text-[#0E4D64]">
+                    <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#CFE7F5]">
+                        <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-9 h-9 rounded-xl bg-[#E8F6FD] border border-[#CFE7F5] flex items-center justify-center shrink-0 text-[#0277B6]">
                                 <Play className="w-4 h-4 shrink-0" aria-hidden="true" />
                             </div>
                             <div>
-                                <p className="text-[11px] font-semibold tracking-widest uppercase text-[#0E4D64]">
+                                <p className="text-[11px] font-semibold tracking-widest uppercase text-[#0369A1]">
                                     Form Media
                                 </p>
                                 <h2
                                     id="lesson-media-heading"
-                                    className="member-heading text-base sm:text-lg font-bold text-[#2D3748]"
+                                    className="member-heading text-base sm:text-lg font-bold text-[#0F2940]"
                                 >
                                     フォーム動画・写真
                                 </h2>
                             </div>
                         </div>
-                        <span className="px-2.5 py-0.5 rounded-full bg-[#F3EFEA] border border-[#E6E2DC] text-xs font-medium text-[#64748B] member-tabular tabular-nums whitespace-nowrap shrink-0">
+                        <span className="px-3 py-1 rounded-full bg-[#E8F6FD] border border-[#CFE7F5] text-xs font-medium text-[#0369A1] member-tabular tabular-nums whitespace-nowrap shrink-0">
                             {mediaItems.length}件
                         </span>
                     </div>
