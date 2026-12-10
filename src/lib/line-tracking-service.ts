@@ -27,6 +27,7 @@ import {
     parseGoogleAdsClickId,
     sanitizeLandingPage,
 } from '@/lib/ga4-attribution';
+import { isBotUserAgent } from '@/lib/bot-detection';
 
 // 定数: デフォルト標準タグ
 export const STANDARD_TAGS = {
@@ -498,6 +499,31 @@ export async function getTagsSummary(): Promise<TagSummaryItem[]> {
 // ==============================================================================
 
 /**
+ * LIFF アクセス分析・履歴一覧に表示対象とすべきログか判定する
+ * - 内部アトリビューション連携用の `line_cta` は除外
+ * - 未認証かつボット UA のノイズログは除外
+ * - `field_focus:*` / `submit_error` / `abandon` 等の細粒度ステップは除外（view / confirm / 未指定のみ対象）
+ */
+export function isDisplayableTrackingLog(
+    log: Pick<LineAccessLog, 'form_type' | 'user_agent' | 'line_user_id' | 'metadata'>
+): boolean {
+    if (log.form_type === 'line_cta') {
+        return false;
+    }
+
+    if (!log.line_user_id && isBotUserAgent(log.user_agent)) {
+        return false;
+    }
+
+    const step = typeof log.metadata?.step === 'string' ? log.metadata.step : undefined;
+    if (step && step !== 'view' && step !== 'confirm') {
+        return false;
+    }
+
+    return true;
+}
+
+/**
  * アクセスログのKPI（総PV、UU、CV、CVR）および直近ログを取得
  */
 export async function getTrackingKpiSummary(limit = 100): Promise<TrackingKpiSummary> {
@@ -507,19 +533,24 @@ export async function getTrackingKpiSummary(limit = 100): Promise<TrackingKpiSum
         const { data: logs, error } = await supabase
             .from('line_access_logs')
             .select('*')
+            .neq('form_type', 'line_cta')
             .order('created_at', { ascending: false })
-            .limit(limit);
+            .limit(Math.max(limit * 3, 300));
 
         if (error || !logs) {
             return await fallbackGetTrackingKpiSummary(limit);
         }
 
-        const totalViews = logs.length;
+        const filteredLogs = (logs as LineAccessLog[])
+            .filter(isDisplayableTrackingLog)
+            .slice(0, limit);
+
+        const totalViews = filteredLogs.length;
         const uniqueUserIds = new Set(
-            logs.map(l => l.line_user_id).filter(Boolean)
+            filteredLogs.map(l => l.line_user_id).filter(Boolean)
         );
         const uniqueUsers = uniqueUserIds.size;
-        const totalConverted = logs.filter(l => l.is_converted).length;
+        const totalConverted = filteredLogs.filter(l => l.is_converted).length;
         const conversionRate = totalViews > 0
             ? Math.round((totalConverted / totalViews) * 1000) / 10
             : 0;
@@ -529,7 +560,7 @@ export async function getTrackingKpiSummary(limit = 100): Promise<TrackingKpiSum
             uniqueUsers,
             totalConverted,
             conversionRate,
-            recentLogs: logs as LineAccessLog[]
+            recentLogs: filteredLogs
         };
     } catch {
         return await fallbackGetTrackingKpiSummary(limit);
@@ -825,7 +856,8 @@ async function fallbackGetTrackingKpiSummary(limit: number): Promise<TrackingKpi
             .eq('key', FALLBACK_LOGS_KEY)
             .maybeSingle();
 
-        const logs: LineAccessLog[] = data?.value ? JSON.parse(data.value) : [];
+        const rawLogs: LineAccessLog[] = data?.value ? JSON.parse(data.value) : [];
+        const logs = rawLogs.filter(isDisplayableTrackingLog);
         const totalViews = logs.length;
         const uniqueUserIds = new Set(logs.map(l => l.line_user_id).filter(Boolean));
         const uniqueUsers = uniqueUserIds.size;
@@ -1038,18 +1070,22 @@ export async function linkRecentLineCtaClickToUser(
     try {
         const { data: recentClicks, error } = await supabase
             .from('line_access_logs')
-            .select('id, metadata')
+            .select('id, user_agent, metadata')
             .eq('form_type', 'line_cta')
             .is('line_user_id', null)
             .gte('created_at', sinceIso)
             .order('created_at', { ascending: false })
-            .limit(1);
+            .limit(10);
 
         if (error || !recentClicks || recentClicks.length === 0) {
             return false;
         }
 
-        const target = recentClicks[0];
+        // 万一ボット由来のログが残っていても誤紐付けしないよう非ボットの最新クリックを選択
+        const target = recentClicks.find((row) => !isBotUserAgent(row.user_agent));
+        if (!target) {
+            return false;
+        }
         const { error: updateErr } = await supabase
             .from('line_access_logs')
             .update({

@@ -299,7 +299,7 @@ export default async function PublicTopPage() {
                                 <a
                                     href={lineApplyHeroHref}
                                     target="_blank"
-                                    rel="noopener noreferrer"
+                                    rel="nofollow noopener noreferrer"
                                     className="group w-full lg:w-auto px-7 py-3.5 rounded-full bg-[#05A847] hover:bg-[#04913D] text-white text-sm font-bold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-200"
                                 >
                                     <LineIcon className="w-4 h-4" />
@@ -642,7 +642,7 @@ export default async function PublicTopPage() {
                         <a
                             href={lineApplyServiceHref}
                             target="_blank"
-                            rel="noopener noreferrer"
+                            rel="nofollow noopener noreferrer"
                             className="group w-full sm:w-auto px-8 py-4 rounded-full bg-[#05A847] hover:bg-[#04913D] text-white text-xs sm:text-sm font-bold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-200"
                         >
                             <LineIcon className="w-4 h-4" />
@@ -895,7 +895,7 @@ export default async function PublicTopPage() {
                                 <a
                                     href={lineApplyPricingHref}
                                     target="_blank"
-                                    rel="noopener noreferrer"
+                                    rel="nofollow noopener noreferrer"
                                     className="group px-6 py-3.5 rounded-full bg-[#05A847] hover:bg-[#04913D] text-white text-xs sm:text-sm font-bold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-200"
                                 >
                                     <LineIcon className="w-4 h-4" />
@@ -941,7 +941,7 @@ export default async function PublicTopPage() {
                             <a
                                 href={lineApplyPricingHref}
                                 target="_blank"
-                                rel="noopener noreferrer"
+                                rel="nofollow noopener noreferrer"
                                 className="group w-full sm:w-auto px-6 py-3 rounded-full bg-[#05A847] hover:bg-[#04913D] text-white text-xs sm:text-sm font-bold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-200"
                             >
                                 <LineIcon className="w-4 h-4" />

@@ -348,6 +348,7 @@ export default async function CaseStudyDetailPage({ params }: CaseDetailPageProp
               </Link>
               <a
                 href={lineCtaUrl}
+                rel="nofollow"
                 className="w-full sm:w-auto px-4 sm:px-6 py-3.5 rounded-xl text-xs sm:text-sm font-black text-slate-900 bg-white hover:bg-sky-50 transition inline-flex items-center justify-center gap-2 whitespace-nowrap"
               >
                 <MessageCircle className="w-4 h-4 text-[#06C755] shrink-0" aria-hidden="true" />

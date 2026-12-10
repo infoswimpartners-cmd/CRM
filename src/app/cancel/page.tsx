@@ -35,7 +35,7 @@ export default function CancelPage() {
           <a
             href="/go/line?type=inquiry&pos=payment_cancel&page=/cancel"
             target="_blank"
-            rel="noopener noreferrer"
+            rel="nofollow noopener noreferrer"
             className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#06C755] hover:bg-[#05b34c] text-white text-sm font-bold shadow-sm transition-colors"
           >
             <MessageCircle className="h-4 w-4 shrink-0" />

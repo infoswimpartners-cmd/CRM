@@ -117,6 +117,7 @@ export default async function CasesIndexPage({ searchParams }: CasesPageProps) {
               </Link>
               <a
                 href="/go/line?type=cases&pos=cases_index_footer&page=/cases"
+                rel="nofollow"
                 className="w-full sm:w-auto px-5 sm:px-7 py-3.5 rounded-xl text-xs sm:text-sm font-black text-slate-900 bg-white hover:bg-sky-50 transition inline-flex items-center justify-center gap-2 whitespace-nowrap"
               >
                 <MessageCircle className="w-4 h-4 text-[#06C755] shrink-0" aria-hidden="true" />

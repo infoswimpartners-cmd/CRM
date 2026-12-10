@@ -138,7 +138,7 @@ export function SiteFooter({ isPreview = false }: SiteFooterProps) {
                                 <a
                                     href={buildLineCtaHref({ type: 'inquiry', pos: 'footer' })}
                                     target="_blank"
-                                    rel="noopener noreferrer"
+                                    rel="nofollow noopener noreferrer"
                                     className="hover:text-[#0E4D64] transition-colors"
                                 >
                                     公式LINEで相談

@@ -1304,7 +1304,7 @@ export default function BookingForm() {
             <a
               href="/go/line?type=inquiry&pos=trial_form&page=/trial"
               target="_blank"
-              rel="noopener noreferrer"
+              rel="nofollow noopener noreferrer"
               className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#05A847] hover:bg-[#04913D] text-white font-bold transition-colors whitespace-nowrap shrink-0"
             >
               <MessageCircle className="h-3.5 w-3.5 shrink-0" />
@@ -2479,7 +2479,7 @@ export default function BookingForm() {
                   <a
                     href="/go/line?type=inquiry&pos=trial_form&page=/trial"
                     target="_blank"
-                    rel="noopener noreferrer"
+                    rel="nofollow noopener noreferrer"
                     className="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-[#05A847] hover:underline py-1"
                   >
                     <MessageCircle className="h-3.5 w-3.5 shrink-0" />

@@ -469,7 +469,7 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
                                 <a
                                     href={lineHeroHref}
                                     target="_blank"
-                                    rel="noopener noreferrer"
+                                    rel="nofollow noopener noreferrer"
                                     className="group w-full lg:w-auto px-6 py-3.5 rounded-full bg-[#05A847] hover:bg-[#04913D] text-white text-xs sm:text-sm lg:text-xs xl:text-sm font-bold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-200"
                                 >
                                     <LineIcon className="w-4 h-4" />

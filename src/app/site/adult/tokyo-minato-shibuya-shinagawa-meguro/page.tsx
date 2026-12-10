@@ -54,7 +54,7 @@ export default async function AdultTokyoLpPage() {
                                 <a
                                     href={buildLineCtaHref({ type: 'apply', pos: 'hero', page: pagePath })}
                                     target="_blank"
-                                    rel="noopener noreferrer"
+                                    rel="nofollow noopener noreferrer"
                                     className="group w-full sm:w-auto px-5 sm:px-7 py-3.5 sm:py-4 rounded-full bg-[#05A847] hover:bg-[#04913D] text-white text-xs sm:text-sm font-bold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-200"
                                 >
                                     <LineIcon className="w-4 h-4" />
