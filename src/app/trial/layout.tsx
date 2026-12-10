@@ -2,16 +2,12 @@ import type { Metadata } from "next";
 import React from "react";
 import "@/app/site/site-theme.css";
 import { UnderwaterAmbientLayer } from "@/components/site/UnderwaterAmbientLayer";
+import { SITE_FONT_VARIABLE_CLASSES } from "@/lib/site/fonts";
 
 export const metadata: Metadata = {
   title: "体験予約フォーム｜Swim Partners",
   description: "Swim Partners の体験レッスンお申し込みフォームです。",
 };
-
-const TRIAL_FONT_STYLE = {
-  "--font-site-sans":
-    '"Plus Jakarta Sans", "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN", "Hiragino Sans", sans-serif',
-} as React.CSSProperties;
 
 /**
  * 体験レッスン申込フォーム共通レイアウト
@@ -24,15 +20,8 @@ export default function TrialLayout({
 }) {
   return (
     <div
-      style={TRIAL_FONT_STYLE}
-      className="sp-site-root relative min-h-screen bg-[#F2F9FC] text-[#2D3748] overflow-x-clip"
+      className={`${SITE_FONT_VARIABLE_CLASSES} sp-site-root relative min-h-screen bg-[#F2F9FC] text-[#2D3748] overflow-x-clip`}
     >
-      <link rel="preconnect" href="https://fonts.googleapis.com" />
-      <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-      <link
-        rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap"
-      />
       <UnderwaterAmbientLayer />
       <div className="relative z-10">{children}</div>
     </div>

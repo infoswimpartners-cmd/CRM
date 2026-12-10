@@ -1,6 +1,16 @@
+'use client';
+
+import { useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { SITE_CONFIG, buildLineCtaHref } from '@/lib/site/site-data';
+
+const emptySubscribe = () => () => {};
+const getIsPreviewHost = () => {
+    const host = window.location.hostname.toLowerCase();
+    return host !== 'swim-partners.com' && host !== 'site.localhost';
+};
+const getServerIsPreview = () => false;
 
 interface SiteFooterProps {
     isPreview?: boolean;
@@ -23,7 +33,14 @@ const MAJOR_AREA_LINKS = [
     { slug: 'osaka', label: '大阪市・北摂' },
 ];
 
-export function SiteFooter({ isPreview = false }: SiteFooterProps) {
+export function SiteFooter({ isPreview: isPreviewProp }: SiteFooterProps) {
+    const detectedPreview = useSyncExternalStore(
+        emptySubscribe,
+        getIsPreviewHost,
+        getServerIsPreview
+    );
+    const isPreview = isPreviewProp ?? detectedPreview;
+
     const homeHref = isPreview ? '/site' : '/';
     const privacyHref = isPreview ? '/site/privacy' : '/privacy';
     const termsHref = isPreview ? '/site/terms' : '/terms';

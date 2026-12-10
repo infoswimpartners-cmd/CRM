@@ -12,6 +12,8 @@ html:has(.sp-site-root) {
 }
 
 .sp-site-root {
+  --font-site-sans: -apple-system, BlinkMacSystemFont, "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic", Meiryo, sans-serif;
+  --font-site-heading: var(--font-site-heading-latin), var(--font-site-heading-ja), "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic", Meiryo, sans-serif;
   font-family: var(--font-site-sans);
   color: #2D3748;
   letter-spacing: 0.02em;
@@ -22,6 +24,13 @@ html:has(.sp-site-root) {
 .sp-site-root button,
 .sp-site-root summary {
   touch-action: manipulation;
+}
+
+.sp-site-root h1,
+.sp-site-root h2,
+.sp-site-root h3,
+.sp-site-root h4 {
+  font-family: var(--font-site-heading);
 }
 
 .sp-site-root h1,
