@@ -3,6 +3,9 @@ import { normalizeMembershipLimits } from '@/lib/membership-utils';
 import { SWIM_SKILLS_MASTER, type SwimSkillItem } from '@/lib/swim-skills-master';
 import {
     SWIM_STEPS_MASTER,
+    findMatchedGuideSteps,
+    resolveSchoolGradeBand,
+    type SchoolGradeBand,
     type SwimStageNumber,
     type SwimStepItem,
 } from '@/lib/swim-steps-master';
@@ -15,7 +18,7 @@ import {
 } from '@/lib/member-article-recommender';
 
 export type { SwimSkillItem } from '@/lib/swim-skills-master';
-export type { SwimStageNumber, SwimStepItem } from '@/lib/swim-steps-master';
+export type { SchoolGradeBand, SwimStageNumber, SwimStepItem } from '@/lib/swim-steps-master';
 export type { PortalArticleCard } from '@/lib/member-article-recommender';
 
 /** 担当コーチ情報 */
@@ -97,7 +100,7 @@ export interface PortalStepSummary {
     totalSteps: number;
 }
 
-/** ステップ画面向け集約データ */
+/** ステップ・練習ガイド画面向け集約データ */
 export interface PortalStepsData {
     steps: SwimStepItem[];
     currentStep: number;
@@ -106,6 +109,11 @@ export interface PortalStepsData {
     videosByStep: Record<number, PortalFormVideo[]>;
     clearedCount: number;
     homePracticeDoneCount: number;
+    studentGradeBand: SchoolGradeBand | null;
+    matchedGuides: Array<{
+        stepNumber: number;
+        matchedKeywords: string[];
+    }>;
 }
 
 /** 会員向けお知らせ項目 */
@@ -137,6 +145,7 @@ export interface PortalHomeData {
     announcements: PortalMemberAnnouncement[];
     unreadAnnouncementCount: number;
     recommendedArticles: PortalArticleCard[];
+    studentGradeBand: SchoolGradeBand | null;
     officeLineUrl: string;
 }
 
@@ -381,6 +390,9 @@ export async function getSwimStepsMaster(): Promise<SwimStepItem[]> {
             return SWIM_STEPS_MASTER;
         }
 
+        const masterMap = new Map<number, SwimStepItem>(
+            SWIM_STEPS_MASTER.map((item) => [item.step_number, item])
+        );
         const dbMap = new Map<number, SwimStepItem>();
         for (const row of data) {
             const stepNum = Number(row.step_number);
@@ -389,6 +401,7 @@ export async function getSwimStepsMaster(): Promise<SwimStepItem[]> {
                 rawStage === 1 || rawStage === 2 || rawStage === 3 || rawStage === 4
                     ? rawStage
                     : 1;
+            const masterMeta = masterMap.get(stepNum);
             dbMap.set(stepNum, {
                 step_number: stepNum,
                 stage_number: stageNum,
@@ -402,6 +415,10 @@ export async function getSwimStepsMaster(): Promise<SwimStepItem[]> {
                 home_practice_title: row.home_practice_title ? String(row.home_practice_title) : null,
                 home_practice_desc: row.home_practice_desc ? String(row.home_practice_desc) : null,
                 clear_criteria: String(row.clear_criteria || ''),
+                school_grade_band: masterMeta?.school_grade_band,
+                school_grade_badge: masterMeta?.school_grade_badge,
+                school_guideline_note: masterMeta?.school_guideline_note,
+                match_keywords: masterMeta?.match_keywords,
             });
         }
 
@@ -415,8 +432,12 @@ export async function getSwimStepsMaster(): Promise<SwimStepItem[]> {
 /**
  * 生徒別のステップ進捗（現在ステップ・おうち練習「やってみた！」・紐づけ動画）を取得
  */
-export async function getMemberStepsData(studentId: string): Promise<PortalStepsData> {
+export async function getMemberStepsData(
+    studentId: string,
+    fallbackBirthDate?: string | null
+): Promise<PortalStepsData> {
     const steps = await getSwimStepsMaster();
+    const fallbackGradeBand = resolveSchoolGradeBand(fallbackBirthDate);
     const defaultData: PortalStepsData = {
         steps,
         currentStep: 1,
@@ -425,6 +446,8 @@ export async function getMemberStepsData(studentId: string): Promise<PortalSteps
         videosByStep: {},
         clearedCount: 0,
         homePracticeDoneCount: 0,
+        studentGradeBand: fallbackGradeBand,
+        matchedGuides: [],
     };
 
     if (!studentId) return defaultData;
@@ -435,7 +458,7 @@ export async function getMemberStepsData(studentId: string): Promise<PortalSteps
         const [studentStepRes, progressRes, recordsAndVideos] = await Promise.all([
             supabaseAdmin
                 .from('students')
-                .select('current_step, coach_step_memo')
+                .select('current_step, coach_step_memo, birth_date')
                 .eq('id', studentId)
                 .maybeSingle(),
             supabaseAdmin
@@ -447,6 +470,8 @@ export async function getMemberStepsData(studentId: string): Promise<PortalSteps
 
         let currentStep = 1;
         let coachStepMemo: string | null = null;
+        let studentBirthDate: string | null = fallbackBirthDate ?? null;
+
         if (!studentStepRes.error && studentStepRes.data) {
             const rawStep = Number(studentStepRes.data.current_step);
             if (Number.isInteger(rawStep) && rawStep >= 1 && rawStep <= 20) {
@@ -457,6 +482,18 @@ export async function getMemberStepsData(studentId: string): Promise<PortalSteps
                 studentStepRes.data.coach_step_memo.trim()
             ) {
                 coachStepMemo = studentStepRes.data.coach_step_memo.trim();
+            }
+            if (studentStepRes.data.birth_date) {
+                studentBirthDate = String(studentStepRes.data.birth_date);
+            }
+        } else if (studentStepRes.error && isSchemaFallbackError(studentStepRes.error) && !studentBirthDate) {
+            const { data: birthOnly } = await supabaseAdmin
+                .from('students')
+                .select('birth_date')
+                .eq('id', studentId)
+                .maybeSingle();
+            if (birthOnly?.birth_date) {
+                studentBirthDate = String(birthOnly.birth_date);
             }
         }
 
@@ -491,6 +528,16 @@ export async function getMemberStepsData(studentId: string): Promise<PortalSteps
         const clearedCount = progressItems.filter((item) => Boolean(item.clearedAt)).length;
         const homePracticeDoneCount = progressItems.filter((item) => item.homePracticeDone).length;
 
+        const studentGradeBand = resolveSchoolGradeBand(studentBirthDate);
+        const recentMessages = recordsAndVideos.records
+            .slice(0, 5)
+            .map((r) => r.coachMessage)
+            .filter((msg): msg is string => Boolean(msg));
+        const matchedGuides = findMatchedGuideSteps(recentMessages, steps, 3).map((item) => ({
+            stepNumber: item.step.step_number,
+            matchedKeywords: item.matchedKeywords,
+        }));
+
         return {
             steps,
             currentStep,
@@ -499,6 +546,8 @@ export async function getMemberStepsData(studentId: string): Promise<PortalSteps
             videosByStep,
             clearedCount,
             homePracticeDoneCount,
+            studentGradeBand,
+            matchedGuides,
         };
     } catch (err) {
         console.warn('[member-portal-data] getMemberStepsData fallback:', err);
@@ -1178,7 +1227,7 @@ export async function getMemberHomeData(student: any): Promise<PortalHomeData> {
         getPortalCoachInfo(student),
         getPortalQuotaSummary(student),
         student?.id ? getMemberRecordsAndVideos(student.id) : Promise.resolve({ records: [], videos: [] }),
-        getMemberStepsData(student?.id || ''),
+        getMemberStepsData(student?.id || '', student?.birth_date),
         student?.id
             ? getMemberAnnouncements(student.id, 2)
             : Promise.resolve({ announcements: [], unreadCount: 0 }),
@@ -1220,6 +1269,7 @@ export async function getMemberHomeData(student: any): Promise<PortalHomeData> {
         announcements: announcementRes.announcements,
         unreadAnnouncementCount: announcementRes.unreadCount,
         recommendedArticles: allArticles.slice(0, 3),
+        studentGradeBand: stepsData.studentGradeBand ?? resolveSchoolGradeBand(student?.birth_date),
         officeLineUrl: resolveOfficeLineUrl(),
     };
 }

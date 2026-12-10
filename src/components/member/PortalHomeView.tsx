@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { ArrowRight, Bell, BookOpen, MessageSquareText, Play } from 'lucide-react';
 import type { PortalFormVideo, PortalHomeData } from '@/lib/member-portal-data';
+import { SCHOOL_SWIMMING_GUIDELINES } from '@/lib/swim-steps-master';
 import CoachContactCard from './CoachContactCard';
 import { VideoEmptyIllustration } from './MemberBrandLogo';
 
@@ -122,11 +123,16 @@ export default function PortalHomeView({ data, lineLinkedJustNow = false }: Port
         latestRecord,
         latestVideos,
         stepSummary,
+        studentGradeBand,
         announcements,
         unreadAnnouncementCount,
         recommendedArticles,
         officeLineUrl,
     } = data;
+
+    const studentSchoolGuideline = studentGradeBand
+        ? SCHOOL_SWIMMING_GUIDELINES.find((g) => g.id === studentGradeBand) ?? null
+        : null;
 
     return (
         <div className="space-y-5 sm:space-y-6 pb-8">
@@ -168,20 +174,29 @@ export default function PortalHomeView({ data, lineLinkedJustNow = false }: Port
                     </span>
                 </div>
 
-                {/* 現在のスイムステップ案内ボックス */}
+                {/* 水泳練習ガイド・学校体育の目安 案内ボックス */}
                 <div className="mt-5 rounded-xl bg-[#F3FAFE] border border-[#CFE7F5] p-4 sm:p-5 space-y-3.5">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
                         <div className="min-w-0 flex-1 space-y-2">
                             <div className="flex flex-wrap items-center gap-2">
-                                <span className="inline-flex items-center px-3.5 py-1 rounded-full bg-[#0277B6] text-white text-xs font-bold member-tabular tabular-nums whitespace-nowrap">
-                                    Step {stepSummary.currentStep}
+                                <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#0277B6] text-white text-xs font-bold whitespace-nowrap">
+                                    <BookOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                    <span>水泳練習ガイド</span>
                                 </span>
-                                <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#E8F6FD] border border-[#CFE7F5] text-xs font-semibold text-[#0369A1] whitespace-nowrap">
-                                    Stage {stepSummary.stageNumber}：{stepSummary.stageName}
-                                </span>
+                                {studentSchoolGuideline ? (
+                                    <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#E8F6FD] border border-[#CFE7F5] text-xs font-semibold text-[#0369A1] whitespace-nowrap">
+                                        {studentSchoolGuideline.shortBadge} 体育目安
+                                    </span>
+                                ) : (
+                                    <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#E8F6FD] border border-[#CFE7F5] text-xs font-semibold text-[#0369A1] whitespace-nowrap">
+                                        学校体育の目安掲載
+                                    </span>
+                                )}
                             </div>
                             <p className="text-[15px] sm:text-base font-bold text-[#0F2940] leading-snug">
-                                {stepSummary.currentStepTitle}
+                                {studentSchoolGuideline
+                                    ? `${studentSchoolGuideline.gradeLabel}の目安：${studentSchoolGuideline.officialUnits.join('・')}`
+                                    : '練習の意味・おうちでの1分練習・学校体育の目安'}
                             </p>
                         </div>
 
@@ -189,7 +204,7 @@ export default function PortalHomeView({ data, lineLinkedJustNow = false }: Port
                             href="/member/skills"
                             className="group w-full sm:w-auto min-h-[46px] px-5 py-3 rounded-full bg-white hover:bg-[#E8F6FD] active:bg-[#D9F0FC] border border-[#CFE7F5] text-[#0369A1] text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-300 shrink-0"
                         >
-                            <span>スイムステップを見る</span>
+                            <span>練習ガイドを見る</span>
                             <ArrowRight className="w-4 h-4 shrink-0 member-arrow-shift" />
                         </Link>
                     </div>

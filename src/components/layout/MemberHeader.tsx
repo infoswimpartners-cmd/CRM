@@ -49,7 +49,7 @@ function getPageTitle(pathname: string | null): string {
         return 'ホーム';
     }
     if (pathname === '/member/skills' || pathname.startsWith('/member/skills/')) {
-        return 'スイムステップ';
+        return '水泳練習ガイド';
     }
     if (pathname === '/member/reports' || pathname.startsWith('/member/reports/')) {
         return '記録・動画';

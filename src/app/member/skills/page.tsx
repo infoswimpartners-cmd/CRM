@@ -6,8 +6,8 @@ import { getMemberStepsData } from '@/lib/member-portal-data';
 import SwimStepsRoadmap from '@/components/member/SwimStepsRoadmap';
 
 /**
- * 会員マイページ スイムステップ（Step 1〜20）ページ
- * 4ステージ制の練習ステップ・意義・プール練習・おうち練習「やってみた！」を案内する。
+ * 会員マイページ 水泳練習ガイド・学校体育の目安ページ
+ * クリア管理を設けず、練習の意味・おうちでの1分練習・文部科学省学習指導要領に基づく学校体育の目安を案内する。
  */
 export default async function MemberSkillsPage() {
     const { user, student } = await getCachedMemberData();
@@ -20,7 +20,7 @@ export default async function MemberSkillsPage() {
         redirect('/member/dashboard');
     }
 
-    const stepsData = await getMemberStepsData(student.id);
+    const stepsData = await getMemberStepsData(student.id, student.birth_date);
 
     return (
         <div className="space-y-6 pb-8">
@@ -38,20 +38,20 @@ export default async function MemberSkillsPage() {
                 </Link>
 
                 <p className="mt-3 text-xs font-semibold tracking-widest uppercase text-[#0369A1]">
-                    Swim Steps
+                    SWIMMING GUIDE
                 </p>
                 <h1
                     id="swim-steps-heading"
                     className="member-heading text-xl sm:text-2xl font-bold text-[#0F2940] mt-1"
                 >
-                    スイムステップ（Step 1〜20）
+                    水泳練習ガイド・学校体育の目安
                 </h1>
                 <p className="mt-2 text-[15px] leading-[1.85] tracking-[0.02em] text-[#4A657C]">
-                    今のステップの目的や上達へのつながり、プールでの練習方法に加え、ご家庭で取り組める1分プチ練習をご確認いただけます。
+                    各練習の意味やおうちでできる1分プチ練習をいつでも調べられるガイドと、文部科学省の学習指導要領に基づく学校体育の目安をまとめています。
                 </p>
             </section>
 
-            {/* Step 1〜20 ロードマップ＆おうち練習 */}
+            {/* 学校体育の目安＆水泳練習ガイド（辞書型メニュー） */}
             <SwimStepsRoadmap data={stepsData} />
         </div>
     );

@@ -1,14 +1,38 @@
 /**
- * スイムパートナーズ Step 1〜20（4ステージ制）マスタデータ
+ * スイムパートナーズ 水泳練習ガイド（20項目・4カテゴリ制）＆学校体育の目安マスタ
+ * 学校体育の目安は文部科学省『小学校学習指導要領（平成29年告示）解説 体育編』
+ * 『中学校学習指導要領（平成29年告示）解説 保健体育編』およびスポーツ庁指導資料に準拠しています。
  * DB未適用時および取得失敗時のフォールバックとしても使用されます。
  */
 
 export type SwimStageNumber = 1 | 2 | 3 | 4;
 
+export type SchoolGradeBand =
+    | 'low_elementary'
+    | 'mid_elementary'
+    | 'high_elementary'
+    | 'junior_high';
+
 export interface SwimStageMeta {
     stage_number: SwimStageNumber;
     stage_name: string;
     english_label: string;
+}
+
+export interface SchoolSwimmingGuideline {
+    id: SchoolGradeBand;
+    gradeLabel: string;
+    shortBadge: string;
+    areaName: string;
+    officialUnits: string[];
+    summary: string;
+    distanceOrTimeNote: string | null;
+    relatedStageNumber: SwimStageNumber;
+}
+
+export interface MextSourceRef {
+    title: string;
+    url: string;
 }
 
 export interface SwimStepItem {
@@ -22,6 +46,10 @@ export interface SwimStepItem {
     home_practice_title: string | null;
     home_practice_desc: string | null;
     clear_criteria: string;
+    school_grade_band?: SchoolGradeBand;
+    school_grade_badge?: string;
+    school_guideline_note?: string;
+    match_keywords?: string[];
 }
 
 export const SWIM_STAGES: readonly SwimStageMeta[] = [
@@ -30,6 +58,107 @@ export const SWIM_STAGES: readonly SwimStageMeta[] = [
     { stage_number: 3, stage_name: 'クロール', english_label: 'Stage 3' },
     { stage_number: 4, stage_name: '4泳法', english_label: 'Stage 4' },
 ] as const;
+
+export const SCHOOL_SWIMMING_GUIDELINES: readonly SchoolSwimmingGuideline[] = [
+    {
+        id: 'low_elementary',
+        gradeLabel: '小学校 低学年（1・2年生）',
+        shortBadge: '小1・2',
+        areaName: '領域：水遊び',
+        officialUnits: ['水の中を移動する運動遊び', 'もぐる・浮く運動遊び'],
+        summary:
+            '水につかって歩く・走る、息を止めたり吐いたりしながらもぐる・浮く（だるま浮き・くらげ浮き等）など、水に慣れ親しむ動きを身につけます。',
+        distanceOrTimeNote: null,
+        relatedStageNumber: 1,
+    },
+    {
+        id: 'mid_elementary',
+        gradeLabel: '小学校 中学年（3・4年生）',
+        shortBadge: '小3・4',
+        areaName: '領域：水泳運動',
+        officialUnits: ['浮いて進む運動', 'もぐる・浮く運動'],
+        summary:
+            'けのび姿勢で真っすぐ進むことや、ビート板などの補助具も活用しながら呼吸を伴う初歩的な泳ぎ（バタ足など）で浮いて進む動きを学びます。',
+        distanceOrTimeNote: null,
+        relatedStageNumber: 2,
+    },
+    {
+        id: 'high_elementary',
+        gradeLabel: '小学校 高学年（5・6年生）',
+        shortBadge: '小5・6',
+        areaName: '領域：水泳運動',
+        officialUnits: ['クロール', '平泳ぎ', '安全確保につながる運動'],
+        summary:
+            'クロール・平泳ぎで手と足の動きに呼吸を合わせて続けて長く泳ぐこと、および万が一に備えて背浮きや浮き沈みでタイミングよく呼吸して長く浮くことを学びます。',
+        distanceOrTimeNote:
+            '泳距離の目安例：25m〜50m程度（クロール・平泳ぎ）／安全確保の背浮き：10〜20秒程度',
+        relatedStageNumber: 3,
+    },
+    {
+        id: 'junior_high',
+        gradeLabel: '中学校（1〜3年生）',
+        shortBadge: '中学',
+        areaName: '領域：水泳',
+        officialUnits: ['クロール', '平泳ぎ', '背泳ぎ', 'バタフライ'],
+        summary:
+            '第1・2学年はクロールまたは平泳ぎを含む2泳法を選択して技能を高め、第3学年は身に付けた複数の泳法で続けて長く泳いだり速く泳いだりすることに取り組みます。',
+        distanceOrTimeNote:
+            '平成29年告示の学習指導要領より「バタフライ」が明示されています',
+        relatedStageNumber: 4,
+    },
+] as const;
+
+export const MEXT_SWIMMING_SOURCES: readonly MextSourceRef[] = [
+    {
+        title: '文部科学省『小学校学習指導要領（平成29年告示）解説 体育編』（PDF）',
+        url: 'https://www.mext.go.jp/component/a_menu/education/micro_detail/__icsFiles/afieldfile/2019/03/18/1384098_17.pdf',
+    },
+    {
+        title: 'スポーツ庁『小学校体育（運動領域）指導の手引』',
+        url: 'https://www.mext.go.jp/sports/content/20210511-spt_gakko-000003847_06.htm',
+    },
+    {
+        title: '文部科学省『中学校学習指導要領（平成29年告示）解説 保健体育編』',
+        url: 'https://www.mext.go.jp/a_menu/shotou/new-cs/cat87/1384091.htm',
+    },
+] as const;
+
+/**
+ * 生年月日から日本の学齢基準（4月2日〜翌年4月1日）で学校体育の学年帯を判定する
+ */
+export function resolveSchoolGradeBand(birthDate?: string | null): SchoolGradeBand | null {
+    if (!birthDate) return null;
+    const m = String(birthDate).match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    let bYear: number;
+    let bMonth: number;
+    let bDay: number;
+
+    if (m) {
+        bYear = Number(m[1]);
+        bMonth = Number(m[2]);
+        bDay = Number(m[3]);
+    } else {
+        const parsed = new Date(birthDate);
+        if (Number.isNaN(parsed.getTime())) return null;
+        bYear = parsed.getFullYear();
+        bMonth = parsed.getMonth() + 1;
+        bDay = parsed.getDate();
+    }
+
+    const nowJst = new Date(Date.now() + 9 * 60 * 60 * 1000);
+    const nowYear = nowJst.getUTCFullYear();
+    const nowMonth = nowJst.getUTCMonth() + 1;
+
+    const fiscalYear = nowMonth >= 4 ? nowYear : nowYear - 1;
+    const birthFiscalYear = bMonth > 4 || (bMonth === 4 && bDay >= 2) ? bYear : bYear - 1;
+    const grade = fiscalYear - birthFiscalYear - 6;
+
+    if (grade >= 1 && grade <= 2) return 'low_elementary';
+    if (grade >= 3 && grade <= 4) return 'mid_elementary';
+    if (grade >= 5 && grade <= 6) return 'high_elementary';
+    if (grade >= 7 && grade <= 9) return 'junior_high';
+    return null;
+}
 
 export const SWIM_STEPS_MASTER: SwimStepItem[] = [
     {
@@ -51,6 +180,11 @@ export const SWIM_STEPS_MASTER: SwimStepItem[] = [
             '保護者の方と一緒に湯船へ肩までゆっくり浸かり、手のひらで水面をやさしく叩いて水しぶきに慣れる遊びを1分間行います。',
         clear_criteria:
             'コーチと一緒に落ち着いて入水し、肩まで水に浸かりながら水しぶきを怖がらずに受け入れられること。',
+        school_grade_band: 'low_elementary',
+        school_grade_badge: '小1・2 水遊び目安',
+        school_guideline_note:
+            '小学校 低学年の領域「水遊び（水の中を移動する運動遊び）」の基礎にあたります。',
+        match_keywords: ['入水', '水慣れ', '水しぶき', 'シャワー', '水中歩き', 'カニ歩き'],
     },
     {
         step_number: 2,
@@ -71,6 +205,11 @@ export const SWIM_STEPS_MASTER: SwimStepItem[] = [
             '両手ですくったお湯で顔を洗ったあと、口元を水面につけて「ブクブクパッ」と連続して息を吐き出す練習を行います。',
         clear_criteria:
             '慌てて顔を拭わずに水を受け入れ、口元を水面につけて連続でブクブクと息を吐き続けられること。',
+        school_grade_band: 'low_elementary',
+        school_grade_badge: '小1・2 水遊び目安',
+        school_guideline_note:
+            '小学校 低学年の「もぐる・浮く運動遊び」に向けた呼吸の基礎練習です。',
+        match_keywords: ['ブクブク', 'ぶくぶく', '息を吐く', '鼻から', '顔洗い', 'バブリング'],
     },
     {
         step_number: 3,
@@ -91,6 +230,11 @@ export const SWIM_STEPS_MASTER: SwimStepItem[] = [
             'お風呂で息を軽く吸ってから「1・2・3」と心の中で数えながら顔をお湯につけ、ゆっくり顔を上げて息を整えます（ゴーグル可）。',
         clear_criteria:
             'おでこまで顔全体を3秒〜5秒水につけ、水中で目を開けてコーチの手や水底を確認できること。',
+        school_grade_band: 'low_elementary',
+        school_grade_badge: '小1・2 水遊び目安',
+        school_guideline_note:
+            '小学校 低学年の「もぐる・浮く運動遊び」に含まれる基本的な内容です。',
+        match_keywords: ['顔つけ', '顔付け', 'もぐる', '潜る', '目を開け', '水中開眼'],
     },
     {
         step_number: 4,
@@ -111,6 +255,11 @@ export const SWIM_STEPS_MASTER: SwimStepItem[] = [
             '浴槽に座った状態から軽くかがんで口元まで浸かり、水中で息を吐き出してから上体を起こして口で吸うリズムを5回くり返します。',
         clear_criteria:
             '頭まで潜って水中で息を吐き切り、水面に出た瞬間に自然に吸う動作を5回以上リズムよく連続で行えること。',
+        school_grade_band: 'low_elementary',
+        school_grade_badge: '小1・2 水遊び目安',
+        school_guideline_note:
+            '小学校 低学年の水遊びから高学年の「浮き沈み（安全確保）」にもつながる呼吸スキルです。',
+        match_keywords: ['ボビング', 'ジャンプ', '息継ぎリズム', '浮き沈み', 'パッ'],
     },
     {
         step_number: 5,
@@ -120,7 +269,7 @@ export const SWIM_STEPS_MASTER: SwimStepItem[] = [
         why_important:
             '前に傾いたり浮き上がったりしたあと、自分のタイミングで足を下ろして安全に立ち上がれるようになることで、「いつでも立てる」という精神的な余裕が生まれます。',
         goal_connection:
-            '水中での姿勢コントロールが身につくことで、次のステージである「脱力して浮く」練習へ不安なく移行できます。',
+            '水中での姿勢コントロールが身につくことで、次の「脱力して浮く」練習へ不安なく移行できます。',
         pool_approaches: [
             '前かがみ姿勢から膝を胸に引き寄せての立ち上がり',
             '水中での方向転換・バランス遊び',
@@ -131,6 +280,11 @@ export const SWIM_STEPS_MASTER: SwimStepItem[] = [
             'プールに入る前のイメージトレーニングとして、おへそを見る姿勢から膝を引き寄せて両足をしっかり床につく流れを確認します。',
         clear_criteria:
             '顔をつけたり前傾姿勢になったりした状態から、慌てずに膝を引き寄せて両足で安定して立ち上がれること。',
+        school_grade_band: 'low_elementary',
+        school_grade_badge: '小1・2 水遊び目安',
+        school_guideline_note:
+            '小学校 低学年の「もぐる・浮く運動遊び」における安全な体勢回復の基本です。',
+        match_keywords: ['立ち上がり', '立つ動作', 'バランス', 'おへそを見る'],
     },
     {
         step_number: 6,
@@ -151,6 +305,11 @@ export const SWIM_STEPS_MASTER: SwimStepItem[] = [
             '仰向けやうつ伏せで横になり、肩と首の力をふっと抜く感覚を保護者の方と一緒に1分間確認します。力まない姿勢づくりの練習です。',
         clear_criteria:
             '首や肩に過度な力を入れず、だるま浮きまたはくらげ浮きの姿勢で3秒以上浮いてから自分で立ち上がれること。',
+        school_grade_band: 'low_elementary',
+        school_grade_badge: '小1・2 水遊び目安',
+        school_guideline_note:
+            '小学校 低学年「もぐる・浮く運動遊び」・中学年「もぐる・浮く運動」の代表的な動きです。',
+        match_keywords: ['くらげ浮き', 'だるま浮き', '伏し浮き', '脱力', '浮く感覚', '浮力'],
     },
     {
         step_number: 7,
@@ -171,6 +330,11 @@ export const SWIM_STEPS_MASTER: SwimStepItem[] = [
             '家の壁にかかと・お尻・背中・後頭部をつけて立ち、両腕を耳の後ろにまっすぐ重ねて15秒キープし、一直線の姿勢を体に覚えさせます。',
         clear_criteria:
             '耳の後ろで両腕を挟み、あごを引いて視線を真下に向けた一直線姿勢のまま、壁を蹴って3m〜5m滑らかに進めること。',
+        school_grade_band: 'mid_elementary',
+        school_grade_badge: '小3・4 浮いて進む目安',
+        school_guideline_note:
+            '小学校 中学年の領域「水泳運動（浮いて進む運動）」の要となる基本姿勢です。',
+        match_keywords: ['けのび', '蹴伸び', 'ストリームライン', '壁蹴り', '一直線', '伸び'],
     },
     {
         step_number: 8,
@@ -191,6 +355,11 @@ export const SWIM_STEPS_MASTER: SwimStepItem[] = [
             '膝をピンと伸ばしすぎず太ももの付け根から大きく動かすイメージで、足首の力を抜いたバタ足を左右交互に20回行います。',
         clear_criteria:
             '太ももの付け根から大きく足を動かし、自転車こぎにならず水面を軽く叩くキックで7m〜12.5mを進み切れること。',
+        school_grade_band: 'mid_elementary',
+        school_grade_badge: '小3・4 浮いて進む目安',
+        school_guideline_note:
+            '小学校 中学年「浮いて進む運動（補助具を使った初歩的な泳ぎ）」に対応します。',
+        match_keywords: ['ビート板', 'バタ足', 'ばた足', 'キック', '板キック'],
     },
     {
         step_number: 9,
@@ -211,6 +380,11 @@ export const SWIM_STEPS_MASTER: SwimStepItem[] = [
             '両腕を耳の後ろで組んだ姿勢のまま「スーッ」と細く長く5秒かけて息を吐く練習を3回行い、力まず姿勢を保つコツを掴みます。',
         clear_criteria:
             'ストリームラインを崩さずに腰・足を水面近くへ保ち、途中で立ち止まらず12.5mを真っすぐキックで進めること。',
+        school_grade_band: 'mid_elementary',
+        school_grade_badge: '小3・4 浮いて進む目安',
+        school_guideline_note:
+            '小学校 中学年「浮いて進む運動（けのびからのバタ足・面かぶり泳ぎ）」にあたります。',
+        match_keywords: ['面かぶり', 'ノーブレ', 'けのびキック', '板なしキック', '水平姿勢'],
     },
     {
         step_number: 10,
@@ -220,7 +394,7 @@ export const SWIM_STEPS_MASTER: SwimStepItem[] = [
         why_important:
             '仰向けの姿勢は常に顔が水面に出ているため呼吸がしやすい反面、後頭部まで水につけて腰を高く保つバランス感覚が必要です。安心して浮ける基礎を固めます。',
         goal_connection:
-            '仰向けで落ち着いて浮く技術は、背泳ぎの上達だけでなく、着衣泳などの水難事故防止スキルとしても一生役立つ大切な力です。',
+            '仰向けで落ち着いて浮く技術は、背泳ぎの上達だけでなく、万が一の際に命を守る安全スキルとしても一生役立つ大切な力です。',
         pool_approaches: [
             '耳まで水に預けるリラックス背浮き',
             'お腹を天井へ持ち上げる水平バランス調整',
@@ -231,6 +405,11 @@ export const SWIM_STEPS_MASTER: SwimStepItem[] = [
             'おうちのお布団で仰向けになり、あごを軽く引いて天井をまっすぐ見る頭の角度と、お腹をすっと伸ばす感覚を確認します。',
         clear_criteria:
             '耳が水に浸かる位置まで後頭部を預けて腰を落とさずに背浮きができ、しなやかな背面キックで12.5m進めること。',
+        school_grade_band: 'high_elementary',
+        school_grade_badge: '小5・6 安全確保目安',
+        school_guideline_note:
+            '小学校 高学年の新設内容「安全確保につながる運動（10〜20秒程度の背浮き）」に直結します。',
+        match_keywords: ['背浮き', '仰向け', '背面キック', '背キック', '安全確保', '着衣泳'],
     },
     {
         step_number: 11,
@@ -251,6 +430,11 @@ export const SWIM_STEPS_MASTER: SwimStepItem[] = [
             '立った姿勢で軽く前傾し、耳の横から太ももの横まで大きく水を押すイメージで片腕ずつ5回ずつゆっくり回します。',
         clear_criteria:
             '前に伸ばした手が下がらず体の中心線を保ったまま、水を後ろへ押す片手ストロークとバタ足を連動できること。',
+        school_grade_band: 'high_elementary',
+        school_grade_badge: '小5・6 クロール目安',
+        school_guideline_note:
+            '小学校 中学年の初歩的な泳ぎから高学年「クロール」の腕のかきへと橋渡しする基礎練習です。',
+        match_keywords: ['片手クロール', 'キャッチ', 'プル', '腕回し', 'ストローク', 'リカバリー'],
     },
     {
         step_number: 12,
@@ -271,6 +455,11 @@ export const SWIM_STEPS_MASTER: SwimStepItem[] = [
             'まっすぐ立って前を向き、体を少し横に傾けながら顎を肩へ寄せるように横を向いて「パッ」と息を吸う首の向きを確認します。',
         clear_criteria:
             '頭を上に持ち上げず片耳を残した横向き呼吸ができ、呼吸のあと素早く顔を真下向きに戻して姿勢を保てること。',
+        school_grade_band: 'high_elementary',
+        school_grade_badge: '小5・6 クロール目安',
+        school_guideline_note:
+            '小学校 高学年「クロール（肩のローリングを用いた横呼吸）」の重要ポイントです。',
+        match_keywords: ['ローリング', '息継ぎ', '横呼吸', '横向き呼吸', '呼吸動作'],
     },
     {
         step_number: 13,
@@ -280,7 +469,7 @@ export const SWIM_STEPS_MASTER: SwimStepItem[] = [
         why_important:
             'キック・腕回し・横向き呼吸の3つを連動させ、一定のテンポで12.5mを泳ぎ切る段階です。呼吸のタイミングで足が止まらないようリズムを整えます。',
         goal_connection:
-            '学校水泳の中間目標（12.5m）を自信を持ってクリアでき、残り半分を泳ぎ切るためのペース配分と持久力がつきます。',
+            '学校水泳の中間目標（12.5m）を自信を持って達成でき、残り半分を泳ぎ切るためのペース配分と持久力がつきます。',
         pool_approaches: [
             '2〜3ストロークに1回の規則的な息継ぎ練習',
             '呼吸の瞬間も止めない連続バタ足意識',
@@ -291,6 +480,11 @@ export const SWIM_STEPS_MASTER: SwimStepItem[] = [
             '「イチ・ニ・サン（呼吸パッ）」の4拍子に合わせて、腕を回すタイミングと息を吸う瞬間を声に出しながら1分間イメージ練習します。',
         clear_criteria:
             '決まった呼吸リズムを保ち、息継ぎの瞬間にキックを止めず、コースから大きく逸れずに12.5mを泳ぎ切れること。',
+        school_grade_band: 'high_elementary',
+        school_grade_badge: '小5・6 クロール目安',
+        school_guideline_note:
+            '小学校 高学年「クロール（手・足・呼吸のコンビネーション）」の定着段階です。',
+        match_keywords: ['クロール', 'コンビネーション', '12.5m', 'タイミング', '手足呼吸'],
     },
     {
         step_number: 14,
@@ -298,7 +492,7 @@ export const SWIM_STEPS_MASTER: SwimStepItem[] = [
         stage_name: 'クロール',
         title: 'クロール25m完泳（リズミカルな呼吸と継続）',
         why_important:
-            '小学生・ジュニア水泳における大きな目標である「25m完泳」を達成するステップです。スタートの壁蹴りからゴールタッチまで、呼吸と姿勢のバランスを維持して泳ぎ切ります。',
+            '小学生・ジュニア水泳における大きな目標である「25m完泳」を達成する練習です。スタートの壁蹴りからゴールタッチまで、呼吸と姿勢のバランスを維持して泳ぎ切ります。',
         goal_connection:
             '学校水泳の25m完泳はもちろん、「最後まで泳ぎ切れた」という大きな達成感が自信となり、次の4泳法挑戦への意欲に繋がります。',
         pool_approaches: [
@@ -311,6 +505,11 @@ export const SWIM_STEPS_MASTER: SwimStepItem[] = [
             'おうちで「フーッ」と4秒間かけて息を吐き切り、「パッ」と1秒で素早く吸う呼吸サイクルを5セット練習し、後半の息切れを防ぎます。',
         clear_criteria:
             '途中で足を着いたり立ち止まったりせず、水中で息を吐く呼吸リズムと水平姿勢を保って25mを完泳できること。',
+        school_grade_band: 'high_elementary',
+        school_grade_badge: '小5・6 クロール目安',
+        school_guideline_note:
+            '小学校 高学年「クロールで続けて長く泳ぐ（25m〜50m程度の課題設定例）」の達成目標です。',
+        match_keywords: ['25m', '完泳', 'クロール25', 'ペース配分', '後半', '持久力'],
     },
     {
         step_number: 15,
@@ -331,6 +530,11 @@ export const SWIM_STEPS_MASTER: SwimStepItem[] = [
             '両手を組んで頭の上へぐーっと背伸びし、左右交互に斜め上へ手を伸ばして肩甲骨周りの柔軟性を高めます。',
         clear_criteria:
             '前半から力みすぎず一定のリズムを保ち、腕を大きく使いながらきれいなフォームで50mを落ち着いて泳ぎ切れること。',
+        school_grade_band: 'high_elementary',
+        school_grade_badge: '小5・6〜中学 距離目安',
+        school_guideline_note:
+            '小学校 高学年（50m程度の連続泳）および中学校1・2年の「続けて長く泳ぐ」学習に該当します。',
+        match_keywords: ['50m', 'キャッチアップ', '長距離', 'ペース維持', '折り返し'],
     },
     {
         step_number: 16,
@@ -351,6 +555,11 @@ export const SWIM_STEPS_MASTER: SwimStepItem[] = [
             '立った姿勢または仰向けで、小指側から腕が頭の上へ上がる動きと肩を交互に軽く引く動きをゆっくり確認します。',
         clear_criteria:
             '耳の横から小指で入水して蛇行せずに真っすぐ進み、一定の呼吸とテンポで背泳ぎ25mをゴールタッチまで泳ぎ切れること。',
+        school_grade_band: 'junior_high',
+        school_grade_badge: '中学 4泳法目安',
+        school_guideline_note:
+            '中学校 保健体育「水泳（クロール・平泳ぎ・背泳ぎ・バタフライ）」の主要泳法のひとつです。',
+        match_keywords: ['背泳ぎ', '小指入水', 'フィニッシュ', 'バック'],
     },
     {
         step_number: 17,
@@ -371,6 +580,11 @@ export const SWIM_STEPS_MASTER: SwimStepItem[] = [
             'うつぶせで膝を軽く曲げ、つま先を外側に向けて足首を90度に返す形と、かかとをくっつけて足を伸ばす動きを10回練習します。',
         clear_criteria:
             '左右対称にかかとを引きつけてつま先を外側へ返し、あおり足にならずに水を挟んで蹴り、伸びの時間を取れること。',
+        school_grade_band: 'high_elementary',
+        school_grade_badge: '小5・6 平泳ぎ目安',
+        school_guideline_note:
+            '小学校 高学年「平泳ぎ（足の裏全体で水を押し出すキックと伸び）」の基礎動作です。',
+        match_keywords: ['かえる足', 'カエル足', '平泳ぎ', 'あおり足', '足首を返す', 'ウェッジキック'],
     },
     {
         step_number: 18,
@@ -391,6 +605,11 @@ export const SWIM_STEPS_MASTER: SwimStepItem[] = [
             'おうちで平泳ぎの順番「手で丸を描いて息を吸い、足を引きつけて蹴ったら、手を伸ばして2秒スーッと伸びる」リズムを3回くり返します。',
         clear_criteria:
             '手のかきとキックの順番が崩れず、ひと蹴りごとの伸びを活かした正しいフォームで平泳ぎ25mを完泳できること。',
+        school_grade_band: 'high_elementary',
+        school_grade_badge: '小5・6 平泳ぎ目安',
+        school_guideline_note:
+            '小学校 高学年「平泳ぎ（手・足・呼吸のタイミング、25m〜50mの連続泳）」に対応します。',
+        match_keywords: ['平泳ぎ', 'グライド', 'ひと蹴り', 'ブレス', '手と足のタイミング'],
     },
     {
         step_number: 19,
@@ -411,6 +630,11 @@ export const SWIM_STEPS_MASTER: SwimStepItem[] = [
             '両足を揃えて立ち、胸を軽く前へ出して腰を後ろへ引く小さな波の動きを10回行い、膝だけを使わない体幹のうねりを確認します。',
         clear_criteria:
             '2キック1プルのリズムと無理のない前方呼吸を保ったまま、両手同時タッチでバタフライ25mを完泳できること。',
+        school_grade_band: 'junior_high',
+        school_grade_badge: '中学 4泳法目安',
+        school_guideline_note:
+            '中学校 保健体育（平成29年告示より新設明記）の「バタフライ」に該当します。',
+        match_keywords: ['バタフライ', 'ドルフィンキック', 'うねり', '2キック', '両手タッチ'],
     },
     {
         step_number: 20,
@@ -418,7 +642,7 @@ export const SWIM_STEPS_MASTER: SwimStepItem[] = [
         stage_name: '4泳法',
         title: 'クイックターンと100m個人メドレー（4泳法の統合）',
         why_important:
-            '壁での減速を抑えて素早く折り返すターン技術と、バタフライ・背泳ぎ・平泳ぎ・クロールの4泳法を各25mずつ正しいルールで泳ぎ切る、スイムパートナーズ20段階ステップの集大成です。',
+            '壁での減速を抑えて素早く折り返すターン技術と、バタフライ・背泳ぎ・平泳ぎ・クロールの4泳法を各25mずつ正しいルールで泳ぎ切る、4泳法マスターの集大成です。',
         goal_connection:
             '4泳法とターン技術を自在に扱えるようになり、生涯スポーツとして長く安全に水泳を楽しみ続けられる確かな土台が完成します。',
         pool_approaches: [
@@ -431,5 +655,53 @@ export const SWIM_STEPS_MASTER: SwimStepItem[] = [
             'おうちで4泳法それぞれの呼吸のタイミングと折り返し壁タッチのルールを復習し、100m完泳のレースイメージを組み立てます。',
         clear_criteria:
             'バタフライ・背泳ぎ・平泳ぎ・クロールの各25mとターンを正しいルールで行い、余裕を持って100m個人メドレーを完泳できること。',
+        school_grade_band: 'junior_high',
+        school_grade_badge: '中学 複数泳法目安',
+        school_guideline_note:
+            '中学校 第3学年「身に付けた複数の泳法で続けて長く泳ぐ・速く泳ぐ」発展内容にあたります。',
+        match_keywords: ['個人メドレー', 'クイックターン', 'タッチターン', '4泳法', 'メドレー', 'ターン'],
     },
 ];
+
+/**
+ * コーチからの直近の連絡テキストに含まれるキーワードをもとに、関連する練習ガイドを最大 maxCount 件抽出する
+ */
+export function findMatchedGuideSteps(
+    recentMessages: string[],
+    steps: SwimStepItem[],
+    maxCount = 3
+): Array<{ step: SwimStepItem; matchedKeywords: string[] }> {
+    const combinedText = recentMessages
+        .map((m) => (typeof m === 'string' ? m.trim() : ''))
+        .filter(Boolean)
+        .join('\n')
+        .normalize('NFKC')
+        .toLowerCase();
+
+    if (!combinedText) return [];
+
+    const scored: Array<{ step: SwimStepItem; matchedKeywords: string[] }> = [];
+
+    for (const step of steps) {
+        const keywords = step.match_keywords ?? [];
+        const hits: string[] = [];
+        for (const kw of keywords) {
+            const normKw = kw.normalize('NFKC').toLowerCase();
+            if (normKw && combinedText.includes(normKw)) {
+                hits.push(kw);
+            }
+        }
+        if (hits.length > 0) {
+            scored.push({ step, matchedKeywords: hits });
+        }
+    }
+
+    scored.sort((a, b) => {
+        if (b.matchedKeywords.length !== a.matchedKeywords.length) {
+            return b.matchedKeywords.length - a.matchedKeywords.length;
+        }
+        return a.step.step_number - b.step.step_number;
+    });
+
+    return scored.slice(0, maxCount);
+}
