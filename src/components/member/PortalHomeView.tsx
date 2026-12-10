@@ -124,6 +124,7 @@ export default function PortalHomeView({ data, lineLinkedJustNow = false }: Port
         latestVideos,
         stepSummary,
         studentGradeBand,
+        homeMatchedGuides,
         announcements,
         unreadAnnouncementCount,
         recommendedArticles,
@@ -211,6 +212,40 @@ export default function PortalHomeView({ data, lineLinkedJustNow = false }: Port
                             <ArrowRight className="w-4 h-4 shrink-0 member-arrow-shift" />
                         </Link>
                     </div>
+
+                    {homeMatchedGuides.length > 0 && (
+                        <div className="pt-3.5 border-t border-[#CFE7F5] space-y-2.5">
+                            <p className="text-xs font-bold text-[#0369A1]">
+                                直近のレッスンに関連する練習
+                            </p>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                {homeMatchedGuides.map((guide) => (
+                                    <Link
+                                        key={guide.stepNumber}
+                                        href={`/member/skills?guide=${guide.stepNumber}`}
+                                        className="group flex items-center justify-between gap-2.5 min-h-[48px] rounded-xl bg-white hover:bg-[#E8F6FD] active:bg-[#D9F0FC] border border-[#CFE7F5] px-4 py-3 transition-colors"
+                                    >
+                                        <div className="min-w-0 flex-1 space-y-1">
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#E8F6FD] border border-[#CFE7F5] text-[11px] font-semibold text-[#0369A1]">
+                                                    {guide.stageName}
+                                                </span>
+                                                {guide.matchedKeywords.length > 0 && (
+                                                    <span className="text-[11px] text-[#4A657C] truncate">
+                                                        {guide.matchedKeywords.slice(0, 2).join('・')}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <p className="text-sm font-bold text-[#0F2940] leading-snug line-clamp-1">
+                                                {guide.title}
+                                            </p>
+                                        </div>
+                                        <ArrowRight className="w-4 h-4 text-[#0369A1] shrink-0 member-arrow-shift" />
+                                    </Link>
+                                ))}
+                            </div>
+                        </div>
+                    )}
 
                     {stepSummary.coachStepMemo && (
                         <div className="pt-3 border-t border-[#CFE7F5] text-sm text-[#0F2940] leading-[1.8]">

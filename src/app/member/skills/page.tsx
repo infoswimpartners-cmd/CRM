@@ -9,7 +9,11 @@ import SwimStepsRoadmap from '@/components/member/SwimStepsRoadmap';
  * 会員マイページ 水泳練習ガイド・学校体育の目安ページ
  * クリア管理を設けず、練習の意味・おうちでの1分練習・文部科学省学習指導要領に基づく学校体育の目安を案内する。
  */
-export default async function MemberSkillsPage() {
+export default async function MemberSkillsPage({
+    searchParams,
+}: {
+    searchParams: Promise<{ guide?: string }>;
+}) {
     const { user, student } = await getCachedMemberData();
 
     if (!user) {
@@ -19,6 +23,11 @@ export default async function MemberSkillsPage() {
     if (!student) {
         redirect('/member/dashboard');
     }
+
+    const params = await searchParams;
+    const rawGuide = params?.guide ? Number(params.guide) : NaN;
+    const initialGuideNumber =
+        Number.isInteger(rawGuide) && rawGuide >= 1 && rawGuide <= 20 ? rawGuide : null;
 
     const stepsData = await getMemberStepsData(student.id, student.birth_date);
 
@@ -52,7 +61,7 @@ export default async function MemberSkillsPage() {
             </section>
 
             {/* 学校体育の目安＆水泳練習ガイド（辞書型メニュー） */}
-            <SwimStepsRoadmap data={stepsData} />
+            <SwimStepsRoadmap data={stepsData} initialOpenStepNumber={initialGuideNumber} />
         </div>
     );
 }
