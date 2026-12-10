@@ -367,8 +367,6 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
                                 src="/images/site/hero/fv-kids-float.png"
                                 alt={`${cleanAreaName}で優しいコーチに支えられて水に浮く水慣れレッスンのイラスト`}
                                 fill
-                                priority
-                                fetchPriority="high"
                                 sizes="(max-width: 1280px) 235px, 290px"
                                 className="object-cover object-center"
                             />
@@ -380,7 +378,6 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
                                 src="/images/site/hero/fv-adult-swim.png"
                                 alt={`${cleanAreaName}で自分のペースでリラックスしてクロールを泳ぐ大人の女性のイラスト`}
                                 fill
-                                priority
                                 sizes="(max-width: 1280px) 240px, 295px"
                                 className="object-cover object-center"
                             />
@@ -392,7 +389,6 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
                                 src="/images/site/hero/fv-success-smile.png"
                                 alt={`${cleanAreaName}のマンツーマンレッスンで泳げるようになり笑顔でハイタッチするイラスト`}
                                 fill
-                                priority
                                 sizes="(max-width: 1280px) 250px, 310px"
                                 className="object-cover object-center"
                             />
@@ -425,6 +421,7 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
                                 alt={`${cleanAreaName}で自分のペースでリラックスしてクロールを泳ぐ大人の女性のイラスト`}
                                 fill
                                 priority
+                                fetchPriority="high"
                                 sizes="(max-width: 640px) 156px, 195px"
                                 className="object-cover object-center"
                             />

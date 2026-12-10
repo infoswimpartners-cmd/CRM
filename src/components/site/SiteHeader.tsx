@@ -1,12 +1,19 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import { ArrowRight, Menu, X } from 'lucide-react';
 import { buildLineCtaHref } from '@/lib/site/site-data';
 import { LineIcon } from '@/components/site/SiteMotion';
+
+const emptySubscribe = () => () => {};
+const getIsPreviewHost = () => {
+    const host = window.location.hostname.toLowerCase();
+    return host !== 'swim-partners.com' && host !== 'site.localhost';
+};
+const getServerIsPreview = () => false;
 
 interface SiteHeaderProps {
     isPreview?: boolean;
@@ -30,9 +37,15 @@ const SUB_PAGE_LINKS = [
     { href: '/hiring', label: 'コーチ募集' },
 ];
 
-export function SiteHeader({ isPreview = false }: SiteHeaderProps) {
+export function SiteHeader({ isPreview: isPreviewProp }: SiteHeaderProps) {
     const pathname = usePathname() || '/';
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+    const detectedPreview = useSyncExternalStore(
+        emptySubscribe,
+        getIsPreviewHost,
+        getServerIsPreview
+    );
+    const isPreview = isPreviewProp ?? detectedPreview;
 
     // モバイルメニュー展開中の背面スクロール防止と Escape キーでの閉じる操作
     useEffect(() => {
