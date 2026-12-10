@@ -1103,7 +1103,8 @@ export async function getMemberUnreadAnnouncementCount(studentId: string): Promi
 export async function getRecommendedArticlesForMember(
     student: any,
     currentStep: number,
-    stageNumber: SwimStageNumber
+    stageNumber: SwimStageNumber,
+    recentCoachMessages?: string[]
 ): Promise<PortalArticleCard[]> {
     try {
         const supabaseAdmin = createAdminClient();
@@ -1136,7 +1137,12 @@ export async function getRecommendedArticlesForMember(
             return [];
         }
 
-        const profile = buildMemberRecommendationProfile(student, currentStep, stageNumber);
+        const profile = buildMemberRecommendationProfile(
+            student,
+            currentStep,
+            stageNumber,
+            recentCoachMessages
+        );
         return rankArticlesForMember(rows, profile);
     } catch (err) {
         console.warn('[member-portal-data] getRecommendedArticlesForMember exception:', err);
@@ -1247,11 +1253,16 @@ export async function getMemberHomeData(student: any): Promise<PortalHomeData> {
         stepsData.steps[0];
 
     const stageNumber: SwimStageNumber = currentStepMeta?.stage_number ?? 1;
+    const recentCoachMessages = recordsAndVideos.records
+        .slice(0, 5)
+        .map((r) => r.coachMessage)
+        .filter((msg): msg is string => Boolean(msg));
 
     const allArticles = await getRecommendedArticlesForMember(
         student,
         stepsData.currentStep,
-        stageNumber
+        stageNumber,
+        recentCoachMessages
     );
 
     const stepSummary: PortalStepSummary = {

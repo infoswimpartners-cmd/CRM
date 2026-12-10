@@ -236,7 +236,7 @@ export default function PortalHomeView({ data, lineLinkedJustNow = false }: Port
                                                     </span>
                                                 )}
                                             </div>
-                                            <p className="text-sm font-bold text-[#0F2940] leading-snug line-clamp-1">
+                                            <p className="text-sm font-bold text-[#0F2940] leading-snug line-clamp-2">
                                                 {guide.title}
                                             </p>
                                         </div>

@@ -51,6 +51,8 @@ export async function updateMemberProfile(prevState: any, formData: FormData) {
         revalidatePath('/member/profile')
         revalidatePath('/member/billing')
         revalidatePath('/member/dashboard')
+        revalidatePath('/member/skills')
+        revalidatePath('/member/news')
 
         return { success: '基本情報を更新しました。' }
     } catch (e: any) {

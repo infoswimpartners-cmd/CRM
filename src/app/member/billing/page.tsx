@@ -144,7 +144,7 @@ export default async function MemberBillingPage() {
                         href={officeLineUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="w-full sm:w-auto min-h-[48px] inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-[#06C755] hover:bg-[#05B34C] active:opacity-90 text-white text-sm font-bold whitespace-nowrap transition-colors duration-300"
+                        className="w-full sm:w-auto min-h-[48px] inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-3.5 rounded-full bg-[#06C755] hover:bg-[#05B34C] active:opacity-90 text-white text-[13px] sm:text-sm font-bold whitespace-nowrap transition-colors duration-300"
                     >
                         <LineOfficialIcon className="w-5 h-5 shrink-0" />
                         <span>事務局公式LINEで相談する</span>

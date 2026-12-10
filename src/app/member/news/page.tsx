@@ -4,6 +4,7 @@ import { ArrowLeft } from 'lucide-react';
 import { getCachedMemberData } from '@/lib/member-data';
 import {
     getMemberAnnouncements,
+    getMemberRecordsAndVideos,
     getMemberStepsData,
     getRecommendedArticlesForMember,
 } from '@/lib/member-portal-data';
@@ -28,20 +29,26 @@ export default async function MemberNewsPage({
     const params = await searchParams;
     const initialTab = params?.tab === 'announcements' ? 'announcements' : 'articles';
 
-    const [stepsData, announcementRes] = await Promise.all([
-        getMemberStepsData(student.id),
+    const [stepsData, announcementRes, recordsAndVideos] = await Promise.all([
+        getMemberStepsData(student.id, student.birth_date),
         getMemberAnnouncements(student.id),
+        getMemberRecordsAndVideos(student.id),
     ]);
 
     const currentStepMeta =
         stepsData.steps.find((s) => s.step_number === stepsData.currentStep) ??
         stepsData.steps[0];
     const stageNumber: SwimStageNumber = currentStepMeta?.stage_number ?? 1;
+    const recentCoachMessages = recordsAndVideos.records
+        .slice(0, 5)
+        .map((r) => r.coachMessage)
+        .filter((msg): msg is string => Boolean(msg));
 
     const articles = await getRecommendedArticlesForMember(
         student,
         stepsData.currentStep,
-        stageNumber
+        stageNumber,
+        recentCoachMessages
     );
 
     return (
