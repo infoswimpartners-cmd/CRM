@@ -13,6 +13,7 @@ export interface MemberRecommendationProfile {
     currentStep: number;
     stageNumber: SwimStageNumber;
     isTwoPersonLesson: boolean;
+    recentCoachMessages?: string[];
 }
 
 export interface RawGeneratedArticleRow {
@@ -50,11 +51,29 @@ export interface PortalArticleCard {
 }
 
 const STAGE_LABEL_MAP: Record<SwimStageNumber, string> = {
-    1: 'Stage 1（水慣れ）',
-    2: 'Stage 2（浮く・姿勢）',
-    3: 'Stage 3（クロール）',
-    4: 'Stage 4（4泳法）',
+    1: '水慣れ・基礎づくり',
+    2: '浮く・姿勢づくり',
+    3: 'クロール習得',
+    4: '4泳法・フォーム改善',
 };
+
+const COACH_CONTEXT_KEYWORDS = [
+    'クロール',
+    '息継ぎ',
+    'バタ足',
+    'けのび',
+    '背浮き',
+    '平泳ぎ',
+    'かえる足',
+    '背泳ぎ',
+    'バタフライ',
+    '顔つけ',
+    'ブクブク',
+    '25m',
+    '50m',
+    'ローリング',
+    'ドルフィン',
+] as const;
 
 const ACQUISITION_COMPARISON_SLUGS = new Set([
     'swimming-school-vs-private-lesson',
@@ -70,7 +89,8 @@ const ACQUISITION_COMPARISON_SLUGS = new Set([
 export function buildMemberRecommendationProfile(
     student: any,
     currentStep: number,
-    stageNumber: SwimStageNumber
+    stageNumber: SwimStageNumber,
+    recentCoachMessages?: string[]
 ): MemberRecommendationProfile {
     let ageGroup: MemberAgeGroup = 'unknown';
 
@@ -98,6 +118,7 @@ export function buildMemberRecommendationProfile(
         currentStep,
         stageNumber,
         isTwoPersonLesson: Boolean(student?.is_two_person_lesson || student?.apply_pair_pricing),
+        recentCoachMessages,
     };
 }
 
@@ -161,6 +182,15 @@ export function rankArticlesForMember(
     profile: MemberRecommendationProfile
 ): PortalArticleCard[] {
     const scored: PortalArticleCard[] = [];
+    const coachText = (profile.recentCoachMessages || [])
+        .map((m) => (typeof m === 'string' ? m.trim() : ''))
+        .filter(Boolean)
+        .join('\n')
+        .normalize('NFKC')
+        .toLowerCase();
+    const activeCoachKeywords = coachText
+        ? COACH_CONTEXT_KEYWORDS.filter((kw) => coachText.includes(kw.toLowerCase()))
+        : [];
 
     for (const row of articles) {
         if (row.show_in_member_portal === false) continue;
@@ -180,7 +210,7 @@ export function rankArticlesForMember(
             row.target_stages.includes(profile.stageNumber)
         ) {
             score += 50;
-            reasons.push(`${STAGE_LABEL_MAP[profile.stageNumber]}に取り組む方へ`);
+            reasons.push(`${STAGE_LABEL_MAP[profile.stageNumber]}におすすめ`);
         }
 
         if (
@@ -234,7 +264,18 @@ export function rankArticlesForMember(
             }
         }
 
-        // 3. 現在のスイムステージ連動マッチング
+        // 2.5. 直近のコーチからのご連絡内容とのキーワード連動
+        if (activeCoachKeywords.length > 0) {
+            const articleSearchText = `${titleText} ${tags.join(' ')} ${row.excerpt || ''}`
+                .normalize('NFKC')
+                .toLowerCase();
+            if (activeCoachKeywords.some((kw) => articleSearchText.includes(kw.toLowerCase()))) {
+                score += 45;
+                reasons.unshift('直近のレッスン内容に関連');
+            }
+        }
+
+        // 3. 練習テーマ連動マッチング
         if (profile.stageNumber === 1) {
             if (
                 tags.includes('water-phobia') ||
@@ -245,7 +286,9 @@ export function rankArticlesForMember(
                 titleText.includes('泣く')
             ) {
                 score += 40;
-                reasons.unshift(`${STAGE_LABEL_MAP[1]}に取り組む方へ`);
+                if (!reasons.includes('直近のレッスン内容に関連')) {
+                    reasons.unshift(`${STAGE_LABEL_MAP[1]}におすすめ`);
+                }
             }
         } else if (profile.stageNumber === 2) {
             if (
@@ -257,7 +300,9 @@ export function rankArticlesForMember(
                 titleText.includes('沈む')
             ) {
                 score += 40;
-                reasons.unshift(`${STAGE_LABEL_MAP[2]}に取り組む方へ`);
+                if (!reasons.includes('直近のレッスン内容に関連')) {
+                    reasons.unshift(`${STAGE_LABEL_MAP[2]}におすすめ`);
+                }
             }
         } else if (profile.stageNumber === 3) {
             if (
@@ -269,7 +314,9 @@ export function rankArticlesForMember(
                 titleText.includes('25m')
             ) {
                 score += 40;
-                reasons.unshift(`${STAGE_LABEL_MAP[3]}に取り組む方へ`);
+                if (!reasons.includes('直近のレッスン内容に関連')) {
+                    reasons.unshift(`${STAGE_LABEL_MAP[3]}におすすめ`);
+                }
             }
         } else if (profile.stageNumber === 4) {
             if (
@@ -282,7 +329,9 @@ export function rankArticlesForMember(
                 titleText.includes('あおり足')
             ) {
                 score += 40;
-                reasons.unshift(`${STAGE_LABEL_MAP[4]}に取り組む方へ`);
+                if (!reasons.includes('直近のレッスン内容に関連')) {
+                    reasons.unshift(`${STAGE_LABEL_MAP[4]}におすすめ`);
+                }
             }
         }
 

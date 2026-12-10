@@ -64,9 +64,7 @@ export const getCachedMemberData = cache(async () => {
     // 2. 会員ポータル全画面で参照されるカラムのみ明示指定して生徒データを取得
     const supabaseAdmin = createAdminClient();
 
-    let query = supabaseAdmin
-        .from('students')
-        .select(`
+    const baseSelect = `
             id,
             auth_user_id,
             line_user_id,
@@ -97,17 +95,31 @@ export const getCachedMemberData = cache(async () => {
             membership_types!students_membership_type_id_fkey(
                 id, name, monthly_lesson_limit, max_rollover_limit, fee, is_package
             )
-        `);
+        `;
 
-    if (lineUserId && authUserId) {
-        query = query.or(`auth_user_id.eq.${authUserId},line_user_id.eq.${lineUserId}`);
-    } else if (lineUserId) {
-        query = query.eq('line_user_id', lineUserId);
-    } else {
-        query = query.eq('auth_user_id', authUserId);
+    // 同一ブラウザに別アカウントのセッションが混在しても PGRST116 複数行エラーを起こさないよう優先順で単一取得
+    let rawStudent: any = null;
+    let studentError: any = null;
+
+    if (authUserId) {
+        const resByAuth = await supabaseAdmin
+            .from('students')
+            .select(baseSelect)
+            .eq('auth_user_id', authUserId)
+            .maybeSingle();
+        rawStudent = resByAuth.data;
+        studentError = resByAuth.error;
     }
 
-    const { data: rawStudent, error: studentError } = await query.single();
+    if (!rawStudent && !studentError && lineUserId) {
+        const resByLine = await supabaseAdmin
+            .from('students')
+            .select(baseSelect)
+            .eq('line_user_id', lineUserId)
+            .maybeSingle();
+        rawStudent = resByLine.data;
+        studentError = resByLine.error;
+    }
 
     if (studentError || !rawStudent) {
         if (studentError && studentError.code !== 'PGRST116') {

@@ -19,9 +19,9 @@ export default function StripePortalRedirectPage() {
 
         async function init() {
             try {
-                // 1. LIFF の初期化（LINE内ブラウザで開かれた場合）
+                // 1. LIFF の初期化（LINE内ブラウザで開かれた場合は署名済み IDトークンを取得）
                 const liffId = process.env.NEXT_PUBLIC_LIFF_ID || process.env.NEXT_PUBLIC_TRIAL_LIFF_ID;
-                let lineUserId: string | null = null;
+                let idToken: string | null = null;
 
                 if (liffId) {
                     try {
@@ -29,29 +29,21 @@ export default function StripePortalRedirectPage() {
                             await liff.init({ liffId });
                         }
                         if (liff.isLoggedIn()) {
-                            const profile = await liff.getProfile();
-                            lineUserId = profile.userId;
+                            idToken = liff.getIDToken();
                         }
                     } catch (liffErr) {
                         console.warn('LIFF init warning:', liffErr);
                     }
                 }
 
-                // 2. クエリパラメータから lineUserId のみ補助取得（無検証 studentId は使用しない）
-                const searchParams = new URLSearchParams(window.location.search);
-                const queryLineUserId = searchParams.get('lineUserId');
-                const targetLineUserId = lineUserId || queryLineUserId;
-
-                // 3. API にポータルセッション作成をリクエスト
-                const apiParams = new URLSearchParams();
-                if (targetLineUserId) {
-                    apiParams.set('lineUserId', targetLineUserId);
-                }
-
-                const queryStr = apiParams.toString();
-                const res = await fetch(
-                    queryStr ? `/api/member/stripe-portal?${queryStr}` : '/api/member/stripe-portal'
-                );
+                // 2. セッションまたは検証用 IDトークンで API にポータルセッション作成をリクエスト
+                const res = idToken
+                    ? await fetch('/api/member/stripe-portal', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ idToken }),
+                      })
+                    : await fetch('/api/member/stripe-portal');
                 const data = await res.json();
 
                 if (!isMounted) return;

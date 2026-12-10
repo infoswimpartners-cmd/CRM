@@ -49,7 +49,7 @@ function getPageTitle(pathname: string | null): string {
         return 'ホーム';
     }
     if (pathname === '/member/skills' || pathname.startsWith('/member/skills/')) {
-        return '水泳練習ガイド';
+        return '練習ガイド';
     }
     if (pathname === '/member/reports' || pathname.startsWith('/member/reports/')) {
         return '記録・動画';
@@ -66,7 +66,7 @@ function getPageTitle(pathname: string | null): string {
         pathname === '/member/profile' ||
         pathname.startsWith('/member/profile/')
     ) {
-        return 'ご契約・設定';
+        return 'ご契約';
     }
     return '会員マイページ';
 }
@@ -102,20 +102,20 @@ export default function MemberHeader({
     return (
         <>
             <header className="sticky top-0 z-40 w-full bg-white/95 backdrop-blur-sm border-b border-[#CFE7F5]">
-                <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                <div className="w-full max-w-5xl mx-auto px-3.5 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-3">
+                    <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
                         <Link
                             href="/member/dashboard"
                             className="lg:hidden inline-flex items-center shrink-0 min-h-[44px]"
                             aria-label="Swim Partners ホームへ"
                         >
-                            <MemberBrandLogo imgClassName="h-6 sm:h-7 w-auto" />
+                            <MemberBrandLogo imgClassName="h-5 sm:h-6 w-auto" />
                         </Link>
                         <span
                             aria-hidden="true"
                             className="lg:hidden h-4 w-px bg-[#CFE7F5] shrink-0"
                         />
-                        <p className="member-heading text-sm sm:text-base font-bold text-[#0F2940] truncate">
+                        <p className="member-heading text-[13px] sm:text-base font-bold text-[#0F2940] whitespace-nowrap truncate">
                             {pageTitle}
                         </p>
                     </div>

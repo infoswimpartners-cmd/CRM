@@ -277,7 +277,7 @@ export default function MemberNewsAndArticlesView({
                                         For You
                                     </p>
                                     <h2 className="member-heading text-base sm:text-lg font-bold text-[#0F2940] mt-0.5">
-                                        今のステップ・目標に合うおすすめ記事
+                                        ご受講中の方におすすめの記事
                                     </h2>
                                 </div>
                                 <Sparkles className="w-4 h-4 text-[#0277B6] shrink-0" aria-hidden="true" />

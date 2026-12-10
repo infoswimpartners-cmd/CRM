@@ -85,7 +85,7 @@ export default function CoachContactCard({ coach, officeLineUrl }: CoachContactC
                         href={targetLineUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="w-full sm:w-auto min-h-[48px] px-6 py-3.5 rounded-full bg-[#06C755] hover:bg-[#05B34C] active:opacity-90 text-white font-bold text-sm whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-300"
+                        className="w-full sm:w-auto min-h-[48px] px-5 sm:px-6 py-3.5 rounded-full bg-[#06C755] hover:bg-[#05B34C] active:opacity-90 text-white font-bold text-[13px] sm:text-sm whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-300"
                     >
                         <LineOfficialIcon className="w-5 h-5 shrink-0" />
                         <span>{hasCoachLine ? '担当コーチ公式LINEを開く' : '公式LINEで連絡する'}</span>
