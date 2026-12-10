@@ -48,6 +48,7 @@ import {
     type AdminCoachOnboardingRow,
 } from '@/lib/coach-onboarding'
 import { updateCoachOnboardingLinksByAdmin } from '@/actions/coach-onboarding'
+import { buildCoachLineOnlyInviteMessage } from '@/lib/coach-line-guide'
 
 interface CoachOnboardingAdminTableProps {
     rows: AdminCoachOnboardingRow[]
@@ -66,6 +67,7 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
     const [chatUrlInput, setChatUrlInput] = useState('')
     const [saving, setSaving] = useState(false)
     const [copiedGmail, setCopiedGmail] = useState(false)
+    const [copiedLineTemplate, setCopiedLineTemplate] = useState(false)
 
     // KPI集計
     const inProgressRows = rows.filter((r) => !r.summary.isCompleted)
@@ -93,6 +95,7 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
         setLineUrlInput(row.summary.effectiveLineAdminUrl || '')
         setChatUrlInput(row.summary.effectiveGoogleChatSpaceUrl || '')
         setCopiedGmail(false)
+        setCopiedLineTemplate(false)
     }
 
     const handleSaveLinks = async () => {
@@ -125,6 +128,22 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
             setTimeout(() => setCopiedGmail(false), 2000)
         } catch {
             toast.error('コピーに失敗しました')
+        }
+    }
+
+    const handleCopyLineTemplate = async () => {
+        if (!editingRow || !lineUrlInput.trim()) return
+        try {
+            const message = buildCoachLineOnlyInviteMessage({
+                coachName: editingRow.fullName,
+                lineInviteUrl: lineUrlInput.trim(),
+            })
+            await navigator.clipboard.writeText(message)
+            setCopiedLineTemplate(true)
+            toast.success(`${editingRow.fullName} コーチへのLINE招待案内文をコピーしました`)
+            setTimeout(() => setCopiedLineTemplate(false), 2500)
+        } catch {
+            toast.error('案内文のコピーに失敗しました')
         }
     }
 
@@ -461,6 +480,26 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
                                 <p className="text-[11px] text-emerald-800 leading-relaxed">
                                     ※LINE Official Account Manager の「権限管理 &gt; メンバーを追加」で発行したURLを貼り付けてください（有効期限24時間）。登録するとコーチ画面のSTEP 4ボタンが即座に有効になります。
                                 </p>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={handleCopyLineTemplate}
+                                    disabled={!lineUrlInput.trim()}
+                                    className="w-full h-9 text-xs bg-white border-emerald-300 text-emerald-900 hover:bg-emerald-50 font-semibold gap-1.5"
+                                >
+                                    {copiedLineTemplate ? (
+                                        <>
+                                            <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                                            <span>案内文をコピーしました！</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Copy className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                                            <span>コーチへのLINE招待案内文をコピー（アプリ・ログイン手順付き）</span>
+                                        </>
+                                    )}
+                                </Button>
                             </div>
 
                             {/* ⑤ Google Chatスペースリンク */}

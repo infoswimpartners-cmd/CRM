@@ -134,7 +134,7 @@ export function AddCoachDialog() {
                                     id="lineAdminInviteUrl"
                                     name="lineAdminInviteUrl"
                                     type="url"
-                                    placeholder="https://line.me/R/ti/p/... (任意)"
+                                    placeholder="https://manager.line.biz/invitation/... (任意)"
                                     className="col-span-3 text-xs"
                                 />
                             </div>

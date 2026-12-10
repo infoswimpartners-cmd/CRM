@@ -64,6 +64,7 @@ import {
 import { AreaStationPicker } from '@/components/forms/AreaStationPicker'
 import { ProfileImageCropperDialog } from '@/components/forms/ProfileImageCropperDialog'
 import { validateAvatarSourceFile } from '@/lib/avatar-crop'
+import { CoachLineSetupGuide } from '@/components/coach/CoachLineSetupGuide'
 import {
     COACH_ONBOARDING_STEPS,
     formatOnboardingDateTime,
@@ -1745,34 +1746,8 @@ export function CoachOnboardingWizard({
                                 </div>
                             )}
 
-                            {/* LINE公式アカウント管理アプリ案内 */}
-                            <div className="p-3.5 rounded-xl border bg-slate-50/80 space-y-2">
-                                <div className="font-semibold text-xs text-slate-800">
-                                    スマホ管理アプリ「LINE Official Account」のダウンロード
-                                </div>
-                                <div className="grid grid-cols-2 gap-2">
-                                    <Button variant="outline" size="sm" asChild className="bg-white text-xs h-9">
-                                        <a
-                                            href="https://apps.apple.com/jp/app/line-official-account/id1451478954"
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                        >
-                                            <ExternalLink className="mr-1 h-3.5 w-3.5 text-emerald-600" />
-                                            iOS版
-                                        </a>
-                                    </Button>
-                                    <Button variant="outline" size="sm" asChild className="bg-white text-xs h-9">
-                                        <a
-                                            href="https://play.google.com/store/apps/details?id=com.linecorp.lineoa"
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                        >
-                                            <ExternalLink className="mr-1 h-3.5 w-3.5 text-emerald-600" />
-                                            Android版
-                                        </a>
-                                    </Button>
-                                </div>
-                            </div>
+                            {/* 公式LINE 管理者参加（承認）手順ガイド・アプリDL・FAQ */}
+                            <CoachLineSetupGuide variant="onboarding" />
 
                             <div className="p-3 rounded-xl bg-amber-50/80 border border-amber-200 text-xs text-amber-800 flex items-start gap-2">
                                 <ShieldAlert className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />

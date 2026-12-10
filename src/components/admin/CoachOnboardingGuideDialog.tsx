@@ -23,8 +23,15 @@ import {
     Sparkles,
     AlertCircle,
     ExternalLink,
-    CheckCircle2
+    CheckCircle2,
+    Smartphone,
+    FileText,
 } from 'lucide-react'
+import {
+    buildCoachLineOnlyInviteMessage,
+    buildCoachOnboardingFullMessage,
+    LINE_ADMIN_INVITE_URL_PLACEHOLDER,
+} from '@/lib/coach-line-guide'
 
 interface CoachOnboardingGuideDialogProps {
     defaultCoachName?: string
@@ -33,78 +40,17 @@ interface CoachOnboardingGuideDialogProps {
 export function CoachOnboardingGuideDialog({ defaultCoachName = '' }: CoachOnboardingGuideDialogProps) {
     const [open, setOpen] = useState(false)
     const [copied, setCopied] = useState(false)
+    const [templateMode, setTemplateMode] = useState<'full' | 'line_only'>('full')
 
     // テンプレートカスタマイズ用ステート
     const [coachName, setCoachName] = useState(defaultCoachName)
     const [lineInviteUrl, setLineInviteUrl] = useState('')
 
     const generateTemplate = () => {
-        const targetName = coachName.trim() ? `${coachName.trim()} コーチ` : '〇〇 コーチ'
-        const targetLineUrl = lineInviteUrl.trim() ? lineInviteUrl.trim() : 'https://line.me/R/ti/p/xxxxxx（※発行したURLを貼り付け）'
-
-        return `【重要】Swim Partners 業務委託契約締結および初期設定（オンボーディング）のお願い
-
-${targetName}
-
-お世話になっております。Swim Partners 事務局でございます。
-先日はお忙しい中、面談のお時間をいただき誠にありがとうございました。
-
-選考の結果、ぜひ ${targetName} に Swim Partners のパートナーコーチとしてご参画いただきたく存じます。
-つきましては、レッスン稼働に向けた「業務委託契約の締結」および「初期設定」のお手続きをお願いいたします。
-
-本システム（SPポータル）上で、画面の案内に沿って約5〜10分程度でお手続きが完了いたします。
-以下の手順に沿ってご対応をお願い申し上げます。
-
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-■ 初期設定・契約手続きの流れ（全5ステップ）
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-【お手続き用URL（SPポータル）】
-https://sp-manager.com/coach/onboarding
-（※ログイン後、自動的に設定画面が表示されます）
-
-▼ STEP 1: 契約書・覚書の確認と電子同意
-・「業務委託基本契約書」および「報酬に関する覚書」をご確認の上、ご署名（氏名・現住所のご入力）と同意をお願いいたします。
-
-▼ STEP 2: コーチプロフィールの登録
-・指導可能種目、自己紹介、および「活動可能エリア（都道府県・市区町村・最寄路線や駅）」を選択・設定してください。
-
-▼ STEP 3: 報酬振込先口座の登録
-・毎月のレッスン報酬をお支払いする銀行口座情報をご登録ください。
-
-▼ STEP 4: 業務連絡ツールの設定
-レッスン稼働にあたり、以下2つのツールを使用いたします。
-案内に沿ってご準備をお願いいたします。
-
-① 本部連絡用：Google Chat
-・初期設定画面（STEP 4）にて、Googleチャットで使用するGoogleアカウント（Gmailアドレス）をご入力・確認いただきます。
-・事前にスマートフォンアプリ「Google Chat」のダウンロードおよびログインをお願いいたします。
-・登録いただいたGmail宛に、本部より専用チャットスペースへの招待をお送りいたします。
-
-② お客様連絡用：コーチ専用公式LINE
-・事務局にて専用の公式LINEアカウントを開設いたしました。
-・以下の管理者招待URLをクリックし、アカウントの管理者追加を承認してください。
-【公式LINE管理者招待URL】
-${targetLineUrl}
-
-※スマートフォンでの運用となりますので、事前にスマホアプリ「LINE Official Account」のダウンロードをお願いいたします。
-・iOS (App Store): https://apps.apple.com/jp/app/line-official-account/id1451478224
-・Android (Google Play): https://play.google.com/store/apps/details?id=com.linecorp.lineoa
-
-▼ STEP 5: 設定完了
-・すべての入力が完了するとダッシュボードが利用可能となり、本部にて稼働準備の最終確認を行います。
-
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-お手続きの途中でご不明な点やご質問などがございましたら、お気軽に事務局までご連絡ください。
-${targetName} と一緒にレッスンをお届けできることを、スタッフ一同楽しみにしております。
-
-何卒よろしくお願い申し上げます。
-
---------------------------------------------------
-Swim Partners 運営事務局
-Email: support@swim-partners.com
---------------------------------------------------`
+        if (templateMode === 'line_only') {
+            return buildCoachLineOnlyInviteMessage({ coachName, lineInviteUrl })
+        }
+        return buildCoachOnboardingFullMessage({ coachName, lineInviteUrl })
     }
 
     const handleCopy = () => {
@@ -202,7 +148,7 @@ Email: support@swim-partners.com
                                     <div className="space-y-1">
                                         <h4 className="font-bold text-gray-900 text-sm">完了確認（契約同意ログとステータス）</h4>
                                         <p className="text-xs text-gray-600 leading-relaxed">
-                                            コーチが全5ステップを完了すると、コーチ詳細画面（<code>/admin/coaches/[id]</code>）に<strong>締結日時・IPアドレス・署名者名・住所</strong>の法的な証跡ログが自動記録され、一覧のバッジが「稼働可能」に更新されます。
+                                            コーチが全6ステップを完了すると、コーチ詳細画面（<code>/admin/coaches/[id]</code>）に<strong>締結日時・IPアドレス・署名者名・住所</strong>の法的な証跡ログが自動記録され、一覧のバッジが「稼働可能」に更新されます。
                                         </p>
                                     </div>
                                 </div>
@@ -214,13 +160,49 @@ Email: support@swim-partners.com
                                     オンボーディング体験デモについて
                                 </h5>
                                 <p>
-                                    コーチが体験する画面フロー（契約同意 $\to$ プロフィール $\to$ 口座 $\to$ ツール設定）は、画面右上の「オンボーディング体験デモ」ボタンからいつでも管理者のまま安全に試すことができます。
+                                    コーチが体験する画面フロー（プロフィール → 契約同意 → 口座・税務 → 公式LINE → Google Chat → 稼働枠登録）は、画面右上の「オンボーディング体験デモ」ボタンからいつでも管理者のまま安全に試すことができます。
                                 </p>
                             </div>
                         </TabsContent>
 
                         {/* タブ2: ご案内文作成・コピー */}
                         <TabsContent value="template" className="mt-0 space-y-4">
+                            {/* テンプレート種別切替 */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <Button
+                                    type="button"
+                                    variant={templateMode === 'full' ? 'default' : 'outline'}
+                                    onClick={() => {
+                                        setTemplateMode('full')
+                                        setCopied(false)
+                                    }}
+                                    className={`h-10 text-xs font-semibold justify-start gap-2 ${
+                                        templateMode === 'full'
+                                            ? 'bg-slate-900 hover:bg-slate-800 text-white'
+                                            : 'bg-white text-slate-700'
+                                    }`}
+                                >
+                                    <FileText className="h-4 w-4 shrink-0" />
+                                    <span className="truncate">初回フル案内（全6ステップ）</span>
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant={templateMode === 'line_only' ? 'default' : 'outline'}
+                                    onClick={() => {
+                                        setTemplateMode('line_only')
+                                        setCopied(false)
+                                    }}
+                                    className={`h-10 text-xs font-semibold justify-start gap-2 ${
+                                        templateMode === 'line_only'
+                                            ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                            : 'bg-white text-emerald-800 border-emerald-200 hover:bg-emerald-50'
+                                    }`}
+                                >
+                                    <Smartphone className="h-4 w-4 shrink-0" />
+                                    <span className="truncate">公式LINE招待のみ（手順・FAQ付き）</span>
+                                </Button>
+                            </div>
+
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-xl border bg-gray-50">
                                 <div className="space-y-1.5">
                                     <Label htmlFor="coach-name" className="text-xs font-semibold text-gray-700">
@@ -240,10 +222,10 @@ Email: support@swim-partners.com
                                     </Label>
                                     <Input
                                         id="line-url"
-                                        placeholder="https://line.me/R/ti/p/..."
+                                        placeholder={LINE_ADMIN_INVITE_URL_PLACEHOLDER}
                                         value={lineInviteUrl}
                                         onChange={(e) => setLineInviteUrl(e.target.value)}
-                                        className="h-9 text-sm bg-white"
+                                        className="h-9 text-sm bg-white font-mono"
                                     />
                                 </div>
                             </div>

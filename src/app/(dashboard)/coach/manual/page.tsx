@@ -4,7 +4,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Separator } from "@/components/ui/separator"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { BookOpen, Calendar, DollarSign, FileText, User, Settings, Info, UserCheck } from "lucide-react"
+import { BookOpen, Calendar, DollarSign, FileText, User, Settings, Info, UserCheck, Smartphone } from "lucide-react"
+import { CoachLineSetupGuide } from "@/components/coach/CoachLineSetupGuide"
 
 export default function CoachManualPage() {
     return (
@@ -20,14 +21,33 @@ export default function CoachManualPage() {
             </div>
 
             <Tabs defaultValue="dashboard" className="w-full">
-                <TabsList className="grid w-full grid-cols-3 lg:grid-cols-6 gap-1 h-auto p-1 bg-slate-100/80 rounded-xl">
+                <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1 h-auto p-1 bg-slate-100/80 rounded-xl">
                     <TabsTrigger value="dashboard" className="min-h-[44px] py-2 px-1.5 text-xs sm:text-sm whitespace-nowrap rounded-lg">ダッシュボード</TabsTrigger>
+                    <TabsTrigger value="line" className="min-h-[44px] py-2 px-1.5 text-xs sm:text-sm whitespace-nowrap rounded-lg">公式LINE</TabsTrigger>
                     <TabsTrigger value="leads" className="min-h-[44px] py-2 px-1.5 text-xs sm:text-sm whitespace-nowrap rounded-lg">案件アサイン</TabsTrigger>
                     <TabsTrigger value="schedule" className="min-h-[44px] py-2 px-1.5 text-xs sm:text-sm whitespace-nowrap rounded-lg">予定管理</TabsTrigger>
                     <TabsTrigger value="report" className="min-h-[44px] py-2 px-1.5 text-xs sm:text-sm whitespace-nowrap rounded-lg">レッスン報告</TabsTrigger>
                     <TabsTrigger value="students" className="min-h-[44px] py-2 px-1.5 text-xs sm:text-sm whitespace-nowrap rounded-lg">生徒一覧</TabsTrigger>
                     <TabsTrigger value="finance" className="min-h-[44px] py-2 px-1.5 text-xs sm:text-sm whitespace-nowrap rounded-lg">売上・報酬</TabsTrigger>
                 </TabsList>
+
+                {/* Official LINE Section */}
+                <TabsContent value="line" className="space-y-4 mt-6">
+                    <Card>
+                        <CardHeader>
+                            <CardTitle className="flex items-center gap-2">
+                                <Smartphone className="h-5 w-5 text-emerald-600 shrink-0" />
+                                コーチ専用公式LINE 初期設定・運用ガイド
+                            </CardTitle>
+                            <CardDescription>
+                                お客様とのご連絡に使用する専用公式LINEの管理者参加手順とよくある質問を確認できます。
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                            <CoachLineSetupGuide variant="manual" />
+                        </CardContent>
+                    </Card>
+                </TabsContent>
 
                 {/* Leads (Assignment) Section */}
                 <TabsContent value="leads" className="space-y-4 mt-6">
@@ -68,7 +88,7 @@ export default function CoachManualPage() {
                                         <h4 className="font-semibold text-indigo-700">【後半】日程確定から直接連絡開始</h4>
                                         <ol className="list-decimal list-inside text-slate-700 space-y-1.5" start={5}>
                                             <li><strong>場所・日程の確定（コーチ）:</strong> スケジュール登録にて日時を最終決定。</li>
-                                            <li><strong>LINE確定送信（システム）:</strong> 事務局LINEから生徒へ、あなたの「個人LINE友達追加URL」を自動送信。</li>
+                                            <li><strong>LINE確定送信（システム）:</strong> 事務局LINEから生徒へ、あなたの「コーチ専用公式LINEの友だち追加URL」を自動送信。</li>
                                             <li><strong>LINE連絡開始（顧客）:</strong> お客様がURLからあなたを追加し、直接連絡がスタート！</li>
                                         </ol>
                                     </div>
@@ -80,7 +100,7 @@ export default function CoachManualPage() {
                                 <Info className="h-4 w-4 text-amber-600" />
                                 <AlertTitle className="text-amber-800">重要：アサイン前の事前設定</AlertTitle>
                                 <AlertDescription className="text-xs text-amber-700">
-                                    案件をアサインする前に、必ず<strong>「プロフィール設定」</strong>からご自身の<b>「LINE友達追加用URL」および「対応可能エリア・施設」が正しく登録されていること</b>を確認してください。
+                                    案件をアサインする前に、必ず<strong>「プロフィール設定」</strong>からご自身の<b>「コーチ専用公式LINEの友だち追加URL」および「対応可能エリア・施設」が正しく登録されていること</b>を確認してください。
                                     LINE URLが未登録または誤っていると生徒への連絡案内が正しく届かず、対応エリアを設定することであなたに合った募集案件が優先表示されます。
                                 </AlertDescription>
                             </Alert>
