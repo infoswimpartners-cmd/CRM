@@ -24,29 +24,29 @@ export default async function MemberSkillsPage() {
 
     return (
         <div className="space-y-6 pb-8">
-            {/* ページヘッダー（LP準拠 SOELU式） */}
+            {/* ページヘッダー（水色コンセプト・スマホ最適化） */}
             <section
                 aria-labelledby="swim-steps-heading"
-                className="bg-white border border-[#E6E2DC] rounded-2xl p-5 sm:p-7"
+                className="bg-white border border-[#CFE7F5] rounded-2xl p-5 sm:p-7"
             >
                 <Link
                     href="/member/dashboard"
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#64748B] hover:text-[#0E4D64] transition-colors"
+                    className="inline-flex items-center gap-1.5 min-h-[44px] -my-2 text-xs sm:text-sm font-semibold text-[#4A657C] hover:text-[#0369A1] transition-colors"
                 >
-                    <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                    <ArrowLeft className="w-4 h-4 shrink-0" />
                     <span>ホームへ戻る</span>
                 </Link>
 
-                <p className="mt-3 text-xs font-semibold tracking-widest uppercase text-[#0E4D64]">
+                <p className="mt-3 text-xs font-semibold tracking-widest uppercase text-[#0369A1]">
                     Swim Steps
                 </p>
                 <h1
                     id="swim-steps-heading"
-                    className="member-heading text-xl sm:text-2xl font-bold text-[#2D3748] mt-1"
+                    className="member-heading text-xl sm:text-2xl font-bold text-[#0F2940] mt-1"
                 >
                     スイムステップ（Step 1〜20）
                 </h1>
-                <p className="mt-2 text-[15px] leading-[1.85] tracking-[0.02em] text-[#64748B]">
+                <p className="mt-2 text-[15px] leading-[1.85] tracking-[0.02em] text-[#4A657C]">
                     今のステップの目的や上達へのつながり、プールでの練習方法に加え、ご家庭で取り組める1分プチ練習をご確認いただけます。
                 </p>
             </section>

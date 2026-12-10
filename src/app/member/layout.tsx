@@ -39,7 +39,7 @@ export default async function MembersLayout({ children }: { children: ReactNode 
 
     return (
         <div
-            className={`${plusJakartaSans.variable} ${zenKakuGothicNew.variable} member-portal-root min-h-screen flex w-full bg-[#FAF9F6] text-[#2D3748] selection:bg-[#0E4D64]/10 selection:text-[#0E4D64]`}
+            className={`${plusJakartaSans.variable} ${zenKakuGothicNew.variable} member-portal-root min-h-screen flex w-full bg-[#F3FAFE] text-[#0F2940] selection:bg-[#0277B6]/15 selection:text-[#0277B6]`}
         >
             <MemberDesktopSidebar
                 studentName={studentName}
@@ -53,7 +53,7 @@ export default async function MembersLayout({ children }: { children: ReactNode 
                     isMember={isMember}
                     unreadAnnouncementCount={unreadAnnouncementCount}
                 />
-                <main className="member-portal-main flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-5 pb-24 lg:py-8">
+                <main className="member-portal-main flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-4 sm:pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:py-8">
                     {children}
                 </main>
                 <MemberBottomNav isMember={isMember} />

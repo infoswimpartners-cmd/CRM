@@ -184,7 +184,7 @@ export default function MemberNewsAndArticlesView({
     return (
         <div className="space-y-6">
             {/* タブ切り替えヘッダー */}
-            <div className="bg-white border border-[#E6E2DC] rounded-2xl p-1.5">
+            <div className="bg-white border border-[#CFE7F5] rounded-2xl p-1.5">
                 <div
                     ref={tabListRef}
                     role="tablist"
@@ -194,7 +194,7 @@ export default function MemberNewsAndArticlesView({
                     {indicatorStyle.width > 0 && (
                         <span
                             aria-hidden="true"
-                            className="member-tab-indicator pointer-events-none absolute bottom-0 left-0 h-[2.5px] bg-[#0E4D64] rounded-full"
+                            className="member-tab-indicator pointer-events-none absolute bottom-0 left-0 h-[2.5px] bg-[#0277B6] rounded-full"
                             style={{
                                 width: `${indicatorStyle.width}px`,
                                 transform: `translateX(${indicatorStyle.left}px)`,
@@ -210,15 +210,15 @@ export default function MemberNewsAndArticlesView({
                         id="tab-articles"
                         aria-controls="panel-articles"
                         onClick={() => handleTabChange('articles')}
-                        className={`min-w-0 overflow-hidden flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-2.5 sm:py-3 px-2 sm:px-4 rounded-xl transition-colors duration-300 ${
+                        className={`min-w-0 min-h-[48px] overflow-hidden flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-2.5 sm:py-3 px-2 sm:px-4 rounded-xl transition-colors duration-300 ${
                             activeTab === 'articles'
-                                ? 'text-[#0E4D64] bg-[#F3EFEA]'
-                                : 'text-[#64748B] hover:text-[#2D3748]'
+                                ? 'text-[#0277B6] bg-[#E8F6FD]'
+                                : 'text-[#4A657C] hover:text-[#0F2940]'
                         }`}
                     >
                         <span className="inline-flex items-center gap-1.5 sm:contents">
                             <BookOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
-                            <span className="sm:order-3 member-tabular tabular-nums text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white text-[#64748B] border border-[#E6E2DC] leading-none shrink-0">
+                            <span className="sm:order-3 member-tabular tabular-nums text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-white text-[#4A657C] border border-[#CFE7F5] leading-none shrink-0">
                                 {articles.length}
                             </span>
                         </span>
@@ -235,19 +235,19 @@ export default function MemberNewsAndArticlesView({
                         id="tab-announcements"
                         aria-controls="panel-announcements"
                         onClick={() => handleTabChange('announcements')}
-                        className={`min-w-0 overflow-hidden flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-2.5 sm:py-3 px-2 sm:px-4 rounded-xl transition-colors duration-300 ${
+                        className={`min-w-0 min-h-[48px] overflow-hidden flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-2.5 sm:py-3 px-2 sm:px-4 rounded-xl transition-colors duration-300 ${
                             activeTab === 'announcements'
-                                ? 'text-[#0E4D64] bg-[#F3EFEA]'
-                                : 'text-[#64748B] hover:text-[#2D3748]'
+                                ? 'text-[#0277B6] bg-[#E8F6FD]'
+                                : 'text-[#4A657C] hover:text-[#0F2940]'
                         }`}
                     >
                         <span className="inline-flex items-center gap-1.5 sm:contents">
                             <Bell className="w-4 h-4 shrink-0" aria-hidden="true" />
                             <span
-                                className={`sm:order-3 member-tabular tabular-nums text-[11px] font-semibold px-2 py-0.5 rounded-full leading-none shrink-0 ${
+                                className={`sm:order-3 member-tabular tabular-nums text-[11px] font-semibold px-2.5 py-0.5 rounded-full leading-none shrink-0 ${
                                     unreadCount > 0
-                                        ? 'bg-[#0E4D64] text-white border border-[#0E4D64]'
-                                        : 'bg-white text-[#64748B] border border-[#E6E2DC]'
+                                        ? 'bg-[#0277B6] text-white border border-[#0277B6]'
+                                        : 'bg-white text-[#4A657C] border border-[#CFE7F5]'
                                 }`}
                             >
                                 {unreadCount > 0 ? `未読 ${unreadCount}` : announcements.length}
@@ -270,17 +270,17 @@ export default function MemberNewsAndArticlesView({
                 >
                     {/* あなたへのおすすめピックアップ */}
                     {articleFilter === 'all' && recommendedTop.length > 0 && (
-                        <div className="bg-white border border-[#E6E2DC] rounded-2xl p-5 sm:p-6 space-y-4">
-                            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E6E2DC]">
+                        <div className="bg-white border border-[#CFE7F5] rounded-2xl p-5 sm:p-6 space-y-4">
+                            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#CFE7F5]">
                                 <div>
-                                    <p className="text-[11px] font-semibold tracking-widest uppercase text-[#0E4D64]">
+                                    <p className="text-[11px] font-semibold tracking-widest uppercase text-[#0369A1]">
                                         For You
                                     </p>
-                                    <h2 className="member-heading text-base sm:text-lg font-bold text-[#2D3748] mt-0.5">
+                                    <h2 className="member-heading text-base sm:text-lg font-bold text-[#0F2940] mt-0.5">
                                         今のステップ・目標に合うおすすめ記事
                                     </h2>
                                 </div>
-                                <Sparkles className="w-4 h-4 text-[#0E4D64] shrink-0" aria-hidden="true" />
+                                <Sparkles className="w-4 h-4 text-[#0277B6] shrink-0" aria-hidden="true" />
                             </div>
 
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
@@ -288,20 +288,20 @@ export default function MemberNewsAndArticlesView({
                                     <Link
                                         key={article.id}
                                         href={`/member/articles/${article.slug}`}
-                                        className="member-card-hover group flex flex-col justify-between gap-3 rounded-xl border border-[#E6E2DC] bg-[#FAF9F6] p-4"
+                                        className="member-card-hover group flex flex-col justify-between gap-3 rounded-2xl border border-[#CFE7F5] bg-[#F3FAFE] p-5"
                                     >
-                                        <div className="space-y-2">
+                                        <div className="space-y-2.5">
                                             {article.recommendReason && (
-                                                <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#0E4D64] text-white text-[11px] font-semibold">
+                                                <span className="inline-block px-3 py-1 rounded-full bg-[#0277B6] text-white text-[11px] font-semibold">
                                                     {article.recommendReason}
                                                 </span>
                                             )}
-                                            <h3 className="member-heading text-sm font-bold text-[#2D3748] line-clamp-3">
+                                            <h3 className="member-heading text-sm font-bold text-[#0F2940] line-clamp-3 leading-relaxed">
                                                 {article.title}
                                             </h3>
                                         </div>
 
-                                        <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#0E4D64] pt-2 border-t border-[#E6E2DC]">
+                                        <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#0369A1] pt-2.5 border-t border-[#CFE7F5]">
                                             <span>記事を読む</span>
                                             <ArrowRight className="w-3.5 h-3.5 shrink-0 member-arrow-shift" />
                                         </div>
@@ -315,7 +315,7 @@ export default function MemberNewsAndArticlesView({
                     <div
                         role="group"
                         aria-label="記事テーマフィルタ"
-                        className="flex items-center gap-2 overflow-x-auto pb-1"
+                        className="member-no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 pr-2"
                     >
                         {ARTICLE_FILTER_OPTIONS.map((option) => {
                             const isSelected = articleFilter === option.value;
@@ -332,10 +332,10 @@ export default function MemberNewsAndArticlesView({
                                     type="button"
                                     onClick={() => setArticleFilter(option.value)}
                                     aria-pressed={isSelected}
-                                    className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full border text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors duration-300 ${
+                                    className={`min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-full border text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors duration-300 ${
                                         isSelected
-                                            ? 'bg-[#0E4D64] border-[#0E4D64] text-white'
-                                            : 'bg-white border-[#E6E2DC] text-[#64748B] hover:bg-[#F3EFEA] hover:text-[#2D3748]'
+                                            ? 'bg-[#0277B6] border-[#0277B6] text-white'
+                                            : 'bg-white border-[#CFE7F5] text-[#4A657C] hover:bg-[#E8F6FD] hover:text-[#0F2940]'
                                     }`}
                                 >
                                     <span>{option.label}</span>
@@ -343,7 +343,7 @@ export default function MemberNewsAndArticlesView({
                                         className={`member-tabular tabular-nums text-[11px] px-2 py-0.5 rounded-full ${
                                             isSelected
                                                 ? 'bg-white/20 text-white'
-                                                : 'bg-[#F3EFEA] text-[#64748B]'
+                                                : 'bg-[#E8F6FD] text-[#4A657C]'
                                         }`}
                                     >
                                         {count}
@@ -360,34 +360,34 @@ export default function MemberNewsAndArticlesView({
                                 <Link
                                     key={article.id}
                                     href={`/member/articles/${article.slug}`}
-                                    className="member-card-hover group bg-white border border-[#E6E2DC] rounded-2xl p-5 flex flex-col justify-between gap-4"
+                                    className="member-card-hover group bg-white border border-[#CFE7F5] rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-4"
                                 >
                                     <div className="space-y-2.5 min-w-0">
                                         <div className="flex flex-wrap items-center gap-1.5">
-                                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#F3EFEA] border border-[#E6E2DC] text-[11px] font-semibold text-[#0E4D64]">
+                                            <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#E8F6FD] border border-[#CFE7F5] text-[11px] font-semibold text-[#0369A1]">
                                                 {article.categoryLabel}
                                             </span>
                                             {article.recommendReason && (
-                                                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#A5D8E8]/35 border border-[#A5D8E8] text-[11px] font-semibold text-[#0E4D64]">
+                                                <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#E8F6FD] border border-[#7DD3FC] text-[11px] font-semibold text-[#0369A1]">
                                                     {article.recommendReason}
                                                 </span>
                                             )}
                                         </div>
 
-                                        <h3 className="member-heading text-base font-bold text-[#2D3748] line-clamp-2">
+                                        <h3 className="member-heading text-base font-bold text-[#0F2940] line-clamp-2">
                                             {article.title}
                                         </h3>
 
-                                        <p className="text-[14px] leading-[1.8] tracking-[0.02em] text-[#64748B] line-clamp-3">
+                                        <p className="text-[14px] leading-[1.8] tracking-[0.02em] text-[#4A657C] line-clamp-3">
                                             {article.summary}
                                         </p>
                                     </div>
 
-                                    <div className="pt-3 border-t border-[#E6E2DC] flex items-center justify-between gap-2 text-xs">
-                                        <span className="text-[#64748B] member-tabular tabular-nums">
+                                    <div className="pt-3 border-t border-[#CFE7F5] flex items-center justify-between gap-2 text-xs">
+                                        <span className="text-[#4A657C] member-tabular tabular-nums">
                                             {formatDateLabel(article.publishedAt)}
                                         </span>
-                                        <span className="inline-flex items-center gap-1 font-bold text-[#0E4D64] whitespace-nowrap">
+                                        <span className="inline-flex items-center gap-1 font-bold text-[#0369A1] whitespace-nowrap">
                                             <span>記事を読む</span>
                                             <ArrowRight className="w-3.5 h-3.5 shrink-0 member-arrow-shift" />
                                         </span>
@@ -396,11 +396,11 @@ export default function MemberNewsAndArticlesView({
                             ))}
                         </div>
                     ) : (
-                        <div className="bg-white border border-[#E6E2DC] rounded-2xl p-8 text-center space-y-2">
-                            <p className="text-base font-bold text-[#2D3748]">
+                        <div className="bg-white border border-[#CFE7F5] rounded-2xl p-8 text-center space-y-2">
+                            <p className="text-base font-bold text-[#0F2940]">
                                 該当する記事はありません
                             </p>
-                            <p className="text-sm text-[#64748B]">
+                            <p className="text-sm text-[#4A657C]">
                                 他のテーマをお選びいただくか、「すべて」から記事をご覧ください。
                             </p>
                         </div>
@@ -422,7 +422,7 @@ export default function MemberNewsAndArticlesView({
                                 type="button"
                                 onClick={handleMarkAllRead}
                                 disabled={isMarkingAll}
-                                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-[#E6E2DC] bg-white hover:bg-[#F3EFEA] text-xs font-bold text-[#0E4D64] whitespace-nowrap transition-colors"
+                                className="min-h-[44px] inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full border border-[#CFE7F5] bg-white hover:bg-[#E8F6FD] active:bg-[#D9F0FC] text-xs font-bold text-[#0369A1] whitespace-nowrap transition-colors"
                             >
                                 {isMarkingAll ? (
                                     <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
@@ -442,44 +442,44 @@ export default function MemberNewsAndArticlesView({
                                     <article
                                         key={item.id}
                                         className={`bg-white border rounded-2xl overflow-hidden transition-colors duration-300 ${
-                                            !item.isRead ? 'border-[#0E4D64]' : 'border-[#E6E2DC]'
+                                            !item.isRead ? 'border-[#0277B6]' : 'border-[#CFE7F5]'
                                         }`}
                                     >
                                         <button
                                             type="button"
                                             onClick={() => handleToggleAnnouncement(item)}
                                             aria-expanded={isExpanded}
-                                            className="w-full text-left p-5 hover:bg-[#FAF9F6] transition-colors space-y-2"
+                                            className="w-full text-left p-5 sm:p-6 hover:bg-[#F3FAFE] active:bg-[#E8F6FD] transition-colors space-y-2.5"
                                         >
                                             <div className="flex flex-wrap items-center justify-between gap-2">
                                                 <div className="flex flex-wrap items-center gap-1.5">
                                                     {item.priority === 'high' && (
-                                                        <span className="px-2.5 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold">
+                                                        <span className="px-3 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold">
                                                             重要
                                                         </span>
                                                     )}
-                                                    <span className="px-2.5 py-0.5 rounded-full bg-[#F3EFEA] border border-[#E6E2DC] text-[#0E4D64] text-[11px] font-semibold">
+                                                    <span className="px-3 py-0.5 rounded-full bg-[#E8F6FD] border border-[#CFE7F5] text-[#0369A1] text-[11px] font-semibold">
                                                         {ANNOUNCEMENT_CATEGORY_LABELS[item.category]}
                                                     </span>
                                                     {!item.isRead && (
-                                                        <span className="px-2.5 py-0.5 rounded-full bg-[#0E4D64] text-white text-[11px] font-bold">
+                                                        <span className="px-3 py-0.5 rounded-full bg-[#0277B6] text-white text-[11px] font-bold">
                                                             未読
                                                         </span>
                                                     )}
                                                 </div>
-                                                <span className="text-xs text-[#64748B] member-tabular tabular-nums">
+                                                <span className="text-xs text-[#4A657C] member-tabular tabular-nums">
                                                     {formatDateLabel(item.publishedAt)}
                                                 </span>
                                             </div>
 
-                                            <h3 className="member-heading text-base font-bold text-[#2D3748]">
+                                            <h3 className="member-heading text-base font-bold text-[#0F2940]">
                                                 {item.title}
                                             </h3>
                                         </button>
 
                                         {isExpanded && (
-                                            <div className="px-5 pb-5 pt-3 border-t border-[#E6E2DC] bg-[#FAF9F6]">
-                                                <p className="text-[15px] leading-[1.85] tracking-[0.02em] text-[#2D3748] whitespace-pre-wrap">
+                                            <div className="px-5 pb-6 pt-4 sm:px-6 border-t border-[#CFE7F5] bg-[#F3FAFE]">
+                                                <p className="text-[15px] leading-[1.85] tracking-[0.02em] text-[#0F2940] whitespace-pre-wrap">
                                                     {item.content}
                                                 </p>
                                             </div>
@@ -489,12 +489,12 @@ export default function MemberNewsAndArticlesView({
                             })}
                         </div>
                     ) : (
-                        <div className="bg-white border border-[#E6E2DC] rounded-2xl p-8 sm:p-12 text-center space-y-3">
-                            <Bell className="w-8 h-8 text-[#0E4D64] mx-auto opacity-70" aria-hidden="true" />
-                            <h2 className="member-heading text-lg font-bold text-[#2D3748]">
+                        <div className="bg-white border border-[#CFE7F5] rounded-2xl p-8 sm:p-12 text-center space-y-3">
+                            <Bell className="w-8 h-8 text-[#0277B6] mx-auto opacity-80" aria-hidden="true" />
+                            <h2 className="member-heading text-lg font-bold text-[#0F2940]">
                                 現在お知らせはありません
                             </h2>
-                            <p className="text-[15px] leading-[1.85] tracking-[0.02em] text-[#64748B]">
+                            <p className="text-[15px] leading-[1.85] tracking-[0.02em] text-[#4A657C]">
                                 会員の皆様へのご案内やキャンペーン情報がある場合、こちらに表示されます。
                             </p>
                         </div>

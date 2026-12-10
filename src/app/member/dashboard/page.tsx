@@ -72,17 +72,17 @@ export default async function MemberDashboard({
     if (!student) {
         return (
             <div className="flex flex-col items-center justify-center min-h-[60vh] py-8 px-4">
-                <div className="bg-white p-6 sm:p-8 rounded-2xl border border-[#E6E2DC] max-w-md w-full text-center">
-                    <div className="w-12 h-12 rounded-2xl bg-[#F3EFEA] border border-[#E6E2DC] text-[#0E4D64] flex items-center justify-center mx-auto mb-5">
+                <div className="bg-white p-6 sm:p-8 rounded-2xl border border-[#CFE7F5] max-w-md w-full text-center">
+                    <div className="w-12 h-12 rounded-2xl bg-[#E8F6FD] border border-[#CFE7F5] text-[#0277B6] flex items-center justify-center mx-auto mb-5">
                         <Settings className="w-6 h-6" />
                     </div>
-                    <p className="text-xs font-semibold uppercase tracking-widest text-[#0E4D64] mb-1">
+                    <p className="text-xs font-semibold uppercase tracking-widest text-[#0369A1] mb-1">
                         Account Check
                     </p>
-                    <h1 className="member-heading text-xl font-bold text-[#2D3748] mb-3">
+                    <h1 className="member-heading text-xl font-bold text-[#0F2940] mb-3">
                         会員データの確認中です
                     </h1>
-                    <p className="text-[15px] leading-[1.85] tracking-[0.02em] text-[#64748B] mb-6">
+                    <p className="text-[15px] leading-[1.85] tracking-[0.02em] text-[#4A657C] mb-6">
                         会員情報との紐付けが完了していません。ご登録のメールアドレス
                         {user.email ? `（${user.email}）` : ''}
                         とログイン情報が一致しているかご確認ください。
@@ -90,7 +90,7 @@ export default async function MemberDashboard({
                     <form action={memberSignOut} className="w-full">
                         <button
                             type="submit"
-                            className="w-full px-5 py-3.5 rounded-full bg-[#0E4D64] hover:bg-[#0B3D50] text-white text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center transition-colors duration-300"
+                            className="w-full min-h-[48px] px-5 py-3 rounded-full bg-[#0277B6] hover:bg-[#036096] active:scale-[0.98] text-white text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center transition-all duration-300"
                         >
                             ログイン画面に戻る
                         </button>

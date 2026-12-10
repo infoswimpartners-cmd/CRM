@@ -70,7 +70,7 @@ function RecordEmptyIllustration() {
             fill="none"
             xmlns="http://www.w3.org/2000/svg"
             aria-hidden="true"
-            className="w-24 h-16 text-[#0E4D64] mx-auto"
+            className="w-24 h-16 text-[#0277B6] mx-auto"
         >
             <rect
                 x="26"
@@ -78,13 +78,13 @@ function RecordEmptyIllustration() {
                 width="68"
                 height="60"
                 rx="10"
-                fill="#FAF9F6"
-                stroke="#E6E2DC"
+                fill="#F3FAFE"
+                stroke="#CFE7F5"
                 strokeWidth="1.5"
             />
-            <line x1="38" y1="26" x2="82" y2="26" stroke="#0E4D64" strokeWidth="1.75" strokeLinecap="round" />
-            <line x1="38" y1="38" x2="82" y2="38" stroke="#A5D8E8" strokeWidth="1.5" strokeLinecap="round" />
-            <line x1="38" y1="50" x2="66" y2="50" stroke="#64748B" strokeWidth="1.5" strokeLinecap="round" />
+            <line x1="38" y1="26" x2="82" y2="26" stroke="#0277B6" strokeWidth="1.75" strokeLinecap="round" />
+            <line x1="38" y1="38" x2="82" y2="38" stroke="#7DD3FC" strokeWidth="1.5" strokeLinecap="round" />
+            <line x1="38" y1="50" x2="66" y2="50" stroke="#4A657C" strokeWidth="1.5" strokeLinecap="round" />
         </svg>
     );
 }
@@ -199,7 +199,7 @@ export default function RecordsAndVideosTabs({
     return (
         <div className="space-y-6">
             {/* タブ切り替えヘッダー（スライドインジケーター付き） */}
-            <div className="bg-white border border-[#E6E2DC] rounded-2xl p-1.5">
+            <div className="bg-white border border-[#CFE7F5] rounded-2xl p-1.5">
                 <div
                     ref={tabListRef}
                     role="tablist"
@@ -210,7 +210,7 @@ export default function RecordsAndVideosTabs({
                     {indicatorStyle.width > 0 && (
                         <span
                             aria-hidden="true"
-                            className="member-tab-indicator pointer-events-none absolute bottom-0 left-0 h-[2.5px] bg-[#0E4D64] rounded-full"
+                            className="member-tab-indicator pointer-events-none absolute bottom-0 left-0 h-[2.5px] bg-[#0277B6] rounded-full"
                             style={{
                                 width: `${indicatorStyle.width}px`,
                                 transform: `translateX(${indicatorStyle.left}px)`,
@@ -226,15 +226,15 @@ export default function RecordsAndVideosTabs({
                         id="tab-records"
                         aria-controls="panel-records"
                         onClick={() => handleTabChange('records')}
-                        className={`min-w-0 overflow-hidden flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-2.5 sm:py-3 px-2 sm:px-4 rounded-xl transition-colors duration-300 ${
+                        className={`min-w-0 min-h-[48px] overflow-hidden flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-2.5 sm:py-3 px-2 sm:px-4 rounded-xl transition-colors duration-300 ${
                             activeTab === 'records'
-                                ? 'text-[#0E4D64] bg-[#F3EFEA]'
-                                : 'text-[#64748B] hover:text-[#2D3748]'
+                                ? 'text-[#0277B6] bg-[#E8F6FD]'
+                                : 'text-[#4A657C] hover:text-[#0F2940]'
                         }`}
                     >
                         <span className="inline-flex items-center gap-1.5 sm:contents">
                             <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />
-                            <span className="sm:order-3 member-tabular tabular-nums text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white text-[#64748B] border border-[#E6E2DC] leading-none shrink-0">
+                            <span className="sm:order-3 member-tabular tabular-nums text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-white text-[#4A657C] border border-[#CFE7F5] leading-none shrink-0">
                                 {records.length}
                             </span>
                         </span>
@@ -251,15 +251,15 @@ export default function RecordsAndVideosTabs({
                         id="tab-videos"
                         aria-controls="panel-videos"
                         onClick={() => handleTabChange('videos')}
-                        className={`min-w-0 overflow-hidden flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-2.5 sm:py-3 px-2 sm:px-4 rounded-xl transition-colors duration-300 ${
+                        className={`min-w-0 min-h-[48px] overflow-hidden flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-2.5 sm:py-3 px-2 sm:px-4 rounded-xl transition-colors duration-300 ${
                             activeTab === 'videos'
-                                ? 'text-[#0E4D64] bg-[#F3EFEA]'
-                                : 'text-[#64748B] hover:text-[#2D3748]'
+                                ? 'text-[#0277B6] bg-[#E8F6FD]'
+                                : 'text-[#4A657C] hover:text-[#0F2940]'
                         }`}
                     >
                         <span className="inline-flex items-center gap-1.5 sm:contents">
                             <Film className="w-4 h-4 shrink-0" aria-hidden="true" />
-                            <span className="sm:order-3 member-tabular tabular-nums text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white text-[#64748B] border border-[#E6E2DC] leading-none shrink-0">
+                            <span className="sm:order-3 member-tabular tabular-nums text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-white text-[#4A657C] border border-[#CFE7F5] leading-none shrink-0">
                                 {videos.length}
                             </span>
                         </span>
@@ -283,31 +283,31 @@ export default function RecordsAndVideosTabs({
                             return (
                                 <article
                                     key={record.id}
-                                    className="bg-white border border-[#E6E2DC] rounded-2xl p-5 sm:p-6 space-y-4 member-card-hover"
+                                    className="bg-white border border-[#CFE7F5] rounded-2xl p-5 sm:p-6 space-y-4 member-card-hover"
                                 >
                                     {/* カード上部メタ情報 */}
-                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-[#E6E2DC]">
-                                        <div className="min-w-0 flex-1 space-y-1.5">
+                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-[#CFE7F5]">
+                                        <div className="min-w-0 flex-1 space-y-2">
                                             <div className="flex flex-wrap items-center gap-2">
-                                                <span className="inline-flex items-center gap-1.5 text-sm sm:text-base font-bold text-[#2D3748] member-tabular tabular-nums">
-                                                    <Calendar className="w-4 h-4 text-[#0E4D64] shrink-0" aria-hidden="true" />
+                                                <span className="inline-flex items-center gap-1.5 text-sm sm:text-base font-bold text-[#0F2940] member-tabular tabular-nums">
+                                                    <Calendar className="w-4 h-4 text-[#0277B6] shrink-0" aria-hidden="true" />
                                                     {formatRecordDate(record.lessonDate)}
                                                 </span>
                                                 {record.mediaCount > 0 && (
-                                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F3EFEA] border border-[#E6E2DC] text-xs font-medium text-[#2D3748] member-tabular tabular-nums whitespace-nowrap">
-                                                        <Play className="w-3 h-3 text-[#0E4D64] shrink-0" aria-hidden="true" />
+                                                    <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#E8F6FD] border border-[#CFE7F5] text-xs font-medium text-[#0369A1] member-tabular tabular-nums whitespace-nowrap">
+                                                        <Play className="w-3 h-3 text-[#0277B6] shrink-0" aria-hidden="true" />
                                                         動画・写真 {record.mediaCount}件
                                                     </span>
                                                 )}
                                             </div>
 
-                                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:text-sm text-[#64748B]">
+                                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:text-sm text-[#4A657C]">
                                                 <span className="inline-flex items-center gap-1.5">
-                                                    <User className="w-3.5 h-3.5 text-[#64748B] shrink-0" aria-hidden="true" />
+                                                    <User className="w-3.5 h-3.5 text-[#4A657C] shrink-0" aria-hidden="true" />
                                                     {record.coachName} コーチ
                                                 </span>
                                                 <span className="inline-flex items-center gap-1.5">
-                                                    <MapPin className="w-3.5 h-3.5 text-[#64748B] shrink-0" aria-hidden="true" />
+                                                    <MapPin className="w-3.5 h-3.5 text-[#4A657C] shrink-0" aria-hidden="true" />
                                                     {record.location}
                                                 </span>
                                             </div>
@@ -316,16 +316,16 @@ export default function RecordsAndVideosTabs({
 
                                     {/* コーチからのご連絡本体 */}
                                     {record.hasCoachMessage ? (
-                                        <div className="rounded-xl bg-[#FAF9F6] border border-[#E6E2DC] border-l-4 border-l-[#0E4D64] p-4 space-y-1.5">
-                                            <p className="text-xs font-semibold tracking-wider text-[#0E4D64]">
+                                        <div className="member-accent-box bg-[#F3FAFE] border border-[#CFE7F5] space-y-1.5">
+                                            <p className="text-xs font-semibold tracking-wider text-[#0369A1]">
                                                 コーチからのご連絡
                                             </p>
-                                            <p className="text-[15px] sm:text-base leading-[1.85] tracking-[0.02em] text-[#2D3748] whitespace-pre-wrap">
+                                            <p className="text-[15px] sm:text-base leading-[1.85] tracking-[0.02em] text-[#0F2940] whitespace-pre-wrap">
                                                 {record.coachMessage}
                                             </p>
                                         </div>
                                     ) : (
-                                        <p className="text-[15px] sm:text-base leading-[1.85] tracking-[0.02em] text-[#64748B]">
+                                        <p className="text-[15px] sm:text-base leading-[1.85] tracking-[0.02em] text-[#4A657C]">
                                             詳細ページから実施日時やフォーム動画をご確認いただけます。
                                         </p>
                                     )}
@@ -334,7 +334,7 @@ export default function RecordsAndVideosTabs({
                                     <div className="pt-1 flex justify-end">
                                         <Link
                                             href={`/member/reports/${record.id}`}
-                                            className="group w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full border border-[#E6E2DC] bg-white hover:border-[#0E4D64] hover:bg-[#FAF9F6] text-xs sm:text-sm font-bold text-[#0E4D64] whitespace-nowrap transition-colors duration-300"
+                                            className="group w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full border border-[#CFE7F5] bg-white hover:border-[#0277B6] hover:bg-[#F3FAFE] active:bg-[#E8F6FD] text-xs sm:text-sm font-bold text-[#0369A1] whitespace-nowrap transition-colors duration-300"
                                         >
                                             <span>記録詳細・動画を見る</span>
                                             <ArrowRight className="w-4 h-4 shrink-0 member-arrow-shift" aria-hidden="true" />
@@ -344,13 +344,13 @@ export default function RecordsAndVideosTabs({
                             );
                         })
                     ) : (
-                        <div className="bg-white border border-[#E6E2DC] rounded-2xl p-8 sm:p-12 text-center space-y-4">
+                        <div className="bg-white border border-[#CFE7F5] rounded-2xl p-8 sm:p-12 text-center space-y-4">
                             <RecordEmptyIllustration />
                             <div className="space-y-1.5">
-                                <h2 className="member-heading text-lg font-bold text-[#2D3748]">
+                                <h2 className="member-heading text-lg font-bold text-[#0F2940]">
                                     まだレッスン記録はありません
                                 </h2>
-                                <p className="text-[15px] leading-[1.85] tracking-[0.02em] text-[#64748B]">
+                                <p className="text-[15px] leading-[1.85] tracking-[0.02em] text-[#4A657C]">
                                     レッスン終了後、担当コーチからお客様へのご連絡が届くとこちらに記録されます。
                                 </p>
                             </div>
@@ -371,7 +371,7 @@ export default function RecordsAndVideosTabs({
                     <div
                         role="group"
                         aria-label="フォーム動画タグフィルタ"
-                        className="flex items-center gap-2 overflow-x-auto pb-1"
+                        className="member-no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 pr-2"
                     >
                         {VIDEO_FILTER_OPTIONS.map((option) => {
                             const isSelected = videoFilter === option.value;
@@ -386,10 +386,10 @@ export default function RecordsAndVideosTabs({
                                     type="button"
                                     onClick={() => handleFilterChange(option.value)}
                                     aria-pressed={isSelected}
-                                    className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full border text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors duration-300 ${
+                                    className={`min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-full border text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors duration-300 ${
                                         isSelected
-                                            ? 'bg-[#0E4D64] border-[#0E4D64] text-white'
-                                            : 'bg-white border-[#E6E2DC] text-[#64748B] hover:bg-[#F3EFEA] hover:text-[#2D3748]'
+                                            ? 'bg-[#0277B6] border-[#0277B6] text-white'
+                                            : 'bg-white border-[#CFE7F5] text-[#4A657C] hover:bg-[#E8F6FD] hover:text-[#0F2940]'
                                     }`}
                                 >
                                     <span>{option.label}</span>
@@ -397,7 +397,7 @@ export default function RecordsAndVideosTabs({
                                         className={`member-tabular tabular-nums text-[11px] px-2 py-0.5 rounded-full ${
                                             isSelected
                                                 ? 'bg-white/20 text-white'
-                                                : 'bg-[#F3EFEA] text-[#64748B]'
+                                                : 'bg-[#E8F6FD] text-[#4A657C]'
                                         }`}
                                     >
                                         {count}
@@ -418,14 +418,14 @@ export default function RecordsAndVideosTabs({
                                 return (
                                     <article
                                         key={video.id}
-                                        className="bg-white border border-[#E6E2DC] rounded-2xl overflow-hidden flex flex-col member-card-hover"
+                                        className="bg-white border border-[#CFE7F5] rounded-2xl overflow-hidden flex flex-col member-card-hover"
                                     >
                                         {/* サムネイルプレビューボタン */}
                                         <button
                                             type="button"
                                             onClick={() => setSelectedVideoIndex(index)}
                                             aria-label={`${video.title} を再生・拡大表示`}
-                                            className="relative aspect-video w-full bg-[#2D3748] overflow-hidden group text-left"
+                                            className="relative aspect-video w-full bg-[#0F2940] overflow-hidden group text-left"
                                         >
                                             {thumbUrl ? (
                                                 <img
@@ -442,7 +442,7 @@ export default function RecordsAndVideosTabs({
                                                     className="w-full h-full object-cover"
                                                 />
                                             ) : (
-                                                <div className="w-full h-full flex items-center justify-center bg-[#F3EFEA] text-[#64748B]">
+                                                <div className="w-full h-full flex items-center justify-center bg-[#E8F6FD] text-[#4A657C]">
                                                     <ImageIcon className="w-8 h-8 shrink-0" aria-hidden="true" />
                                                 </div>
                                             )}
@@ -450,49 +450,49 @@ export default function RecordsAndVideosTabs({
                                             {/* 再生アイコンオーバーレイ（動画系） */}
                                             {isPlayableVideo && (
                                                 <div className="absolute inset-0 bg-slate-900/25 group-hover:bg-slate-900/15 transition-colors duration-300 flex items-center justify-center">
-                                                    <span className="w-12 h-12 rounded-full bg-white border border-[#E6E2DC] flex items-center justify-center text-[#0E4D64]">
+                                                    <span className="w-12 h-12 rounded-full bg-white border border-[#CFE7F5] flex items-center justify-center text-[#0277B6]">
                                                         <Play className="w-5 h-5 fill-current ml-0.5 shrink-0" aria-hidden="true" />
                                                     </span>
                                                 </div>
                                             )}
 
                                             {/* 左上タグバッジ */}
-                                            <span className="absolute top-2.5 left-2.5 px-3 py-0.5 rounded-full bg-white border border-[#E6E2DC] text-[11px] font-bold text-[#0E4D64] whitespace-nowrap">
+                                            <span className="absolute top-3 left-3 px-3 py-1 rounded-full bg-white border border-[#CFE7F5] text-[11px] font-bold text-[#0369A1] whitespace-nowrap">
                                                 {TAG_LABEL_MAP[video.tag]}
                                             </span>
                                             {video.stepNumber !== null && (
-                                                <span className="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full bg-[#0E4D64] text-white text-[11px] font-bold member-tabular tabular-nums whitespace-nowrap">
+                                                <span className="absolute top-3 right-3 px-3 py-1 rounded-full bg-[#0277B6] text-white text-[11px] font-bold member-tabular tabular-nums whitespace-nowrap">
                                                     Step {video.stepNumber}
                                                 </span>
                                             )}
                                         </button>
 
                                         {/* メタ情報・コーチメモ */}
-                                        <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                                        <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-3">
                                             <div className="space-y-1.5 min-w-0">
-                                                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#64748B]">
+                                                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#4A657C]">
                                                     <span className="member-tabular tabular-nums font-medium">
                                                         {formatRecordDate(video.recordedDate)}
                                                     </span>
                                                     <span>{video.coachName} コーチ</span>
                                                 </div>
 
-                                                <h3 className="member-heading text-base font-bold text-[#2D3748]">
+                                                <h3 className="member-heading text-base font-bold text-[#0F2940]">
                                                     {video.title}
                                                 </h3>
 
                                                 {video.coachNote && (
-                                                    <p className="text-[15px] leading-[1.85] tracking-[0.02em] text-[#64748B] line-clamp-3">
+                                                    <p className="text-[15px] leading-[1.85] tracking-[0.02em] text-[#4A657C] line-clamp-3">
                                                         {video.coachNote}
                                                     </p>
                                                 )}
                                             </div>
 
-                                            <div className="pt-2 border-t border-[#E6E2DC] flex items-center justify-between gap-2">
+                                            <div className="pt-3 border-t border-[#CFE7F5] flex items-center justify-between gap-2">
                                                 <button
                                                     type="button"
                                                     onClick={() => setSelectedVideoIndex(index)}
-                                                    className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#0E4D64] hover:underline whitespace-nowrap"
+                                                    className="inline-flex items-center gap-1.5 min-h-[44px] -my-1.5 text-xs sm:text-sm font-bold text-[#0369A1] hover:underline whitespace-nowrap"
                                                 >
                                                     <Play className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                                                     <span>{isPlayableVideo ? '動画を再生' : '写真を拡大'}</span>
@@ -500,7 +500,7 @@ export default function RecordsAndVideosTabs({
 
                                                 <Link
                                                     href={`/member/reports/${video.lessonId}`}
-                                                    className="group inline-flex items-center gap-1 text-xs text-[#64748B] hover:text-[#0E4D64] whitespace-nowrap transition-colors"
+                                                    className="group inline-flex items-center gap-1 min-h-[44px] -my-1.5 text-xs text-[#4A657C] hover:text-[#0369A1] whitespace-nowrap transition-colors"
                                                 >
                                                     <span>記録を見る</span>
                                                     <ArrowRight className="w-3.5 h-3.5 shrink-0 member-arrow-shift" aria-hidden="true" />
@@ -512,15 +512,15 @@ export default function RecordsAndVideosTabs({
                             })}
                         </div>
                     ) : (
-                        <div className="bg-white border border-[#E6E2DC] rounded-2xl p-8 sm:p-12 text-center space-y-4">
+                        <div className="bg-white border border-[#CFE7F5] rounded-2xl p-8 sm:p-12 text-center space-y-4">
                             <VideoEmptyIllustration className="mx-auto" />
                             <div className="space-y-1.5">
-                                <h2 className="member-heading text-lg font-bold text-[#2D3748]">
+                                <h2 className="member-heading text-lg font-bold text-[#0F2940]">
                                     {videoFilter === 'all'
                                         ? 'まだフォーム動画はありません'
                                         : `「${VIDEO_FILTER_OPTIONS.find((o) => o.value === videoFilter)?.label}」の動画はありません`}
                                 </h2>
-                                <p className="text-[15px] leading-[1.85] tracking-[0.02em] text-[#64748B]">
+                                <p className="text-[15px] leading-[1.85] tracking-[0.02em] text-[#4A657C]">
                                     レッスン中に撮影したフォーム比較動画や写真が登録されると、ここに表示されます。
                                 </p>
                             </div>
@@ -540,7 +540,7 @@ export default function RecordsAndVideosTabs({
                     {/* 上部ヘッダー */}
                     <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-800 text-white">
                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                            <span className="px-2.5 py-0.5 rounded-full bg-white text-[#0E4D64] text-xs font-bold whitespace-nowrap shrink-0">
+                            <span className="px-3 py-0.5 rounded-full bg-white text-[#0369A1] text-xs font-bold whitespace-nowrap shrink-0">
                                 {TAG_LABEL_MAP[selectedVideo.tag]}
                             </span>
                             <span className="text-xs sm:text-sm text-slate-300 member-tabular tabular-nums whitespace-nowrap shrink-0">

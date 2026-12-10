@@ -39,7 +39,7 @@ function renderInline(text: string): React.ReactNode[] {
         const token = match[0];
         if (token.startsWith('**') && token.endsWith('**')) {
             nodes.push(
-                <strong key={`b-${keyIdx++}`} className="font-bold text-[#2D3748]">
+                <strong key={`b-${keyIdx++}`} className="font-bold text-[#0F2940]">
                     {token.slice(2, -2)}
                 </strong>
             );
@@ -47,7 +47,7 @@ function renderInline(text: string): React.ReactNode[] {
             nodes.push(
                 <code
                     key={`c-${keyIdx++}`}
-                    className="px-1.5 py-0.5 rounded bg-[#F3EFEA] text-[#0E4D64] text-[13px] font-mono"
+                    className="px-1.5 py-0.5 rounded bg-[#E8F6FD] text-[#0369A1] text-[13px] font-mono"
                 >
                     {token.slice(1, -1)}
                 </code>
@@ -65,7 +65,7 @@ function renderInline(text: string): React.ReactNode[] {
                             href={url}
                             target={isExternal ? '_blank' : undefined}
                             rel={isExternal ? 'noopener noreferrer' : undefined}
-                            className="text-[#0E4D64] font-semibold underline underline-offset-4 hover:opacity-80"
+                            className="text-[#0369A1] font-semibold underline underline-offset-4 hover:opacity-80"
                         >
                             {label}
                         </a>
@@ -116,7 +116,7 @@ export default function MemberArticleBody({ contentMd, contentHtml = '' }: Membe
                 {blocks.map((block, idx) => (
                     <p
                         key={idx}
-                        className="text-[15px] sm:text-base leading-[1.85] tracking-[0.02em] text-[#2D3748]"
+                        className="text-[15px] sm:text-base leading-[1.85] tracking-[0.02em] text-[#0F2940]"
                     >
                         {block}
                     </p>
@@ -140,7 +140,7 @@ export default function MemberArticleBody({ contentMd, contentHtml = '' }: Membe
 
         // 水平線
         if (/^(-{3,}|\*{3,})$/.test(line)) {
-            elements.push(<hr key={`hr-${idx}`} className="my-6 border-[#E6E2DC]" />);
+            elements.push(<hr key={`hr-${idx}`} className="my-6 border-[#CFE7F5]" />);
             idx += 1;
             continue;
         }
@@ -154,7 +154,7 @@ export default function MemberArticleBody({ contentMd, contentHtml = '' }: Membe
                 elements.push(
                     <h2
                         key={`h2-${idx}`}
-                        className="member-heading pt-4 pb-2 border-b border-[#E6E2DC] text-lg sm:text-xl font-bold text-[#2D3748]"
+                        className="member-heading pt-4 pb-2 border-b border-[#CFE7F5] text-lg sm:text-xl font-bold text-[#0F2940]"
                     >
                         {renderInline(text)}
                     </h2>
@@ -163,14 +163,14 @@ export default function MemberArticleBody({ contentMd, contentHtml = '' }: Membe
                 elements.push(
                     <h3
                         key={`h3-${idx}`}
-                        className="member-heading pt-2 text-base sm:text-lg font-bold text-[#0E4D64]"
+                        className="member-heading pt-2 text-base sm:text-lg font-bold text-[#0369A1]"
                     >
                         {renderInline(text)}
                     </h3>
                 );
             } else {
                 elements.push(
-                    <h4 key={`h4-${idx}`} className="member-heading text-sm sm:text-base font-bold text-[#2D3748]">
+                    <h4 key={`h4-${idx}`} className="member-heading text-sm sm:text-base font-bold text-[#0F2940]">
                         {renderInline(text)}
                     </h4>
                 );
@@ -189,7 +189,7 @@ export default function MemberArticleBody({ contentMd, contentHtml = '' }: Membe
             elements.push(
                 <blockquote
                     key={`bq-${idx}`}
-                    className="rounded-xl bg-[#FAF9F6] border border-[#E6E2DC] border-l-4 border-l-[#0E4D64] p-4 text-[15px] leading-[1.85] tracking-[0.02em] text-[#2D3748]"
+                    className="member-accent-box bg-[#F3FAFE] border border-[#CFE7F5] text-[15px] leading-[1.85] tracking-[0.02em] text-[#0F2940]"
                 >
                     {quoteLines.map((qLine, qIdx) => (
                         <p key={qIdx} className={qIdx > 0 ? 'mt-2' : ''}>
@@ -218,22 +218,22 @@ export default function MemberArticleBody({ contentMd, contentHtml = '' }: Membe
             if (tableRows.length > 0) {
                 const [head, ...body] = tableRows;
                 elements.push(
-                    <div key={`tbl-${idx}`} className="overflow-x-auto rounded-xl border border-[#E6E2DC]">
+                    <div key={`tbl-${idx}`} className="overflow-x-auto rounded-xl border border-[#CFE7F5]">
                         <table className="w-full text-left text-sm border-collapse">
-                            <thead className="bg-[#F3EFEA] text-[#0E4D64]">
+                            <thead className="bg-[#E8F6FD] text-[#0369A1]">
                                 <tr>
                                     {head.map((cell, cIdx) => (
-                                        <th key={cIdx} className="px-3.5 py-2.5 font-bold border-b border-[#E6E2DC]">
+                                        <th key={cIdx} className="px-4 py-3 font-bold border-b border-[#CFE7F5]">
                                             {renderInline(cell)}
                                         </th>
                                     ))}
                                 </tr>
                             </thead>
-                            <tbody className="bg-white divide-y divide-[#E6E2DC]">
+                            <tbody className="bg-white divide-y divide-[#CFE7F5]">
                                 {body.map((r, rIdx) => (
                                     <tr key={rIdx}>
                                         {r.map((cell, cIdx) => (
-                                            <td key={cIdx} className="px-3.5 py-2.5 text-[#2D3748]">
+                                            <td key={cIdx} className="px-4 py-3 text-[#0F2940]">
                                                 {renderInline(cell)}
                                             </td>
                                         ))}
@@ -257,12 +257,12 @@ export default function MemberArticleBody({ contentMd, contentHtml = '' }: Membe
             elements.push(
                 <ul
                     key={`ul-${idx}`}
-                    className="rounded-xl bg-[#FAF9F6] border border-[#E6E2DC] p-4 space-y-2 list-disc list-inside"
+                    className="rounded-xl bg-[#F3FAFE] border border-[#CFE7F5] p-4 sm:p-5 space-y-2 list-disc list-inside"
                 >
                     {listItems.map((item, liIdx) => (
                         <li
                             key={liIdx}
-                            className="text-[15px] leading-[1.85] tracking-[0.02em] text-[#2D3748]"
+                            className="text-[15px] leading-[1.85] tracking-[0.02em] text-[#0F2940]"
                         >
                             {renderInline(item)}
                         </li>
@@ -282,12 +282,12 @@ export default function MemberArticleBody({ contentMd, contentHtml = '' }: Membe
             elements.push(
                 <ol
                     key={`ol-${idx}`}
-                    className="rounded-xl bg-[#FAF9F6] border border-[#E6E2DC] p-4 space-y-2 list-decimal list-inside"
+                    className="rounded-xl bg-[#F3FAFE] border border-[#CFE7F5] p-4 sm:p-5 space-y-2 list-decimal list-inside"
                 >
                     {listItems.map((item, liIdx) => (
                         <li
                             key={liIdx}
-                            className="text-[15px] leading-[1.85] tracking-[0.02em] text-[#2D3748]"
+                            className="text-[15px] leading-[1.85] tracking-[0.02em] text-[#0F2940]"
                         >
                             {renderInline(item)}
                         </li>
@@ -310,7 +310,7 @@ export default function MemberArticleBody({ contentMd, contentHtml = '' }: Membe
         elements.push(
             <p
                 key={`p-${idx}`}
-                className="text-[15px] sm:text-base leading-[1.85] tracking-[0.02em] text-[#2D3748]"
+                className="text-[15px] sm:text-base leading-[1.85] tracking-[0.02em] text-[#0F2940]"
             >
                 {renderInline(paraLines.join(' '))}
             </p>
