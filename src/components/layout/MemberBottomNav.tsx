@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Home, Award, FileText, CreditCard } from 'lucide-react';
+import { Home, BookOpen, FileText, CreditCard } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { isMemberAuthRoute } from './MemberHeader';
 
@@ -19,8 +19,8 @@ const BOTTOM_NAV_ITEMS = [
     },
     {
         href: '/member/skills',
-        icon: Award,
-        label: 'ステップ',
+        icon: BookOpen,
+        label: '練習ガイド',
         matchPrefixes: ['/member/skills'],
     },
     {

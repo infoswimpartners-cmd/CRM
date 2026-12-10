@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
     Home,
-    Award,
+    BookOpen,
     FileText,
     CreditCard,
     LogOut,
@@ -34,9 +34,9 @@ export const MEMBER_SIDEBAR_NAV_ITEMS = [
     },
     {
         href: '/member/skills',
-        icon: Award,
-        label: 'ステップ',
-        subLabel: 'Step 1〜20・おうち練習',
+        icon: BookOpen,
+        label: '練習ガイド',
+        subLabel: '水泳辞書・学校体育の目安',
         matchPrefixes: ['/member/skills'],
     },
     {

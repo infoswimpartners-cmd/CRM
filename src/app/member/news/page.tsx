@@ -63,7 +63,7 @@ export default async function MemberNewsPage({
                         お知らせ・お役立ち記事
                     </h1>
                     <p className="text-[15px] sm:text-base leading-[1.85] tracking-[0.02em] text-[#4A657C]">
-                        現在のお子様・ご本人の練習ステップやご年齢に合わせた上達コラムと、事務局からのお知らせをご覧いただけます。
+                        お子様・ご本人のご年齢や練習内容に合わせた上達コラムと、事務局からのお知らせをご覧いただけます。
                     </p>
                 </div>
             </header>
