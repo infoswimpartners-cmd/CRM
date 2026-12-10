@@ -38,6 +38,8 @@ const STAGE_TABS: ReadonlyArray<{ value: StageFilter; label: string }> = [
 interface SwimStepsRoadmapProps {
     /** 水泳練習ガイド・学校体育目安・連動メニュー・動画データ */
     data: PortalStepsData;
+    /** URLクエリ（?guide=N）で直接開くメニュー番号 */
+    initialOpenStepNumber?: number | null;
 }
 
 /**
@@ -83,7 +85,10 @@ function resolveStepVideoThumbnail(video: PortalFormVideo): string | null {
 /**
  * クリア管理・進捗表示のない「水泳練習ガイド（辞書）」＆「学校体育の目安（文科省準拠）」
  */
-export default function SwimStepsRoadmap({ data }: SwimStepsRoadmapProps) {
+export default function SwimStepsRoadmap({
+    data,
+    initialOpenStepNumber = null,
+}: SwimStepsRoadmapProps) {
     const sortedSteps = useMemo(
         () => [...data.steps].sort((a, b) => a.step_number - b.step_number),
         [data.steps]
@@ -95,6 +100,13 @@ export default function SwimStepsRoadmap({ data }: SwimStepsRoadmapProps) {
     const [activeStage, setActiveStage] = useState<StageFilter>('all');
     const [searchQuery, setSearchQuery] = useState<string>('');
     const [openSteps, setOpenSteps] = useState<number[]>(() => {
+        if (
+            typeof initialOpenStepNumber === 'number' &&
+            initialOpenStepNumber >= 1 &&
+            initialOpenStepNumber <= 20
+        ) {
+            return [initialOpenStepNumber];
+        }
         if (data.matchedGuides && data.matchedGuides.length > 0) {
             return [data.matchedGuides[0].stepNumber];
         }
@@ -148,6 +160,28 @@ export default function SwimStepsRoadmap({ data }: SwimStepsRoadmapProps) {
         observer.observe(container);
         return () => observer.disconnect();
     }, [updateIndicator]);
+
+    useEffect(() => {
+        if (
+            typeof initialOpenStepNumber !== 'number' ||
+            initialOpenStepNumber < 1 ||
+            initialOpenStepNumber > 20
+        ) {
+            return;
+        }
+        const timer = setTimeout(() => {
+            const el = itemRefs.current[initialOpenStepNumber];
+            if (!el) return;
+            const prefersReduced =
+                typeof window !== 'undefined' &&
+                window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            el.scrollIntoView({
+                behavior: prefersReduced ? 'auto' : 'smooth',
+                block: 'center',
+            });
+        }, 100);
+        return () => clearTimeout(timer);
+    }, [initialOpenStepNumber]);
 
     const handleSelectStage = (stage: StageFilter) => {
         setActiveStage(stage);

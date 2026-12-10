@@ -134,6 +134,14 @@ export interface PortalArticleDetail extends PortalArticleCard {
     faqItems: Array<{ question: string; answer: string }>;
 }
 
+/** 会員ホーム画面に表示する関連練習ガイドリンク */
+export interface PortalMatchedGuideLink {
+    stepNumber: number;
+    title: string;
+    stageName: string;
+    matchedKeywords: string[];
+}
+
 /** 会員ホーム画面集約データ */
 export interface PortalHomeData {
     student: any;
@@ -146,6 +154,7 @@ export interface PortalHomeData {
     unreadAnnouncementCount: number;
     recommendedArticles: PortalArticleCard[];
     studentGradeBand: SchoolGradeBand | null;
+    homeMatchedGuides: PortalMatchedGuideLink[];
     officeLineUrl: string;
 }
 
@@ -1259,6 +1268,21 @@ export async function getMemberHomeData(student: any): Promise<PortalHomeData> {
     const latestRecord = recordsAndVideos.records[0] ?? null;
     const latestVideos = recordsAndVideos.videos.slice(0, 4);
 
+    const stepMetaByNumber = new Map(stepsData.steps.map((s) => [s.step_number, s]));
+    const homeMatchedGuides: PortalMatchedGuideLink[] = stepsData.matchedGuides
+        .slice(0, 2)
+        .map((entry) => {
+            const meta = stepMetaByNumber.get(entry.stepNumber);
+            if (!meta) return null;
+            return {
+                stepNumber: entry.stepNumber,
+                title: meta.title,
+                stageName: meta.stage_name,
+                matchedKeywords: entry.matchedKeywords,
+            };
+        })
+        .filter((item): item is PortalMatchedGuideLink => Boolean(item));
+
     return {
         student,
         coach,
@@ -1270,6 +1294,7 @@ export async function getMemberHomeData(student: any): Promise<PortalHomeData> {
         unreadAnnouncementCount: announcementRes.unreadCount,
         recommendedArticles: allArticles.slice(0, 3),
         studentGradeBand: stepsData.studentGradeBand ?? resolveSchoolGradeBand(student?.birth_date),
+        homeMatchedGuides,
         officeLineUrl: resolveOfficeLineUrl(),
     };
 }
