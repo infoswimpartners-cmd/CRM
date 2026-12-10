@@ -53,7 +53,7 @@ export default async function MembersLayout({ children }: { children: ReactNode 
                     isMember={isMember}
                     unreadAnnouncementCount={unreadAnnouncementCount}
                 />
-                <main className="member-portal-main flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-4 sm:pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:py-8">
+                <main className="member-portal-main flex-1 w-full max-w-5xl mx-auto px-3.5 sm:px-6 pt-4 sm:pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:py-8">
                     {children}
                 </main>
                 <MemberBottomNav isMember={isMember} />

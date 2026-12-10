@@ -195,7 +195,7 @@ export default async function MemberArticleDetailPage({
             <div className="flex justify-center pt-2">
                 <Link
                     href="/member/news"
-                    className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full border border-[#CFE7F5] bg-white hover:bg-[#E8F6FD] active:bg-[#D9F0FC] text-sm font-semibold text-[#0F2940] transition-colors"
+                    className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 px-4 sm:px-6 py-3 rounded-full border border-[#CFE7F5] bg-white hover:bg-[#E8F6FD] active:bg-[#D9F0FC] text-xs sm:text-sm font-semibold leading-snug text-center text-[#0F2940] sm:whitespace-nowrap transition-colors"
                 >
                     <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>お知らせ・記事一覧へ戻る</span>

@@ -36,7 +36,7 @@ export default async function MemberSkillsPage({
             {/* ページヘッダー（水色コンセプト・スマホ最適化） */}
             <section
                 aria-labelledby="swim-steps-heading"
-                className="bg-white border border-[#CFE7F5] rounded-2xl p-5 sm:p-7"
+                className="bg-white border border-[#CFE7F5] rounded-2xl p-4 sm:p-7 overflow-hidden"
             >
                 <Link
                     href="/member/dashboard"
@@ -51,11 +51,11 @@ export default async function MemberSkillsPage({
                 </p>
                 <h1
                     id="swim-steps-heading"
-                    className="member-heading text-xl sm:text-2xl font-bold text-[#0F2940] mt-1"
+                    className="member-heading text-lg sm:text-2xl font-bold text-[#0F2940] mt-1"
                 >
                     水泳練習ガイド・学校体育の目安
                 </h1>
-                <p className="mt-2 text-[15px] leading-[1.85] tracking-[0.02em] text-[#4A657C]">
+                <p className="mt-2 text-[14px] sm:text-[15px] leading-[1.8] tracking-[0.02em] text-[#4A657C]">
                     各練習の意味やおうちでできる1分プチ練習をいつでも調べられるガイドと、文部科学省の学習指導要領に基づく学校体育の目安をまとめています。
                 </p>
             </section>

@@ -283,7 +283,7 @@ export default function RecordsAndVideosTabs({
                             return (
                                 <article
                                     key={record.id}
-                                    className="bg-white border border-[#CFE7F5] rounded-2xl p-5 sm:p-6 space-y-4 member-card-hover"
+                                    className="bg-white border border-[#CFE7F5] rounded-2xl p-4 sm:p-6 space-y-4 overflow-hidden member-card-hover"
                                 >
                                     {/* カード上部メタ情報 */}
                                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-[#CFE7F5]">
@@ -320,12 +320,12 @@ export default function RecordsAndVideosTabs({
                                             <p className="text-xs font-semibold tracking-wider text-[#0369A1]">
                                                 コーチからのご連絡
                                             </p>
-                                            <p className="text-[15px] sm:text-base leading-[1.85] tracking-[0.02em] text-[#0F2940] whitespace-pre-wrap">
+                                            <p className="text-[14px] sm:text-[15px] sm:text-base leading-[1.8] tracking-[0.02em] text-[#0F2940] whitespace-pre-wrap">
                                                 {record.coachMessage}
                                             </p>
                                         </div>
                                     ) : (
-                                        <p className="text-[15px] sm:text-base leading-[1.85] tracking-[0.02em] text-[#4A657C]">
+                                        <p className="text-[14px] sm:text-[15px] sm:text-base leading-[1.8] tracking-[0.02em] text-[#4A657C]">
                                             詳細ページから実施日時やフォーム動画をご確認いただけます。
                                         </p>
                                     )}
@@ -334,7 +334,7 @@ export default function RecordsAndVideosTabs({
                                     <div className="pt-1 flex justify-end">
                                         <Link
                                             href={`/member/reports/${record.id}`}
-                                            className="group w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full border border-[#CFE7F5] bg-white hover:border-[#0277B6] hover:bg-[#F3FAFE] active:bg-[#E8F6FD] text-xs sm:text-sm font-bold text-[#0369A1] whitespace-nowrap transition-colors duration-300"
+                                            className="group w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 px-4 sm:px-6 py-3 rounded-full border border-[#CFE7F5] bg-white hover:border-[#0277B6] hover:bg-[#F3FAFE] active:bg-[#E8F6FD] text-xs sm:text-sm font-bold leading-snug text-center text-[#0369A1] sm:whitespace-nowrap transition-colors duration-300"
                                         >
                                             <span>記録詳細・動画を見る</span>
                                             <ArrowRight className="w-4 h-4 shrink-0 member-arrow-shift" aria-hidden="true" />
