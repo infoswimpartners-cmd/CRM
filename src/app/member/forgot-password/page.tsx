@@ -49,33 +49,33 @@ export default function ForgotPasswordPage() {
 
     if (success) {
         return (
-            <div className="min-h-[calc(100dvh-3rem)] flex flex-col items-center justify-center py-6">
-                <div className="w-full max-w-md bg-white border border-[#E6E2DC] rounded-2xl p-6 sm:p-8 text-center space-y-6">
+            <div className="min-h-[calc(100dvh-3rem)] flex flex-col items-center justify-center py-6 px-4">
+                <div className="w-full max-w-md bg-white border border-[#CFE7F5] rounded-2xl p-6 sm:p-8 text-center space-y-6">
                     <div className="flex justify-center">
                         <MemberBrandLogo imgClassName="h-7 sm:h-8 w-auto" />
                     </div>
 
-                    <div className="w-14 h-14 bg-[#F3EFEA] border border-[#E6E2DC] rounded-2xl flex items-center justify-center mx-auto text-[#0E4D64]">
+                    <div className="w-14 h-14 bg-[#E8F6FD] border border-[#CFE7F5] rounded-2xl flex items-center justify-center mx-auto text-[#0277B6]">
                         <Send className="h-6 w-6" aria-hidden="true" />
                     </div>
 
                     <div className="space-y-2">
-                        <h1 className="member-heading text-xl sm:text-2xl font-bold text-[#2D3748]">
+                        <h1 className="member-heading text-xl sm:text-2xl font-bold text-[#0F2940]">
                             送信完了
                         </h1>
-                        <p className="text-sm text-[#64748B] leading-relaxed">
+                        <p className="text-sm text-[#4A657C] leading-relaxed">
                             パスワード再設定用のリンクを送信いたしました。メール内の案内に従って再設定を行ってください。
                         </p>
                     </div>
 
                     <Button
                         asChild
-                        className="w-full h-12 px-5 bg-[#0E4D64] hover:bg-[#0B3D50] text-white font-bold text-sm sm:text-base rounded-full whitespace-nowrap inline-flex items-center justify-center"
+                        className="w-full min-h-[48px] px-5 bg-[#0277B6] hover:bg-[#036096] active:scale-[0.98] text-white font-bold text-sm sm:text-base rounded-full whitespace-nowrap inline-flex items-center justify-center transition-all"
                     >
                         <Link href="/member/login">ログイン画面に戻る</Link>
                     </Button>
 
-                    <p className="text-xs text-[#64748B] bg-[#FAF9F6] border border-[#E6E2DC] rounded-xl p-3.5 leading-relaxed text-left">
+                    <p className="text-xs text-[#4A657C] bg-[#F3FAFE] border border-[#CFE7F5] rounded-xl p-4 leading-relaxed text-left">
                         メールが届かない場合は、迷惑メールフォルダをご確認いただくか、入力したメールアドレスに誤りがないかお確かめください。
                     </p>
                 </div>
@@ -84,20 +84,20 @@ export default function ForgotPasswordPage() {
     }
 
     return (
-        <div className="min-h-[calc(100dvh-3rem)] flex flex-col items-center justify-center py-6">
-            <div className="w-full max-w-md bg-white border border-[#E6E2DC] rounded-2xl p-6 sm:p-8 space-y-6">
+        <div className="min-h-[calc(100dvh-3rem)] flex flex-col items-center justify-center py-6 px-4">
+            <div className="w-full max-w-md bg-white border border-[#CFE7F5] rounded-2xl p-6 sm:p-8 space-y-6">
                 <div className="text-center space-y-4">
                     <div className="flex justify-center">
                         <MemberBrandLogo imgClassName="h-7 sm:h-8 w-auto" />
                     </div>
                     <div className="space-y-1">
-                        <p className="text-xs font-semibold uppercase tracking-widest text-[#0E4D64]">
+                        <p className="text-xs font-semibold uppercase tracking-widest text-[#0369A1]">
                             Password Reset
                         </p>
-                        <h1 className="member-heading text-xl sm:text-2xl font-bold text-[#2D3748]">
+                        <h1 className="member-heading text-xl sm:text-2xl font-bold text-[#0F2940]">
                             パスワードの再設定
                         </h1>
-                        <p className="text-sm text-[#64748B]">
+                        <p className="text-sm text-[#4A657C]">
                             ご登録のメールアドレスに再設定リンクをお送りします
                         </p>
                     </div>
@@ -107,13 +107,13 @@ export default function ForgotPasswordPage() {
                     <div className="space-y-2">
                         <Label
                             htmlFor="email"
-                            className="text-xs font-bold text-[#64748B] block"
+                            className="text-xs font-bold text-[#4A657C] block"
                         >
                             メールアドレス
                         </Label>
                         <div className="relative">
                             <Mail
-                                className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#64748B] shrink-0"
+                                className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#4A657C] shrink-0"
                                 aria-hidden="true"
                             />
                             <Input
@@ -123,7 +123,7 @@ export default function ForgotPasswordPage() {
                                 autoComplete="email"
                                 placeholder="example@mail.com"
                                 required
-                                className="h-12 pl-10 pr-3.5 bg-white border border-[#E6E2DC] rounded-xl text-[#2D3748] placeholder:text-[#64748B]/60 focus-visible:border-[#0E4D64] focus-visible:ring-[#0E4D64]/20"
+                                className="h-12 pl-10 pr-4 bg-[#F3FAFE] border border-[#CFE7F5] rounded-xl text-[#0F2940] placeholder:text-[#4A657C]/60 focus-visible:border-[#0277B6] focus-visible:ring-[#0277B6]/20"
                             />
                         </div>
                     </div>
@@ -131,7 +131,7 @@ export default function ForgotPasswordPage() {
                     <Button
                         type="submit"
                         disabled={loading}
-                        className="w-full h-12 px-5 bg-[#0E4D64] hover:bg-[#0B3D50] text-white font-bold text-sm sm:text-base rounded-full whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors"
+                        className="w-full min-h-[48px] px-5 bg-[#0277B6] hover:bg-[#036096] active:scale-[0.98] text-white font-bold text-sm sm:text-base rounded-full whitespace-nowrap inline-flex items-center justify-center gap-2 transition-all"
                     >
                         {loading ? (
                             <Loader2 className="animate-spin h-5 w-5 shrink-0" />
@@ -140,10 +140,10 @@ export default function ForgotPasswordPage() {
                         )}
                     </Button>
 
-                    <div className="text-center pt-1">
+                    <div className="text-center">
                         <Link
                             href="/member/login"
-                            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0E4D64] hover:underline underline-offset-4 whitespace-nowrap"
+                            className="inline-flex items-center justify-center min-h-[44px] px-3 gap-1.5 text-xs font-medium text-[#0369A1] hover:underline underline-offset-4 whitespace-nowrap"
                         >
                             <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                             <span>ログイン画面に戻る</span>

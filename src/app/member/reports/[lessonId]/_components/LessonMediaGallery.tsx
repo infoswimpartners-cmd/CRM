@@ -77,9 +77,9 @@ export function LessonMediaGallery({ mediaItems }: LessonMediaGalleryProps) {
                             type="button"
                             onClick={() => setSelectedIndex(index)}
                             aria-label={`${displayTitle} を開く`}
-                            className="group text-left bg-white border border-[#E6E2DC] rounded-2xl overflow-hidden member-card-hover"
+                            className="group text-left bg-white border border-[#CFE7F5] rounded-2xl overflow-hidden member-card-hover"
                         >
-                            <div className="aspect-video relative bg-[#2D3748] overflow-hidden">
+                            <div className="aspect-video relative bg-[#0F2940] overflow-hidden">
                                 {youtubeThumb ? (
                                     <>
                                         <img
@@ -87,8 +87,8 @@ export function LessonMediaGallery({ mediaItems }: LessonMediaGalleryProps) {
                                             alt={displayTitle}
                                             className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03]"
                                         />
-                                        <div className="absolute inset-0 bg-slate-900/25 group-hover:bg-slate-900/15 transition-colors flex items-center justify-center">
-                                            <span className="w-11 h-11 rounded-md bg-white border border-slate-200 flex items-center justify-center text-[#0E4D64]">
+                                        <div className="absolute inset-0 bg-[#0F2940]/25 group-hover:bg-[#0F2940]/15 transition-colors flex items-center justify-center">
+                                            <span className="w-11 h-11 rounded-xl bg-white border border-[#CFE7F5] flex items-center justify-center text-[#0277B6]">
                                                 <Play className="w-5 h-5 fill-current ml-0.5 shrink-0" aria-hidden="true" />
                                             </span>
                                         </div>
@@ -111,7 +111,7 @@ export function LessonMediaGallery({ mediaItems }: LessonMediaGalleryProps) {
                                             />
                                         ) : null}
                                         <div className="absolute inset-0 bg-slate-900/30 group-hover:bg-slate-900/20 transition-colors flex items-center justify-center">
-                                            <span className="w-11 h-11 rounded-full bg-white border border-[#E6E2DC] flex items-center justify-center text-[#0E4D64]">
+                                            <span className="w-12 h-12 rounded-full bg-white border border-[#CFE7F5] flex items-center justify-center text-[#0277B6]">
                                                 <Play className="w-5 h-5 fill-current ml-0.5 shrink-0" aria-hidden="true" />
                                             </span>
                                         </div>
@@ -123,22 +123,22 @@ export function LessonMediaGallery({ mediaItems }: LessonMediaGalleryProps) {
                                         className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03]"
                                     />
                                 ) : (
-                                    <div className="w-full h-full flex items-center justify-center bg-[#F3EFEA]">
-                                        <ImageIcon className="w-8 h-8 text-[#64748B] shrink-0" aria-hidden="true" />
+                                    <div className="w-full h-full flex items-center justify-center bg-[#E8F6FD]">
+                                        <ImageIcon className="w-8 h-8 text-[#4A657C] shrink-0" aria-hidden="true" />
                                     </div>
                                 )}
 
-                                <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-white border border-[#E6E2DC] text-[11px] font-bold text-[#0E4D64] whitespace-nowrap">
+                                <span className="absolute top-3 left-3 px-3 py-1 rounded-full bg-white border border-[#CFE7F5] text-[11px] font-bold text-[#0369A1] whitespace-nowrap">
                                     {MEDIA_TAG_LABELS[item.tag]}
                                 </span>
                             </div>
 
-                            <div className="p-3.5 space-y-1">
-                                <p className="text-sm font-bold text-[#2D3748] line-clamp-1">
+                            <div className="p-4 space-y-1">
+                                <p className="text-sm font-bold text-[#0F2940] line-clamp-1">
                                     {displayTitle}
                                 </p>
                                 {item.caption && item.caption !== displayTitle && (
-                                    <p className="text-xs text-[#64748B] line-clamp-2 leading-relaxed">
+                                    <p className="text-xs text-[#4A657C] line-clamp-2 leading-relaxed">
                                         {item.caption}
                                     </p>
                                 )}
@@ -158,7 +158,7 @@ export function LessonMediaGallery({ mediaItems }: LessonMediaGalleryProps) {
                 >
                     <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-800 text-white">
                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                            <span className="px-2.5 py-0.5 rounded-full bg-white text-[#0E4D64] text-xs font-bold whitespace-nowrap shrink-0">
+                            <span className="px-3 py-0.5 rounded-full bg-white text-[#0369A1] text-xs font-bold whitespace-nowrap shrink-0">
                                 {MEDIA_TAG_LABELS[selectedItem.tag]}
                             </span>
                             <span className="text-xs sm:text-sm text-slate-300 member-tabular tabular-nums whitespace-nowrap shrink-0">

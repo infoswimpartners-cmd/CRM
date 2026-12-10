@@ -49,7 +49,7 @@ function getPageTitle(pathname: string | null): string {
         return 'ホーム';
     }
     if (pathname === '/member/skills' || pathname.startsWith('/member/skills/')) {
-        return 'スイムステップ';
+        return '練習ガイド';
     }
     if (pathname === '/member/reports' || pathname.startsWith('/member/reports/')) {
         return '記録・動画';
@@ -66,7 +66,7 @@ function getPageTitle(pathname: string | null): string {
         pathname === '/member/profile' ||
         pathname.startsWith('/member/profile/')
     ) {
-        return 'ご契約・設定';
+        return 'ご契約';
     }
     return '会員マイページ';
 }
@@ -101,33 +101,33 @@ export default function MemberHeader({
 
     return (
         <>
-            <header className="sticky top-0 z-40 w-full bg-white border-b border-[#E6E2DC]">
-                <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
+            <header className="sticky top-0 z-40 w-full bg-white/95 backdrop-blur-sm border-b border-[#CFE7F5]">
+                <div className="w-full max-w-5xl mx-auto px-3.5 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-3">
+                    <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
                         <Link
                             href="/member/dashboard"
-                            className="lg:hidden inline-flex items-center shrink-0"
+                            className="lg:hidden inline-flex items-center shrink-0 min-h-[44px]"
                             aria-label="Swim Partners ホームへ"
                         >
-                            <MemberBrandLogo imgClassName="h-6 sm:h-7 w-auto" />
+                            <MemberBrandLogo imgClassName="h-5 sm:h-6 w-auto" />
                         </Link>
                         <span
                             aria-hidden="true"
-                            className="lg:hidden h-4 w-px bg-[#E6E2DC] shrink-0"
+                            className="lg:hidden h-4 w-px bg-[#CFE7F5] shrink-0"
                         />
-                        <p className="member-heading text-sm sm:text-base font-bold text-[#2D3748] truncate">
+                        <p className="member-heading text-[13px] sm:text-base font-bold text-[#0F2940] whitespace-nowrap truncate">
                             {pageTitle}
                         </p>
                     </div>
 
-                    <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+                    <div className="flex items-center gap-2 sm:gap-3 shrink-0">
                         {studentName && (
                             <div className="hidden lg:flex items-center gap-2 text-right">
-                                <span className="text-sm font-medium text-[#2D3748] whitespace-nowrap">
+                                <span className="text-sm font-medium text-[#0F2940] whitespace-nowrap">
                                     {studentName} 様
                                 </span>
                                 {planName && (
-                                    <span className="inline-flex items-center px-3 py-0.5 rounded-full border border-[#E6E2DC] bg-[#F3EFEA] text-xs font-medium text-[#0E4D64] whitespace-nowrap">
+                                    <span className="inline-flex items-center px-3.5 py-1 rounded-full border border-[#CFE7F5] bg-[#E8F6FD] text-xs font-semibold text-[#0369A1] whitespace-nowrap">
                                         {planName}
                                     </span>
                                 )}
@@ -141,13 +141,13 @@ export default function MemberHeader({
                                     ? `お知らせ・お役立ち記事（未読${unreadAnnouncementCount}件）`
                                     : 'お知らせ・お役立ち記事を見る'
                             }
-                            className="relative inline-flex items-center justify-center w-10 h-10 rounded-full border border-[#E6E2DC] bg-[#FAF9F6] hover:bg-[#F3EFEA] text-[#2D3748] transition-colors shrink-0"
+                            className="relative inline-flex items-center justify-center w-11 h-11 rounded-full border border-[#CFE7F5] bg-[#F3FAFE] hover:bg-[#E8F6FD] active:bg-[#D9F0FC] text-[#0369A1] transition-colors shrink-0"
                         >
-                            <Bell className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+                            <Bell className="h-[19px] w-[19px] shrink-0" aria-hidden="true" />
                             {unreadAnnouncementCount > 0 && (
                                 <span
                                     aria-hidden="true"
-                                    className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#0E4D64] text-white text-[10px] font-bold flex items-center justify-center member-tabular tabular-nums border-2 border-white"
+                                    className="absolute -top-0.5 -right-0.5 min-w-[19px] h-[19px] px-1 rounded-full bg-[#0277B6] text-white text-[10px] font-bold flex items-center justify-center member-tabular tabular-nums border-2 border-white"
                                 >
                                     {unreadAnnouncementCount > 9 ? '9+' : unreadAnnouncementCount}
                                 </span>
@@ -160,7 +160,7 @@ export default function MemberHeader({
                             size="icon"
                             onClick={() => setIsSidebarOpen(true)}
                             aria-label="メニューを開く"
-                            className="lg:hidden w-10 h-10 bg-[#FAF9F6] hover:bg-[#F3EFEA] border border-[#E6E2DC] rounded-full text-[#2D3748] shrink-0"
+                            className="lg:hidden w-11 h-11 bg-[#F3FAFE] hover:bg-[#E8F6FD] active:bg-[#D9F0FC] border border-[#CFE7F5] rounded-full text-[#0F2940] shrink-0"
                         >
                             <Menu className="h-5 w-5 shrink-0" />
                         </Button>

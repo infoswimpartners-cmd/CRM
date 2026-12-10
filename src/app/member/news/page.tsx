@@ -4,6 +4,7 @@ import { ArrowLeft } from 'lucide-react';
 import { getCachedMemberData } from '@/lib/member-data';
 import {
     getMemberAnnouncements,
+    getMemberRecordsAndVideos,
     getMemberStepsData,
     getRecommendedArticlesForMember,
 } from '@/lib/member-portal-data';
@@ -28,20 +29,26 @@ export default async function MemberNewsPage({
     const params = await searchParams;
     const initialTab = params?.tab === 'announcements' ? 'announcements' : 'articles';
 
-    const [stepsData, announcementRes] = await Promise.all([
-        getMemberStepsData(student.id),
+    const [stepsData, announcementRes, recordsAndVideos] = await Promise.all([
+        getMemberStepsData(student.id, student.birth_date),
         getMemberAnnouncements(student.id),
+        getMemberRecordsAndVideos(student.id),
     ]);
 
     const currentStepMeta =
         stepsData.steps.find((s) => s.step_number === stepsData.currentStep) ??
         stepsData.steps[0];
     const stageNumber: SwimStageNumber = currentStepMeta?.stage_number ?? 1;
+    const recentCoachMessages = recordsAndVideos.records
+        .slice(0, 5)
+        .map((r) => r.coachMessage)
+        .filter((msg): msg is string => Boolean(msg));
 
     const articles = await getRecommendedArticlesForMember(
         student,
         stepsData.currentStep,
-        stageNumber
+        stageNumber,
+        recentCoachMessages
     );
 
     return (
@@ -49,21 +56,21 @@ export default async function MemberNewsPage({
             <header className="space-y-3">
                 <Link
                     href="/member/dashboard"
-                    className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-[#64748B] hover:text-[#0E4D64] whitespace-nowrap transition-colors"
+                    className="inline-flex items-center gap-1.5 min-h-[44px] -my-2 text-xs sm:text-sm font-medium text-[#4A657C] hover:text-[#0369A1] whitespace-nowrap transition-colors"
                 >
                     <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>ホームへ戻る</span>
                 </Link>
 
                 <div className="space-y-1.5">
-                    <p className="text-xs font-semibold tracking-widest uppercase text-[#0E4D64]">
+                    <p className="text-xs font-semibold tracking-widest uppercase text-[#0369A1]">
                         News & Articles
                     </p>
-                    <h1 className="member-heading text-xl sm:text-2xl font-bold text-[#2D3748]">
+                    <h1 className="member-heading text-xl sm:text-2xl font-bold text-[#0F2940]">
                         お知らせ・お役立ち記事
                     </h1>
-                    <p className="text-[15px] sm:text-base leading-[1.85] tracking-[0.02em] text-[#64748B]">
-                        現在のお子様・ご本人の練習ステップやご年齢に合わせた上達コラムと、事務局からのお知らせをご覧いただけます。
+                    <p className="text-[15px] sm:text-base leading-[1.85] tracking-[0.02em] text-[#4A657C]">
+                        お子様・ご本人のご年齢や練習内容に合わせた上達コラムと、事務局からのお知らせをご覧いただけます。
                     </p>
                 </div>
             </header>
