@@ -5,6 +5,7 @@ import { SiteFooter } from '@/components/site/SiteFooter';
 import { StickyMobileCta } from '@/components/site/StickyMobileCta';
 import { UnderwaterAmbientLayer } from '@/components/site/UnderwaterAmbientLayer';
 import { GoogleAnalytics } from '@/components/analytics/GoogleAnalytics';
+import { MicrosoftClarity } from '@/components/analytics/MicrosoftClarity';
 
 const SITE_FONT_STYLE = {
     '--font-site-sans':
@@ -26,6 +27,7 @@ export default function PersonalSwimLayout({
             className="sp-site-root relative min-h-screen flex flex-col bg-[#F2F9FC] text-[#2D3748] overflow-x-clip pb-[76px] md:pb-0"
         >
             <GoogleAnalytics />
+            <MicrosoftClarity />
             <link rel="preconnect" href="https://fonts.googleapis.com" />
             <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
             <link

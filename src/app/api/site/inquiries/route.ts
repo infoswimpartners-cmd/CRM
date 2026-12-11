@@ -3,6 +3,14 @@ import { z } from 'zod';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { EmailService } from '@/lib/email';
 import { sendGA4ConversionEvent } from '@/lib/ga4-measurement-protocol';
+import {
+    buildGA4AttributionEventParams,
+    extractAttributionFromCookieMap,
+    extractUtmFromUrl,
+    mergeAttribution,
+    parseCookieHeader,
+    sanitizeLandingPage,
+} from '@/lib/ga4-attribution';
 import { SITE_CONFIG } from '@/lib/site/site-data';
 
 const hiringDetailsSchema = z.object({
@@ -133,11 +141,41 @@ export async function POST(request: NextRequest) {
 
         // 3. GA4 Measurement Protocol コンバージョン送信（非ブロッキング）
         try {
+            const fallbackPath = data.sourcePath || `/${data.inquiryType}`;
+            const cookieMap = parseCookieHeader(request.headers.get('cookie'));
+            const fromCookies = extractAttributionFromCookieMap(
+                cookieMap,
+                process.env.GA4_MEASUREMENT_ID
+            );
+            const refererHeader = request.headers.get('referer');
+            const fromReferer = {
+                ...extractUtmFromUrl(refererHeader),
+                landingPage: sanitizeLandingPage(refererHeader),
+            };
+            const fromPayload = {
+                utmSource: data.utm_source?.trim() || undefined,
+                utmMedium: data.utm_medium?.trim() || undefined,
+                utmCampaign: data.utm_campaign?.trim() || undefined,
+                landingPage: sanitizeLandingPage(data.sourcePath),
+            };
+            const resolvedAttribution = mergeAttribution(
+                fromPayload,
+                fromCookies,
+                fromReferer
+            );
+            const attributionParams = buildGA4AttributionEventParams(
+                resolvedAttribution,
+                { fallbackPath }
+            );
+
             await sendGA4ConversionEvent({
                 eventName: 'generate_lead',
+                clientId: resolvedAttribution.gaClientId,
+                sessionId: resolvedAttribution.gaSessionId,
                 params: {
                     lead_type: data.inquiryType,
-                    page_path: data.sourcePath || `/${data.inquiryType}`,
+                    page_path: fallbackPath,
+                    ...attributionParams,
                 },
             });
         } catch (ga4Err) {
