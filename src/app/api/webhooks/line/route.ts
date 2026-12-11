@@ -11,9 +11,9 @@ import {
     stopStepReminderForUser
 } from '@/lib/line-step-reminders'
 import { scheduleLazyConfirm30MinFollowup, stopTrialStepProgressForUser } from '@/lib/line-marketing-service'
+import { getOfficialLineAccessTokenSync } from '@/lib/line-official-token'
 
 const CHANNEL_SECRET = process.env.LINE_CHANNEL_SECRET || process.env.LINE_CLIENT_SECRET || ''
-const CHANNEL_ACCESS_TOKEN = process.env.LINE_CHANNEL_ACCESS_TOKEN || ''
 
 /**
  * LINEの署名検証を行う関数
@@ -185,7 +185,7 @@ export async function POST(req: NextRequest) {
             if (event.type === 'follow' && lineUserId) {
                 console.log(`[LINE Webhook] Follow event received from user: ${lineUserId}, destination: ${destination}`)
                 try {
-                    const activeAccessToken = coachAccessToken || CHANNEL_ACCESS_TOKEN
+                    const activeAccessToken = coachAccessToken || getOfficialLineAccessTokenSync()
                     const displayName = await getLineUserProfile(lineUserId, activeAccessToken)
                     
                     // 1. 行動アクティビティログへ記録
@@ -280,7 +280,7 @@ export async function POST(req: NextRequest) {
                 try {
                     const postbackData = event.postback?.data || ''
                     const postbackParams = event.postback?.params || null
-                    const activeAccessToken = coachAccessToken || CHANNEL_ACCESS_TOKEN
+                    const activeAccessToken = coachAccessToken || getOfficialLineAccessTokenSync()
                     const displayName = await getLineUserProfile(lineUserId, activeAccessToken)
 
                     console.log(`[LINE Webhook] Postback event: ${postbackData} from ${lineUserId}`)
@@ -322,7 +322,7 @@ export async function POST(req: NextRequest) {
             // C-0. スタンプ・画像等の非テキストメッセージも1対1チャット履歴および行動監視ログに記録
             if (event.type === 'message' && event.message && event.message.type !== 'text' && lineUserId) {
                 try {
-                    const activeAccessToken = coachAccessToken || CHANNEL_ACCESS_TOKEN
+                    const activeAccessToken = coachAccessToken || getOfficialLineAccessTokenSync()
                     const displayName = await getLineUserProfile(lineUserId, activeAccessToken)
                     const msgType = event.message.type === 'sticker' ? 'sticker' : event.message.type === 'image' ? 'image' : 'text'
                     const labelText = event.message.type === 'sticker'
@@ -395,7 +395,7 @@ export async function POST(req: NextRequest) {
                 // 行動監視アクティビティログへ記録
                 if (lineUserId && direction === 'customer_to_coach') {
                     try {
-                        const activeAccessToken = coachAccessToken || CHANNEL_ACCESS_TOKEN
+                        const activeAccessToken = coachAccessToken || getOfficialLineAccessTokenSync()
                         const displayName = await getLineUserProfile(lineUserId, activeAccessToken)
                         const { recordUserActivity } = await import('@/lib/line-tracking-service')
                         await recordUserActivity({
@@ -413,13 +413,13 @@ export async function POST(req: NextRequest) {
 
                 // 事務局公式LINE宛てのメッセージの場合、ステップ配信を即時停止＆管理者通知（内部でチャット履歴にも保存）
                 if (isOfficialBot && lineUserId && direction === 'customer_to_coach') {
-                    const activeAccessToken = coachAccessToken || CHANNEL_ACCESS_TOKEN
+                    const activeAccessToken = coachAccessToken || getOfficialLineAccessTokenSync()
                     const displayName = await getLineUserProfile(lineUserId, activeAccessToken)
                     await handleOfficialLineMessage(lineUserId, messageText, displayName)
                 } else if (lineUserId && direction === 'customer_to_coach') {
                     // 公式ボット以外（またはdestination未指定時）の顧客メッセージも1対1チャット履歴へ保存
                     try {
-                        const activeAccessToken = coachAccessToken || CHANNEL_ACCESS_TOKEN
+                        const activeAccessToken = coachAccessToken || getOfficialLineAccessTokenSync()
                         const displayName = await getLineUserProfile(lineUserId, activeAccessToken)
                         const { recordLineChatMessage } = await import('@/lib/line-chat-service')
                         await recordLineChatMessage({
@@ -447,7 +447,7 @@ export async function POST(req: NextRequest) {
                     console.log(`[LINE Webhook] Schedule keyword detected: "${messageText}"`)
 
                     // 4. 送信ユーザーのプロフィール情報を取得（担当コーチのトークンを優先使用）
-                    const activeAccessToken = coachAccessToken || CHANNEL_ACCESS_TOKEN
+                    const activeAccessToken = coachAccessToken || getOfficialLineAccessTokenSync()
                     const displayName = await getLineUserProfile(lineUserId, activeAccessToken) || 'LINEユーザー'
 
                      // 5. 自動マージ（重複フィルタリング）処理

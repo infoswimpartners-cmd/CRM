@@ -1,4 +1,6 @@
 
+import { getOfficialLineAccessTokenSync } from '@/lib/line-official-token'
+
 const LINE_API_URL = 'https://api.line.me/v2/bot/message/push'
 
 interface LineMessage {
@@ -44,17 +46,8 @@ export function formatLineMessage(text: string): string {
 }
 
 export class LineService {
-    private accessToken: string
-
-    constructor() {
-        this.accessToken = process.env.LINE_CHANNEL_ACCESS_TOKEN || ''
-        if (!this.accessToken) {
-            console.warn('LINE_CHANNEL_ACCESS_TOKEN is not set')
-        }
-    }
-
     async pushMessage(lineUserId: string, message: string, customAccessToken?: string): Promise<boolean> {
-        const token = customAccessToken || this.accessToken
+        const token = customAccessToken?.trim() || getOfficialLineAccessTokenSync()
         if (!token) {
             console.error('Cannot send LINE message: Access Token missing')
             return false
@@ -93,7 +86,7 @@ export class LineService {
      * 複数メッセージ（テキスト＋Flex Messageカード等、最大5通）を1回のPushで送信する
      */
     async pushMessages(lineUserId: string, messages: Record<string, any>[], customAccessToken?: string): Promise<boolean> {
-        const token = customAccessToken || this.accessToken
+        const token = customAccessToken?.trim() || getOfficialLineAccessTokenSync()
         if (!token) {
             console.error('Cannot send LINE messages: Access Token missing')
             return false

@@ -1,25 +1,13 @@
 import { createAdminClient } from '@/lib/supabase/admin'
+import { getOfficialLineAccessTokenSync } from '@/lib/line-official-token'
 
 const LINE_API_BASE = 'https://api.line.me/v2/bot'
 
 /**
- * LINE Channel Access Token を取得（環境変数または設定から）
+ * LINE Channel Access Token を取得（環境変数 LINE_CHANNEL_ACCESS_TOKEN のみ参照）
  */
 export async function getLineChannelAccessToken(): Promise<string | null> {
-    const envToken = process.env.LINE_CHANNEL_ACCESS_TOKEN
-    if (envToken) return envToken
-
-    try {
-        const supabase = createAdminClient()
-        const { data } = await supabase
-            .from('app_configs')
-            .select('value')
-            .eq('key', 'line_channel_access_token')
-            .maybeSingle()
-        return data?.value || null
-    } catch {
-        return null
-    }
+    return getOfficialLineAccessTokenSync() || null
 }
 
 export async function getOfficialLineRichMenuList(): Promise<{

@@ -2,7 +2,7 @@
  * LINEマーケティングシステム コアサービス層
  * 
  * 責務:
- *   1. LINE公式アクセストークンの解決（app_configs優先、環境変数フォールバック、キャッシュ）
+ *   1. LINE公式アクセストークンの解決（環境変数 LINE_CHANNEL_ACCESS_TOKEN 一本化）
  *   2. 変数置換エンジン（{{name}}, {{coach_name}}, {{plan_name}}等、安全フォールバック含む）
  *   3. 会員番号0035・テスト太郎専用のハードコード物理例外セキュリティガード
  *   4. LINE Messaging API呼び出し（429レートリミット指数バックオフ、文字数制限チェック）
@@ -12,6 +12,7 @@
 
 import { createAdminClient } from '@/lib/supabase/admin';
 import { formatLineMessage } from '@/lib/line';
+import { requireOfficialLineAccessToken } from '@/lib/line-official-token';
 import {
     SendMessageOptions,
     SendMessageResult,
@@ -59,52 +60,11 @@ export const DEFAULT_VARIABLE_FALLBACKS: Record<string, string> = {
 };
 
 // ==============================================================================
-// 2. LINE公式アクセストークン解決（キャッシュ付き）
+// 2. LINE公式アクセストークン解決（環境変数へ一本化）
 // ==============================================================================
 
-let cachedToken: { token: string; expiresAt: number } | null = null;
-
-export async function getOfficialLineAccessToken(forceRefresh = false): Promise<string> {
-    const now = Date.now();
-    if (!forceRefresh && cachedToken && cachedToken.expiresAt > now) {
-        return cachedToken.token;
-    }
-
-    try {
-        const supabase = createAdminClient();
-
-        // 優先度 1: app_configs テーブルの line_channel_access_token
-        const { data: config } = await supabase
-            .from('app_configs')
-            .select('value')
-            .eq('key', 'line_channel_access_token')
-            .maybeSingle();
-
-        let token = config?.value?.trim();
-
-        // 優先度 2: 環境変数 LINE_CHANNEL_ACCESS_TOKEN
-        if (!token) {
-            token = process.env.LINE_CHANNEL_ACCESS_TOKEN?.trim() || '';
-        }
-
-        if (!token) {
-            throw new Error('LINE公式アクセストークンが設定されていません (app_configs: line_channel_access_token または 環境変数: LINE_CHANNEL_ACCESS_TOKEN)');
-        }
-
-        // 5分間キャッシュ
-        cachedToken = {
-            token,
-            expiresAt: now + 5 * 60 * 1000,
-        };
-
-        return token;
-    } catch (err: any) {
-        // フォールバック: キャッシュまたは環境変数直接
-        if (cachedToken) return cachedToken.token;
-        const envToken = process.env.LINE_CHANNEL_ACCESS_TOKEN?.trim();
-        if (envToken) return envToken;
-        throw err;
-    }
+export async function getOfficialLineAccessToken(_forceRefresh = false): Promise<string> {
+    return requireOfficialLineAccessToken();
 }
 
 // ==============================================================================

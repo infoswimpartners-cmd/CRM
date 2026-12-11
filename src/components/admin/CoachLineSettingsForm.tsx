@@ -8,7 +8,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Loader2, Bot, Link as LinkIcon, Bell, KeyRound, Plus, ExternalLink, Send, CheckCircle2, AlertCircle } from "lucide-react"
 import { toast } from "sonner"
 import { updateCoachLineFriendUrlAction } from "@/actions/coaches"
-import { saveLineBotConfigAction, verifyCoachLineTokenAction, verifyCoachGChatWebhookAction } from "@/actions/line-monitoring"
+import {
+    saveLineBotConfigAction,
+    verifyCoachLineTokenAction,
+    verifySavedCoachLineTokenAction,
+    verifyCoachGChatWebhookAction,
+} from "@/actions/line-monitoring"
 import { getChatWebhooksAction } from "@/actions/gchat_webhook"
 import { WebhookFormDialog } from "@/components/admin/announcements/WebhookFormDialog"
 import Link from 'next/link'
@@ -22,7 +27,7 @@ interface CoachLineSettingsFormProps {
         bot_id: string
         bot_name: string
         gchat_webhook_id?: string | null
-        channel_access_token?: string | null
+        has_token?: boolean
     } | null
     chatWebhooks?: { id: string; space_name: string; webhook_url?: string }[]
 }
@@ -36,14 +41,16 @@ export function CoachLineSettingsForm({
     const [saving, setSaving] = useState(false)
     const [testingWebhook, setTestingWebhook] = useState(false)
     const [verifyingToken, setVerifyingToken] = useState(false)
-    const [tokenStatus, setTokenStatus] = useState<'idle' | 'valid' | 'invalid'>(initialBotConfig?.channel_access_token ? 'valid' : 'idle')
+    const [hasToken, setHasToken] = useState(Boolean(initialBotConfig?.has_token))
+    const [tokenStatus, setTokenStatus] = useState<'idle' | 'valid' | 'invalid'>(initialBotConfig?.has_token ? 'valid' : 'idle')
     const [tokenInfo, setTokenInfo] = useState<{ displayName?: string; basicId?: string } | null>(null)
     const [webhookStatus, setWebhookStatus] = useState<'idle' | 'valid' | 'invalid'>(initialBotConfig?.gchat_webhook_id ? 'valid' : 'idle')
 
     const [url, setUrl] = useState(initialLineFriendUrl || '')
     const [botId, setBotId] = useState(initialBotConfig?.bot_id || '')
     const [botName, setBotName] = useState(initialBotConfig?.bot_name || '')
-    const [channelAccessToken, setChannelAccessToken] = useState<string>(initialBotConfig?.channel_access_token || '')
+    // Write-Only入力のため初期値は常に空（保存済みトークンはクライアントに返却しない）
+    const [channelAccessToken, setChannelAccessToken] = useState<string>('')
     
     // Webhook関連の状態
     const [webhookList, setWebhookList] = useState<{ id: string; space_name: string; webhook_url?: string }[]>(chatWebhooks)
@@ -103,16 +110,19 @@ export function CoachLineSettingsForm({
         }
     }
 
-    // LINEアクセストークンの検証
+    // LINEアクセストークンの検証（新規入力時は入力値、未入力時は保存済みトークンをサーバー側で検証）
     const handleVerifyToken = async () => {
-        if (!channelAccessToken.trim()) {
+        const trimmedInput = channelAccessToken.trim()
+        if (!trimmedInput && !(hasToken && initialBotConfig?.id)) {
             toast.error('チャネルアクセストークンを入力してください')
             return
         }
 
         setVerifyingToken(true)
         try {
-            const res = await verifyCoachLineTokenAction(channelAccessToken.trim())
+            const res = trimmedInput
+                ? await verifyCoachLineTokenAction(trimmedInput)
+                : await verifySavedCoachLineTokenAction(initialBotConfig!.id!)
             if (res.success && res.botInfo) {
                 setTokenStatus('valid')
                 setTokenInfo({
@@ -125,7 +135,7 @@ export function CoachLineSettingsForm({
                 toast.success(`LINE接続確認OK: ${res.botInfo.displayName} (${res.botInfo.basicId || ''})`)
             } else {
                 setTokenStatus('invalid')
-                toast.error(sanitizeErrorMessage(res.error, 'LINEトークンの検証に失敗しました'))
+                toast.error(sanitizeErrorMessage(res.success ? undefined : res.error, 'LINEトークンの検証に失敗しました'))
             }
         } catch (e: any) {
             setTokenStatus('invalid')
@@ -207,6 +217,7 @@ export function CoachLineSettingsForm({
                     throw new Error('公式LINE連携や通知設定を行う場合は「ボット表示名」と「ボットID / ベーシックID」の両方を入力してください。')
                 }
 
+                const trimmedToken = channelAccessToken.trim()
                 const botResult = await saveLineBotConfigAction({
                     id: initialBotConfig?.id,
                     coach_id: coachId,
@@ -215,11 +226,16 @@ export function CoachLineSettingsForm({
                     gchat_webhook_id: selectedWebhookId === 'none' ? null : (selectedWebhookId === 'custom' ? null : selectedWebhookId),
                     custom_webhook_url: webhookUrl.trim() || null,
                     custom_space_name: spaceName.trim() || null,
-                    channel_access_token: channelAccessToken.trim() || null
+                    channel_access_token: trimmedToken || undefined
                 })
 
                 if (!botResult.success) {
                     throw new Error(botResult.error)
+                }
+
+                if (trimmedToken) {
+                    setHasToken(true)
+                    setChannelAccessToken('')
                 }
             }
 
@@ -286,36 +302,44 @@ export function CoachLineSettingsForm({
                         </p>
                     </div>
 
-                    {/* 4. チャネルアクセストークン（長期） */}
+                    {/* 4. チャネルアクセストークン（長期・Write-Only入力） */}
                     <div className="space-y-2">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
                             <Label htmlFor="channel_access_token" className="flex items-center gap-1 text-xs font-medium text-slate-600">
                                 <KeyRound className="h-3.5 w-3.5 text-indigo-600" />
                                 チャネルアクセストークン（長期）
                             </Label>
-                            {tokenStatus === 'valid' && (
-                                <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 font-medium bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                                    <CheckCircle2 className="h-3 w-3" />
-                                    接続確認済み {tokenInfo?.displayName ? `(${tokenInfo.displayName})` : ''}
-                                </span>
-                            )}
-                            {tokenStatus === 'invalid' && (
-                                <span className="inline-flex items-center gap-1 text-[11px] text-rose-700 font-medium bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200">
-                                    <AlertCircle className="h-3 w-3" />
-                                    認証エラー
-                                </span>
-                            )}
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                                {hasToken && (
+                                    <span className="inline-flex items-center gap-1 text-[11px] text-indigo-700 font-medium bg-indigo-50 px-2 py-0.5 rounded-full border border-indigo-200">
+                                        設定済み（変更時のみ入力）
+                                    </span>
+                                )}
+                                {tokenStatus === 'valid' && (
+                                    <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 font-medium bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                                        <CheckCircle2 className="h-3 w-3" />
+                                        接続確認済み {tokenInfo?.displayName ? `(${tokenInfo.displayName})` : ''}
+                                    </span>
+                                )}
+                                {tokenStatus === 'invalid' && (
+                                    <span className="inline-flex items-center gap-1 text-[11px] text-rose-700 font-medium bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200">
+                                        <AlertCircle className="h-3 w-3" />
+                                        認証エラー
+                                    </span>
+                                )}
+                            </div>
                         </div>
                         <div className="flex gap-2">
                             <Input
                                 id="channel_access_token"
                                 type="password"
+                                autoComplete="new-password"
                                 value={channelAccessToken}
                                 onChange={e => {
                                     setChannelAccessToken(e.target.value)
-                                    setTokenStatus('idle')
+                                    setTokenStatus(e.target.value.trim() ? 'idle' : (hasToken ? 'valid' : 'idle'))
                                 }}
-                                placeholder="LINE Developersで発行した長期トークンを貼り付け"
+                                placeholder={hasToken ? '設定済み（変更する場合のみ新しいトークンを入力）' : 'LINE Developersで発行した長期トークンを貼り付け'}
                                 className="font-mono text-xs flex-1"
                             />
                             <Button
@@ -323,7 +347,7 @@ export function CoachLineSettingsForm({
                                 variant="outline"
                                 size="sm"
                                 onClick={handleVerifyToken}
-                                disabled={verifyingToken || !channelAccessToken.trim()}
+                                disabled={verifyingToken || (!channelAccessToken.trim() && !(hasToken && initialBotConfig?.id))}
                                 className="h-9 text-xs gap-1 flex-none border-slate-200"
                             >
                                 {verifyingToken ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
@@ -331,7 +355,7 @@ export function CoachLineSettingsForm({
                             </Button>
                         </div>
                         <p className="text-xs text-slate-400 leading-relaxed">
-                            ※このコーチの公式LINEから生徒へ **前日連絡を自動送信（プッシュ通知）** するために使用します。（LINE Developersの「Messaging API設定」タブ下部より取得）
+                            ※このコーチの公式LINEから生徒へ **前日連絡を自動送信（プッシュ通知）** するために使用します。セキュリティ保護のため保存済みトークンは表示されません（空欄のまま保存しても既存トークンは維持されます）。
                         </p>
                     </div>
 
