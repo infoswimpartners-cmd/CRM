@@ -95,6 +95,20 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
             siteName: 'Swim Partners (スイムパートナーズ)',
             locale: 'ja_JP',
             type: 'website',
+            images: [
+                {
+                    url: `${SITE_CONFIG.siteUrl}${SITE_CONFIG.ogImagePath}`,
+                    width: 1152,
+                    height: 864,
+                    alt: title,
+                },
+            ],
+        },
+        twitter: {
+            card: 'summary_large_image',
+            title,
+            description,
+            images: [`${SITE_CONFIG.siteUrl}${SITE_CONFIG.ogImagePath}`],
         },
     };
 }
@@ -223,8 +237,10 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
                 name: `スイムパートナーズ（Swim Partners）${cleanAreaName} 出張水泳個人レッスン`,
                 description: `${cleanAreaName}（${stationSummaryText}周辺）のお近くの公営温水プール・マンション共用プール・ホテルのプール等へ出張する完全マンツーマン水泳個人指導スクール。`,
                 url: `${SITE_CONFIG.siteUrl}/personal_swim/${areaData.slug}`,
+                logo: `${SITE_CONFIG.siteUrl}/logo_wide.png`,
+                image: `${SITE_CONFIG.siteUrl}${SITE_CONFIG.ogImagePath}`,
                 priceRange: '¥6,000〜',
-                sameAs: ['https://lin.ee/qBxQj0v'],
+                sameAs: [SITE_CONFIG.instagramUrl, SITE_CONFIG.lineUrl],
                 address: {
                     '@type': 'PostalAddress',
                     addressRegion: areaData.prefectureJa,

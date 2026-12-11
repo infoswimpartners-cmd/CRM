@@ -6,6 +6,18 @@ import { UnderwaterAmbientLayer } from "@/components/site/UnderwaterAmbientLayer
 export const metadata: Metadata = {
   title: "体験予約フォーム｜Swim Partners",
   description: "Swim Partners の体験レッスンお申し込みフォームです。",
+  robots: {
+    index: false,
+    follow: true,
+  },
+  alternates: {
+    canonical: "https://swim-partners.com/trial",
+  },
+  openGraph: {
+    title: "体験予約フォーム｜Swim Partners",
+    description: "Swim Partners の体験レッスンお申し込みフォームです。",
+    images: ["/images/site/hero/fv-hero-kickboard-wide.jpg"],
+  },
 };
 
 const TRIAL_FONT_STYLE = {

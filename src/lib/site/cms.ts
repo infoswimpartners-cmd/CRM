@@ -2,6 +2,7 @@
  * 公開サイト（swim-partners.com）用のCMSデータ取得・正規化・サニタイズ層
  * Supabase generated_articles / site_voices と既存ローカルJSON / Studio移行フォールバックを統合
  */
+import { unstable_cache } from 'next/cache';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getGeneratedArticles, type GeneratedArticle } from '@/lib/generated-articles-storage';
 import {
@@ -400,13 +401,9 @@ function buildExcerpt(metaDescription?: string | null, md?: string | null): stri
 }
 
 /**
- * 公開済み記事一覧を取得（DB・ローカルJSON + Studio30記事フォールバックを重複排除して統合）
+ * 公開済み記事全件をDB・ローカルJSON + Studio30記事フォールバックから組み立て（キャッシュ本体）
  */
-export async function getPublishedArticles(options?: {
-    category?: string;
-    tag?: string;
-    limit?: number;
-}): Promise<PublicArticle[]> {
+async function fetchAllPublishedArticlesUncached(): Promise<PublicArticle[]> {
     const rawArticles = await getGeneratedArticles();
     const articleMap = new Map<string, PublicArticle>();
     const nonPublishedSlugs = new Set<string>();
@@ -507,9 +504,32 @@ export async function getPublishedArticles(options?: {
         }
     }
 
-    let result = Array.from(articleMap.values()).sort(
+    return Array.from(articleMap.values()).sort(
         (a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime()
     );
+}
+
+const getCachedPublishedArticles = unstable_cache(
+    fetchAllPublishedArticlesUncached,
+    ['public-site-articles-v1'],
+    { revalidate: 300, tags: ['site-articles'] }
+);
+
+/**
+ * 公開済み記事一覧を取得（Next.js Data Cache で5分間キャッシュし、高速応答を実現）
+ */
+export async function getPublishedArticles(options?: {
+    category?: string;
+    tag?: string;
+    limit?: number;
+}): Promise<PublicArticle[]> {
+    let result: PublicArticle[];
+    try {
+        result = await getCachedPublishedArticles();
+    } catch {
+        // Next.js外のスクリプト等から呼ばれた場合は非キャッシュ実装へフォールバック
+        result = await fetchAllPublishedArticlesUncached();
+    }
 
     if (options?.category) {
         result = result.filter((a) => a.categorySlug === options.category);
@@ -541,9 +561,9 @@ export async function getAllArticleSlugs(): Promise<{ slug: string; publishedAt:
 }
 
 /**
- * お客様の声一覧を取得（Supabase site_voices があれば優先、未設定時はデフォルト5件）
+ * お客様の声一覧の取得本体（Supabase site_voices があれば優先、未設定時はデフォルト5件）
  */
-export async function getPublishedVoices(): Promise<SiteVoiceItem[]> {
+async function fetchAllPublishedVoicesUncached(): Promise<SiteVoiceItem[]> {
     try {
         const supabase = createAdminClient();
         if (supabase) {
@@ -573,6 +593,23 @@ export async function getPublishedVoices(): Promise<SiteVoiceItem[]> {
         console.warn('[CMS] site_voices fetch skipped (fallback to defaults):', e);
     }
     return DEFAULT_SITE_VOICES;
+}
+
+const getCachedPublishedVoices = unstable_cache(
+    fetchAllPublishedVoicesUncached,
+    ['public-site-voices-v1'],
+    { revalidate: 300, tags: ['site-voices'] }
+);
+
+/**
+ * お客様の声一覧を取得（5分間キャッシュ付き）
+ */
+export async function getPublishedVoices(): Promise<SiteVoiceItem[]> {
+    try {
+        return await getCachedPublishedVoices();
+    } catch {
+        return await fetchAllPublishedVoicesUncached();
+    }
 }
 
 /**

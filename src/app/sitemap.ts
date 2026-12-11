@@ -24,7 +24,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         { path: '/corporate', priority: 0.8, changeFrequency: 'monthly' },
         { path: '/hiring', priority: 0.75, changeFrequency: 'monthly' },
         { path: '/adult/tokyo-minato-shibuya-shinagawa-meguro', priority: 0.85, changeFrequency: 'weekly' },
-        { path: '/trial', priority: 0.9, changeFrequency: 'weekly' },
         { path: '/privacy', priority: 0.3, changeFrequency: 'monthly' },
         { path: '/terms', priority: 0.3, changeFrequency: 'monthly' },
         { path: '/legal/tokushoho', priority: 0.3, changeFrequency: 'monthly' },

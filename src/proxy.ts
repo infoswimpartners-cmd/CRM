@@ -61,12 +61,13 @@ export async function proxy(request: NextRequest) {
                 })
             }
 
-            // エリアLPやサイトマップ・LINE中継等はセッション検証をスキップして高速応答
+            // エリアLPやサイトマップ・llms.txt・LINE中継等はセッション検証をスキップして高速応答
             if (
                 pathname === '/personal_swim' ||
                 pathname.startsWith('/personal_swim/') ||
                 pathname === '/sitemap.xml' ||
                 pathname === '/robots.txt' ||
+                pathname === '/llms.txt' ||
                 pathname.startsWith('/go/')
             ) {
                 const requestHeaders = new Headers(request.headers)

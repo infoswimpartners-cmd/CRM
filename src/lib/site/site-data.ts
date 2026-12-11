@@ -13,6 +13,9 @@ export const SITE_CONFIG = {
     businessHours: '9:00〜20:00',
     siteUrl: 'https://swim-partners.com',
     managerUrl: 'https://manager.swim-partners.com',
+    instagramUrl: 'https://www.instagram.com/swim_partners/',
+    lineUrl: 'https://lin.ee/qBxQj0v',
+    ogImagePath: '/images/site/hero/fv-hero-kickboard-wide.jpg',
     heroImageUrl:
         'https://storage.googleapis.com/studio-design-asset-files/projects/M3aALAnGqe/s-2816x1536_fbd4c52e-84d3-4080-a7b6-0b308f470e39.webp',
     representativeImageUrl:

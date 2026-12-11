@@ -21,9 +21,18 @@ export const metadata: Metadata = {
         locale: 'ja_JP',
         siteName: 'Swim Partners（スイムパートナーズ）',
         url: SITE_CONFIG.siteUrl,
+        images: [
+            {
+                url: SITE_CONFIG.ogImagePath,
+                width: 1152,
+                height: 864,
+                alt: 'Swim Partners（スイムパートナーズ）出張マンツーマン水泳レッスン',
+            },
+        ],
     },
     twitter: {
         card: 'summary_large_image',
+        images: [SITE_CONFIG.ogImagePath],
     },
 };
 
@@ -49,6 +58,14 @@ export default async function PublicSiteLayout({
                 name: 'Swim Partners（スイムパートナーズ）',
                 url: SITE_CONFIG.siteUrl,
                 email: SITE_CONFIG.email,
+                logo: {
+                    '@type': 'ImageObject',
+                    url: `${SITE_CONFIG.siteUrl}/logo_wide.png`,
+                    width: 1024,
+                    height: 245,
+                },
+                image: `${SITE_CONFIG.siteUrl}${SITE_CONFIG.ogImagePath}`,
+                sameAs: [SITE_CONFIG.instagramUrl, SITE_CONFIG.lineUrl],
                 founder: {
                     '@type': 'Person',
                     name: SITE_CONFIG.representativeName,
@@ -59,6 +76,9 @@ export default async function PublicSiteLayout({
                 '@id': `${SITE_CONFIG.siteUrl}/#sportsclub`,
                 name: 'Swim Partners 出張型マンツーマン水泳スクール',
                 url: SITE_CONFIG.siteUrl,
+                logo: `${SITE_CONFIG.siteUrl}/logo_wide.png`,
+                image: `${SITE_CONFIG.siteUrl}${SITE_CONFIG.ogImagePath}`,
+                sameAs: [SITE_CONFIG.instagramUrl, SITE_CONFIG.lineUrl],
                 priceRange: '¥6,000〜',
                 openingHours: 'Mo-Su 09:00-20:00',
                 areaServed: ['東京都', '神奈川県', '千葉県', '埼玉県', '大阪府'],
