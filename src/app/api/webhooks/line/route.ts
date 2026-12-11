@@ -14,6 +14,11 @@ import {
     getCoachLineAccessTokenByBotConfigId,
     verifyIncomingLineWebhookWithDb,
 } from '@/lib/line-token-service'
+import {
+    formatLineMonitoringMessageText,
+    recordAndNotifyCoachLineMessage,
+    type CoachMessageMonitoringDeps,
+} from '@/lib/line-webhook-monitoring'
 
 /**
  * LINEユーザーの表示名を取得する関数
@@ -36,29 +41,6 @@ async function getLineUserProfile(userId: string, accessToken: string): Promise<
     return null
 }
 
-/**
- * 日程調整メッセージの検知ロジック
- */
-function detectScheduleKeywords(text: string): boolean {
-    if (!text) return false
-
-    // 日程調整に関連する一般的なキーワード
-    const keywords = /(日程|調整|空き|予約|レッスン|振替|都合|曜日|時間|候補|希望|日時)/i
-    
-    // 日付・時間などを表す一般的なパターン
-    const datePatterns = [
-        /\d{1,2}月\d{1,2}日/, // 8月10日
-        /\d{1,2}\/\d{1,2}/,   // 8/10
-        /\d{1,2}日/,          // 10日
-        /\d{1,2}時/           // 13時、13:00など
-    ]
-
-    const hasKeyword = keywords.test(text)
-    const hasDatePattern = datePatterns.some(pattern => pattern.test(text))
-
-    return hasKeyword || hasDatePattern
-}
-
 export async function POST(req: NextRequest) {
     try {
         const rawBody = await req.text()
@@ -74,6 +56,70 @@ export async function POST(req: NextRequest) {
 
         // 管理者特権Supabaseクライアント作成
         const supabase = createAdminClient()
+
+        // コーチボット宛てメッセージの全件記録・全件Google Chat通知用依存オブジェクト
+        const monitoringDeps: CoachMessageMonitoringDeps = {
+            insertMonitoringLog: async (record) => {
+                const { error: insertError } = await supabase
+                    .from('line_monitoring_logs')
+                    .insert(record)
+                if (insertError) {
+                    throw new Error(insertError.message)
+                }
+            },
+            cleanupOldMonitoringLogs: async (beforeIso) => {
+                const { error: deleteError } = await supabase
+                    .from('line_monitoring_logs')
+                    .delete()
+                    .lt('detected_at', beforeIso)
+                if (deleteError) {
+                    throw new Error(deleteError.message)
+                }
+            },
+            resolveGoogleChatTarget: async () => {
+                let webhookUrl: string | null = null
+                let enabled = true
+
+                const { data: adminTrigger } = await supabase
+                    .from('email_triggers')
+                    .select('google_chat_webhook_url, google_chat_enabled')
+                    .eq('id', 'line_schedule_detected')
+                    .maybeSingle()
+
+                if (adminTrigger) {
+                    webhookUrl = adminTrigger.google_chat_webhook_url
+                    enabled = adminTrigger.google_chat_enabled !== false
+                }
+
+                if (!webhookUrl) {
+                    const { data: defaultWebhook } = await supabase
+                        .from('google_chat_webhooks')
+                        .select('webhook_url')
+                        .ilike('space_name', '%日程調整%')
+                        .eq('active', true)
+                        .limit(1)
+                        .maybeSingle()
+
+                    if (defaultWebhook) {
+                        webhookUrl = defaultWebhook.webhook_url
+                    }
+                }
+
+                return { webhookUrl, enabled }
+            },
+            resolveCoachName: async (targetCoachId) => {
+                if (!targetCoachId) return '不明なコーチ'
+                const { data: coachProfile } = await supabase
+                    .from('profiles')
+                    .select('full_name')
+                    .eq('id', targetCoachId)
+                    .single()
+                return coachProfile?.full_name || '不明なコーチ'
+            },
+            sendGoogleChat: async (webhookUrl, message) => {
+                await sendGoogleChatMessage(webhookUrl, message)
+            },
+        }
 
         // 1. 署名検証（即時 Fail-Closed・共有シークレット廃止・コーチ別暗号化シークレットで定数時間比較）
         const officialChannelSecret = process.env.LINE_CHANNEL_SECRET?.trim() || ''
@@ -258,24 +304,21 @@ export async function POST(req: NextRequest) {
 
             // C-0. スタンプ・画像等の非テキストメッセージも1対1チャット履歴および行動監視ログに記録
             if (event.type === 'message' && event.message && event.message.type !== 'text' && lineUserId) {
+                const activeAccessToken = coachAccessToken || getOfficialLineAccessTokenSync()
+                let nonTextDisplayName: string | null = null
+                const labelText = formatLineMonitoringMessageText(event.message)
                 try {
-                    const activeAccessToken = coachAccessToken || getOfficialLineAccessTokenSync()
-                    const displayName = await getLineUserProfile(lineUserId, activeAccessToken)
+                    nonTextDisplayName = await getLineUserProfile(lineUserId, activeAccessToken)
                     const msgType = event.message.type === 'sticker' ? 'sticker' : event.message.type === 'image' ? 'image' : 'text'
-                    const labelText = event.message.type === 'sticker'
-                        ? '【スタンプを受信しました】'
-                        : event.message.type === 'image'
-                            ? '【画像を受信しました】'
-                            : `【${event.message.type}メッセージを受信しました】`
                     const nonTextSenderLabel = isOfficialBot
-                        ? (displayName || '公式LINEユーザー')
-                        : (displayName ? `${displayName} (${botName})` : `顧客 (${botName})`)
+                        ? (nonTextDisplayName || '公式LINEユーザー')
+                        : (nonTextDisplayName ? `${nonTextDisplayName} (${botName})` : `顧客 (${botName})`)
 
                     // 行動監視アクティビティログへ記録
                     const { recordUserActivity } = await import('@/lib/line-tracking-service')
                     await recordUserActivity({
                         lineUserId,
-                        displayName,
+                        displayName: nonTextDisplayName,
                         activityType: event.message.type === 'sticker' ? 'message_sticker' : 'message_media',
                         activityTitle: event.message.type === 'sticker' ? 'スタンプを送信しました' : `${event.message.type}を送信しました`,
                         activityDetail: labelText,
@@ -285,7 +328,7 @@ export async function POST(req: NextRequest) {
                     const { recordLineChatMessage } = await import('@/lib/line-chat-service')
                     await recordLineChatMessage({
                         lineUserId,
-                        displayName,
+                        displayName: nonTextDisplayName,
                         direction: 'inbound',
                         senderType: 'user',
                         messageType: msgType,
@@ -322,18 +365,35 @@ export async function POST(req: NextRequest) {
                 } catch (nonTextErr) {
                     console.warn('[LINE Webhook] Non-text chat history record warning:', nonTextErr)
                 }
+
+                // コーチボット宛ての非テキストメッセージは監視ログ記録＋Google Chat通知も全件実施
+                if (!isOfficialBot) {
+                    const nonTextDirection = event.source?.type === 'user' ? 'customer_to_coach' : 'coach_to_customer'
+                    await recordAndNotifyCoachLineMessage(
+                        {
+                            isOfficialBot,
+                            coachId,
+                            botName,
+                            lineUserId,
+                            displayName: nonTextDisplayName,
+                            direction: nonTextDirection,
+                            message: event.message,
+                        },
+                        monitoringDeps
+                    )
+                }
             }
 
             // C. テキストメッセージイベント
             if (event.type === 'message' && event.message && event.message.type === 'text') {
                 const messageText = event.message.text
                 const direction = event.source.type === 'user' ? 'customer_to_coach' : 'coach_to_customer'
+                const activeAccessToken = coachAccessToken || getOfficialLineAccessTokenSync()
+                const displayName = lineUserId ? await getLineUserProfile(lineUserId, activeAccessToken) : null
 
                 // 行動監視アクティビティログへ記録
                 if (lineUserId && direction === 'customer_to_coach') {
                     try {
-                        const activeAccessToken = coachAccessToken || getOfficialLineAccessTokenSync()
-                        const displayName = await getLineUserProfile(lineUserId, activeAccessToken)
                         const { recordUserActivity } = await import('@/lib/line-tracking-service')
                         await recordUserActivity({
                             lineUserId,
@@ -350,14 +410,10 @@ export async function POST(req: NextRequest) {
 
                 // 事務局公式LINE宛てのメッセージの場合、ステップ配信を即時停止＆管理者通知（内部でチャット履歴にも保存）
                 if (isOfficialBot && lineUserId && direction === 'customer_to_coach') {
-                    const activeAccessToken = coachAccessToken || getOfficialLineAccessTokenSync()
-                    const displayName = await getLineUserProfile(lineUserId, activeAccessToken)
                     await handleOfficialLineMessage(lineUserId, messageText, displayName)
                 } else if (lineUserId && direction === 'customer_to_coach') {
-                    // 公式ボット以外（またはdestination未指定時）の顧客メッセージも1対1チャット履歴へ保存
+                    // 公式ボット以外の顧客メッセージも1対1チャット履歴へ保存
                     try {
-                        const activeAccessToken = coachAccessToken || getOfficialLineAccessTokenSync()
-                        const displayName = await getLineUserProfile(lineUserId, activeAccessToken)
                         const { recordLineChatMessage } = await import('@/lib/line-chat-service')
                         await recordLineChatMessage({
                             lineUserId,
@@ -379,143 +435,21 @@ export async function POST(req: NextRequest) {
                     }
                 }
 
-                // 3. 日程調整に関するメッセージか判定
-                if (detectScheduleKeywords(messageText)) {
-                    console.log(`[LINE Webhook] Schedule keyword detected: "${messageText}"`)
-
-                    // 4. 送信ユーザーのプロフィール情報を取得（担当コーチのトークンを優先使用）
-                    const activeAccessToken = coachAccessToken || getOfficialLineAccessTokenSync()
-                    const displayName = await getLineUserProfile(lineUserId, activeAccessToken) || 'LINEユーザー'
-
-                     // 5. 自動マージ（重複フィルタリング）処理
-                     // coachIdが特定できている場合のみDBログに保存
-                     let isMerged = false
-
-                     if (coachId) {
-                         const oneDayAgo = new Date()
-                         oneDayAgo.setDate(oneDayAgo.getDate() - 1)
-
-                         const { data: existingUnreadLog, error: searchError } = await supabase
-                             .from('line_monitoring_logs')
-                             .select('id, message_text')
-                             .eq('line_user_id', lineUserId)
-                             .eq('coach_id', coachId)
-                             .eq('status', 'unread')
-                             .gte('detected_at', oneDayAgo.toISOString())
-                             .maybeSingle()
-
-                         if (searchError) {
-                             console.error('[LINE Webhook] Failed to search existing unread log:', searchError)
-                         }
-
-                         if (existingUnreadLog) {
-                             // 既存の未読ログがある場合、改行でメッセージを追記して更新
-                             const separator = direction === 'customer_to_coach' ? '\n(顧客): ' : '\n(コーチ): '
-                             const updatedMessage = `${existingUnreadLog.message_text}${separator}${messageText}`
-                             
-                             const { error: updateError } = await supabase
-                                 .from('line_monitoring_logs')
-                                 .update({
-                                     message_text: updatedMessage,
-                                     detected_at: new Date().toISOString() // 最終検知日時を更新
-                                 })
-                                 .eq('id', existingUnreadLog.id)
-
-                             if (updateError) {
-                                 console.error('[LINE Webhook] Failed to update/merge log:', updateError)
-                             } else {
-                                 isMerged = true
-                                 console.log(`[LINE Webhook] Successfully merged message into existing log ID: ${existingUnreadLog.id}`)
-                             }
-                         }
-
-                         // 既存ログがなければ新規挿入
-                         if (!isMerged) {
-                             const prefix = direction === 'customer_to_coach' ? '(顧客): ' : '(コーチ): '
-                             const { error: insertError } = await supabase
-                                 .from('line_monitoring_logs')
-                                 .insert({
-                                     coach_id: coachId,
-                                     line_user_id: lineUserId,
-                                     line_display_name: displayName,
-                                     message_text: `${prefix}${messageText}`,
-                                     direction: direction,
-                                     status: 'unread',
-                                     detected_at: new Date().toISOString()
-                                 })
-
-                             if (insertError) {
-                                 console.error('[LINE Webhook] Failed to insert log to DB:', insertError)
-                             }
-                         }
-                     } else {
-                         console.warn(`[LINE Webhook] Skip log insertion: coachId is null for destination ${destination}`)
-                     }
-
-                    // 6. 古いログの自動削除 (3ヶ月以上前) の自己クリーンアップ
-                    const threeMonthsAgo = new Date()
-                    threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3)
-                    
-                    const { error: deleteError } = await supabase
-                        .from('line_monitoring_logs')
-                        .delete()
-                        .lt('detected_at', threeMonthsAgo.toISOString())
-
-                     // 7. 管理者専用の Google Chat スペースへ通知する（新規発生時のみ）
-                     if (!isMerged) {
-                         let targetWebhookUrl: string | null = null
-                         let isEnabled = true
-
-                         // 管理者設定された「LINE日程調整検知 専用Webhook」を取得
-                         const { data: adminTrigger } = await supabase
-                             .from('email_triggers')
-                             .select('google_chat_webhook_url, google_chat_enabled')
-                             .eq('id', 'line_schedule_detected')
-                             .maybeSingle()
-
-                         if (adminTrigger) {
-                             targetWebhookUrl = adminTrigger.google_chat_webhook_url
-                             isEnabled = adminTrigger.google_chat_enabled !== false
-                         }
-
-                         // 専用Webhook未設定の場合、既存の「日程調整」関連Webhookをフォールバック検索
-                         if (!targetWebhookUrl) {
-                             const { data: defaultWebhook } = await supabase
-                                 .from('google_chat_webhooks')
-                                 .select('webhook_url')
-                                 .ilike('space_name', '%日程調整%')
-                                 .eq('active', true)
-                                 .limit(1)
-                                 .maybeSingle()
-
-                             if (defaultWebhook) {
-                                 targetWebhookUrl = defaultWebhook.webhook_url
-                             }
-                         }
-
-                         if (targetWebhookUrl && isEnabled) {
-                             // コーチの氏名を取得
-                             const { data: coachProfile } = await supabase
-                                 .from('profiles')
-                                 .select('full_name')
-                                 .eq('id', coachId)
-                                 .single()
-
-                             const coachName = coachProfile?.full_name || '不明なコーチ'
-                             const chatMessage = `【LINE日程調整検知】\n` +
-                                                 `・対象アカウント: ${botName}\n` +
-                                                 `・担当コーチ: ${coachName}\n` +
-                                                 `・顧客名: ${displayName} 様\n` +
-                                                 `・メッセージ: 「${messageText}」\n` +
-                                                 `・検知日時: ${new Date().toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}`
-
-                             try {
-                                 await sendGoogleChatMessage(targetWebhookUrl, chatMessage)
-                             } catch (notifyErr) {
-                                 console.error('[LINE Webhook] Failed to send Google Chat message:', notifyErr)
-                             }
-                         }
-                     }
+                // 3. コーチボット宛てはキーワード条件・マージ抑制なしで全件記録＆Google Chat通知
+                // （事務局公式ボット宛ては handleOfficialLineMessage 側の通知のみとし、二重通知を防止）
+                if (!isOfficialBot) {
+                    await recordAndNotifyCoachLineMessage(
+                        {
+                            isOfficialBot,
+                            coachId,
+                            botName,
+                            lineUserId,
+                            displayName,
+                            direction,
+                            message: event.message,
+                        },
+                        monitoringDeps
+                    )
                 }
             }
         }
