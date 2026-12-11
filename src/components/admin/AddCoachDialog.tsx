@@ -13,7 +13,14 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { PlusCircle, Loader2, Check, Copy, Link2, Sparkles } from 'lucide-react'
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select'
+import { PlusCircle, Loader2, Check, Copy, Link2 } from 'lucide-react'
 import { useFormStatus } from 'react-dom'
 import { createCoach } from '@/app/actions/coach'
 import { detectDomainTypo } from '@/lib/utils/emailValidation'
@@ -32,6 +39,7 @@ export function AddCoachDialog() {
     const [open, setOpen] = useState(false)
     const [state, setState] = useState<{ success?: boolean; error?: string; invitationUrl?: string }>({})
     const [email, setEmail] = useState('')
+    const [overrideCoachRank, setOverrideCoachRank] = useState('auto')
     const [copied, setCopied] = useState(false)
 
     // ドメインタイポ検知
@@ -56,6 +64,7 @@ export function AddCoachDialog() {
         setOpen(false)
         setState({}) // Reset on close
         setEmail('')
+        setOverrideCoachRank('auto')
         setCopied(false)
     }
 
@@ -124,6 +133,31 @@ export function AddCoachDialog() {
                                             </Button>
                                         </div>
                                     )}
+                                </div>
+                            </div>
+                            <div className="grid grid-cols-4 items-center gap-4">
+                                <Label htmlFor="overrideCoachRank" className="text-right text-xs">
+                                    報酬ランク
+                                </Label>
+                                <div className="col-span-3 space-y-1">
+                                    <input type="hidden" name="overrideCoachRank" value={overrideCoachRank} />
+                                    <Select value={overrideCoachRank} onValueChange={setOverrideCoachRank}>
+                                        <SelectTrigger id="overrideCoachRank">
+                                            <SelectValue placeholder="自動判定" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="auto">自動判定 (実績ベース)</SelectItem>
+                                            <SelectItem value="0.5">Regular (50%固定)</SelectItem>
+                                            <SelectItem value="0.55">B (55%固定)</SelectItem>
+                                            <SelectItem value="0.6">A (60%固定)</SelectItem>
+                                            <SelectItem value="0.65">S (65%固定)</SelectItem>
+                                            <SelectItem value="0.7">Special (70%固定)</SelectItem>
+                                            <SelectItem value="0.7000001">特例 (70% + 体験¥5,000 / 90分¥7,000)</SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                    <p className="text-[11px] text-muted-foreground">
+                                        ※採用条件（例：50%固定）をここで直接設定できます
+                                    </p>
                                 </div>
                             </div>
                             <div className="grid grid-cols-4 items-center gap-4">

@@ -126,6 +126,7 @@ export async function agreeToCoachContracts(input: AgreeContractsInput) {
         // オンボーディング進捗（ステップ2完了）を app_configs に同期保存
         try {
             const { parseOnboardingProgress, createEmptyOnboardingProgress } = await import('@/lib/coach-onboarding')
+            const { finalizeCoachInitialOnboardingIfReady } = await import('@/lib/coach-provisioning')
             const configKey = `coach_onboarding:${user.id}`
             const { data: existingCfg } = await adminClient
                 .from('app_configs')
@@ -133,30 +134,48 @@ export async function agreeToCoachContracts(input: AgreeContractsInput) {
                 .eq('key', configKey)
                 .maybeSingle()
 
-            const base = parseOnboardingProgress(existingCfg?.value) ?? createEmptyOnboardingProgress(agreedAt)
-            const completedSet = new Set(base.completed_steps)
+            const existingParsed = parseOnboardingProgress(existingCfg?.value)
+            const base = existingParsed ?? createEmptyOnboardingProgress(agreedAt)
+            const isV2 = base.schema_version === 2
+            const completedSet = new Set(
+                (base.completed_steps ?? []).filter((s) => (isV2 ? true : s <= 3))
+            )
+            if (base.availability_confirmed_at) completedSet.add(4)
+            if (base.google_chat_joined_at) completedSet.add(5)
+            if (base.line_admin_confirmed_at) completedSet.add(6)
             completedSet.add(2)
             const sortedCompleted = Array.from(completedSet).sort((a, b) => a - b)
             const nextStep = ([1, 2, 3, 4, 5, 6] as const).find((s) => !completedSet.has(s)) ?? 6
 
+            const savedRecord = {
+                ...base,
+                schema_version: 2 as const,
+                updated_at: agreedAt,
+                current_step: nextStep,
+                completed_steps: sortedCompleted,
+                step_completed_at: {
+                    ...base.step_completed_at,
+                    '2': agreedAt,
+                },
+            }
+
             await adminClient.from('app_configs').upsert(
                 {
                     key: configKey,
-                    value: JSON.stringify({
-                        ...base,
-                        updated_at: agreedAt,
-                        current_step: nextStep,
-                        completed_steps: sortedCompleted,
-                        step_completed_at: {
-                            ...base.step_completed_at,
-                            '2': agreedAt,
-                        },
-                    }),
+                    value: JSON.stringify(savedRecord),
                     description: `Onboarding progress & activation links for coach ${user.id}`,
                     updated_at: agreedAt,
                 },
                 { onConflict: 'key' }
             )
+
+            // STEP 1・3・4が既に完了していて最後にSTEP 2（契約）を完了した場合の補完自動作成＆通知
+            await finalizeCoachInitialOnboardingIfReady({
+                coachId: user.id,
+                justCompletedStep: 2,
+                previousProgress: existingParsed,
+                nextProgress: savedRecord,
+            })
         } catch (progressErr) {
             console.warn('Failed to sync step 2 onboarding progress:', progressErr)
         }

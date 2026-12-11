@@ -25,7 +25,7 @@ async function runTests() {
     assert.equal(COACH_ONBOARDING_STEPS.length, 6, '全6ステップが定義されていること')
     assert.deepEqual(
         COACH_ONBOARDING_STEPS.map((s) => s.key),
-        ['profile', 'contract', 'bank_tax', 'line_admin', 'google_chat', 'availability'],
+        ['profile', 'contract', 'bank_tax', 'availability', 'google_chat', 'line_admin'],
         'ステップ順が仕様通りであること'
     )
 
@@ -66,36 +66,40 @@ async function runTests() {
     assert.equal(initialSummary.waitingAdminStep, null)
     assert.equal(initialSummary.step4NotifiedAt, null)
 
-    // 6. ステップ1〜3完了＆途中再開（STEP 4で本部URL未登録 → waiting_admin）
-    const midProgress = createEmptyOnboardingProgress('2026-11-28T00:00:00Z')
-    midProgress.completed_steps = [1, 2, 3]
-    midProgress.current_step = 4
-    midProgress.updated_at = '2026-11-27T12:00:00Z'
-    midProgress.step4_notified_at = '2026-11-27T12:00:05Z'
+    // 6. ステップ1〜4完了＆途中再開（STEP 5 Google Chat未有効化 → waiting_admin）
+    const midProgress = {
+        ...createEmptyOnboardingProgress('2026-11-28T00:00:00Z'),
+        schema_version: 2 as const,
+        completed_steps: [1, 2, 3, 4] as (1 | 2 | 3 | 4 | 5 | 6)[],
+        current_step: 5 as const,
+        availability_confirmed_at: '2026-11-27T11:55:00Z',
+        updated_at: '2026-11-27T12:00:00Z',
+        step4_notified_at: '2026-11-27T12:00:05Z',
+    }
 
     const parsedMid = parseOnboardingProgress(JSON.stringify(midProgress))
     assert.ok(parsedMid, 'JSONシリアライズ後の進捗が正しく復元できること')
     assert.equal(parsedMid?.step4_notified_at, '2026-11-27T12:00:05Z', 'step4_notified_at が復元されること')
 
-    const waitingStep4 = computeOnboardingSummary({
+    const waitingStep5 = computeOnboardingSummary({
         progress: parsedMid,
         profile: { full_name: 'テスト コーチ' },
         contractTypes: ['basic_agreement', 'compensation_memorandum', 'nda'],
         hasBankInfo: true,
-        availabilityCount: 0,
+        availabilityCount: 1,
         now,
     })
-    assert.equal(waitingStep4.completedCount, 3)
-    assert.equal(waitingStep4.remainingSteps, 3)
-    assert.equal(waitingStep4.progressPercent, 50)
-    assert.equal(waitingStep4.currentStep, 4)
-    assert.equal(waitingStep4.waitingAdminStep, 4, 'STEP 4 URL未登録時は本部待ちになること')
-    assert.equal(waitingStep4.steps[3].status, 'waiting_admin')
-    assert.equal(waitingStep4.steps[3].isActivated, false)
-    assert.equal(waitingStep4.stagnantDays, 4)
-    assert.equal(waitingStep4.step4NotifiedAt, '2026-11-27T12:00:05Z')
+    assert.equal(waitingStep5.completedCount, 4)
+    assert.equal(waitingStep5.remainingSteps, 2)
+    assert.equal(waitingStep5.progressPercent, 67)
+    assert.equal(waitingStep5.currentStep, 5)
+    assert.equal(waitingStep5.waitingAdminStep, 5, 'STEP 5 Google Chat未有効化時は本部待ちになること')
+    assert.equal(waitingStep5.steps[4].status, 'waiting_admin')
+    assert.equal(waitingStep5.steps[4].isActivated, false)
+    assert.equal(waitingStep5.stagnantDays, 4)
+    assert.equal(waitingStep5.step4NotifiedAt, '2026-11-27T12:00:05Z')
 
-    // 7. 管理画面から④LINE URL・⑤Chatリンク登録 → 有効化されること
+    // 7. 管理画面または自動処理から⑤Chatリンク・⑥LINE URL登録 → 有効化されること
     const activatedProgress = {
         ...parsedMid!,
         line_admin_invite_url: 'https://manager.line.biz/invitation/test-valid',
@@ -108,13 +112,13 @@ async function runTests() {
         profile: { full_name: 'テスト コーチ' },
         contractTypes: ['basic_agreement', 'compensation_memorandum', 'nda'],
         hasBankInfo: true,
-        availabilityCount: 0,
+        availabilityCount: 1,
         now,
     })
     assert.equal(activatedSummary.waitingAdminStep, null)
-    assert.equal(activatedSummary.steps[3].status, 'in_progress')
-    assert.equal(activatedSummary.steps[3].isActivated, true)
+    assert.equal(activatedSummary.steps[4].status, 'in_progress')
     assert.equal(activatedSummary.steps[4].isActivated, true)
+    assert.equal(activatedSummary.steps[5].isActivated, true)
     assert.equal(activatedSummary.isLineUrlExpired, false)
 
     // 8. 全6ステップ完了状態
@@ -156,6 +160,26 @@ async function runTests() {
     assert.equal(legacySummary.isCompleted, true)
     assert.equal(legacySummary.completedCount, 6)
     assert.equal(legacySummary.remainingSteps, 0)
+
+    // 9b. 後方互換: schema_version 未設定の旧v1データで completed_steps=[1,2,3,4] でも、
+    // availability_confirmed_at が未設定なら STEP 4(稼働枠) 完了と誤認しないこと
+    const legacyV1Progress = {
+        ...createEmptyOnboardingProgress('2026-11-20T00:00:00Z'),
+        completed_steps: [1, 2, 3, 4] as (1 | 2 | 3 | 4 | 5 | 6)[],
+        current_step: 4 as const,
+    }
+    delete (legacyV1Progress as { schema_version?: number }).schema_version
+    const legacyV1Summary = computeOnboardingSummary({
+        progress: legacyV1Progress,
+        profile: { full_name: '旧v1 途中コーチ' },
+        contractTypes: ['basic_agreement', 'compensation_memorandum', 'nda'],
+        hasBankInfo: true,
+        availabilityCount: 0,
+        now,
+    })
+    assert.equal(legacyV1Summary.completedCount, 3, '旧v1データではSTEP4〜6を引き継がないこと')
+    assert.equal(legacyV1Summary.currentStep, 4, '新STEP4(稼働枠)が現在ステップになること')
+    assert.equal(legacyV1Summary.steps[3].status, 'in_progress')
 
     // 10. 回帰テスト: profiles テーブルに存在しない created_at をクエリしていないこと
     const extractProfilesQueryChains = (src: string): string[] => {
@@ -258,8 +282,8 @@ async function runTests() {
     })
 
     assert.equal(adminRows.length, 3, '全コーチが例外なく構築されること')
-    assert.equal(adminRows[0].coachId, 'coach-waiting-admin', '未完了かつ本部URL登録待ちが最上位になること')
-    assert.equal(adminRows[0].summary.waitingAdminStep, 4)
+    assert.equal(adminRows[0].coachId, 'coach-waiting-admin', '未完了かつ本部対応待ちが最上位になること')
+    assert.equal(adminRows[0].summary.waitingAdminStep, 5)
     assert.equal(adminRows[1].coachId, 'coach-new-stagnant', '未完了・滞留中が次に並ぶこと')
     assert.equal(adminRows[1].fullName, '名称未設定', 'full_name が null の場合は名称未設定にフォールバックすること')
     assert.equal(adminRows[1].email, '', 'email が null の場合は空文字にフォールバックすること')
@@ -313,9 +337,13 @@ async function runTests() {
     const msg = buildStep4ArrivalNotificationMessage({
         coachName: 'テスト 太郎',
         coachEmail: 'test-coach@example.com',
+        googleChatEmail: 'test-coach-chat@gmail.com',
         coachId: 'test-coach-001',
         siteUrl: 'https://manager.swim-partners.com',
         reachedAt: now,
+        chatProvisionStatus: 'created',
+        globalChatStatus: 'pending_approval',
+        chatSpaceUrl: 'https://chat.google.com/room/TEST_ROOM',
     })
     assert.ok(msg.includes('テスト 太郎'), '通知文面にコーチ名が含まれること')
     assert.ok(
@@ -326,59 +354,69 @@ async function runTests() {
         msg.includes('https://manager.swim-partners.com/admin/coaches/onboarding'),
         '通知文面に管理画面URLが含まれること'
     )
+    assert.ok(
+        msg.includes('Google Chat専用スペースを自動作成しました'),
+        'Google Chat専用スペース作成結果が含まれること'
+    )
+    assert.ok(
+        msg.includes('1クリック承認待ち'),
+        '登録メールと異なるGmail時の【全体】スペース承認待ち文言が含まれること'
+    )
 
-    // 15. 機能A: 状態遷移判定マトリクス（遷移時のみtrue・再保存や完了済みはfalse）
-    const beforeStep3 = {
+    // 15. 機能A: 状態遷移判定マトリクス（STEP1〜4完了遷移時のみtrue・再保存や完了済みはfalse）
+    const beforeStep4 = {
         ...createEmptyOnboardingProgress('2026-12-01T09:00:00Z'),
-        completed_steps: [1, 2] as (1 | 2 | 3 | 4 | 5 | 6)[],
-        current_step: 3 as const,
-    }
-    const afterStep3 = {
-        ...beforeStep3,
+        schema_version: 2 as const,
         completed_steps: [1, 2, 3] as (1 | 2 | 3 | 4 | 5 | 6)[],
         current_step: 4 as const,
     }
+    const afterStep4 = {
+        ...beforeStep4,
+        completed_steps: [1, 2, 3, 4] as (1 | 2 | 3 | 4 | 5 | 6)[],
+        current_step: 5 as const,
+        availability_confirmed_at: '2026-12-01T09:05:00Z',
+    }
     assert.equal(
         shouldTriggerStep4ArrivalNotification({
-            previousProgress: beforeStep3,
-            nextProgress: afterStep3,
-            justCompletedStep: 3,
+            previousProgress: beforeStep4,
+            nextProgress: afterStep4,
+            justCompletedStep: 4,
         }),
         true,
-        'ステップ3未完了→完了でステップ4到達時は発火すること'
+        'ステップ1〜3完了→ステップ4完了遷移時は発火すること'
     )
     assert.equal(
         shouldTriggerStep4ArrivalNotification({
-            previousProgress: afterStep3,
-            nextProgress: afterStep3,
-            justCompletedStep: 3,
+            previousProgress: afterStep4,
+            nextProgress: afterStep4,
+            justCompletedStep: 4,
         }),
         false,
-        'ステップ3完了済みの再保存では発火しないこと'
+        'ステップ4完了済みの再保存では発火しないこと'
     )
     assert.equal(
         shouldTriggerStep4ArrivalNotification({
-            previousProgress: { ...beforeStep3, step4_notified_at: '2026-12-01T09:30:00Z' },
-            nextProgress: afterStep3,
-            justCompletedStep: 3,
+            previousProgress: { ...beforeStep4, step4_notified_at: '2026-12-01T09:30:00Z' },
+            nextProgress: afterStep4,
+            justCompletedStep: 4,
         }),
         false,
         'step4_notified_at が記録済みの場合は二重送信しないこと'
     )
     assert.equal(
         shouldTriggerStep4ArrivalNotification({
-            previousProgress: beforeStep3,
-            nextProgress: { ...afterStep3, completed_steps: [1, 2, 3, 4], current_step: 5 },
-            justCompletedStep: 3,
+            previousProgress: beforeStep4,
+            nextProgress: { ...afterStep4, completed_steps: [1, 2, 3, 4, 6], current_step: 5 },
+            justCompletedStep: 4,
         }),
         false,
-        'ステップ4が完了済みの場合は発火しないこと'
+        'ステップ6（LINE完了）済みの場合は発火しないこと'
     )
     assert.equal(
         shouldTriggerStep4ArrivalNotification({
-            previousProgress: beforeStep3,
-            nextProgress: afterStep3,
-            justCompletedStep: 3,
+            previousProgress: beforeStep4,
+            nextProgress: afterStep4,
+            justCompletedStep: 4,
             isOverallCompleted: true,
         }),
         false,
@@ -389,30 +427,71 @@ async function runTests() {
             previousProgress: null,
             nextProgress: {
                 ...createEmptyOnboardingProgress('2026-12-01T09:00:00Z'),
+                schema_version: 2,
                 completed_steps: [1],
                 current_step: 2,
             },
             justCompletedStep: 1,
         }),
         false,
-        'ステップ1完了（ステップ3未完了）では発火しないこと'
+        'ステップ1完了（ステップ4未完了）では発火しないこと'
     )
     assert.equal(
         shouldTriggerStep4ArrivalNotification({
             previousProgress: {
                 ...createEmptyOnboardingProgress('2026-12-01T09:00:00Z'),
-                completed_steps: [2, 3],
+                schema_version: 2,
+                completed_steps: [2, 3, 4],
                 current_step: 1,
             },
             nextProgress: {
                 ...createEmptyOnboardingProgress('2026-12-01T09:00:00Z'),
-                completed_steps: [1, 2, 3],
-                current_step: 4,
+                schema_version: 2,
+                completed_steps: [1, 2, 3, 4],
+                current_step: 5,
             },
             justCompletedStep: 1,
         }),
         true,
-        'ステップ3完了後にステップ1完了で current_step=4 に遷移した初回は発火すること'
+        'ステップ4完了後にステップ1完了で STEP1〜4 が揃った初回は発火すること'
+    )
+    assert.equal(
+        shouldTriggerStep4ArrivalNotification({
+            previousProgress: {
+                ...createEmptyOnboardingProgress('2026-12-01T09:00:00Z'),
+                schema_version: 2,
+                completed_steps: [1, 3, 4],
+                current_step: 2,
+            },
+            nextProgress: {
+                ...createEmptyOnboardingProgress('2026-12-01T09:00:00Z'),
+                schema_version: 2,
+                completed_steps: [1, 2, 3, 4],
+                current_step: 5,
+            },
+            justCompletedStep: 2,
+        }),
+        true,
+        'ステップ4完了後にステップ2（契約）完了で STEP1〜4 が揃った初回は発火すること'
+    )
+    assert.equal(
+        shouldTriggerStep4ArrivalNotification({
+            previousProgress: {
+                ...createEmptyOnboardingProgress('2026-12-01T09:00:00Z'),
+                schema_version: 2,
+                completed_steps: [1, 2, 4],
+                current_step: 3,
+            },
+            nextProgress: {
+                ...createEmptyOnboardingProgress('2026-12-01T09:00:00Z'),
+                schema_version: 2,
+                completed_steps: [1, 2, 3, 4],
+                current_step: 5,
+            },
+            justCompletedStep: 3,
+        }),
+        true,
+        'ステップ4完了後にステップ3（口座）完了で STEP1〜4 が揃った初回は発火すること'
     )
 
     // 16. 機能A: ディスパッチャのエンドツーエンド検証（モックWebhook・二重送信防止・エラー耐性）
@@ -424,9 +503,9 @@ async function runTests() {
         coachId: 'test-coach-001',
         coachName: 'テスト 太郎',
         coachEmail: 'test-coach@example.com',
-        previousProgress: beforeStep3,
-        nextProgress: afterStep3,
-        justCompletedStep: 3,
+        previousProgress: beforeStep4,
+        nextProgress: afterStep4,
+        justCompletedStep: 4,
         now,
         inFlightCoaches: new Set<string>(),
         resolveWebhookUrl: async () => testWebhookUrl,
@@ -452,9 +531,9 @@ async function runTests() {
         coachId: 'test-coach-001',
         coachName: 'テスト 太郎',
         coachEmail: 'test-coach@example.com',
-        previousProgress: { ...afterStep3, step4_notified_at: persistedNotifiedAt },
-        nextProgress: { ...afterStep3, step4_notified_at: persistedNotifiedAt },
-        justCompletedStep: 3,
+        previousProgress: { ...afterStep4, step4_notified_at: persistedNotifiedAt },
+        nextProgress: { ...afterStep4, step4_notified_at: persistedNotifiedAt },
+        justCompletedStep: 4,
         now,
         inFlightCoaches: new Set<string>(),
         resolveWebhookUrl: async () => testWebhookUrl,
@@ -477,9 +556,9 @@ async function runTests() {
         dispatchStep4ArrivalNotification({
             coachId: 'test-coach-concurrent',
             coachName: '並行 テスト',
-            previousProgress: beforeStep3,
-            nextProgress: afterStep3,
-            justCompletedStep: 3,
+            previousProgress: beforeStep4,
+            nextProgress: afterStep4,
+            justCompletedStep: 4,
             now,
             inFlightCoaches: sharedInFlight,
             resolveWebhookUrl: async () => {
@@ -495,9 +574,9 @@ async function runTests() {
         dispatchStep4ArrivalNotification({
             coachId: 'test-coach-concurrent',
             coachName: '並行 テスト',
-            previousProgress: beforeStep3,
-            nextProgress: afterStep3,
-            justCompletedStep: 3,
+            previousProgress: beforeStep4,
+            nextProgress: afterStep4,
+            justCompletedStep: 4,
             now,
             inFlightCoaches: sharedInFlight,
             resolveWebhookUrl: async () => testWebhookUrl,
@@ -516,9 +595,9 @@ async function runTests() {
     const unconfiguredRes = await dispatchStep4ArrivalNotification({
         coachId: 'test-coach-no-wh',
         coachName: '未設定 テスト',
-        previousProgress: beforeStep3,
-        nextProgress: afterStep3,
-        justCompletedStep: 3,
+        previousProgress: beforeStep4,
+        nextProgress: afterStep4,
+        justCompletedStep: 4,
         now,
         inFlightCoaches: new Set<string>(),
         resolveWebhookUrl: async () => null,
@@ -534,9 +613,9 @@ async function runTests() {
     const failedRes = await dispatchStep4ArrivalNotification({
         coachId: 'test-coach-fail',
         coachName: '失敗 テスト',
-        previousProgress: beforeStep3,
-        nextProgress: afterStep3,
-        justCompletedStep: 3,
+        previousProgress: beforeStep4,
+        nextProgress: afterStep4,
+        justCompletedStep: 4,
         now,
         inFlightCoaches: new Set<string>(),
         resolveWebhookUrl: async () => testWebhookUrl,

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse, after } from 'next/server'
 import crypto from 'crypto'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { safeTimingEqual } from '@/lib/secret-crypto'
 import { sendGoogleChatMessage } from '@/lib/google-chat'
 import { 
     isOfficialBotDestination, 
@@ -16,7 +17,7 @@ const CHANNEL_SECRET = process.env.LINE_CHANNEL_SECRET || process.env.LINE_CLIEN
 const CHANNEL_ACCESS_TOKEN = process.env.LINE_CHANNEL_ACCESS_TOKEN || ''
 
 /**
- * LINEの署名検証を行う関数
+ * LINEの署名検証を行う関数（定数時間比較）
  */
 function verifySignature(body: string, signature: string, channelSecret: string): boolean {
     if (!signature || !channelSecret) return false
@@ -24,7 +25,7 @@ function verifySignature(body: string, signature: string, channelSecret: string)
         .createHmac('SHA256', channelSecret)
         .update(body)
         .digest('base64')
-    return hash === signature
+    return safeTimingEqual(hash, signature)
 }
 
 /**
@@ -75,10 +76,34 @@ export async function POST(req: NextRequest) {
     try {
         const rawBody = await req.text()
         const signature = req.headers.get('x-line-signature') || ''
+        const body = JSON.parse(rawBody)
+        const events = body.events || []
+        const destination = body.destination || '' // LINE BotのボットID
 
-        // 1. 署名検証 (開発環境でシークレットがない場合は警告のみにして通す)
-        if (CHANNEL_SECRET) {
-            const isValid = verifySignature(rawBody, signature, CHANNEL_SECRET)
+        // 管理者特権Supabaseクライアント作成
+        const supabase = createAdminClient()
+
+        // ボット固有の channel_secret が登録されていれば優先して署名検証する
+        let resolvedSecret = ''
+        if (destination) {
+            try {
+                const { data: secretRow } = await supabase
+                    .from('line_bot_configs')
+                    .select('channel_secret')
+                    .eq('bot_id', destination)
+                    .maybeSingle()
+                if (typeof secretRow?.channel_secret === 'string' && secretRow.channel_secret.trim()) {
+                    resolvedSecret = secretRow.channel_secret.trim()
+                }
+            } catch {
+                // channel_secret カラム未適用時などは環境変数フォールバックへ進める
+            }
+        }
+        const secretToVerify = resolvedSecret || CHANNEL_SECRET
+
+        // 1. 署名検証 (開発環境等でシークレットがない場合は警告のみにして通す)
+        if (secretToVerify) {
+            const isValid = verifySignature(rawBody, signature, secretToVerify)
             if (!isValid) {
                 console.error('[LINE Webhook] Signature verification failed')
                 return NextResponse.json({ error: 'Invalid signature' }, { status: 401 })
@@ -91,16 +116,9 @@ export async function POST(req: NextRequest) {
         // Next.js after() で確認画面離脱30分後フォローをバックグラウンド消化（Webhookレスポンス速度を維持）
         scheduleLazyConfirm30MinFollowup({}, after)
 
-        const body = JSON.parse(rawBody)
-        const events = body.events || []
-        const destination = body.destination || '' // LINE BotのボットID
-
         if (events.length === 0) {
             return NextResponse.json({ message: 'No events' })
         }
-
-        // 管理者特権Supabaseクライアント作成
-        const supabase = createAdminClient()
 
         // 2. ボットID (destination) または 各コーチのトークンから担当コーチを特定
         let coachId: string | null = null

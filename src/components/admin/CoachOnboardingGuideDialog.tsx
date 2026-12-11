@@ -160,7 +160,7 @@ export function CoachOnboardingGuideDialog({ defaultCoachName = '' }: CoachOnboa
                                     オンボーディング体験デモについて
                                 </h5>
                                 <p>
-                                    コーチが体験する画面フロー（プロフィール → 契約同意 → 口座・税務 → 公式LINE → Google Chat → 稼働枠登録）は、画面右上の「オンボーディング体験デモ」ボタンからいつでも管理者のまま安全に試すことができます。
+                                    コーチが体験する画面フロー（プロフィール・Gmail → 契約同意 → 口座・税務 → 稼働枠登録 → Google Chat → 公式LINE）は、画面右上の「オンボーディング体験デモ」ボタンからいつでも管理者のまま安全に試すことができます。
                                 </p>
                             </div>
                         </TabsContent>
