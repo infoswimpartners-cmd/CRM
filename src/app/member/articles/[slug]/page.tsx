@@ -5,8 +5,10 @@ import { ArrowLeft, ArrowRight, BookOpen, HelpCircle } from 'lucide-react';
 import { getCachedMemberData } from '@/lib/member-data';
 import {
     getMemberArticleDetail,
+    getMemberRecordsAndVideos,
     getMemberStepsData,
 } from '@/lib/member-portal-data';
+import { inferRecommendationStage } from '@/lib/member-article-recommender';
 import MemberArticleBody from '@/components/member/MemberArticleBody';
 import type { SwimStageNumber } from '@/lib/swim-steps-master';
 
@@ -45,17 +47,29 @@ export default async function MemberArticleDetailPage({
     }
 
     const { slug } = await params;
-    const stepsData = await getMemberStepsData(student.id);
-    const currentStepMeta =
-        stepsData.steps.find((s) => s.step_number === stepsData.currentStep) ??
-        stepsData.steps[0];
-    const stageNumber: SwimStageNumber = currentStepMeta?.stage_number ?? 1;
+    const [stepsData, recordsAndVideos] = await Promise.all([
+        getMemberStepsData(student.id, student.birth_date),
+        getMemberRecordsAndVideos(student.id),
+    ]);
+    const stepMetaByNumber = new Map(stepsData.steps.map((s) => [s.step_number, s]));
+    const matchedStageNumbers = stepsData.matchedGuides
+        .map((g) => stepMetaByNumber.get(g.stepNumber)?.stage_number)
+        .filter((s): s is SwimStageNumber => Boolean(s));
+    const recommendationStage = inferRecommendationStage(
+        matchedStageNumbers,
+        stepsData.studentGradeBand
+    );
+    const recentCoachMessages = recordsAndVideos.records
+        .slice(0, 5)
+        .map((r) => r.coachMessage)
+        .filter((msg): msg is string => Boolean(msg));
 
     const detail = await getMemberArticleDetail(
         decodeURIComponent(slug),
         student,
         stepsData.currentStep,
-        stageNumber
+        recommendationStage,
+        recentCoachMessages
     );
 
     if (!detail) {

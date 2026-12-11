@@ -1,4 +1,4 @@
-import type { SwimStageNumber } from '@/lib/swim-steps-master';
+import type { SchoolGradeBand, SwimStageNumber } from '@/lib/swim-steps-master';
 
 export type MemberAgeGroup = 'child' | 'junior' | 'adult' | 'unknown';
 
@@ -11,7 +11,7 @@ export type MemberArticleTheme =
 export interface MemberRecommendationProfile {
     ageGroup: MemberAgeGroup;
     currentStep: number;
-    stageNumber: SwimStageNumber;
+    stageNumber: SwimStageNumber | null;
     isTwoPersonLesson: boolean;
     recentCoachMessages?: string[];
 }
@@ -84,12 +84,30 @@ const ACQUISITION_COMPARISON_SLUGS = new Set([
 ]);
 
 /**
+ * 直近のコーチ連絡から抽出されたテーマおよび学齢帯から、記事推薦用のテーマ段階を動的に推定する。
+ * 手掛かりがない場合は無理に Stage 1 へ固定せず null を返す。
+ */
+export function inferRecommendationStage(
+    matchedStageNumbers: SwimStageNumber[],
+    gradeBand: SchoolGradeBand | null
+): SwimStageNumber | null {
+    if (matchedStageNumbers.length > 0) {
+        return matchedStageNumbers[0];
+    }
+    if (gradeBand === 'low_elementary') return 1;
+    if (gradeBand === 'mid_elementary') return 2;
+    if (gradeBand === 'high_elementary') return 3;
+    if (gradeBand === 'junior_high') return 4;
+    return null;
+}
+
+/**
  * 生徒情報からパーソナライズ用の年齢層・属性プロフィールを算出する
  */
 export function buildMemberRecommendationProfile(
     student: any,
     currentStep: number,
-    stageNumber: SwimStageNumber,
+    stageNumber: SwimStageNumber | null,
     recentCoachMessages?: string[]
 ): MemberRecommendationProfile {
     let ageGroup: MemberAgeGroup = 'unknown';
@@ -206,6 +224,7 @@ export function rankArticlesForMember(
 
         // 1. DB上の明示的パーソナライズ設定による加点
         if (
+            profile.stageNumber !== null &&
             Array.isArray(row.target_stages) &&
             row.target_stages.includes(profile.stageNumber)
         ) {
@@ -237,30 +256,33 @@ export function rankArticlesForMember(
 
         if (profile.ageGroup === 'child') {
             if (hasChildTag) {
-                score += 35;
+                score += 40;
                 if (reasons.length === 0) reasons.push('小学生・学校水泳のお悩みに');
             }
             if (hasAdultTag && !tags.includes('elementary')) {
-                score -= 25;
+                score -= 45;
             }
         } else if (profile.ageGroup === 'junior') {
             if (tags.includes('junior') || tags.includes('form-improvement') || tags.includes('25m-complete')) {
-                score += 30;
+                score += 35;
                 if (reasons.length === 0) reasons.push('フォーム改善・25m達成に向けて');
             }
             if (hasAdultTag && !tags.includes('junior') && !tags.includes('form-improvement')) {
-                score -= 15;
+                score -= 25;
             }
         } else if (profile.ageGroup === 'adult') {
-            if (tags.includes('adult') || tags.includes('diet') || tags.includes('form-improvement')) {
-                score += 35;
+            if (hasAdultTag || tags.includes('form-improvement') || titleText.includes('大人')) {
+                score += 40;
                 if (reasons.length === 0) reasons.push('大人の基礎・フォーム改善におすすめ');
             }
             if (
-                (tags.includes('elementary') || tags.includes('school-pool') || tags.includes('school-exam')) &&
+                (tags.includes('elementary') ||
+                    tags.includes('school-pool') ||
+                    tags.includes('school-exam') ||
+                    tags.includes('water-phobia')) &&
                 !tags.includes('adult')
             ) {
-                score -= 25;
+                score -= 45;
             }
         }
 
@@ -270,7 +292,7 @@ export function rankArticlesForMember(
                 .normalize('NFKC')
                 .toLowerCase();
             if (activeCoachKeywords.some((kw) => articleSearchText.includes(kw.toLowerCase()))) {
-                score += 45;
+                score += 60;
                 reasons.unshift('直近のレッスン内容に関連');
             }
         }

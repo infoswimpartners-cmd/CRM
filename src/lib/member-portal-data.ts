@@ -11,6 +11,7 @@ import {
 } from '@/lib/swim-steps-master';
 import {
     buildMemberRecommendationProfile,
+    inferRecommendationStage,
     rankArticlesForMember,
     resolveArticleCategoryLabel,
     type PortalArticleCard,
@@ -19,7 +20,7 @@ import {
 
 export type { SwimSkillItem } from '@/lib/swim-skills-master';
 export type { SchoolGradeBand, SwimStageNumber, SwimStepItem } from '@/lib/swim-steps-master';
-export type { PortalArticleCard } from '@/lib/member-article-recommender';
+export type { PortalArticleCard, RawGeneratedArticleRow } from '@/lib/member-article-recommender';
 
 /** 担当コーチ情報 */
 export interface PortalCoachInfo {
@@ -1098,20 +1099,14 @@ export async function getMemberUnreadAnnouncementCount(studentId: string): Promi
 }
 
 /**
- * ホームページ連動記事（generated_articles）を取得し、顧客情報に合わせておすすめ順に並べて返却
+ * 会員ポータル表示対象の公開済みお役立ち記事（生レコード）を取得する
  */
-export async function getRecommendedArticlesForMember(
-    student: any,
-    currentStep: number,
-    stageNumber: SwimStageNumber,
-    recentCoachMessages?: string[]
-): Promise<PortalArticleCard[]> {
+export async function getPublishedPortalArticleRows(): Promise<RawGeneratedArticleRow[]> {
     try {
         const supabaseAdmin = createAdminClient();
         const selectWithPersonalization =
             'id, title, slug, category_slug, excerpt, meta_description, tags, thumbnail_url, published_at, created_at, author_name, show_in_member_portal, target_stages, target_age_groups';
 
-        let rows: RawGeneratedArticleRow[] = [];
         const { data, error } = await supabaseAdmin
             .from('generated_articles')
             .select(selectWithPersonalization)
@@ -1120,8 +1115,9 @@ export async function getRecommendedArticlesForMember(
             .order('published_at', { ascending: false });
 
         if (!error && Array.isArray(data)) {
-            rows = data as RawGeneratedArticleRow[];
-        } else if (error && isSchemaFallbackError(error)) {
+            return data as RawGeneratedArticleRow[];
+        }
+        if (error && isSchemaFallbackError(error)) {
             const { data: fallbackData, error: fallbackError } = await supabaseAdmin
                 .from('generated_articles')
                 .select(
@@ -1130,13 +1126,29 @@ export async function getRecommendedArticlesForMember(
                 .eq('status', 'published')
                 .order('published_at', { ascending: false });
             if (!fallbackError && Array.isArray(fallbackData)) {
-                rows = fallbackData as RawGeneratedArticleRow[];
+                return fallbackData as RawGeneratedArticleRow[];
             }
         } else if (error) {
-            console.warn('[member-portal-data] getRecommendedArticlesForMember error:', error);
-            return [];
+            console.warn('[member-portal-data] getPublishedPortalArticleRows error:', error);
         }
+        return [];
+    } catch (err) {
+        console.warn('[member-portal-data] getPublishedPortalArticleRows exception:', err);
+        return [];
+    }
+}
 
+/**
+ * ホームページ連動記事（generated_articles）を取得し、顧客情報に合わせておすすめ順に並べて返却
+ */
+export async function getRecommendedArticlesForMember(
+    student: any,
+    currentStep: number,
+    stageNumber: SwimStageNumber | null,
+    recentCoachMessages?: string[]
+): Promise<PortalArticleCard[]> {
+    try {
+        const rows = await getPublishedPortalArticleRows();
         const profile = buildMemberRecommendationProfile(
             student,
             currentStep,
@@ -1157,7 +1169,8 @@ export async function getMemberArticleDetail(
     slug: string,
     student: any,
     currentStep: number,
-    stageNumber: SwimStageNumber
+    stageNumber: SwimStageNumber | null,
+    recentCoachMessages?: string[]
 ): Promise<{
     article: PortalArticleDetail;
     relatedArticles: PortalArticleCard[];
@@ -1182,7 +1195,12 @@ export async function getMemberArticleDetail(
             return null;
         }
 
-        const profile = buildMemberRecommendationProfile(student, currentStep, stageNumber);
+        const profile = buildMemberRecommendationProfile(
+            student,
+            currentStep,
+            stageNumber,
+            recentCoachMessages
+        );
         const rankedThis = rankArticlesForMember(
             [{ ...(row as RawGeneratedArticleRow), show_in_member_portal: true }],
             profile
@@ -1224,7 +1242,12 @@ export async function getMemberArticleDetail(
                   faqItems: faqList,
               };
 
-        const allRanked = await getRecommendedArticlesForMember(student, currentStep, stageNumber);
+        const allRanked = await getRecommendedArticlesForMember(
+            student,
+            currentStep,
+            stageNumber,
+            recentCoachMessages
+        );
         const relatedArticles = allRanked.filter((a) => a.slug !== slug).slice(0, 3);
 
         return { article, relatedArticles };
@@ -1252,7 +1275,13 @@ export async function getMemberHomeData(student: any): Promise<PortalHomeData> {
         stepsData.steps.find((s) => s.step_number === stepsData.currentStep) ??
         stepsData.steps[0];
 
+    const stepMetaByNumber = new Map(stepsData.steps.map((s) => [s.step_number, s]));
+    const studentGradeBand = stepsData.studentGradeBand ?? resolveSchoolGradeBand(student?.birth_date);
+    const matchedStageNumbers = stepsData.matchedGuides
+        .map((g) => stepMetaByNumber.get(g.stepNumber)?.stage_number)
+        .filter((s): s is SwimStageNumber => Boolean(s));
     const stageNumber: SwimStageNumber = currentStepMeta?.stage_number ?? 1;
+    const recommendationStage = inferRecommendationStage(matchedStageNumbers, studentGradeBand);
     const recentCoachMessages = recordsAndVideos.records
         .slice(0, 5)
         .map((r) => r.coachMessage)
@@ -1261,7 +1290,7 @@ export async function getMemberHomeData(student: any): Promise<PortalHomeData> {
     const allArticles = await getRecommendedArticlesForMember(
         student,
         stepsData.currentStep,
-        stageNumber,
+        recommendationStage,
         recentCoachMessages
     );
 
@@ -1279,7 +1308,6 @@ export async function getMemberHomeData(student: any): Promise<PortalHomeData> {
     const latestRecord = recordsAndVideos.records[0] ?? null;
     const latestVideos = recordsAndVideos.videos.slice(0, 4);
 
-    const stepMetaByNumber = new Map(stepsData.steps.map((s) => [s.step_number, s]));
     const homeMatchedGuides: PortalMatchedGuideLink[] = stepsData.matchedGuides
         .slice(0, 2)
         .map((entry) => {
@@ -1304,7 +1332,7 @@ export async function getMemberHomeData(student: any): Promise<PortalHomeData> {
         announcements: announcementRes.announcements,
         unreadAnnouncementCount: announcementRes.unreadCount,
         recommendedArticles: allArticles.slice(0, 3),
-        studentGradeBand: stepsData.studentGradeBand ?? resolveSchoolGradeBand(student?.birth_date),
+        studentGradeBand,
         homeMatchedGuides,
         officeLineUrl: resolveOfficeLineUrl(),
     };
