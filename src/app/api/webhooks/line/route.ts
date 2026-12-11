@@ -1,10 +1,7 @@
 import { NextRequest, NextResponse, after } from 'next/server'
-import crypto from 'crypto'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { safeTimingEqual } from '@/lib/secret-crypto'
 import { sendGoogleChatMessage } from '@/lib/google-chat'
 import { 
-    isOfficialBotDestination, 
     handleOfficialLineFollow, 
     handleOfficialLineUnfollow, 
     handleOfficialLineMessage,
@@ -13,20 +10,10 @@ import {
 } from '@/lib/line-step-reminders'
 import { scheduleLazyConfirm30MinFollowup, stopTrialStepProgressForUser } from '@/lib/line-marketing-service'
 import { getOfficialLineAccessTokenSync } from '@/lib/line-official-token'
-
-const CHANNEL_SECRET = process.env.LINE_CHANNEL_SECRET || process.env.LINE_CLIENT_SECRET || ''
-
-/**
- * LINEの署名検証を行う関数（定数時間比較）
- */
-function verifySignature(body: string, signature: string, channelSecret: string): boolean {
-    if (!signature || !channelSecret) return false
-    const hash = crypto
-        .createHmac('SHA256', channelSecret)
-        .update(body)
-        .digest('base64')
-    return safeTimingEqual(hash, signature)
-}
+import {
+    getCoachLineAccessTokenByBotConfigId,
+    verifyIncomingLineWebhookWithDb,
+} from '@/lib/line-token-service'
 
 /**
  * LINEユーザーの表示名を取得する関数
@@ -88,36 +75,17 @@ export async function POST(req: NextRequest) {
         // 管理者特権Supabaseクライアント作成
         const supabase = createAdminClient()
 
-        // ボット固有の channel_secret が登録されていれば優先して署名検証する
-        let resolvedSecret = ''
-        if (destination) {
-            try {
-                const { data: secretRow } = await supabase
-                    .from('line_bot_configs')
-                    .select('channel_secret')
-                    .eq('bot_id', destination)
-                    .maybeSingle()
-                if (typeof secretRow?.channel_secret === 'string' && secretRow.channel_secret.trim()) {
-                    resolvedSecret = secretRow.channel_secret.trim()
-                }
-            } catch {
-                // channel_secret カラム未適用時などは環境変数フォールバックへ進める
-            }
-        }
-        const secretToVerify = resolvedSecret || CHANNEL_SECRET
-
-        // 1. 署名検証 (本番環境でシークレット未設定時はFail-Closedで拒否、開発環境のみ警告でスキップ)
-        if (secretToVerify) {
-            const isValid = verifySignature(rawBody, signature, secretToVerify)
-            if (!isValid) {
-                console.error('[LINE Webhook] Signature verification failed')
-                return NextResponse.json({ error: 'Invalid signature' }, { status: 401 })
-            }
-        } else if (process.env.NODE_ENV === 'production') {
-            console.error('[LINE Webhook] Secret is not configured in production. Rejecting request.')
-            return NextResponse.json({ error: 'Signature verification not configured' }, { status: 401 })
-        } else {
-            console.warn('[LINE Webhook] LINE_CHANNEL_SECRET is not configured. Signature verification skipped (non-production).')
+        // 1. 署名検証（即時 Fail-Closed・共有シークレット廃止・コーチ別暗号化シークレットで定数時間比較）
+        const officialChannelSecret = process.env.LINE_CHANNEL_SECRET?.trim() || ''
+        const verification = await verifyIncomingLineWebhookWithDb({
+            rawBody,
+            signature,
+            destination,
+            officialChannelSecret,
+        })
+        if (!verification.ok) {
+            console.error('[LINE Webhook] Signature verification failed:', verification.reason)
+            return NextResponse.json({ error: 'Invalid signature' }, { status: 401 })
         }
 
         // 案B: LINE Webhook受信のついでに、前回チェックから3分以上経過していれば
@@ -128,81 +96,24 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ message: 'No events' })
         }
 
-        // 2. ボットID (destination) または 各コーチのトークンから担当コーチを特定
+        // 2. 署名検証済みボット情報＆15分ステートレストークン（未移行時は既存長期トークン併用）を解決
+        const isOfficialBot = verification.isOfficial
         let coachId: string | null = null
-        let botName = 'LINEボット'
+        let botName = isOfficialBot ? '公式LINE' : 'LINEボット'
         let gchatWebhookId: string | null = null
         let coachAccessToken: string | null = null
 
-        if (destination) {
-            // まずは bot_id が destination (U...) と完全一致するものを高速検索
-            const { data: botConfig } = await supabase
-                .from('line_bot_configs')
-                .select('id, coach_id, bot_name, bot_id, gchat_webhook_id, channel_access_token')
-                .eq('bot_id', destination)
-                .maybeSingle()
-            
-            if (botConfig) {
-                coachId = botConfig.coach_id
-                botName = botConfig.bot_name
-                gchatWebhookId = botConfig.gchat_webhook_id || null
-                coachAccessToken = botConfig.channel_access_token || null
-            } else {
-                // destination で直接一致しない場合（ベーシックID @... で登録されている等）、
-                // 登録されている全コーチのアクセストークンを用いてボット情報を照合
-                const { data: allConfigs } = await supabase
-                    .from('line_bot_configs')
-                    .select('id, coach_id, bot_name, bot_id, gchat_webhook_id, channel_access_token')
-
-                if (allConfigs && allConfigs.length > 0) {
-                    let matchedConfig: any = null
-
-                    for (const config of allConfigs) {
-                        if (!config.channel_access_token) continue
-
-                        try {
-                            const botInfoRes = await fetch('https://api.line.me/v2/bot/info', {
-                                headers: { 'Authorization': `Bearer ${config.channel_access_token}` }
-                            })
-                            if (botInfoRes.ok) {
-                                const botInfo = await botInfoRes.json()
-                                // ボット固有ID (userId: U...) または ベーシックID で照合
-                                if (botInfo.userId === destination || 
-                                    (botInfo.basicId && (botInfo.basicId === destination || `@${botInfo.basicId}` === destination))) {
-                                    matchedConfig = config
-                                    coachAccessToken = config.channel_access_token
-                                    break
-                                }
-                            }
-                        } catch (e) {
-                            console.error(`[LINE Webhook] Failed to fetch bot info for "${config.bot_name}":`, e)
-                        }
-                    }
-
-                    if (matchedConfig) {
-                        coachId = matchedConfig.coach_id
-                        botName = matchedConfig.bot_name
-                        gchatWebhookId = matchedConfig.gchat_webhook_id || null
-
-                        // 次回以降のアクセス高速化のため、bot_id を destination (U...) で自動更新（学習）
-                        await supabase
-                            .from('line_bot_configs')
-                            .update({ bot_id: destination })
-                            .eq('id', matchedConfig.id)
-                        
-                        console.log(`[LINE Webhook] Successfully matched and updated bot_id for "${matchedConfig.bot_name}" to destination: ${destination}`)
-                    }
-                }
+        if (!isOfficialBot && verification.bot) {
+            coachId = verification.bot.coachId
+            botName = verification.bot.botName
+            gchatWebhookId = verification.bot.gchatWebhookId
+            try {
+                const resolvedToken = await getCoachLineAccessTokenByBotConfigId(verification.bot.botConfigId)
+                coachAccessToken = resolvedToken?.accessToken || null
+            } catch (tokenErr) {
+                console.error('[LINE Webhook] Failed to resolve coach access token:', tokenErr)
             }
         }
-
-        // コーチが特定できない場合は警告を出力
-        if (!coachId) {
-            console.warn(`[LINE Webhook] No coach configured for bot_id (destination): ${destination}`)
-            botName = '未紐付けボット'
-        }
-
-        const isOfficialBot = isOfficialBotDestination(destination)
 
         for (const event of events) {
             const lineUserId = event.source?.userId

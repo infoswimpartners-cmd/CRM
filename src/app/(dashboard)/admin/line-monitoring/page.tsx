@@ -15,7 +15,7 @@ import {
     getScheduleMonitoringWebhookAction,
     saveScheduleMonitoringWebhookAction,
     testScheduleMonitoringWebhookAction,
-    verifyCoachLineTokenAction,
+    verifyCoachLineCredentialsAction,
     verifySavedCoachLineTokenAction,
     getOfficialLineStepLeadsAction,
     updateStepLeadStatusAction,
@@ -181,7 +181,8 @@ export default function LineMonitoringPage() {
     const [formBotId, setFormBotId] = useState('')
     const [formBotName, setFormBotName] = useState('')
     const [formGChatWebhookId, setFormGChatWebhookId] = useState('')
-    const [formChannelAccessToken, setFormChannelAccessToken] = useState('')
+    const [formChannelId, setFormChannelId] = useState('')
+    const [formChannelSecret, setFormChannelSecret] = useState('')
     const [isVerifyingFormToken, setIsVerifyingFormToken] = useState(false)
     const [chatWebhooks, setChatWebhooks] = useState<ChatWebhook[]>([])
 
@@ -742,28 +743,27 @@ export default function LineMonitoringPage() {
     // ボット設定保存処理 (新規/編集)
     const handleSaveConfig = async (e: React.FormEvent) => {
         e.preventDefault()
-        if (!formCoachId || !formBotId || !formBotName) {
-            toast.error('必須項目（担当コーチ、ボット表示名、ボットID）を入力してください')
+        const trimmedChannelId = formChannelId.trim()
+        const trimmedChannelSecret = formChannelSecret.trim()
+        if ((trimmedChannelId && !trimmedChannelSecret) || (!trimmedChannelId && trimmedChannelSecret && !editingConfig?.channel_id)) {
+            toast.error('チャネルIDとチャネルシークレットの両方を入力してください')
+            return
+        }
+        if (!formCoachId || ((!formBotId || !formBotName) && !(trimmedChannelId && trimmedChannelSecret))) {
+            toast.error('担当コーチ、およびボット情報（またはチャネルID・シークレット）を入力してください')
             return
         }
 
         setIsSaving(true)
         try {
-            // チャネルアクセストークンが入力されている場合は自動でAPI検証
-            if (formChannelAccessToken.trim()) {
-                const tokenRes = await verifyCoachLineTokenAction(formChannelAccessToken.trim())
-                if (!tokenRes.success) {
-                    throw new Error(tokenRes.error || 'LINEトークンの検証に失敗しました')
-                }
-            }
-
             const res = await saveLineBotConfigAction({
                 id: editingConfig?.id,
                 coach_id: formCoachId,
                 bot_id: formBotId.trim(),
                 bot_name: formBotName.trim(),
                 gchat_webhook_id: formGChatWebhookId === 'none' ? null : (formGChatWebhookId || null),
-                channel_access_token: formChannelAccessToken.trim() || undefined
+                channel_id: trimmedChannelId || undefined,
+                channel_secret: trimmedChannelSecret || undefined,
             })
 
             if (res.success) {
@@ -781,17 +781,23 @@ export default function LineMonitoringPage() {
         }
     }
 
-    // LINEアクセストークン接続テスト（新規入力時は入力値、未入力時は保存済みトークンをサーバー側で検証）
+    // LINE接続テスト（新規入力時はChannel ID + Secretで15分トークン検証、未入力時は保存済み設定をサーバー側で検証）
     const handleVerifyFormToken = async () => {
-        const trimmedToken = formChannelAccessToken.trim()
-        if (!trimmedToken && !(editingConfig?.has_token && editingConfig?.id)) {
-            toast.error('チャネルアクセストークンを入力してください')
+        const trimmedChannelId = formChannelId.trim()
+        const trimmedChannelSecret = formChannelSecret.trim()
+        const hasSavedCredentials = Boolean((editingConfig?.has_secret || editingConfig?.has_token) && editingConfig?.id)
+        if (!trimmedChannelId && !trimmedChannelSecret && !hasSavedCredentials) {
+            toast.error('チャネルIDとチャネルシークレットを入力してください')
+            return
+        }
+        if ((trimmedChannelId && !trimmedChannelSecret) || (!trimmedChannelId && trimmedChannelSecret)) {
+            toast.error('検証するにはチャネルIDとチャネルシークレットの両方を入力してください')
             return
         }
         setIsVerifyingFormToken(true)
         try {
-            const res = trimmedToken
-                ? await verifyCoachLineTokenAction(trimmedToken)
+            const res = trimmedChannelId && trimmedChannelSecret
+                ? await verifyCoachLineCredentialsAction(trimmedChannelId, trimmedChannelSecret)
                 : await verifySavedCoachLineTokenAction(editingConfig!.id)
             if (res.success && res.botInfo) {
                 if (!formBotName && res.botInfo.displayName) setFormBotName(res.botInfo.displayName)
@@ -826,7 +832,8 @@ export default function LineMonitoringPage() {
         setFormBotId(config.bot_id)
         setFormBotName(config.bot_name)
         setFormGChatWebhookId(config.gchat_webhook_id || 'none')
-        setFormChannelAccessToken('')
+        setFormChannelId(config.channel_id || '')
+        setFormChannelSecret('')
         setIsAddDialogOpen(true)
     }
 
@@ -836,7 +843,8 @@ export default function LineMonitoringPage() {
         setFormBotId('')
         setFormBotName('')
         setFormGChatWebhookId('')
-        setFormChannelAccessToken('')
+        setFormChannelId('')
+        setFormChannelSecret('')
     }
 
     // メッセージのハイライト処理（簡易）
@@ -1012,11 +1020,29 @@ export default function LineMonitoringPage() {
                                             <p className="text-xs text-slate-400">※ベーシックID（例: @123abcde）またはLINE Developersの「ボットユーザーID（U...）」のどちらでも設定可能です。</p>
                                         </div>
                                         <div className="flex flex-col gap-2">
+                                            <label className="text-sm font-medium text-slate-700">チャネルID（Messaging API）</label>
+                                            <Input 
+                                                value={formChannelId} 
+                                                onChange={(e) => setFormChannelId(e.target.value)} 
+                                                placeholder="例: 2001234567" 
+                                                className="font-mono text-xs"
+                                            />
+                                        </div>
+                                        <div className="flex flex-col gap-2">
                                             <div className="flex items-center justify-between gap-2">
-                                                <label className="text-sm font-medium text-slate-700">チャネルアクセストークン（長期）</label>
-                                                {editingConfig?.has_token && (
-                                                    <Badge variant="outline" className="text-[11px] bg-indigo-50 text-indigo-700 border-indigo-200">
-                                                        設定済み（変更時のみ入力）
+                                                <label className="text-sm font-medium text-slate-700">チャネルシークレット</label>
+                                                {(editingConfig?.has_secret || editingConfig?.has_token) && (
+                                                    <Badge
+                                                        variant="outline"
+                                                        className={
+                                                            editingConfig?.has_secret
+                                                                ? 'text-[11px] bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                                : 'text-[11px] bg-amber-50 text-amber-700 border-amber-200'
+                                                        }
+                                                    >
+                                                        {editingConfig?.has_secret
+                                                            ? '暗号化保存済み（変更時のみ入力）'
+                                                            : '旧長期トークン移行中（Secret入力で切替）'}
                                                     </Badge>
                                                 )}
                                             </div>
@@ -1024,9 +1050,9 @@ export default function LineMonitoringPage() {
                                                 <Input 
                                                     type="password"
                                                     autoComplete="new-password"
-                                                    value={formChannelAccessToken} 
-                                                    onChange={(e) => setFormChannelAccessToken(e.target.value)} 
-                                                    placeholder={editingConfig?.has_token ? '設定済み（変更する場合のみ新しいトークンを入力）' : 'LINE Developersの長期トークン'}
+                                                    value={formChannelSecret} 
+                                                    onChange={(e) => setFormChannelSecret(e.target.value)} 
+                                                    placeholder={editingConfig?.has_secret ? '暗号化保存済み（変更する場合のみ新しいSecretを入力）' : 'LINE Developersのチャネルシークレット'}
                                                     className="font-mono text-xs flex-1"
                                                 />
                                                 <Button 
@@ -1034,13 +1060,17 @@ export default function LineMonitoringPage() {
                                                     variant="outline" 
                                                     size="sm"
                                                     onClick={handleVerifyFormToken}
-                                                    disabled={isVerifyingFormToken || (!formChannelAccessToken.trim() && !(editingConfig?.has_token && editingConfig?.id))}
+                                                    disabled={
+                                                        isVerifyingFormToken ||
+                                                        (!(formChannelId.trim() && formChannelSecret.trim()) &&
+                                                            !((editingConfig?.has_secret || editingConfig?.has_token) && editingConfig?.id))
+                                                    }
                                                     className="h-9 text-xs flex-none"
                                                 >
                                                     {isVerifyingFormToken ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : '接続確認'}
                                                 </Button>
                                             </div>
-                                            <p className="text-xs text-slate-400">※前日連絡を生徒に公式LINEプッシュ送信するために使用します。セキュリティ保護のため保存済みトークンは表示されません（空欄のまま更新しても既存トークンは維持されます）。</p>
+                                            <p className="text-xs text-slate-400">※チャネルシークレットはAES-256-GCMで暗号化保存され、LINE送信時に15分有効なステートレストークンを自動発行します（画面・ログ・DB平文には表示されません）。</p>
                                         </div>
                                         <div className="flex flex-col gap-2">
                                             <label className="text-sm font-medium text-slate-700">通知先 Google Chat スペース（前日リマインド用）</label>
@@ -1378,7 +1408,20 @@ export default function LineMonitoringPage() {
                                         <TableBody>
                                             {configs.map((config: any) => (
                                                 <TableRow key={config.id} className="hover:bg-slate-50/50">
-                                                    <TableCell className="font-semibold text-slate-700">{config.bot_name}</TableCell>
+                                                    <TableCell className="font-semibold text-slate-700">
+                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                            <span>{config.bot_name}</span>
+                                                            {config.auth_mode === 'stateless' || config.has_secret ? (
+                                                                <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200">
+                                                                    15分自動発行
+                                                                </Badge>
+                                                            ) : config.has_token ? (
+                                                                <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-700 border-amber-200">
+                                                                    旧長期トークン
+                                                                </Badge>
+                                                            ) : null}
+                                                        </div>
+                                                    </TableCell>
                                                     <TableCell>{config.coach_name}</TableCell>
                                                     <TableCell className="font-mono text-xs text-slate-500">{config.bot_id}</TableCell>
                                                     <TableCell className="text-xs text-indigo-700 font-medium">
