@@ -222,6 +222,46 @@ html:has(.sp-site-root) {
   }
 }
 
+/* FV左上：受講者の声スタンプ外周テキストのゆっくりした回転 */
+@keyframes sp-spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sp-badge-spin {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform;
+  animation: sp-spin-slow 28s linear infinite;
+}
+
+/* FV下部中央：SCROLL DOWN縦ラインを流れる控えめな光の筋 */
+@keyframes sp-scroll-line {
+  0% {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.95;
+  }
+  75% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateY(180%);
+    opacity: 0;
+  }
+}
+
+.sp-scroll-line-pulse {
+  will-change: transform, opacity;
+  animation: sp-scroll-line 2.2s ease-in-out infinite;
+}
+
 /* アクセシビリティ：モーション抑制設定時はすべての遷移を無効化 */
 @media (prefers-reduced-motion: reduce) {
   .sp-site-root *,

@@ -26,6 +26,8 @@ export interface TrialBookingGChatCardParams {
     notes?: string | null
     approveUrl?: string | null
     adjustUrl: string
+    source?: string | null
+    isLineLinked?: boolean
     isTest?: boolean
     testSpaceName?: string | null
 }
@@ -98,6 +100,20 @@ export function buildTrialBookingApprovalGChatCard(
         })
     }
 
+    // Web直接申込（LINE未連携）アラートセクション
+    if (params.isLineLinked === false) {
+        sections.push({
+            header: '⚠️ Web直接申込（公式LINE未連携）',
+            widgets: [
+                {
+                    textParagraph: {
+                        text: 'LINE未経由のWebフォームからのお申し込みです（完了画面・自動返信メールにて公式LINE登録をご案内済み）。<br><b>友だち追加後のメッセージ確認、またはメール／お電話でのLINE登録フォロー</b>をお願いします。',
+                    },
+                },
+            ],
+        })
+    }
+
     // 女性コーチ希望・指名検知アラートセクション
     if (hasFemaleCoachRequest) {
         sections.push({
@@ -160,6 +176,17 @@ export function buildTrialBookingApprovalGChatCard(
             decoratedText: {
                 topLabel: '2人目生徒',
                 text: `${secondStudentName} 様（${secondStudentGender} / ${secondStudentAgeText}）`,
+                wrapText: true,
+            },
+        })
+    }
+
+    if (params.isLineLinked === false) {
+        const sourceLabel = (params.source || '').trim() || 'Web体験予約フォーム'
+        customerWidgets.push({
+            decoratedText: {
+                topLabel: '申込経路 / LINE連携',
+                text: `${sourceLabel}（⚠️ LINE未連携）`,
                 wrapText: true,
             },
         })

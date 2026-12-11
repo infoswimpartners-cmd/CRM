@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
-import heroKickboardPhoto from '../../../public/images/site/hero/fv-hero-kickboard.jpg';
+import heroKickboardPhoto from '../../../public/images/site/hero/fv-hero-kickboard-wide.jpg';
 import { ArrowRight, Check, Plus, Star } from 'lucide-react';
 import {
     AREA_SEO_AUDIT_DATA,
@@ -33,10 +33,7 @@ import {
     StaggerList,
 } from '@/components/site/SiteMotion';
 import { SwipeCarousel } from '@/components/site/SwipeCarousel';
-import {
-    OpeningDiveIntro,
-    OpeningDiveReplayButton,
-} from '@/components/site/OpeningDiveIntro';
+import { OpeningDiveIntro } from '@/components/site/OpeningDiveIntro';
 
 export const revalidate = 300;
 
@@ -249,18 +246,58 @@ export default async function PublicTopPage() {
             />
             <OpeningDiveIntro />
 
-            {/* 1. ファーストビュー：脱AI・引き算エディトリアル構成（単一H1・スマホ最優先） */}
-            <section className="relative overflow-hidden bg-[#F4FAFC]/75 border-b border-[#D6EAF2]">
-                <div className="relative z-10 max-w-6xl mx-auto px-5 sm:px-6 lg:px-8 pt-7 pb-8 sm:pt-10 sm:pb-12 lg:py-16 xl:py-20">
-                    <div className="grid grid-cols-1 lg:grid-cols-12 lg:grid-rows-[auto_auto] gap-y-5 sm:gap-y-6 lg:gap-y-7 lg:gap-x-12 items-center">
-                        {/* ブロック1：アイブロウ＋主役日本語H1＋簡潔リード */}
-                        <div className="lg:col-span-5 lg:col-start-1 lg:row-start-1 lg:self-end space-y-3.5 sm:space-y-4">
-                            <p className="inline-flex items-center gap-2.5 text-[11px] sm:text-xs font-semibold tracking-[0.14em] text-[#0E4D64]/80">
-                                <span className="w-5 h-px bg-[#0E4D64]/45" aria-hidden="true" />
-                                <span>東京・関東・大阪 出張対応</span>
-                            </p>
+            {/* 1. ファーストビュー：全面写真シネマティック構成＋分かりやすい体験申込CTA（単一H1・スマホ最優先） */}
+            <section className="relative min-h-[680px] h-[100svh] max-h-[940px] w-full overflow-hidden flex flex-col justify-between border-b border-[#D6EAF2] bg-[#0B394F]">
+                {/* フルブリード背景写真（静的インポート＋LCP最優先プリロード） */}
+                <div className="absolute inset-0 pointer-events-none select-none">
+                    <Image
+                        src={heroKickboardPhoto}
+                        alt="ビート板を持ってプールで笑顔で泳ぐ子ども（スイムパートナーズの水泳個人レッスンイメージ）"
+                        fill
+                        priority
+                        fetchPriority="high"
+                        quality={85}
+                        placeholder="blur"
+                        sizes="100vw"
+                        className="object-cover object-[50%_40%] lg:object-[50%_44%]"
+                    />
+                    {/* 水色シネマティックベール：上下引き締め＋中央の笑顔を明るく残す放射ベール */}
+                    <div
+                        aria-hidden="true"
+                        className="absolute inset-0 bg-gradient-to-b from-[#072B3E]/55 via-[#093247]/28 to-[#062231]/68"
+                    />
+                    <div
+                        aria-hidden="true"
+                        className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_44%,rgba(8,42,58,0.08)_0%,rgba(5,28,40,0.48)_100%)]"
+                    />
+                </div>
 
-                            <h1 className="text-[27px] sm:text-[34px] lg:text-[38px] xl:text-[42px] font-bold leading-[1.36] tracking-[-0.025em] text-[#0E4D64]">
+                {/* 中央メインコンテンツ（モバイル縦積み／PCは左右に配置し中央の笑顔を主役に） */}
+                <div className="relative z-10 flex-1 flex items-center w-full max-w-6xl mx-auto px-5 sm:px-8 pt-20 sm:pt-24 lg:pt-24 pb-4">
+                    <div className="w-full grid grid-cols-1 lg:grid-cols-12 items-center gap-y-4 lg:gap-y-0">
+                        {/* Block A：純白モノクロ版公式ロゴ＋サービス属性（PC左） */}
+                        <div className="lg:col-span-4 lg:col-start-1 text-center lg:text-left space-y-2 drop-shadow-[0_2px_12px_rgba(4,22,34,0.48)]">
+                            <p className="text-[10px] sm:text-[11px] font-semibold tracking-[0.26em] text-white/90 uppercase">
+                                PERSONAL SWIMMING LESSON
+                            </p>
+                            <div className="py-1 flex justify-center lg:justify-start">
+                                <Image
+                                    src="/logo_wide_hero.png"
+                                    alt="Swim Partners（スイムパートナーズ）"
+                                    width={1024}
+                                    height={245}
+                                    priority
+                                    className="h-10 sm:h-11 lg:h-12 xl:h-[52px] w-auto object-contain"
+                                />
+                            </div>
+                            <p className="pt-0.5 text-[11px] sm:text-xs font-medium tracking-[0.12em] text-white/90">
+                                東京・関東・大阪 出張マンツーマン
+                            </p>
+                        </div>
+
+                        {/* Block B：主役日本語キャッチコピー＋リード文（PC右：中央4列は子どもの笑顔用に空ける） */}
+                        <div className="lg:col-span-4 lg:col-start-9 text-center lg:text-left space-y-2.5 drop-shadow-[0_2px_14px_rgba(4,22,34,0.52)]">
+                            <h1 className="text-[24px] sm:text-[30px] lg:text-[30px] xl:text-[34px] font-bold leading-[1.58] tracking-[0.06em] text-white">
                                 「泳げる楽しさ」が、
                                 <br />
                                 ここから始まる。
@@ -268,68 +305,56 @@ export default async function PublicTopPage() {
                                     ｜東京・関東・大阪の初心者専門・出張マンツーマン水泳個人レッスン「スイムパートナーズ」
                                 </span>
                             </h1>
-
-                            <p className="text-[13.5px] sm:text-[15px] text-[#475569] leading-[1.8]">
+                            <p className="text-[12.5px] sm:text-sm text-white/95 leading-[1.75] tracking-[0.04em]">
                                 水が苦手でも、自分のペースで。
-                                <br />
-                                お近くのプールへ専任コーチが伺う、初心者専門の1対1水泳レッスン。
+                                <br className="hidden sm:inline" />
+                                お近くのプールへ専任コーチが伺います。
                             </p>
                         </div>
 
-                        {/* ブロック2：主役ビジュアル1枚（高画質実写＋静的インポートによるLCP・ブラー最適化） */}
-                        <div className="lg:col-span-7 lg:col-start-6 lg:row-start-1 lg:row-span-2">
-                            <div className="relative aspect-[3/2] w-full overflow-hidden rounded-2xl border border-[#D6EAF2] bg-white">
-                                <Image
-                                    src={heroKickboardPhoto}
-                                    alt="ビート板を持ってプールで笑顔で泳ぐ子ども（スイムパートナーズの水泳個人レッスンイメージ）"
-                                    fill
-                                    priority
-                                    fetchPriority="high"
-                                    quality={85}
-                                    placeholder="blur"
-                                    sizes="(max-width: 639px) calc(100vw - 40px), (max-width: 1023px) calc(100vw - 48px), 640px"
-                                    className="object-cover object-center transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-[1.02]"
-                                />
-                            </div>
-                        </div>
-
-                        {/* ブロック3：シンプルな1本化CTA＋事実1行＋控えめWebリンク */}
-                        <div className="lg:col-span-5 lg:col-start-1 lg:row-start-2 lg:self-start space-y-3">
-                            <div>
+                        {/* Block C：分かりやすい2大体験申込ボタン＋安心マイクロコピー */}
+                        <div className="lg:col-span-12 mt-4 sm:mt-7 lg:mt-14 flex flex-col items-center text-center">
+                            <div className="w-full max-w-[340px] sm:max-w-none flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4">
                                 <a
                                     href={lineApplyHeroHref}
                                     target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="group w-full lg:w-auto px-7 py-3.5 rounded-full bg-[#05A847] hover:bg-[#04913D] text-white text-sm font-bold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-200"
+                                    rel="nofollow noopener noreferrer"
+                                    className="group w-full sm:w-auto min-h-[54px] px-7 sm:px-8 py-3.5 rounded-full bg-[#06C755] hover:bg-[#05B34C] active:scale-[0.99] text-white text-sm sm:text-[15px] font-bold whitespace-nowrap inline-flex items-center justify-center gap-2.5 ring-2 ring-white/45 shadow-[0_10px_28px_rgba(6,199,85,0.4)] transition-all duration-200"
                                 >
-                                    <LineIcon className="w-4 h-4" />
+                                    <LineIcon className="w-4 h-4 shrink-0" />
                                     <span>LINEで体験予約・相談</span>
                                     <ArrowRight
                                         className="w-4 h-4 shrink-0 group-hover:translate-x-1 transition-transform duration-200"
                                         aria-hidden="true"
                                     />
                                 </a>
-                            </div>
 
-                            <p className="sp-num text-[11px] sm:text-xs text-[#5B7482]">
-                                初回6,000円（60分）／入会金0円／勧誘なし
-                            </p>
-
-                            <div>
                                 <Link
                                     href="/trial"
-                                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#0E4D64] underline underline-offset-4 decoration-[#0E4D64]/35 hover:decoration-[#0E4D64] transition-colors duration-200"
+                                    className="group w-full sm:w-auto min-h-[50px] sm:min-h-[54px] px-6 sm:px-7 py-3 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/65 text-white text-xs sm:text-sm font-bold whitespace-nowrap inline-flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(5,24,36,0.22)] transition-all duration-200"
                                 >
-                                    <span>Webフォームからの体験申込はこちら</span>
-                                    <ArrowRight className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                    <span>Webフォームから体験申込</span>
+                                    <ArrowRight
+                                        className="w-3.5 h-3.5 shrink-0 group-hover:translate-x-1 transition-transform duration-200"
+                                        aria-hidden="true"
+                                    />
                                 </Link>
                             </div>
+
+                            <p className="sp-num mt-3 text-[11px] sm:text-xs font-medium tracking-[0.06em] text-white/95 drop-shadow-[0_1px_6px_rgba(4,22,34,0.55)]">
+                                初回体験 6,000円（60分）／入会金0円／強引な勧誘なし
+                            </p>
                         </div>
                     </div>
+                </div>
 
-                    {/* ヒーロー右下隅のごく控えめな再再生リンク */}
-                    <div className="mt-6 lg:mt-8 flex justify-end">
-                        <OpeningDiveReplayButton />
+                {/* 下部中央 SCROLL DOWN インジケーター */}
+                <div className="relative z-10 flex flex-col items-center justify-end pb-0 pointer-events-none select-none">
+                    <span className="text-[10px] font-semibold tracking-[0.26em] text-white/90 uppercase drop-shadow-[0_1px_6px_rgba(4,22,34,0.5)]">
+                        SCROLL DOWN
+                    </span>
+                    <div className="relative mt-2 w-px h-8 sm:h-12 bg-white/35 overflow-hidden">
+                        <span className="sp-scroll-line-pulse absolute inset-x-0 top-0 h-5 bg-white" />
                     </div>
                 </div>
             </section>

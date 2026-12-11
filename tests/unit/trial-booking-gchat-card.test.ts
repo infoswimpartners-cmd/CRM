@@ -132,6 +132,25 @@ function runTests() {
         '✅ ワンクリック承認（動作確認）'
     )
 
+    // 6. Web直接申込（公式LINE未連携）アラート表示のテスト
+    const unlinkedCards = buildTrialBookingApprovalGChatCard({
+        leadId: 'lead-web-only',
+        customerName: 'テスト 太郎',
+        adjustUrl: 'https://manager.swim-partners.com/admin/leads?adjust_lead=lead-web-only',
+        approveUrl: 'https://manager.swim-partners.com/api/leads/approve?id=lead-web-only',
+        source: 'Web体験予約フォーム',
+        isLineLinked: false,
+    })
+    const unlinkedCard = unlinkedCards[0].card
+    assert.equal(unlinkedCard.sections[0].header, '⚠️ Web直接申込（公式LINE未連携）')
+    assert.ok(unlinkedCard.sections[0].widgets[0].textParagraph.text.includes('公式LINE登録'))
+    const unlinkedCustomerWidgets = unlinkedCard.sections[1].widgets
+    const sourceWidget = unlinkedCustomerWidgets.find(
+        (w: any) => w.decoratedText?.topLabel === '申込経路 / LINE連携'
+    )
+    assert.ok(sourceWidget, '申込経路 / LINE連携ウィジェットが出力されること')
+    assert.equal(sourceWidget.decoratedText.text, 'Web体験予約フォーム（⚠️ LINE未連携）')
+
     console.log('✅ All trial-booking-gchat-card unit tests passed!')
 }
 

@@ -111,14 +111,24 @@ export class EmailService {
         triggerId: string, 
         to: string, 
         variables: Record<string, string>, 
-        overrideTemplate?: { subject?: string, body?: string, forceEmail?: boolean, studentId?: string },
-        options?: { forceEmail?: boolean, studentId?: string }
+        overrideTemplate?: {
+            subject?: string,
+            body?: string,
+            forceEmail?: boolean,
+            studentId?: string,
+            appendFooterIfMissing?: { marker: string; text: string }
+        },
+        options?: {
+            forceEmail?: boolean,
+            studentId?: string,
+            appendFooterIfMissing?: { marker: string; text: string }
+        }
     ): Promise<boolean> {
         try {
             const supabase = createAdminClient()
 
             // 第4引数・第5引数の柔軟な解決（overrideTemplateが省略されてoptionsが渡された場合に対応）
-            const isFourthArgOptions = overrideTemplate && ('forceEmail' in overrideTemplate || 'studentId' in overrideTemplate) && !('subject' in overrideTemplate && 'body' in overrideTemplate)
+            const isFourthArgOptions = overrideTemplate && ('forceEmail' in overrideTemplate || 'studentId' in overrideTemplate || 'appendFooterIfMissing' in overrideTemplate) && !('subject' in overrideTemplate && 'body' in overrideTemplate)
             const actualOptions = isFourthArgOptions ? overrideTemplate : options
             const actualOverrideTemplate = isFourthArgOptions ? undefined : (overrideTemplate?.subject && overrideTemplate?.body ? { subject: overrideTemplate.subject, body: overrideTemplate.body } : undefined)
 
@@ -226,6 +236,12 @@ export class EmailService {
                 } else {
                     renderedBody += `\n\n【体験レッスン事前決済URL】\n${payUrl}`
                 }
+            }
+
+            // 【任意フッター追記フォールバック】必須の公式LINE URL等が本文に未記載の場合のみ末尾へ補完
+            const footerSpec = actualOptions?.appendFooterIfMissing
+            if (footerSpec && renderedBody && !renderedBody.includes(footerSpec.marker)) {
+                renderedBody = `${renderedBody.trimEnd()}\n\n${footerSpec.text}`
             }
 
             // 2. LINE連携されており、かつLINE送信対象のトリガーである場合はLINEにのみ送信（forceEmailが指定されていない場合）

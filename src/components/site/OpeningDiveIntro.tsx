@@ -503,18 +503,25 @@ export function OpeningDiveIntro() {
  */
 export function OpeningDiveReplayButton({
     className = '',
+    tone = 'dark',
 }: {
     className?: string;
+    tone?: 'dark' | 'light';
 }) {
     const handleReplay = () => {
         window.dispatchEvent(new CustomEvent(REPLAY_EVENT));
     };
 
+    const toneClass =
+        tone === 'light'
+            ? 'text-white/80 hover:text-white drop-shadow-[0_1px_4px_rgba(5,24,36,0.5)]'
+            : 'text-[#5B7482]/80 hover:text-[#0E4D64]';
+
     return (
         <button
             type="button"
             onClick={handleReplay}
-            className={`inline-flex items-center gap-1.5 text-[11px] font-medium tracking-wider text-[#5B7482]/80 hover:text-[#0E4D64] transition-colors duration-200 cursor-pointer ${className}`}
+            className={`inline-flex items-center gap-1.5 text-[11px] font-medium tracking-wider transition-colors duration-200 cursor-pointer ${toneClass} ${className}`}
         >
             <Play className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
             <span>オープニングを再生</span>

@@ -691,6 +691,8 @@ export async function POST(req: Request) {
           notes: notesContent,
           approveUrl: approveUrl || null,
           adjustUrl,
+          source: payload.source || null,
+          isLineLinked: Boolean(effectiveLineUserId),
         });
 
         await sendGoogleChatMessage(gchatWebhookUrl, undefined, undefined, cardsV2);
@@ -833,7 +835,24 @@ export async function POST(req: Request) {
           第三希望: payload.datetime3 || '未指定',
           skill_level: payload.skillLevel || '',
           notes: combinedNotes || '',
-        }, undefined, { forceEmail: true });
+        }, undefined, {
+          forceEmail: true,
+          ...(!effectiveLineUserId
+            ? {
+                appendFooterIfMissing: {
+                  marker: 'lin.ee',
+                  text:
+                    '━━━━━━━━━━━━━━━━━━\n' +
+                    '【重要】公式LINE友だち追加のお願い（必須）\n' +
+                    '体験レッスンの日程調整や担当コーチからのご連絡は、すべて公式LINEにて行っております。\n' +
+                    'まだご登録がお済みでない方は、下記リンクより友だち追加のうえ、お名前を1通お送りください。\n' +
+                    '▼ 公式LINE 友だち追加\n' +
+                    'https://lin.ee/qBxQj0v\n' +
+                    '━━━━━━━━━━━━━━━━━━',
+                },
+              }
+            : {}),
+        });
         console.log(`[Trial Booking] Successfully sent reception_completed email to: ${payload.email}`);
       } catch (emailErr) {
         console.error('[Trial Booking] Failed to send reception email to customer:', emailErr);

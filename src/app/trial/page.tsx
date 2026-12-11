@@ -34,6 +34,7 @@ import { getAreaBySlugOrId } from "@/lib/area-seo-audit";
 import { TRIAL_REFERRAL_PRICE, TRIAL_REGULAR_PRICE } from "@/lib/constants/pricing";
 import { sendFormTrackingEvent } from "@/lib/form-tracking-client";
 import { captureAndPersistClientAttribution } from "@/lib/ga4-attribution";
+import { buildLineCtaHref } from "@/lib/site/site-data";
 
 // 項目別フォーカス離脱計測の対象フィールドIDセット
 const TRACKED_TRIAL_FIELDS = new Set([
@@ -1021,6 +1022,7 @@ export default function BookingForm() {
   if (isSubmitted) {
     const backHref = lpContext?.slug ? `/personal_swim/${lpContext.slug}` : "https://swim-partners.com/";
     const backLabel = lpContext?.slug ? `${lpContext.areaName}の案内ページへ戻る` : "公式サイトへ戻る";
+    const thanksLineHref = buildLineCtaHref({ type: "apply", pos: "trial_thanks", page: "/trial" });
 
     return (
       <div className="min-h-screen bg-transparent py-10 px-4 sm:px-6 font-sans">
@@ -1049,8 +1051,10 @@ export default function BookingForm() {
                 <Check className="h-8 w-8 text-white stroke-[3]" />
               </div>
               <h1 className="text-xl sm:text-2xl font-bold">体験予約を受け付けました</h1>
-              <p className="text-[#E6F4F9] text-xs sm:text-sm">
-                お申し込みありがとうございます。内容を確認の上、担当者よりご連絡いたします。
+              <p className="text-[#E6F4F9] text-xs sm:text-sm leading-relaxed">
+                {!isLiffEnvironment
+                  ? "お申し込みありがとうございます。日程調整のご案内は公式LINEで行いますので、下のボタンより友だち追加をお願いします。"
+                  : "お申し込みありがとうございます。内容を確認の上、担当者よりご連絡いたします。"}
               </p>
             </div>
 
@@ -1062,6 +1066,33 @@ export default function BookingForm() {
                   ご登録のメールアドレス（{formData.email}）宛てに受付確認のご案内をお送りいたします。
                 </div>
               </div>
+
+              {/* Web直接申込時は日程調整連絡のため公式LINE登録を最上段で必須誘導 */}
+              {!isLiffEnvironment && (
+                <div className="bg-[#F0FBF4] border-2 border-[#05A847]/45 rounded-2xl p-5 space-y-3">
+                  <div className="inline-flex items-center gap-1.5 rounded-full bg-[#05A847] px-3 py-0.5 text-[11px] font-bold text-white">
+                    必須ステップ｜日程調整のご案内について
+                  </div>
+                  <h2 className="text-base sm:text-lg font-bold text-[#0E4D64]">
+                    公式LINEの友だち追加をお願いします
+                  </h2>
+                  <p className="text-xs sm:text-[13px] leading-relaxed text-slate-700">
+                    体験レッスンの日程調整や担当コーチからのご連絡は、すべて公式LINEにて行っております。下のボタンから友だち追加のうえ、トーク画面にて「{submittedName}」とお名前を1通お送りください。
+                  </p>
+                  <a
+                    href={thanksLineHref}
+                    target="_blank"
+                    rel="nofollow noopener noreferrer"
+                    className="w-full min-h-[52px] px-5 py-3 rounded-full bg-[#05A847] hover:bg-[#04913D] text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <MessageCircle className="h-5 w-5 shrink-0" />
+                    <span>公式LINEを友だち追加して受付を完了する</span>
+                  </a>
+                  <p className="text-[11px] text-slate-600 leading-relaxed">
+                    ※すでに公式LINEへご登録済みの方は、そのままトーク画面へお名前をお送りください。
+                  </p>
+                </div>
+              )}
 
               {/* 今後の流れ */}
               <div className="space-y-3">
@@ -1133,24 +1164,16 @@ export default function BookingForm() {
                 {lpContext?.slug ? (
                   <Button
                     asChild
-                    variant={isLiffEnvironment ? "outline" : "default"}
-                    className={
-                      isLiffEnvironment
-                        ? "w-full border-[#0E4D64] text-[#0E4D64] hover:bg-[#E6F4F9] font-bold rounded-full h-12"
-                        : "w-full bg-[#0E4D64] hover:bg-[#0b3e50] text-white font-bold rounded-full h-12"
-                    }
+                    variant="outline"
+                    className="w-full border-[#0E4D64] text-[#0E4D64] hover:bg-[#E6F4F9] font-bold rounded-full h-12"
                   >
                     <Link href={`/personal_swim/${lpContext.slug}`}>{backLabel}</Link>
                   </Button>
                 ) : (
                   <Button
                     asChild
-                    variant={isLiffEnvironment ? "outline" : "default"}
-                    className={
-                      isLiffEnvironment
-                        ? "w-full border-[#0E4D64] text-[#0E4D64] hover:bg-[#E6F4F9] font-bold rounded-full h-12"
-                        : "w-full bg-[#0E4D64] hover:bg-[#0b3e50] text-white font-bold rounded-full h-12"
-                    }
+                    variant="outline"
+                    className="w-full border-[#0E4D64] text-[#0E4D64] hover:bg-[#E6F4F9] font-bold rounded-full h-12"
                   >
                     <a href="https://swim-partners.com/">{backLabel}</a>
                   </Button>
@@ -1513,6 +1536,11 @@ export default function BookingForm() {
                   <p className="text-[11px] text-slate-400 text-center">
                     ※送信後、通常24時間以内（コーチ調整により最大3日程度）にご連絡を差し上げます。
                   </p>
+                  {!isLiffEnvironment && (
+                    <p className="text-[11px] font-medium text-[#0E4D64] text-center">
+                      ※送信後の完了画面にて、日程調整用の公式LINE友だち追加をご案内します（LINE登録必須）。
+                    </p>
+                  )}
                 </div>
               </div>
             ) : (
