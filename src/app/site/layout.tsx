@@ -6,6 +6,7 @@ import { SiteHeader } from '@/components/site/SiteHeader';
 import { SiteFooter } from '@/components/site/SiteFooter';
 import { StickyMobileCta } from '@/components/site/StickyMobileCta';
 import { UnderwaterAmbientLayer } from '@/components/site/UnderwaterAmbientLayer';
+import { GoogleAnalytics } from '@/components/analytics/GoogleAnalytics';
 import { SITE_CONFIG } from '@/lib/site/site-data';
 
 export const metadata: Metadata = {
@@ -91,6 +92,7 @@ export default async function PublicSiteLayout({
             style={SITE_FONT_STYLE}
             className="sp-site-root relative min-h-screen flex flex-col bg-[#F2F9FC] text-[#2D3748] overflow-x-clip pb-[76px] md:pb-0"
         >
+            <GoogleAnalytics />
             <script
                 dangerouslySetInnerHTML={{
                     __html: `(function(){try{var p=window.location.pathname;if(p!=='/'&&p!=='/site')return;var q=new URLSearchParams(window.location.search);var force=q.get('replay_intro')==='1';var rm=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;var seen=window.sessionStorage.getItem('sp_opening_dive_seen')==='1';if(force||(!rm&&!seen)){document.documentElement.classList.add('sp-intro-pending');}}catch(e){}})();`,
