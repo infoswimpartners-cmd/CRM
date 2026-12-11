@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { ChevronLeft, Send, MapPin, AlertCircle, Plus, Trash2, Eye, EyeOff, CheckCircle, Pencil, CreditCard, Copy, ExternalLink, Loader2, UserCheck, ChevronsUpDown, Check } from 'lucide-react'
+import { ChevronLeft, Send, MapPin, AlertCircle, Plus, Trash2, CheckCircle, Pencil, CreditCard, Copy, ExternalLink, Loader2, UserCheck, ChevronsUpDown, Check } from 'lucide-react'
 import Link from 'next/link'
 import {
     Table,
@@ -227,11 +227,10 @@ export default function AdminLeadsPage() {
     const [savingSettings, setSavingSettings] = useState(false)
 
     // LINE通知設定のステート
-    const [lineToken, setLineToken] = useState('')
+    const [hasLineEnvToken, setHasLineEnvToken] = useState(false)
     const [lineTemplate, setLineTemplate] = useState('')
     const [linePaymentTemplate, setLinePaymentTemplate] = useState('')
     const [savingLineConfig, setSavingLineConfig] = useState(false)
-    const [showLineToken, setShowLineToken] = useState(false)
 
     // 新規手動案件作成用のステート
     const [students, setStudents] = useState<Student[]>([])
@@ -726,7 +725,7 @@ export default function AdminLeadsPage() {
                 setDisplaySettings(settingsRes.value)
             }
             if (lineConfigRes.success) {
-                setLineToken(lineConfigRes.token || '')
+                setHasLineEnvToken(Boolean(lineConfigRes.hasEnvToken))
                 setLineTemplate(lineConfigRes.template || '')
                 setLinePaymentTemplate(lineConfigRes.paymentTemplate || '')
             }
@@ -856,7 +855,7 @@ export default function AdminLeadsPage() {
     const handleSaveLineConfig = async () => {
         setSavingLineConfig(true)
         try {
-            const res = await saveLineConfigAction(lineToken, lineTemplate, linePaymentTemplate)
+            const res = await saveLineConfigAction(lineTemplate, linePaymentTemplate)
             if (res.success) {
                 toast.success('LINE通知設定を保存しました')
                 await fetchData()
@@ -3494,35 +3493,27 @@ export default function AdminLeadsPage() {
                         <div className="lg:col-span-1 bg-white p-5 rounded-lg border border-gray-200 shadow-xs h-fit space-y-4">
                             <div>
                                 <h2 className="text-sm font-bold text-gray-950">LINE API設定</h2>
-                                <p className="text-[11px] text-gray-400 mt-0.5">LINE Messaging APIの認証トークンを設定します。</p>
+                                <p className="text-[11px] text-gray-400 mt-0.5">事務局公式LINEの認証トークンは環境変数で管理されています。</p>
                             </div>
                             
                             <div className="space-y-3.5">
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="lineToken" className="text-xs font-semibold text-gray-700">チャンネルアクセストークン</Label>
-                                    <div className="relative">
-                                        <Input
-                                            id="lineToken"
-                                            type={showLineToken ? 'text' : 'password'}
-                                            placeholder="LINE_CHANNEL_ACCESS_TOKEN"
-                                            value={lineToken}
-                                            onChange={(e) => setLineToken(e.target.value)}
-                                            className="text-xs h-9 bg-gray-50/50 border-gray-200 focus:bg-white transition-colors pr-10"
-                                        />
-                                        <button
-                                            type="button"
-                                            onClick={() => setShowLineToken(!showLineToken)}
-                                            className="absolute right-3 top-2.5 text-gray-400 hover:text-gray-600 transition-colors"
-                                        >
-                                            {showLineToken ? (
-                                                <EyeOff className="h-4 w-4" />
-                                            ) : (
-                                                <Eye className="h-4 w-4" />
-                                            )}
-                                        </button>
+                                <div className="space-y-2 rounded-lg border border-gray-200 bg-gray-50/70 p-3.5">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="text-xs font-semibold text-gray-700">チャンネルアクセストークン</span>
+                                        {hasLineEnvToken ? (
+                                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 border border-emerald-200">
+                                                <CheckCircle className="h-3 w-3" />
+                                                環境変数で設定済み
+                                            </span>
+                                        ) : (
+                                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700 border border-amber-200">
+                                                <AlertCircle className="h-3 w-3" />
+                                                未設定（Vercel環境変数を確認してください）
+                                            </span>
+                                        )}
                                     </div>
-                                    <p className="text-[10px] text-gray-400 leading-normal">
-                                        ※ 設定されていない場合は環境変数（LINE_CHANNEL_ACCESS_TOKEN）が使用されます。
+                                    <p className="text-[11px] text-gray-500 leading-relaxed">
+                                        セキュリティ保護のため、事務局公式LINEトークンのDB保存および画面上での平文表示は廃止しました。トークンの更新・ローテーションは Vercel の環境変数 <code className="rounded bg-gray-200/70 px-1 py-0.5 font-mono text-[10px] text-gray-800">LINE_CHANNEL_ACCESS_TOKEN</code> から実施してください。
                                     </p>
                                 </div>
                             </div>

@@ -1,9 +1,9 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { sendGoogleChatMessage } from '@/lib/google-chat'
+import { getOfficialLineAccessTokenSync } from '@/lib/line-official-token'
 
 const OFFICIAL_BOT_USER_ID = 'U97d99b9c221da2a8232e81e79f1b1bd9'
 const OFFICIAL_BOT_BASIC_ID = '@607ekntf'
-const LINE_CHANNEL_ACCESS_TOKEN = process.env.LINE_CHANNEL_ACCESS_TOKEN || ''
 
 export interface StepLeadState {
     line_user_id: string
@@ -197,14 +197,15 @@ export async function saveStepMessageTemplates(templates: StepTemplatesConfig): 
  * 事務局公式LINE宛てのメッセージをプッシュ送信するヘルパー
  */
 async function pushOfficialLineMessage(toUserId: string, text: string): Promise<boolean> {
-    if (!LINE_CHANNEL_ACCESS_TOKEN || !toUserId) return false
+    const accessToken = getOfficialLineAccessTokenSync()
+    if (!accessToken || !toUserId) return false
 
     try {
         const response = await fetch('https://api.line.me/v2/bot/message/push', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'Authorization': `Bearer ${LINE_CHANNEL_ACCESS_TOKEN}`
+                'Authorization': `Bearer ${accessToken}`
             },
             body: JSON.stringify({
                 to: toUserId,

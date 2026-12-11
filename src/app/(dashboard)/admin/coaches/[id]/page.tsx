@@ -12,6 +12,7 @@ import { CoachBankInfoForm } from '@/components/admin/CoachBankInfoForm'
 import { CoachTaxSettingsForm } from '@/components/admin/CoachTaxSettingsForm'
 import { CoachRewardSettingsForm } from '@/components/admin/CoachRewardSettingsForm'
 import { CoachLineSettingsForm } from '@/components/admin/CoachLineSettingsForm'
+import { sanitizeLineBotConfigForClient } from '@/lib/line-bot-config-sanitizer'
 import { CoachAvailabilitySettings } from '@/components/admin/CoachAvailabilitySettings'
 import { CoachContractCard } from '@/components/admin/CoachContractCard'
 import { CoachContactToolsCard } from '@/components/admin/CoachContactToolsCard'
@@ -60,12 +61,16 @@ export default async function CoachDetailPage({ params }: PageProps) {
         .eq('coach_id', id)
         .order('created_at', { ascending: true })
 
-    // Fetch line bot config for this coach
-    const { data: lineBotConfig } = await supabase
+    // Fetch line bot config for this coach (RSCへ平文トークンを渡さない)
+    const { data: lineBotConfigRow } = await supabase
         .from('line_bot_configs')
-        .select('*')
+        .select('id, coach_id, bot_id, bot_name, gchat_webhook_id, channel_access_token, created_at')
         .eq('coach_id', id)
         .maybeSingle()
+
+    const sanitizedLineBotConfig = lineBotConfigRow
+        ? sanitizeLineBotConfigForClient(lineBotConfigRow)
+        : null
 
     // Fetch active Google Chat webhooks
     const { data: webhooks } = await supabase
@@ -236,7 +241,7 @@ export default async function CoachDetailPage({ params }: PageProps) {
                         <CoachLineSettingsForm
                             coachId={coach.id}
                             initialLineFriendUrl={coach.line_friend_url || ''}
-                            initialBotConfig={lineBotConfig || null}
+                            initialBotConfig={sanitizedLineBotConfig}
                             chatWebhooks={webhooks || []}
                         />
                     </CardContent>
