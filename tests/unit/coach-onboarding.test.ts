@@ -628,7 +628,43 @@ async function runTests() {
     assert.equal(failedRes.reason, 'send_failed')
     assert.equal(notifiedOnFailure, false)
 
-    console.log('✅ All coach-onboarding unit & regression tests passed (16/16 assertion groups)!')
+    // 17. 口座自動補完テスト＆Google Chat spaces/XXXX リソース名通知テスト
+    const bankAutoSummary = computeOnboardingSummary({
+        progress: {
+            ...createEmptyOnboardingProgress('2026-12-01T09:00:00Z'),
+            schema_version: 2,
+            completed_steps: [1, 2],
+            current_step: 3,
+        },
+        profile: { full_name: '口座補完 テスト' },
+        contractTypes: ['basic_agreement', 'compensation_memorandum', 'nda'],
+        hasBankInfo: true,
+        availabilityCount: 0,
+        now,
+    })
+    assert.equal(bankAutoSummary.steps[2].status, 'completed', '別画面登録済み口座はcompleted_steps未記載でもSTEP3完了補完されること')
+    assert.equal(bankAutoSummary.currentStep, 4, 'STEP3補完後の現在ステップがSTEP4になること')
+
+    const spaceSentTargets: string[] = []
+    const spaceDispatch = await dispatchStep4ArrivalNotification({
+        coachId: 'test-coach-space-resource',
+        coachName: 'スペーステスト コーチ',
+        previousProgress: beforeStep4,
+        nextProgress: afterStep4,
+        justCompletedStep: 4,
+        now,
+        inFlightCoaches: new Set<string>(),
+        resolveWebhookUrl: async () => 'spaces/AAQATestSpace1',
+        sendMessage: async (target) => {
+            spaceSentTargets.push(target)
+            return true
+        },
+        onNotified: async () => {},
+    })
+    assert.equal(spaceDispatch.sent, true, 'spaces/XXXX 形式のGoogle Chatスペース名でも送信許可されること')
+    assert.deepEqual(spaceSentTargets, ['spaces/AAQATestSpace1'])
+
+    console.log('✅ All coach-onboarding unit & regression tests passed (17/17 assertion groups)!')
 }
 
 runTests().catch((err) => {

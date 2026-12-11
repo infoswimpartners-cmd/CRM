@@ -83,16 +83,28 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
     const [sendLineAutoNotice, setSendLineAutoNotice] = useState(true)
     const [quickSettingLine, setQuickSettingLine] = useState(false)
 
-    // KPI集計
+    // KPI集計（URL未登録だけでなく、別Gmail承認待ち pending_approval も本部対応待ちに含める）
     const inProgressRows = rows.filter((r) => !r.summary.isCompleted)
-    const waitingAdminRows = rows.filter((r) => r.summary.waitingAdminStep !== null)
+    const waitingAdminRows = rows.filter(
+        (r) =>
+            !r.summary.isCompleted &&
+            (r.summary.waitingAdminStep !== null ||
+                r.summary.globalChatInviteStatus === 'pending_approval')
+    )
     const stagnantRows = inProgressRows.filter((r) => r.summary.stagnantDays >= 3)
     const completedRows = rows.filter((r) => r.summary.isCompleted)
 
     // フィルタリング
     const filteredRows = rows.filter((row) => {
         if (filter === 'in_progress' && row.summary.isCompleted) return false
-        if (filter === 'waiting_admin' && row.summary.waitingAdminStep === null) return false
+        if (
+            filter === 'waiting_admin' &&
+            (row.summary.isCompleted ||
+                (row.summary.waitingAdminStep === null &&
+                    row.summary.globalChatInviteStatus !== 'pending_approval'))
+        ) {
+            return false
+        }
         if (filter === 'completed' && !row.summary.isCompleted) return false
 
         if (query.trim()) {
@@ -181,6 +193,22 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
             if ('spaceUrl' in res && res.spaceUrl) {
                 setChatUrlInput(res.spaceUrl)
             }
+            setEditingRow((prev) =>
+                prev
+                    ? {
+                          ...prev,
+                          summary: {
+                              ...prev.summary,
+                              effectiveGoogleChatSpaceUrl:
+                                  ('spaceUrl' in res && res.spaceUrl) ||
+                                  prev.summary.effectiveGoogleChatSpaceUrl,
+                              globalChatInviteStatus:
+                                  ('globalInviteStatus' in res && res.globalInviteStatus) ||
+                                  prev.summary.globalChatInviteStatus,
+                          },
+                      }
+                    : null
+            )
             if ('globalInviteStatus' in res && res.globalInviteStatus === 'pending_approval') {
                 toast.success('専用スペースを作成しました（別Gmailのため【全体】スペース招待は承認待ちです）')
             } else {
@@ -308,7 +336,7 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
                         [
                             { id: 'all', label: `すべて (${rows.length})` },
                             { id: 'in_progress', label: `進行中 (${inProgressRows.length})` },
-                            { id: 'waiting_admin', label: `URL登録待ち (${waitingAdminRows.length})` },
+                            { id: 'waiting_admin', label: `準備・承認待ち (${waitingAdminRows.length})` },
                             { id: 'completed', label: `完了済 (${completedRows.length})` },
                         ] as const
                     ).map((tab) => (
@@ -781,7 +809,7 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
                                 </div>
 
                                 <p className="text-[11px] text-emerald-800 leading-relaxed">
-                                    ※一括登録を実行すると、Bot名・Bot IDの自動取得、Webhook URL設定＆疎通確認、専用Google Chat紐付けまで自動で完了します（招待URLだけ更新したい場合は下の「URLのみ保存」も利用できます）。
+                                    ※一括登録を実行すると、Bot名・Bot IDの自動取得、Webhook URL設定＆疎通確認、専用Google Chat紐付けまで自動で完了します（招待URLだけ更新したい場合は下の「URLリンクのみ保存」をご利用ください。※「URLリンクのみ保存」ではコーチへの自動送信は行われません）。
                                 </p>
                             </div>
                         </div>

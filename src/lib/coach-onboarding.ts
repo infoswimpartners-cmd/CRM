@@ -417,7 +417,7 @@ export function computeOnboardingSummary(input: ComputeOnboardingInput): Compute
     if (hasBasic && hasMemo && (hasNda || !!input.profile.onboarding_completed_at)) {
         completedSet.add(2)
     }
-    if (input.hasBankInfo && completedSet.has(3)) {
+    if (input.hasBankInfo) {
         completedSet.add(3)
     }
     if (progress?.availability_confirmed_at || (input.profile.onboarding_completed_at && input.availabilityCount > 0)) {
@@ -910,7 +910,10 @@ export async function dispatchStep4ArrivalNotification(
     inFlight.add(params.coachId)
     try {
         const rawWebhookUrl = await params.resolveWebhookUrl()
-        const webhookUrl = sanitizeHttpUrl(rawWebhookUrl)
+        const trimmedRawWebhook = typeof rawWebhookUrl === 'string' ? rawWebhookUrl.trim() : ''
+        const webhookUrl =
+            sanitizeHttpUrl(trimmedRawWebhook) ??
+            (/^spaces\/[A-Za-z0-9_-]{4,64}$/.test(trimmedRawWebhook) ? trimmedRawWebhook : null)
         if (!webhookUrl) {
             return { sent: false, reason: 'webhook_not_configured' }
         }

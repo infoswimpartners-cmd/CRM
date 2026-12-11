@@ -125,7 +125,7 @@ export async function fetchGoogleUserEmail(accessToken: string): Promise<{
     }
     return {
         email: data.email.trim().toLowerCase(),
-        verifiedEmail: data.verified_email !== false,
+        verifiedEmail: data.verified_email === true,
     }
 }
 

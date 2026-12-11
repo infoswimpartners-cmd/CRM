@@ -66,17 +66,12 @@ export function decryptSecret(payload: string): string {
 }
 
 /**
- * タイミング攻撃を防ぐ定数時間比較
+ * タイミング攻撃を防ぐ定数時間比較（SHA-256 ダイジェスト比較により長さ差の計測も防止）
  */
 export function safeTimingEqual(a: string, b: string): boolean {
-    const bufA = Buffer.from(a, 'utf8')
-    const bufB = Buffer.from(b, 'utf8')
-    if (bufA.length !== bufB.length) {
-        // 長さ差の漏えいを最小化するためダミー比較を行う
-        crypto.timingSafeEqual(bufA, bufA)
-        return false
-    }
-    return crypto.timingSafeEqual(bufA, bufB)
+    const hashA = crypto.createHash('sha256').update(a, 'utf8').digest()
+    const hashB = crypto.createHash('sha256').update(b, 'utf8').digest()
+    return crypto.timingSafeEqual(hashA, hashB) && a.length === b.length
 }
 
 export interface StoredSystemSecret {

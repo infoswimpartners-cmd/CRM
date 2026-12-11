@@ -76,7 +76,12 @@ export async function POST(req: NextRequest) {
     try {
         const rawBody = await req.text()
         const signature = req.headers.get('x-line-signature') || ''
-        const body = JSON.parse(rawBody)
+        let body: any
+        try {
+            body = JSON.parse(rawBody)
+        } catch {
+            return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 })
+        }
         const events = body.events || []
         const destination = body.destination || '' // LINE BotのボットID
 
@@ -101,15 +106,18 @@ export async function POST(req: NextRequest) {
         }
         const secretToVerify = resolvedSecret || CHANNEL_SECRET
 
-        // 1. 署名検証 (開発環境等でシークレットがない場合は警告のみにして通す)
+        // 1. 署名検証 (本番環境でシークレット未設定時はFail-Closedで拒否、開発環境のみ警告でスキップ)
         if (secretToVerify) {
             const isValid = verifySignature(rawBody, signature, secretToVerify)
             if (!isValid) {
                 console.error('[LINE Webhook] Signature verification failed')
                 return NextResponse.json({ error: 'Invalid signature' }, { status: 401 })
             }
+        } else if (process.env.NODE_ENV === 'production') {
+            console.error('[LINE Webhook] Secret is not configured in production. Rejecting request.')
+            return NextResponse.json({ error: 'Signature verification not configured' }, { status: 401 })
         } else {
-            console.warn('[LINE Webhook] LINE_CHANNEL_SECRET is not configured. Signature verification skipped.')
+            console.warn('[LINE Webhook] LINE_CHANNEL_SECRET is not configured. Signature verification skipped (non-production).')
         }
 
         // 案B: LINE Webhook受信のついでに、前回チェックから3分以上経過していれば
@@ -604,6 +612,6 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ message: 'Success' })
     } catch (e: any) {
         console.error('[LINE Webhook] Internal server error:', e)
-        return NextResponse.json({ error: 'Internal server error', details: e.message }, { status: 500 })
+        return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
     }
 }

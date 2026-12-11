@@ -24,7 +24,10 @@ import {
     type OnboardingStepNumber,
     createEmptyOnboardingProgress,
     dispatchStep4ArrivalNotification,
+    hasCompleteBankInfo,
+    parseCoachBankInfo,
     parseOnboardingProgress,
+    toNullableString,
 } from '@/lib/coach-onboarding'
 import {
     buildCoachAccountInviteEmailText,
@@ -129,6 +132,25 @@ async function resolveHqChatWebhookUrl(
     }
 
     try {
+        const { data: adminTrigger } = await adminClient
+            .from('email_triggers')
+            .select('google_chat_webhook_url, google_chat_enabled')
+            .eq('id', 'line_schedule_detected')
+            .maybeSingle()
+        if (
+            adminTrigger &&
+            adminTrigger.google_chat_enabled !== false &&
+            typeof adminTrigger.google_chat_webhook_url === 'string' &&
+            (adminTrigger.google_chat_webhook_url.startsWith('https://chat.googleapis.com/') ||
+                isGoogleChatSpaceResourceName(adminTrigger.google_chat_webhook_url))
+        ) {
+            return adminTrigger.google_chat_webhook_url.trim()
+        }
+    } catch {
+        // 無視してフォールバック
+    }
+
+    try {
         const { data: webhooks } = await adminClient
             .from('google_chat_webhooks')
             .select('space_name, webhook_url')
@@ -224,7 +246,8 @@ export async function provisionCoachGoogleChatSpaces(params: {
             }
         }
 
-        // Gmailアドレス解決
+        // Gmailアドレス解決（上書き前の設定値も保持し、Gmail変更時の再招待を判定する）
+        const previousStoredGmail = sanitizeEmail(profile.google_chat_email || '').toLowerCase()
         let targetGmail = ''
         if (params.googleChatEmailOverride?.trim()) {
             const sanitizedOverride = sanitizeEmail(params.googleChatEmailOverride)
@@ -232,7 +255,7 @@ export async function provisionCoachGoogleChatSpaces(params: {
                 return { success: false, error: '有効なGoogle Chat用Gmailアドレスを指定してください。' }
             }
             targetGmail = sanitizedOverride.toLowerCase()
-            if (targetGmail !== (profile.google_chat_email || '').trim().toLowerCase()) {
+            if (targetGmail !== previousStoredGmail) {
                 await adminClient
                     .from('profiles')
                     .update({ google_chat_email: targetGmail })
@@ -259,6 +282,9 @@ export async function provisionCoachGoogleChatSpaces(params: {
         let webhookId = baseProgress.google_chat_webhook_id ?? null
         let spaceStatus: 'created' | 'already_exists' = 'already_exists'
         const coachName = profile.full_name?.trim() || '新規コーチ'
+        const isTargetEmailChanged = Boolean(
+            previousStoredGmail && targetGmail !== previousStoredGmail
+        )
 
         // 1. 専用スペースが未作成なら Google Chat API で自動作成＋コーチGmail招待
         if (!spaceName || !spaceUrl) {
@@ -320,22 +346,44 @@ export async function provisionCoachGoogleChatSpaces(params: {
                     `あわせて【全体】業務連絡スペース（ ${GLOBAL_COACH_CHAT_SPACE_URL} ）へのご参加もお願いいたします！`,
                 ].join('\n')
             )
+        } else if (isTargetEmailChanged) {
+            // 既存専用スペース作成後にコーチが別Gmailへ変更した場合は新しいGmailを専用スペースへ再招待
+            const reinviteRes = await inviteMemberToSpace(spaceName, targetGmail)
+            if (!reinviteRes.success) {
+                console.warn('[coach-provisioning] dedicated space reinvite warning:', reinviteRes.error)
+            }
         }
 
         // 2. 【全体】業務連絡スペース（spaces/AAQApUyscrc）への招待判定
         const registeredEmail = sanitizeEmail(profile.email || '').toLowerCase()
         const isSameEmailAsAccount = Boolean(registeredEmail && targetGmail === registeredEmail)
         const wasAlreadyGlobalInvited = baseProgress.global_chat_invite_status === 'invited'
+        const wasAlreadyPendingApproval =
+            baseProgress.global_chat_invite_status === 'pending_approval'
         let globalInviteStatus: GlobalChatInviteStatus =
             baseProgress.global_chat_invite_status ?? 'not_needed'
         let globalInvitedAt = baseProgress.global_chat_invited_at ?? null
 
-        if (globalInviteStatus !== 'invited') {
+        if (globalInviteStatus !== 'invited' || isTargetEmailChanged) {
             if (isSameEmailAsAccount || params.approveGlobalInvite === true) {
                 const inviteRes = await inviteMemberToSpace(GLOBAL_COACH_CHAT_SPACE_ID, targetGmail)
                 if (inviteRes.success) {
                     globalInviteStatus = 'invited'
                     globalInvitedAt = nowIso
+                } else if (params.approveGlobalInvite === true) {
+                    await recordProvisioningAuditLog({
+                        coachId: params.coachId,
+                        actorType: params.actorType,
+                        actorId: params.actorId,
+                        action: 'approve_global_google_chat_invite',
+                        changes: { spaceName, targetGmail },
+                        status: 'failed',
+                        errorMessage: inviteRes.error || '【全体】業務連絡スペースへの招待に失敗しました。',
+                    })
+                    return {
+                        success: false,
+                        error: inviteRes.error || '【全体】業務連絡スペースへの招待に失敗しました。',
+                    }
                 } else {
                     // 専用スペース作成は成功しているため pending_approval として記録
                     globalInviteStatus = 'pending_approval'
@@ -387,8 +435,12 @@ export async function provisionCoachGoogleChatSpaces(params: {
             }
         }
 
-        // 別Gmail承認待ちになった場合は本部Chatへ確認依頼を通知（システム自動実行時）
-        if (globalInviteStatus === 'pending_approval' && params.actorType === 'system_onboarding') {
+        // 別Gmail承認待ちになった場合は本部Chatへ確認依頼を通知（重複通知を抑止）
+        if (
+            globalInviteStatus === 'pending_approval' &&
+            params.actorType === 'system_onboarding' &&
+            (!wasAlreadyPendingApproval || isTargetEmailChanged)
+        ) {
             const hqWebhook = await resolveHqChatWebhookUrl(adminClient)
             if (hqWebhook) {
                 const siteUrl = (
@@ -715,10 +767,11 @@ export async function provisionCoachLineAccount(params: {
                     .select('id, space_name')
                     .eq('active', true)
                     .ilike('space_name', `%${surname}%`)
-                const coachMatch = (matchedWebhooks ?? []).find((w) =>
+                const coachMatches = (matchedWebhooks ?? []).filter((w) =>
                     (w.space_name || '').includes('コーチ')
                 )
-                gchatWebhookId = coachMatch?.id ?? matchedWebhooks?.[0]?.id ?? null
+                // 同姓の他コーチスペースへの誤紐付け・誤送信を防ぐため、完全一意（1件のみ）のときだけ採用する
+                gchatWebhookId = coachMatches.length === 1 ? coachMatches[0].id : null
             }
         }
 
@@ -1049,7 +1102,7 @@ export async function inviteCoachAccountCore(params: {
         const invitationUrl = `${appBaseUrl}/auth/invite?token=${invitationToken}`
 
         // 4. 新吉本人の口調でSPポータル招待メール送信
-        await emailService.sendEmail({
+        const emailSent = await emailService.sendEmail({
             to: email,
             subject: '【スイムパートナーズ】コーチアカウント招待のお知らせ',
             text: buildCoachAccountInviteEmailText({
@@ -1057,6 +1110,9 @@ export async function inviteCoachAccountCore(params: {
                 inviteUrl: invitationUrl,
             }),
         })
+        if (!emailSent) {
+            console.warn('[coach-provisioning] invite email failed to send for:', email)
+        }
 
         // 5. 任意のLINE 3項目一括セットアップ（採用時点で作成済みの場合）
         let lineResult: Awaited<ReturnType<typeof provisionCoachLineAccount>> | undefined
@@ -1082,10 +1138,11 @@ export async function inviteCoachAccountCore(params: {
                 overrideCoachRank: rankCheck.value,
                 hasStandaloneLineInviteUrl: Boolean(sanitizedStandaloneLineUrl),
                 hasLineConfig: Boolean(params.lineConfig),
+                emailSent,
                 lineSuccess: lineResult?.success ?? null,
             },
-            status: lineResult && !lineResult.success ? 'partial' : 'success',
-            errorMessage: lineResult && !lineResult.success ? lineResult.error : null,
+            status: !emailSent || (lineResult && !lineResult.success) ? 'partial' : 'success',
+            errorMessage: lineResult && !lineResult.success ? lineResult.error : !emailSent ? '招待メール送信に失敗しました。' : null,
         })
 
         return {
@@ -1099,4 +1156,69 @@ export async function inviteCoachAccountCore(params: {
         console.error('[coach-provisioning] inviteCoachAccountCore error:', err)
         return { success: false, error: err?.message || '予期せぬエラーが発生しました。' }
     }
+}
+
+/**
+ * 全6ステップの必須要件（STEP1〜6・契約3通(NDA含む)・振込口座・稼働枠）を検証し、
+ * すべて満たしている場合にのみ profiles.onboarding_completed_at を設定する
+ */
+export async function tryFinalizeOverallOnboardingIfMet(
+    coachId: string,
+    nextRecord: CoachOnboardingProgressRecord
+): Promise<boolean> {
+    const adminClient = createAdminClient()
+    const { data: profile } = await adminClient
+        .from('profiles')
+        .select(
+            'onboarding_completed_at, full_name, bank_name, branch_name, account_type, account_number, account_holder_name'
+        )
+        .eq('id', coachId)
+        .maybeSingle()
+
+    if (!profile) return false
+    if (profile.onboarding_completed_at) return true
+
+    const hasStep1 = nextRecord.completed_steps.includes(1) && Boolean(toNullableString(profile.full_name))
+    const hasChat =
+        Boolean(nextRecord.google_chat_joined_at) || nextRecord.completed_steps.includes(5)
+    const hasLine =
+        Boolean(nextRecord.line_admin_confirmed_at) || nextRecord.completed_steps.includes(6)
+
+    if (!hasStep1 || !hasChat || !hasLine) {
+        return false
+    }
+
+    const [{ data: agreements }, { data: bankCfg }, { count: availabilityCount }] =
+        await Promise.all([
+            adminClient.from('coach_contracts').select('contract_type').eq('coach_id', coachId),
+            adminClient
+                .from('app_configs')
+                .select('value')
+                .eq('key', `coach_bank:${coachId}`)
+                .maybeSingle(),
+            adminClient
+                .from('coach_availabilities')
+                .select('id', { count: 'exact', head: true })
+                .eq('coach_id', coachId),
+        ])
+
+    const hasBasic = (agreements ?? []).some((a) => a.contract_type === 'basic_agreement')
+    const hasMemo = (agreements ?? []).some((a) => a.contract_type === 'compensation_memorandum')
+    const hasNda = (agreements ?? []).some((a) => a.contract_type === 'nda')
+    const bankInfo = parseCoachBankInfo(bankCfg?.value, profile)
+    const hasBank = hasCompleteBankInfo(bankInfo)
+    const hasAvail = Boolean(availabilityCount && availabilityCount >= 1)
+
+    if (!hasBasic || !hasMemo || !hasNda || !hasBank || !hasAvail) {
+        return false
+    }
+
+    const nowIso = new Date().toISOString()
+    const { error } = await adminClient
+        .from('profiles')
+        .update({ onboarding_completed_at: nowIso })
+        .eq('id', coachId)
+        .is('onboarding_completed_at', null)
+
+    return !error
 }

@@ -17,13 +17,10 @@ interface CreateCoachState {
     invitationUrl?: string
 }
 
-export async function createCoach(prevState: CreateCoachState, formData: FormData): Promise<CreateCoachState> {
-    const rawEmail = (formData.get('email') as string) || ''
-    const fullName = (formData.get('fullName') as string)?.trim() || ''
-    const lineAdminInviteUrl = (formData.get('lineAdminInviteUrl') as string)?.trim() || null
-    const overrideCoachRank = formData.get('overrideCoachRank')
-
-    let actorId: string | null = null
+/**
+ * 管理者・オーナーセッション検証ヘルパー（Server Action 入口の認可統一）
+ */
+async function requireAdminSession(): Promise<{ actorId?: string; error?: string }> {
     try {
         const supabaseSession = await createClient()
         const {
@@ -40,9 +37,21 @@ export async function createCoach(prevState: CreateCoachState, formData: FormDat
         if (!isAdminOnboardingRole(adminProfile?.role)) {
             return { error: 'この操作には管理者権限が必要です。' }
         }
-        actorId = user.id
+        return { actorId: user.id }
     } catch {
         return { error: '認証確認に失敗しました。' }
+    }
+}
+
+export async function createCoach(prevState: CreateCoachState, formData: FormData): Promise<CreateCoachState> {
+    const rawEmail = (formData.get('email') as string) || ''
+    const fullName = (formData.get('fullName') as string)?.trim() || ''
+    const lineAdminInviteUrl = (formData.get('lineAdminInviteUrl') as string)?.trim() || null
+    const overrideCoachRank = formData.get('overrideCoachRank')
+
+    const auth = await requireAdminSession()
+    if (auth.error || !auth.actorId) {
+        return { error: auth.error || '認証エラーが発生しました。' }
     }
 
     const res = await inviteCoachAccountCore({
@@ -51,7 +60,7 @@ export async function createCoach(prevState: CreateCoachState, formData: FormDat
         overrideCoachRank,
         lineAdminInviteUrl,
         actorType: 'admin',
-        actorId,
+        actorId: auth.actorId,
     })
 
     if (!res.success) {
@@ -65,6 +74,11 @@ export async function createCoach(prevState: CreateCoachState, formData: FormDat
 }
 
 export async function resendInvitation(coachId: string): Promise<{ success?: boolean; error?: string }> {
+    const auth = await requireAdminSession()
+    if (auth.error) {
+        return { error: auth.error }
+    }
+
     try {
         const supabase = createAdminClient()
 
@@ -127,6 +141,11 @@ async function sendInvitationEmail(email: string, name: string, token: string) {
 }
 
 export async function deleteCoach(coachId: string): Promise<{ success?: boolean; error?: string }> {
+    const auth = await requireAdminSession()
+    if (auth.error) {
+        return { error: auth.error }
+    }
+
     const supabase = createAdminClient() // Use Admin Client to delete from Auth as well
 
     try {
@@ -165,6 +184,11 @@ export async function deleteCoach(coachId: string): Promise<{ success?: boolean;
 }
 
 export async function getInvitationUrl(coachId: string): Promise<{ success?: boolean; url?: string; error?: string }> {
+    const auth = await requireAdminSession()
+    if (auth.error) {
+        return { error: auth.error }
+    }
+
     try {
         const supabase = createAdminClient()
 

@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useState } from 'react'
+import { toast } from 'sonner'
 import {
     Dialog,
     DialogContent,
@@ -53,11 +54,15 @@ export function CoachOnboardingGuideDialog({ defaultCoachName = '' }: CoachOnboa
         return buildCoachOnboardingFullMessage({ coachName, lineInviteUrl })
     }
 
-    const handleCopy = () => {
+    const handleCopy = async () => {
         const text = generateTemplate()
-        navigator.clipboard.writeText(text)
-        setCopied(true)
-        setTimeout(() => setCopied(false), 2500)
+        try {
+            await navigator.clipboard.writeText(text)
+            setCopied(true)
+            setTimeout(() => setCopied(false), 2500)
+        } catch {
+            toast.error('クリップボードへのコピーに失敗しました。手動で選択してコピーしてください。')
+        }
     }
 
     return (
@@ -72,7 +77,7 @@ export function CoachOnboardingGuideDialog({ defaultCoachName = '' }: CoachOnboa
                 <DialogHeader className="p-4 sm:p-6 pb-3 sm:pb-4 border-b bg-gray-50/80">
                     <div className="flex flex-wrap items-center gap-2">
                         <Badge variant="outline" className="bg-emerald-100 text-emerald-800 border-emerald-300 font-semibold text-[10px] sm:text-xs">
-                            事務局マニュアル
+                            運用マニュアル
                         </Badge>
                         <DialogTitle className="text-base sm:text-xl font-bold text-gray-900 leading-snug">
                             <span className="inline-block">面談後コーチ案内手順</span> ＆{' '}
@@ -89,7 +94,7 @@ export function CoachOnboardingGuideDialog({ defaultCoachName = '' }: CoachOnboa
                     <div className="px-4 sm:px-6 pt-3 border-b bg-white">
                         <TabsList className="grid grid-cols-2 w-full max-w-md h-9 sm:h-10">
                             <TabsTrigger value="steps" className="font-semibold text-xs sm:text-sm whitespace-nowrap">
-                                ① 事務局の運用手順
+                                ① オンボーディング運用手順
                             </TabsTrigger>
                             <TabsTrigger value="template" className="font-semibold text-xs sm:text-sm whitespace-nowrap">
                                 ② 案内文作成・コピー
@@ -101,30 +106,26 @@ export function CoachOnboardingGuideDialog({ defaultCoachName = '' }: CoachOnboa
                         {/* タブ1: 運用手順 */}
                         <TabsContent value="steps" className="mt-0 space-y-6">
                             <div className="grid gap-4">
-                                <div className="flex items-start gap-3 p-4 rounded-xl border border-blue-100 bg-blue-50/50">
-                                    <div className="flex items-center justify-center w-7 h-7 rounded-full bg-blue-600 text-white font-bold text-xs shrink-0 mt-0.5">
+                                <div className="flex items-start gap-3 p-4 rounded-xl border border-indigo-100 bg-indigo-50/50">
+                                    <div className="flex items-center justify-center w-7 h-7 rounded-full bg-indigo-600 text-white font-bold text-xs shrink-0 mt-0.5">
                                         1
                                     </div>
                                     <div className="space-y-1">
-                                        <h4 className="font-bold text-gray-900 text-sm">コーチ専用の公式LINEアカウントを開設</h4>
+                                        <h4 className="font-bold text-gray-900 text-sm">コーチ一覧からアカウント招待・初期報酬ランク設定</h4>
                                         <p className="text-xs text-gray-600 leading-relaxed">
-                                            LINE Official Account Manager にてコーチ用アカウントを作成し、設定 &gt; 権限管理 &gt; 「管理者追加」より<strong>管理者招待URL</strong>を発行します。
+                                            コーチ管理（<code>/admin/coaches</code>）の「コーチを追加」から、メールアドレス・氏名・報酬ランク（例：50%固定など）を設定して招待メールを送信します（必要に応じて「② 案内文作成・コピー」タブで初回案内文も送付できます）。
                                         </p>
-                                        <div className="flex items-center gap-1.5 pt-1 text-xs text-amber-700 font-medium">
-                                            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                                            <span>管理者招待URLは発行後<strong>24時間</strong>で期限切れとなるため、送付直前に発行してください。</span>
-                                        </div>
                                     </div>
                                 </div>
 
-                                <div className="flex items-start gap-3 p-4 rounded-xl border border-indigo-100 bg-indigo-50/50">
-                                    <div className="flex items-center justify-center w-7 h-7 rounded-full bg-indigo-600 text-white font-bold text-xs shrink-0 mt-0.5">
+                                <div className="flex items-start gap-3 p-4 rounded-xl border border-blue-100 bg-blue-50/50">
+                                    <div className="flex items-center justify-center w-7 h-7 rounded-full bg-blue-600 text-white font-bold text-xs shrink-0 mt-0.5">
                                         2
                                     </div>
                                     <div className="space-y-1">
-                                        <h4 className="font-bold text-gray-900 text-sm">SPポータルへの招待 / アカウント作成</h4>
+                                        <h4 className="font-bold text-gray-900 text-sm">コーチのSTEP 1〜4完了時にGoogle Chat自動作成＆本部通知</h4>
                                         <p className="text-xs text-gray-600 leading-relaxed">
-                                            本ページの「コーチ追加」または「招待リンク」からコーチのアカウントを作成・招待します。
+                                            コーチが初期設定画面で STEP 1〜4（プロフィール＆Gmail・契約3通・振込口座・稼働枠）を完了すると、専用Google Chatスペースの作成・招待と本部への完了通知が自動実行されます（※登録時と別のGmailが指定された場合は【全体】スペースのみ管理画面の「承認して実行」が必要です）。
                                         </p>
                                     </div>
                                 </div>
@@ -134,10 +135,14 @@ export function CoachOnboardingGuideDialog({ defaultCoachName = '' }: CoachOnboa
                                         3
                                     </div>
                                     <div className="space-y-1">
-                                        <h4 className="font-bold text-gray-900 text-sm">ご案内文の送信（LINEまたはメール）</h4>
+                                        <h4 className="font-bold text-gray-900 text-sm">公式LINE作成 → 「LINE 3項目クイック登録」で自動設定＆通知</h4>
                                         <p className="text-xs text-gray-600 leading-relaxed">
-                                            本ダイアログの「② ご案内文の作成・コピー」タブでコーチ名とLINE招待URLを入力し、生成されたメッセージをコピーして送信します。
+                                            STEP 4通知が届いたら LINE Official Account Manager で専用アカウントを作成し、本ページの「URL登録・自動設定」モーダルへ 3項目（アクセストークン・友だちURL・管理者招待URL）を登録します。Webhook検証とコーチへのLINE案内（Chat＋メール）まで自動で完了します。
                                         </p>
+                                        <div className="flex items-center gap-1.5 pt-1 text-xs text-amber-700 font-medium">
+                                            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                                            <span>管理者招待URLは発行後<strong>24時間</strong>で期限切れとなるため、STEP 4完了通知後に発行するとスムーズです。</span>
+                                        </div>
                                     </div>
                                 </div>
 

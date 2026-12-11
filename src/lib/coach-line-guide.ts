@@ -170,7 +170,7 @@ export function buildCoachOnboardingFullMessage({
     const targetName = trimmedName ? `${trimmedName} コーチ` : '〇〇 コーチ'
     const targetLineUrl = lineInviteUrl?.trim()
         ? lineInviteUrl.trim()
-        : 'https://manager.line.biz/invitation/xxxxxx（※発行したURLを貼り付け、または準備完了後に自動でお送りします）'
+        : '（※STEP 4まで完了後、準備でき次第こちらから専用Google Chatとメールでお送りします）'
 
     return `【重要】スイムパートナーズ 業務委託契約締結および初期設定のお願い
 
