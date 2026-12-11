@@ -10,6 +10,9 @@ export interface RawLineBotConfigRow {
     bot_name: string
     gchat_webhook_id?: string | null
     channel_access_token?: string | null
+    channel_secret?: string | null
+    auth_mode?: string | null
+    secret_updated_at?: string | null
     created_at?: string
 }
 
@@ -20,6 +23,10 @@ export interface SanitizedLineBotConfig {
     bot_name: string
     gchat_webhook_id: string | null
     has_token: boolean
+    channel_id?: string | null
+    has_secret?: boolean
+    auth_mode?: 'stateless' | 'legacy_token'
+    secret_updated_at?: string | null
     created_at?: string
     coach_name?: string | null
     space_name?: string | null
@@ -51,12 +58,20 @@ export function hasNonEmptyToken(token?: string | null): boolean {
 
 /**
  * クライアント（RSC / Server Actionレスポンス）返却用にレコードをサニタイズする。
- * channel_access_token は絶対に含めず、設定有無を示す has_token のみを付与する。
+ * channel_access_token / channel_secret は絶対に含めず、設定有無フラグ・メタ情報のみを付与する。
  */
 export function sanitizeLineBotConfigForClient(
     row: RawLineBotConfigRow,
-    extra?: { coach_name?: string | null; space_name?: string | null }
+    extra?: {
+        coach_name?: string | null
+        space_name?: string | null
+        channel_id?: string | null
+        has_secret?: boolean
+    }
 ): SanitizedLineBotConfig {
+    const resolvedAuthMode: 'stateless' | 'legacy_token' =
+        row.auth_mode === 'stateless' || extra?.has_secret ? 'stateless' : 'legacy_token'
+
     const sanitized: SanitizedLineBotConfig = {
         id: row.id,
         coach_id: row.coach_id,
@@ -64,8 +79,16 @@ export function sanitizeLineBotConfigForClient(
         bot_name: row.bot_name,
         gchat_webhook_id: row.gchat_webhook_id ?? null,
         has_token: hasNonEmptyToken(row.channel_access_token),
+        has_secret: Boolean(extra?.has_secret),
+        auth_mode: resolvedAuthMode,
     }
 
+    if (extra?.channel_id !== undefined) {
+        sanitized.channel_id = extra.channel_id
+    }
+    if (row.secret_updated_at !== undefined) {
+        sanitized.secret_updated_at = row.secret_updated_at
+    }
     if (row.created_at !== undefined) {
         sanitized.created_at = row.created_at
     }

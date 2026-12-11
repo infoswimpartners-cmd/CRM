@@ -76,7 +76,8 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
     const [approvingGlobalChat, setApprovingGlobalChat] = useState(false)
     const [copiedGmail, setCopiedGmail] = useState(false)
     const [copiedLineTemplate, setCopiedLineTemplate] = useState(false)
-    // LINE 3項目クイック登録用
+    // LINE クイック登録用（Channel ID + Channel Secret / 旧長期トークン互換）
+    const [lineChannelIdInput, setLineChannelIdInput] = useState('')
     const [lineTokenInput, setLineTokenInput] = useState('')
     const [lineFriendUrlInput, setLineFriendUrlInput] = useState('')
     const [lineSecretInput, setLineSecretInput] = useState('')
@@ -120,6 +121,7 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
         setEditingRow(row)
         setLineUrlInput(row.summary.effectiveLineAdminUrl || '')
         setChatUrlInput(row.summary.effectiveGoogleChatSpaceUrl || '')
+        setLineChannelIdInput('')
         setLineTokenInput('')
         setLineFriendUrlInput('')
         setLineSecretInput('')
@@ -225,17 +227,20 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
 
     const handleQuickSetupLine = async () => {
         if (!editingRow) return
-        if (!lineTokenInput.trim() || !lineFriendUrlInput.trim() || !lineUrlInput.trim()) {
-            toast.error('アクセストークン・友だち追加URL・管理者招待URLの3項目を入力してください')
+        const hasSecretPair = Boolean(lineChannelIdInput.trim() && lineSecretInput.trim())
+        const hasLegacyToken = Boolean(lineTokenInput.trim())
+        if ((!hasSecretPair && !hasLegacyToken) || !lineFriendUrlInput.trim() || !lineUrlInput.trim()) {
+            toast.error('Channel ID・Channel Secret（またはアクセストークン）・友だち追加URL・管理者招待URLを入力してください')
             return
         }
         setQuickSettingLine(true)
         try {
             const res = await quickSetupCoachLineByAdmin(editingRow.coachId, {
-                channelAccessToken: lineTokenInput.trim(),
+                channelId: lineChannelIdInput.trim() || null,
+                channelSecret: lineSecretInput.trim() || null,
+                channelAccessToken: lineTokenInput.trim() || null,
                 lineFriendUrl: lineFriendUrlInput.trim(),
                 lineAdminInviteUrl: lineUrlInput.trim(),
-                channelSecret: lineSecretInput.trim() || null,
                 sendCoachNotification: sendLineAutoNotice,
             })
             if (!res.success) {
@@ -252,6 +257,7 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
                     `${resolvedBotName || editingRow.fullName} のLINE設定・Webhook検証${sendLineAutoNotice ? '・コーチ自動案内' : ''}が完了しました！`
                 )
             }
+            setLineChannelIdInput('')
             setLineTokenInput('')
             setLineSecretInput('')
             router.refresh()
@@ -697,26 +703,39 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
                                     className="text-xs font-bold text-emerald-950 flex items-center gap-1.5"
                                 >
                                     <Smartphone className="h-4 w-4 text-emerald-600" />
-                                    STEP 6: 公式LINE 3項目クイック登録（Bot取得・Webhook自動設定・案内送信）
+                                    STEP 6: 公式LINE クイック登録（Bot取得・Webhook自動設定・案内送信）
                                 </Label>
 
                                 <div className="space-y-2">
                                     <div>
-                                        <Label htmlFor="admin_line_token" className="text-[11px] font-semibold text-slate-700">
-                                            1. チャネルアクセストークン（長期）
+                                        <Label htmlFor="admin_line_channel_id" className="text-[11px] font-semibold text-slate-700">
+                                            1. Messaging API Channel ID（15分自動発行用）
                                         </Label>
                                         <Input
-                                            id="admin_line_token"
+                                            id="admin_line_channel_id"
+                                            value={lineChannelIdInput}
+                                            onChange={(e) => setLineChannelIdInput(e.target.value)}
+                                            placeholder="数字の Channel ID（例: 2001234567）"
+                                            className="bg-white font-mono text-xs h-9 mt-1"
+                                        />
+                                    </div>
+                                    <div>
+                                        <Label htmlFor="admin_line_secret" className="text-[11px] font-semibold text-slate-700">
+                                            2. Channel Secret（AES-256-GCM暗号化保存・署名検証用）
+                                        </Label>
+                                        <Input
+                                            id="admin_line_secret"
                                             type="password"
-                                            value={lineTokenInput}
-                                            onChange={(e) => setLineTokenInput(e.target.value)}
-                                            placeholder="LINE Developers で発行したチャネルアクセストークン"
+                                            autoComplete="new-password"
+                                            value={lineSecretInput}
+                                            onChange={(e) => setLineSecretInput(e.target.value)}
+                                            placeholder="ボット固有の Channel Secret"
                                             className="bg-white font-mono text-xs h-9 mt-1"
                                         />
                                     </div>
                                     <div>
                                         <Label htmlFor="admin_line_friend_url" className="text-[11px] font-semibold text-slate-700">
-                                            2. 友だち追加URL（お客様向け）
+                                            3. 友だち追加URL（お客様向け）
                                         </Label>
                                         <Input
                                             id="admin_line_friend_url"
@@ -728,7 +747,7 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
                                     </div>
                                     <div>
                                         <Label htmlFor="admin_line_invite_url" className="text-[11px] font-semibold text-slate-700">
-                                            3. 公式LINE 管理者招待URL（24時間有効）
+                                            4. 公式LINE 管理者招待URL（24時間有効）
                                         </Label>
                                         <Input
                                             id="admin_line_invite_url"
@@ -739,15 +758,16 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
                                         />
                                     </div>
                                     <div>
-                                        <Label htmlFor="admin_line_secret" className="text-[11px] font-semibold text-slate-600">
-                                            （任意）Channel Secret（署名検証用）
+                                        <Label htmlFor="admin_line_token" className="text-[11px] font-semibold text-slate-500">
+                                            （旧互換・任意）チャネルアクセストークン（長期）
                                         </Label>
                                         <Input
-                                            id="admin_line_secret"
+                                            id="admin_line_token"
                                             type="password"
-                                            value={lineSecretInput}
-                                            onChange={(e) => setLineSecretInput(e.target.value)}
-                                            placeholder="ボット固有の Channel Secret（任意）"
+                                            autoComplete="new-password"
+                                            value={lineTokenInput}
+                                            onChange={(e) => setLineTokenInput(e.target.value)}
+                                            placeholder="Channel ID + Secret を使用するため通常は空欄"
                                             className="bg-white font-mono text-xs h-9 mt-1"
                                         />
                                     </div>
@@ -772,7 +792,7 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
                                         onClick={handleQuickSetupLine}
                                         disabled={
                                             quickSettingLine ||
-                                            !lineTokenInput.trim() ||
+                                            (!(lineChannelIdInput.trim() && lineSecretInput.trim()) && !lineTokenInput.trim()) ||
                                             !lineFriendUrlInput.trim() ||
                                             !lineUrlInput.trim()
                                         }

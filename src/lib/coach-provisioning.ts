@@ -35,6 +35,11 @@ import {
 } from '@/lib/coach-line-guide'
 import { emailService } from '@/lib/email'
 import { isValidEmailFormat, sanitizeEmail } from '@/lib/utils/emailValidation'
+import {
+    fetchLineBotInfoWithToken,
+    issueStatelessLineToken,
+    saveCoachLineCredentials,
+} from '@/lib/line-token-service'
 
 export const LINE_WEBHOOK_FIXED_ENDPOINT = 'https://manager.swim-partners.com/api/webhooks/line'
 
@@ -606,18 +611,20 @@ export async function finalizeCoachInitialOnboardingIfReady(params: {
 }
 
 /**
- * コーチのLINE 3項目（＋任意Channel Secret）を一括登録し、以下を完全自動実行する：
+ * コーチのLINE設定（新方式: Channel ID ＋ Channel Secret で 15分トークン自動発行＆暗号化保存、
+ * または移行互換の長期トークン）を一括登録し、以下を完全自動実行する：
  * 1. LINE Bot API (/v2/bot/info) で bot_id, bot_name, basicId を自動取得
  * 2. LINE Webhook URL（固定定数）を自動登録＆疎通テスト
- * 3. CRM（profiles, line_bot_configs, coach_onboarding）へ保存＆専用Google Chatスペースへ自動紐付け
+ * 3. CRM（profiles, line_bot_configs, line_bot_credentials, coach_onboarding）へ保存＆専用Google Chatスペースへ自動紐付け
  * 4. 案A（完全自動）：新吉本人の口調で専用Google Chat＆登録メールへ「公式LINE招待案内」を自動送信
  */
 export async function provisionCoachLineAccount(params: {
     coachId: string
-    channelAccessToken: string
+    channelId?: string | null
+    channelSecret?: string | null
+    channelAccessToken?: string | null
     lineFriendUrl: string
     lineAdminInviteUrl: string
-    channelSecret?: string | null
     actorType: ProvisioningActorType
     actorId?: string | null
     sendCoachNotification?: boolean
@@ -626,6 +633,7 @@ export async function provisionCoachLineAccount(params: {
     botId?: string
     botName?: string
     basicId?: string | null
+    authMode?: 'stateless' | 'legacy_token'
     webhookConfigured?: boolean
     webhookTestPassed?: boolean
     webhookTestWarning?: string | null
@@ -638,9 +646,22 @@ export async function provisionCoachLineAccount(params: {
     const nowIso = new Date().toISOString()
 
     try {
-        const token = params.channelAccessToken?.trim()
-        if (!token) {
-            return { success: false, error: 'チャネルアクセストークンを入力してください。' }
+        const cleanChannelId = params.channelId?.trim() || null
+        const cleanSecret = params.channelSecret?.trim() || null
+        const legacyTokenInput = params.channelAccessToken?.trim() || null
+        const useStatelessCredentials = Boolean(cleanChannelId && cleanSecret)
+
+        if (cleanSecret && !cleanChannelId) {
+            return {
+                success: false,
+                error: 'Channel Secret を暗号化保存するには Channel ID も指定してください。',
+            }
+        }
+        if (!useStatelessCredentials && !legacyTokenInput) {
+            return {
+                success: false,
+                error: 'LINE Channel ID と Channel Secret（またはチャネルアクセストークン）を入力してください。',
+            }
         }
 
         const sanitizedFriendUrl = sanitizeLineFriendUrl(params.lineFriendUrl)
@@ -659,8 +680,6 @@ export async function provisionCoachLineAccount(params: {
             }
         }
 
-        const cleanSecret = params.channelSecret?.trim() || null
-
         const { data: profile, error: profileErr } = await adminClient
             .from('profiles')
             .select('id, full_name, email')
@@ -671,23 +690,32 @@ export async function provisionCoachLineAccount(params: {
             return { success: false, error: '対象コーチのプロフィールが見つかりません。' }
         }
 
-        // 1. LINE Bot API (/v2/bot/info) から表示名・Bot ID・ベーシックIDを自動取得
-        const botInfoRes = await fetch('https://api.line.me/v2/bot/info', {
-            headers: { Authorization: `Bearer ${token}` },
-            cache: 'no-store',
-        })
-        const botInfoData = await botInfoRes.json().catch(() => ({}))
-        if (!botInfoRes.ok || !botInfoData?.userId || !botInfoData?.displayName) {
-            return {
-                success: false,
-                error: `LINEアクセストークンの検証に失敗しました: ${botInfoData?.message || `HTTP ${botInfoRes.status}`}`,
+        // 0. 利用する LINE アクセストークンを解決（Channel ID + Channel Secret なら 15分 stateless トークン発行）
+        let activeToken = legacyTokenInput || ''
+        if (useStatelessCredentials && cleanChannelId && cleanSecret) {
+            try {
+                const issued = await issueStatelessLineToken(cleanChannelId, cleanSecret)
+                activeToken = issued.accessToken
+            } catch (issueErr: any) {
+                return {
+                    success: false,
+                    error: issueErr?.message || 'LINEステートレストークンの発行に失敗しました。',
+                }
             }
         }
 
-        const botId: string = String(botInfoData.userId)
-        const botName: string = String(botInfoData.displayName)
-        const basicId: string | null =
-            typeof botInfoData.basicId === 'string' ? botInfoData.basicId : null
+        // 1. LINE Bot API (/v2/bot/info) から表示名・Bot ID・ベーシックIDを自動取得
+        const botInfoResult = await fetchLineBotInfoWithToken(activeToken)
+        if (!botInfoResult.success) {
+            return {
+                success: false,
+                error: botInfoResult.error,
+            }
+        }
+
+        const botId: string = botInfoResult.botInfo.userId
+        const botName: string = botInfoResult.botInfo.displayName
+        const basicId: string | null = botInfoResult.botInfo.basicId
 
         // 2. LINE Webhook URL（固定エンドポイント）を API で自動設定＆アクティブ化
         let webhookConfigured = false
@@ -697,7 +725,7 @@ export async function provisionCoachLineAccount(params: {
         const setWebhookRes = await fetch('https://api.line.me/v2/bot/channel/webhook/endpoint', {
             method: 'PUT',
             headers: {
-                Authorization: `Bearer ${token}`,
+                Authorization: `Bearer ${activeToken}`,
                 'Content-Type': 'application/json',
             },
             body: JSON.stringify({
@@ -713,7 +741,7 @@ export async function provisionCoachLineAccount(params: {
             const testRes = await fetch('https://api.line.me/v2/bot/channel/webhook/test', {
                 method: 'POST',
                 headers: {
-                    Authorization: `Bearer ${token}`,
+                    Authorization: `Bearer ${activeToken}`,
                     'Content-Type': 'application/json',
                 },
                 body: JSON.stringify({ endpoint: LINE_WEBHOOK_FIXED_ENDPOINT }),
@@ -791,45 +819,68 @@ export async function provisionCoachLineAccount(params: {
         // 6. line_bot_configs テーブルへ保存（既存の同コーチ設定または bot_id 一致を更新、無ければ新規作成）
         const { data: existingBotForCoach } = await adminClient
             .from('line_bot_configs')
-            .select('id, gchat_webhook_id, channel_secret')
+            .select('id, gchat_webhook_id')
             .or(`coach_id.eq.${params.coachId},bot_id.eq.${botId}`)
             .limit(1)
             .maybeSingle()
 
         const resolvedGchatWebhookId = gchatWebhookId || existingBotForCoach?.gchat_webhook_id || null
-        const resolvedSecret = cleanSecret ?? existingBotForCoach?.channel_secret ?? null
+        let savedBotConfigId = existingBotForCoach?.id || ''
 
         if (existingBotForCoach?.id) {
+            const updatePayload: Record<string, unknown> = {
+                coach_id: params.coachId,
+                bot_id: botId,
+                bot_name: botName,
+                gchat_webhook_id: resolvedGchatWebhookId,
+                channel_secret: null,
+            }
+            if (useStatelessCredentials) {
+                updatePayload.channel_access_token = null
+            } else if (legacyTokenInput) {
+                updatePayload.channel_access_token = legacyTokenInput
+            }
+
             const { error: botUpdateErr } = await adminClient
                 .from('line_bot_configs')
-                .update({
-                    coach_id: params.coachId,
-                    bot_id: botId,
-                    bot_name: botName,
-                    channel_access_token: token,
-                    channel_secret: resolvedSecret,
-                    gchat_webhook_id: resolvedGchatWebhookId,
-                })
+                .update(updatePayload)
                 .eq('id', existingBotForCoach.id)
 
             if (botUpdateErr) {
                 return { success: false, error: `LINEボット設定の更新に失敗しました: ${botUpdateErr.message}` }
             }
         } else {
-            const { error: botInsertErr } = await adminClient
+            const { data: insertedBot, error: botInsertErr } = await adminClient
                 .from('line_bot_configs')
                 .insert({
                     coach_id: params.coachId,
                     bot_id: botId,
                     bot_name: botName,
-                    channel_access_token: token,
-                    channel_secret: resolvedSecret,
+                    channel_access_token: useStatelessCredentials ? null : legacyTokenInput,
+                    channel_secret: null,
                     gchat_webhook_id: resolvedGchatWebhookId,
                 })
+                .select('id')
+                .single()
 
-            if (botInsertErr) {
-                return { success: false, error: `LINEボット設定の登録に失敗しました: ${botInsertErr.message}` }
+            if (botInsertErr || !insertedBot) {
+                return {
+                    success: false,
+                    error: `LINEボット設定の登録に失敗しました: ${botInsertErr?.message || ''}`,
+                }
             }
+            savedBotConfigId = insertedBot.id
+        }
+
+        // 6-2. Channel ID + Channel Secret 指定時は AES-256-GCM で line_bot_credentials へ暗号化保存
+        if (useStatelessCredentials && cleanChannelId && cleanSecret && savedBotConfigId) {
+            await saveCoachLineCredentials({
+                botConfigId: savedBotConfigId,
+                channelId: cleanChannelId,
+                channelSecret: cleanSecret,
+                updatedBy: params.actorId ?? null,
+                clearLegacyToken: true,
+            })
         }
 
         // 7. coach_onboarding進捗に24h招待URLを反映（v2スキーマ維持）
@@ -893,7 +944,7 @@ export async function provisionCoachLineAccount(params: {
                 gchatWebhookId: resolvedGchatWebhookId,
                 notifiedViaChat,
                 notifiedViaEmail,
-                hasChannelSecret: Boolean(resolvedSecret),
+                hasChannelSecret: Boolean(cleanSecret),
             },
             status: webhookConfigured ? 'success' : 'partial',
             errorMessage: webhookTestWarning,
@@ -904,6 +955,7 @@ export async function provisionCoachLineAccount(params: {
             botId,
             botName,
             basicId,
+            authMode: useStatelessCredentials ? 'stateless' : 'legacy_token',
             webhookConfigured,
             webhookTestPassed,
             webhookTestWarning,
@@ -989,10 +1041,11 @@ export async function inviteCoachAccountCore(params: {
     overrideCoachRank?: unknown
     lineAdminInviteUrl?: string | null
     lineConfig?: {
-        channelAccessToken: string
+        channelId?: string | null
+        channelSecret?: string | null
+        channelAccessToken?: string | null
         lineFriendUrl: string
         lineAdminInviteUrl: string
-        channelSecret?: string | null
         sendCoachNotification?: boolean
     }
     actorType: ProvisioningActorType
@@ -1119,6 +1172,7 @@ export async function inviteCoachAccountCore(params: {
         if (params.lineConfig) {
             lineResult = await provisionCoachLineAccount({
                 coachId: userId,
+                channelId: params.lineConfig.channelId,
                 channelAccessToken: params.lineConfig.channelAccessToken,
                 lineFriendUrl: params.lineConfig.lineFriendUrl,
                 lineAdminInviteUrl: params.lineConfig.lineAdminInviteUrl,

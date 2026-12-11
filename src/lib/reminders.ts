@@ -1,6 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { emailService } from '@/lib/email'
 import { lineService } from '@/lib/line'
+import { getCoachLineAccessTokenByBotConfigId } from '@/lib/line-token-service'
 import { sendGoogleChatMessage } from '@/lib/google-chat'
 import { createCoachReportToken, hasReportTokenSecret } from '@/lib/report-token'
 import {
@@ -130,13 +131,13 @@ export async function processLessonReminders(options: ReminderProcessOptions = {
         // 3. 全コーチの LINEボット設定＆Google Chat設定 を取得
         const { data: botConfigs } = await supabase
             .from('line_bot_configs')
-            .select('coach_id, bot_name, channel_access_token, gchat_webhook_id')
+            .select('id, coach_id, bot_name, channel_access_token, gchat_webhook_id, auth_mode')
 
         const botConfigMap = new Map((botConfigs || []).map(b => [b.coach_id, b]))
 
         // 【対象スケジュールの抽出】
         // ① テスト太郎（会員番号 0035）
-        // ② または、担当コーチの LINE設定（channel_access_token）が完了しているスケジュール
+        // ② または、担当コーチの LINE設定（statelessシークレット または 旧アクセストークン）が完了しているスケジュール
         // ※ これにより、設定完了済みのコーチから順次自動で送信対象となり、未設定のコーチは除外されます。
         // ※ 環境変数 ENABLE_LESSON_REMINDERS_CRON === 'true' の場合も全体許可として機能します。
         const schedules = (rawSchedules || []).filter(sched => {
@@ -144,10 +145,12 @@ export async function processLessonReminders(options: ReminderProcessOptions = {
             const isTestStudent = student?.student_number === '0035' || student?.full_name?.includes('テスト太郎')
             if (isTestStudent || isCronEnabled) return true
 
-            // 担当コーチのLINE設定（アクセストークン）が存在し、空でないか判定
+            // 担当コーチのLINE設定（stateless 移行済み または 旧トークン存在）を判定
             if (!sched.coach_id) return false
             const coachConfig = botConfigMap.get(sched.coach_id)
-            const isCoachConfigured = !!(coachConfig?.channel_access_token && coachConfig.channel_access_token.trim().length > 0)
+            const isCoachConfigured =
+                coachConfig?.auth_mode === 'stateless' ||
+                !!(coachConfig?.channel_access_token && coachConfig.channel_access_token.trim().length > 0)
             return isCoachConfigured
         })
 
@@ -242,7 +245,11 @@ export async function processLessonReminders(options: ReminderProcessOptions = {
             let coachPayload: { text: string; cardsV2: Record<string, any>[] } | null = null
 
             // --- A. 生徒宛て LINE 送信（導入テキスト＋水色調 Flex カード） ---
-            if (student.line_user_id && coachConfig?.channel_access_token) {
+            const canUseCoachLine =
+                coachConfig &&
+                (coachConfig.auth_mode === 'stateless' ||
+                    Boolean(coachConfig.channel_access_token && coachConfig.channel_access_token.trim()))
+            if (student.line_user_id && canUseCoachLine && coachConfig) {
                 linePayload = buildLessonReminderLineMessages({
                     studentName: student.full_name,
                     attendeeDisplayName: customerAttendeeDisplayName,
@@ -258,11 +265,18 @@ export async function processLessonReminders(options: ReminderProcessOptions = {
                     console.log(`[DRY RUN] Would send LINE Flex card via ${coachConfig.bot_name} to student ${student.full_name}`)
                     lineSent = true
                 } else {
-                    lineSent = await lineService.pushMessages(
-                        student.line_user_id,
-                        linePayload.messages,
-                        coachConfig.channel_access_token
-                    )
+                    try {
+                        const resolvedToken = await getCoachLineAccessTokenByBotConfigId(coachConfig.id)
+                        if (resolvedToken?.accessToken) {
+                            lineSent = await lineService.pushMessages(
+                                student.line_user_id,
+                                linePayload.messages,
+                                resolvedToken.accessToken
+                            )
+                        }
+                    } catch (lineTokenErr) {
+                        console.error('[Cron Reminders] Failed to resolve LINE token:', lineTokenErr)
+                    }
                 }
             }
 
