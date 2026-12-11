@@ -9,6 +9,10 @@ import { PaymentSlipTemplateForm } from "@/components/admin/PaymentSlipTemplateF
 import { TermsSettingsForm } from "@/components/admin/TermsSettingsForm"
 import { ShinkichiCalendarSettingsForm } from "@/components/admin/ShinkichiCalendarSettingsForm"
 import { getGoogleChatAdminConnectionStatus } from '@/lib/google-chat-api'
+import {
+    createSupabaseGoogleChatUserSendStore,
+    getGoogleChatUserSendConnectionStatus,
+} from '@/lib/google-chat-user-send'
 import { isAdminOnboardingRole } from '@/lib/coach-onboarding'
 
 export default async function SettingsPage(props: {
@@ -48,6 +52,16 @@ export default async function SettingsPage(props: {
 
     const isAdmin = isAdminOnboardingRole(profile.role)
     const gchatStatus = isAdmin ? await getGoogleChatAdminConnectionStatus() : null
+    const userSendStore = isAdmin ? createSupabaseGoogleChatUserSendStore() : null
+    const [userSendStatus, userSendTestSpace, userSendMappings] =
+        isAdmin && userSendStore
+            ? await Promise.all([
+                  getGoogleChatUserSendConnectionStatus({ store: userSendStore }),
+                  userSendStore.getTestSpaceConfig(),
+                  userSendStore.listAllCoachSpaceMappings(),
+              ])
+            : [null, null, []]
+    const activeConfiguredCoachSpaceCount = userSendMappings.filter((m) => m.isEnabled).length
 
     return (
         <div className="space-y-6">
@@ -235,6 +249,59 @@ export default async function SettingsPage(props: {
                                 <a href="/api/admin/google-chat/auth">
                                     {gchatStatus.connected ? '再連携する' : 'info@swim-partners.com で連携する'}
                                 </a>
+                            </Button>
+                        </div>
+                    </CardContent>
+                </Card>
+            )}
+
+            {isAdmin && userSendStatus && (
+                <Card className="border-teal-200 bg-teal-50/20">
+                    <CardHeader>
+                        <CardTitle className="flex items-center gap-2 text-slate-800">
+                            <MessageSquare className="h-5 w-5 text-teal-600" />
+                            Google Chat ユーザー認証送信基盤（本人表示: info@swim-partners.com）
+                        </CardTitle>
+                        <CardDescription>
+                            コーチへの Google Chat 連絡を Webhook／アプリ表示ではなく、info@swim-partners.com の本人表示でテキスト送信する専用基盤です（内部通知用 Webhook とは分離）。
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 border rounded-lg bg-white">
+                            <div className="space-y-1">
+                                <div className="font-semibold text-sm text-slate-800">
+                                    接続・コーチ別 Space 設定・テスト送信先ステータス
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                                    {userSendStatus.connectionState === 'connected' ? (
+                                        <span className="text-emerald-700 font-medium flex items-center gap-1.5">
+                                            <span className="w-2 h-2 bg-emerald-500 rounded-full" />
+                                            接続済（{userSendStatus.authorizedEmail}）
+                                        </span>
+                                    ) : userSendStatus.connectionState === 'token_expired' ? (
+                                        <span className="text-red-700 font-medium">
+                                            トークン失効（要再接続）
+                                        </span>
+                                    ) : (
+                                        <span className="text-amber-700 font-medium">
+                                            未接続（info@swim-partners.com のみ接続可）
+                                        </span>
+                                    )}
+                                    <span className="text-slate-600">
+                                        コーチ別Space設定済: <strong>{activeConfiguredCoachSpaceCount}</strong> 名
+                                    </span>
+                                    <span className="text-slate-600">
+                                        テスト送信先:{' '}
+                                        <code className="font-mono">
+                                            {userSendTestSpace?.spaceName || '未設定'}
+                                        </code>
+                                    </span>
+                                </div>
+                            </div>
+                            <Button asChild className="shrink-0 gap-1.5 bg-teal-600 hover:bg-teal-700 text-white">
+                                <Link href="/admin/google-chat-user-send">
+                                    本人送信・Space管理を開く <ArrowRight className="h-4 w-4" />
+                                </Link>
                             </Button>
                         </div>
                     </CardContent>

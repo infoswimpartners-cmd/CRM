@@ -126,6 +126,12 @@ export default async function CoachDetailPage({ params }: PageProps) {
         activityCfg?.value ?? coach.activity_status
     )
 
+    const { data: explicitChatSpaceRow } = await supabaseAdmin
+        .from('coach_google_chat_spaces')
+        .select('space_name, space_display_name, is_enabled, updated_at')
+        .eq('coach_id', id)
+        .maybeSingle()
+
     return (
         <div className="space-y-8">
             <div className="flex items-center justify-between">
@@ -206,6 +212,46 @@ export default async function CoachDetailPage({ params }: PageProps) {
                 lineAdminInviteUrl={onboardingLineUrl || coach.line_admin_invite_url}
                 coachName={coach.full_name || ''}
             />
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl border border-emerald-200 bg-emerald-50/30">
+                <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-slate-800">
+                            Google Chat 本人表示送信（info@swim-partners.com）送信先 Space
+                        </span>
+                        {!explicitChatSpaceRow?.space_name ? (
+                            <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-200 text-xs">
+                                未設定（送信拒否）
+                            </Badge>
+                        ) : explicitChatSpaceRow.is_enabled !== false ? (
+                            <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white text-xs">
+                                設定済（有効）
+                            </Badge>
+                        ) : (
+                            <Badge variant="outline" className="bg-slate-100 text-slate-600 text-xs">
+                                一時停止
+                            </Badge>
+                        )}
+                    </div>
+                    <div className="text-xs text-slate-600">
+                        {explicitChatSpaceRow?.space_name ? (
+                            <span>
+                                明示設定: <code className="font-mono font-semibold bg-white px-1.5 py-0.5 rounded border">{explicitChatSpaceRow.space_name}</code>
+                                {explicitChatSpaceRow.space_display_name ? `（${explicitChatSpaceRow.space_display_name}）` : ''}
+                            </span>
+                        ) : (
+                            <span>
+                                Webhook URL や表示名自動一致は使用されません。本人表示送信を有効にするには spaces/&#123;space&#125; を明示登録してください。
+                            </span>
+                        )}
+                    </div>
+                </div>
+                <Button variant="outline" size="sm" asChild className="shrink-0 border-emerald-300 text-emerald-800 bg-white hover:bg-emerald-50">
+                    <Link href="/admin/google-chat-user-send">
+                        Space設定・接続確認を開く
+                    </Link>
+                </Button>
+            </div>
 
             <CoachContractCard
                 contracts={coachContracts || []}
