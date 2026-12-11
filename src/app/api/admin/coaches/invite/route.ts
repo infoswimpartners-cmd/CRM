@@ -24,17 +24,24 @@ export async function POST(req: NextRequest) {
     }
 
     const lineBody = body?.line && typeof body.line === 'object' ? body.line : null
+    const hasStatelessPair = Boolean(lineBody?.channelId && lineBody?.channelSecret)
+    const hasLegacyToken = Boolean(lineBody?.channelAccessToken)
     const lineConfig =
         lineBody &&
-        lineBody.channelAccessToken &&
+        (hasStatelessPair || hasLegacyToken) &&
         lineBody.lineFriendUrl &&
         lineBody.lineAdminInviteUrl
             ? {
-                  channelAccessToken: String(lineBody.channelAccessToken),
-                  lineFriendUrl: String(lineBody.lineFriendUrl),
-                  lineAdminInviteUrl: String(lineBody.lineAdminInviteUrl),
+                  channelId:
+                      typeof lineBody.channelId === 'string' ? lineBody.channelId : null,
                   channelSecret:
                       typeof lineBody.channelSecret === 'string' ? lineBody.channelSecret : null,
+                  channelAccessToken:
+                      typeof lineBody.channelAccessToken === 'string'
+                          ? lineBody.channelAccessToken
+                          : null,
+                  lineFriendUrl: String(lineBody.lineFriendUrl),
+                  lineAdminInviteUrl: String(lineBody.lineAdminInviteUrl),
                   sendCoachNotification: lineBody.sendCoachNotification !== false,
               }
             : undefined
@@ -68,6 +75,7 @@ export async function POST(req: NextRequest) {
                   botId: res.lineResult.botId,
                   botName: res.lineResult.botName,
                   basicId: res.lineResult.basicId,
+                  authMode: res.lineResult.authMode,
                   webhookConfigured: res.lineResult.webhookConfigured,
                   webhookTestPassed: res.lineResult.webhookTestPassed,
                   webhookTestWarning: res.lineResult.webhookTestWarning,

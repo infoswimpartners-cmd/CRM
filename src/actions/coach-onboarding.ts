@@ -1244,10 +1244,11 @@ export async function triggerCoachGoogleChatProvisionByAdmin(
 export async function quickSetupCoachLineByAdmin(
     coachId: string,
     input: {
-        channelAccessToken: string
+        channelId?: string | null
+        channelSecret?: string | null
+        channelAccessToken?: string | null
         lineFriendUrl: string
         lineAdminInviteUrl: string
-        channelSecret?: string | null
         sendCoachNotification?: boolean
     }
 ) {
@@ -1274,10 +1275,11 @@ export async function quickSetupCoachLineByAdmin(
 
         const res = await provisionCoachLineAccount({
             coachId,
+            channelId: input.channelId,
+            channelSecret: input.channelSecret,
             channelAccessToken: input.channelAccessToken,
             lineFriendUrl: input.lineFriendUrl,
             lineAdminInviteUrl: input.lineAdminInviteUrl,
-            channelSecret: input.channelSecret,
             actorType: 'admin',
             actorId: user.id,
             sendCoachNotification: input.sendCoachNotification,

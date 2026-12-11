@@ -13,6 +13,7 @@ import { CoachTaxSettingsForm } from '@/components/admin/CoachTaxSettingsForm'
 import { CoachRewardSettingsForm } from '@/components/admin/CoachRewardSettingsForm'
 import { CoachLineSettingsForm } from '@/components/admin/CoachLineSettingsForm'
 import { sanitizeLineBotConfigForClient } from '@/lib/line-bot-config-sanitizer'
+import { getCoachLineCredentialsSummaryMap } from '@/lib/line-token-service'
 import { CoachAvailabilitySettings } from '@/components/admin/CoachAvailabilitySettings'
 import { CoachContractCard } from '@/components/admin/CoachContractCard'
 import { CoachContactToolsCard } from '@/components/admin/CoachContactToolsCard'
@@ -61,15 +62,23 @@ export default async function CoachDetailPage({ params }: PageProps) {
         .eq('coach_id', id)
         .order('created_at', { ascending: true })
 
-    // Fetch line bot config for this coach (RSCへ平文トークンを渡さない)
+    // Fetch line bot config for this coach (RSCへ平文トークン・シークレットを渡さない)
     const { data: lineBotConfigRow } = await supabase
         .from('line_bot_configs')
-        .select('id, coach_id, bot_id, bot_name, gchat_webhook_id, channel_access_token, created_at')
+        .select('id, coach_id, bot_id, bot_name, gchat_webhook_id, channel_access_token, auth_mode, secret_updated_at, created_at')
         .eq('coach_id', id)
         .maybeSingle()
 
+    const credSummaryMap = lineBotConfigRow?.id
+        ? await getCoachLineCredentialsSummaryMap([lineBotConfigRow.id])
+        : new Map()
+    const credSummary = lineBotConfigRow?.id ? credSummaryMap.get(lineBotConfigRow.id) : undefined
+
     const sanitizedLineBotConfig = lineBotConfigRow
-        ? sanitizeLineBotConfigForClient(lineBotConfigRow)
+        ? sanitizeLineBotConfigForClient(lineBotConfigRow, {
+              channel_id: credSummary?.channel_id ?? null,
+              has_secret: credSummary?.has_secret ?? false,
+          })
         : null
 
     // Fetch active Google Chat webhooks

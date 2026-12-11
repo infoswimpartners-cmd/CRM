@@ -76,8 +76,9 @@ export async function POST(
         const line = body.line
         const lineRes = await provisionCoachLineAccount({
             coachId,
+            channelId: typeof line.channelId === 'string' ? line.channelId : null,
             channelAccessToken:
-                typeof line.channelAccessToken === 'string' ? line.channelAccessToken : '',
+                typeof line.channelAccessToken === 'string' ? line.channelAccessToken : null,
             lineFriendUrl: typeof line.lineFriendUrl === 'string' ? line.lineFriendUrl : '',
             lineAdminInviteUrl:
                 typeof line.lineAdminInviteUrl === 'string' ? line.lineAdminInviteUrl : '',
@@ -91,6 +92,7 @@ export async function POST(
             botId: lineRes.botId,
             botName: lineRes.botName,
             basicId: lineRes.basicId,
+            authMode: lineRes.authMode,
             webhookConfigured: lineRes.webhookConfigured,
             webhookTestPassed: lineRes.webhookTestPassed,
             webhookTestWarning: lineRes.webhookTestWarning,
