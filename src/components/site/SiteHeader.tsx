@@ -257,7 +257,7 @@ export function SiteHeader({ isPreview = false }: SiteHeaderProps) {
                         <a
                             href={lineHref}
                             target="_blank"
-                            rel="noopener noreferrer"
+                            rel="nofollow noopener noreferrer"
                             onClick={() => setMobileMenuOpen(false)}
                             className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-full bg-[#05A847] hover:bg-[#04913D] text-white text-sm font-bold whitespace-nowrap"
                         >

@@ -8,6 +8,7 @@ import { markConversionForUser, getLatestAttributionForLineUser } from "@/lib/li
 import { appendTrialBookingToSpreadsheet, appendTrialBookingToMasterSpreadsheet } from "@/lib/google-sheets";
 import { emailService } from "@/lib/email";
 import { lineService } from "@/lib/line";
+import { getOfficialLineAccessTokenSync } from "@/lib/line-official-token";
 import { dispatchNewLeadToMatchingCoaches } from "@/lib/coach-matching";
 import { autoDetectLocationForLead } from "@/lib/location-matcher";
 import { sendGA4ConversionEvent } from "@/lib/ga4-measurement-protocol";
@@ -529,12 +530,7 @@ export async function POST(req: Request) {
       // 3.3. 公式LINEへ申し込み受付完了メッセージを直接送信（導入テキスト＋Flexカード）
       try {
         const applicantName = (payload.name || 'お客様').trim();
-        const { data: tokenConfig } = await supabase
-          .from('app_configs')
-          .select('value')
-          .eq('key', 'line_channel_access_token')
-          .maybeSingle();
-        const token = tokenConfig?.value || process.env.LINE_CHANNEL_ACCESS_TOKEN || undefined;
+        const token = getOfficialLineAccessTokenSync() || undefined;
 
         const { buildTrialReceptionLineMessages } = await import('@/lib/line-trial-reception-card');
         const { messages: lineMessages, historyText } = buildTrialReceptionLineMessages({

@@ -65,6 +65,7 @@ import {
   Settings
 } from 'lucide-react';
 import { 
+  getAdminAppConfig,
   getAppConfig,
   updateAppConfig
 } from '@/actions/app_configs';
@@ -178,12 +179,12 @@ export default function AdminTrioManagementPage() {
     fetchConfig();
   }, [selectedFacility]);
 
-  // グローバル設定の取得
+  // グローバル設定の取得（管理者専用アクション経由）
   useEffect(() => {
     const fetchGlobalConfig = async () => {
-      const entryTmpl = await getAppConfig('trio_line_entry_template');
-      const matchingTmpl = await getAppConfig('trio_line_matching_template');
-      const enabled = await getAppConfig('trio_line_notify_enabled');
+      const entryTmpl = await getAdminAppConfig('trio_line_entry_template');
+      const matchingTmpl = await getAdminAppConfig('trio_line_matching_template');
+      const enabled = await getAdminAppConfig('trio_line_notify_enabled');
 
       if (entryTmpl) setLineEntryTemplate(entryTmpl);
       if (matchingTmpl) setLineMatchingTemplate(matchingTmpl);

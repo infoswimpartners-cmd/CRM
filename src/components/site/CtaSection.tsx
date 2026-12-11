@@ -51,7 +51,7 @@ export function CtaSection({
                         <a
                             href={lineApplyHref}
                             target="_blank"
-                            rel="noopener noreferrer"
+                            rel="nofollow noopener noreferrer"
                             className="group w-full sm:w-auto px-6 sm:px-8 py-4 rounded-full bg-[#05A847] hover:bg-[#04913D] text-white text-xs sm:text-sm font-bold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-200"
                         >
                             <LineIcon className="w-4 h-4" />
@@ -83,7 +83,7 @@ export function CtaSection({
                     <a
                         href={lineInquiryHref}
                         target="_blank"
-                        rel="noopener noreferrer"
+                        rel="nofollow noopener noreferrer"
                         className="text-[#0E4D64] font-bold underline underline-offset-4 hover:text-[#2D3748]"
                     >
                         公式LINEの無料相談

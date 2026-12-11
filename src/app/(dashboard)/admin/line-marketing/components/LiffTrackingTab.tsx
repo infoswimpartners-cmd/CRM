@@ -386,7 +386,13 @@ export function LiffTrackingTab({ onSelectTagForBroadcast }: LiffTrackingTabProp
                                                 </td>
                                                 <td className="py-3 px-4">
                                                     <Badge variant="outline" className="text-[10px] font-normal">
-                                                        {log.form_type === 'trial' ? '体験申込フォーム' : log.form_type}
+                                                        {({
+                                                            trial: '体験申込フォーム',
+                                                            trial_confirm: '体験確認画面',
+                                                            enroll: '入会フォーム',
+                                                            swim_step: 'スイムステップ',
+                                                            trio: 'TRIO',
+                                                        } as Record<string, string>)[log.form_type] || log.form_type}
                                                     </Badge>
                                                 </td>
                                                 <td className="py-3 px-4">

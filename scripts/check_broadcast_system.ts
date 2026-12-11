@@ -16,16 +16,16 @@ async function checkBroadcast() {
     console.log('- SUPABASE_SERVICE_ROLE_KEY:', !!process.env.SUPABASE_SERVICE_ROLE_KEY);
     console.log('- LINE_CHANNEL_ACCESS_TOKEN (env):', !!process.env.LINE_CHANNEL_ACCESS_TOKEN ? '設定あり (文字数: ' + process.env.LINE_CHANNEL_ACCESS_TOKEN?.length + ')' : '未設定');
 
-    // app_configs 内のトークン確認
+    // app_configs 内の旧トークン残存確認（Phase 0 でDB保存廃止・削除対象）
     const { data: tokenConfig } = await supabase
         .from('app_configs')
         .select('key, value, updated_at')
         .eq('key', 'line_channel_access_token')
         .maybeSingle();
-    console.log('- line_channel_access_token (app_configs):', tokenConfig ? '設定あり (文字数: ' + tokenConfig.value?.length + ', 更新日時: ' + tokenConfig.updated_at + ')' : '未設定');
+    console.log('- line_channel_access_token (app_configs / 削除対象):', tokenConfig ? '残存あり (文字数: ' + tokenConfig.value?.length + ', 更新日時: ' + tokenConfig.updated_at + ')' : '未設定（削除済み）');
 
-    // 2. LINE Messaging APIへの疎通テスト（/v2/bot/info）
-    const effectiveToken = tokenConfig?.value || process.env.LINE_CHANNEL_ACCESS_TOKEN;
+    // 2. LINE Messaging APIへの疎通テスト（/v2/bot/info）※環境変数に一本化
+    const effectiveToken = process.env.LINE_CHANNEL_ACCESS_TOKEN?.trim();
     if (effectiveToken) {
         console.log('\n2. LINE公式アカウント疎通テスト (https://api.line.me/v2/bot/info):');
         try {

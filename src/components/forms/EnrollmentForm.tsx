@@ -734,7 +734,7 @@ export default function EnrollmentForm({
             <a
               href="/go/line?type=inquiry&pos=enroll_auth&page=/enroll"
               target="_blank"
-              rel="noopener noreferrer"
+              rel="nofollow noopener noreferrer"
               className="w-full inline-flex items-center justify-center py-3 px-4 rounded-xl text-sm font-bold text-[#059640] bg-[#06C755]/10 hover:bg-[#06C755]/20 border border-[#06C755]/30 transition-colors"
             >
               公式LINEからお手続き・ご相談

@@ -92,7 +92,7 @@ export default function PrivacyPage() {
             <a
               href="/go/line?type=inquiry&pos=privacy&page=/privacy"
               target="_blank"
-              rel="noopener noreferrer"
+              rel="nofollow noopener noreferrer"
               className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-[#05A847] hover:bg-[#04913D] text-white text-xs font-bold transition-colors whitespace-nowrap"
             >
               <MessageCircle className="h-4 w-4 shrink-0" />

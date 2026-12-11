@@ -123,42 +123,64 @@ export async function agreeToCoachContracts(input: AgreeContractsInput) {
             console.warn('Failed to update profiles address:', profileError)
         }
 
-        // オンボーディング進捗（ステップ2完了）を app_configs に同期保存
-        try {
-            const { parseOnboardingProgress, createEmptyOnboardingProgress } = await import('@/lib/coach-onboarding')
-            const configKey = `coach_onboarding:${user.id}`
-            const { data: existingCfg } = await adminClient
-                .from('app_configs')
-                .select('value')
-                .eq('key', configKey)
-                .maybeSingle()
+        // オンボーディング進捗（ステップ2完了）を app_configs に同期保存（NDA含む3通完了時のみSTEP 2完了扱い）
+        if (includeNda) {
+            try {
+                const { parseOnboardingProgress, createEmptyOnboardingProgress } = await import('@/lib/coach-onboarding')
+                const { finalizeCoachInitialOnboardingIfReady, tryFinalizeOverallOnboardingIfMet } = await import('@/lib/coach-provisioning')
+                const configKey = `coach_onboarding:${user.id}`
+                const { data: existingCfg } = await adminClient
+                    .from('app_configs')
+                    .select('value')
+                    .eq('key', configKey)
+                    .maybeSingle()
 
-            const base = parseOnboardingProgress(existingCfg?.value) ?? createEmptyOnboardingProgress(agreedAt)
-            const completedSet = new Set(base.completed_steps)
-            completedSet.add(2)
-            const sortedCompleted = Array.from(completedSet).sort((a, b) => a - b)
-            const nextStep = ([1, 2, 3, 4, 5, 6] as const).find((s) => !completedSet.has(s)) ?? 6
+                const existingParsed = parseOnboardingProgress(existingCfg?.value)
+                const base = existingParsed ?? createEmptyOnboardingProgress(agreedAt)
+                const isV2 = base.schema_version === 2
+                const completedSet = new Set(
+                    (base.completed_steps ?? []).filter((s) => (isV2 ? true : s <= 3))
+                )
+                if (base.availability_confirmed_at) completedSet.add(4)
+                if (base.google_chat_joined_at) completedSet.add(5)
+                if (base.line_admin_confirmed_at) completedSet.add(6)
+                completedSet.add(2)
+                const sortedCompleted = Array.from(completedSet).sort((a, b) => a - b)
+                const nextStep = ([1, 2, 3, 4, 5, 6] as const).find((s) => !completedSet.has(s)) ?? 6
 
-            await adminClient.from('app_configs').upsert(
-                {
-                    key: configKey,
-                    value: JSON.stringify({
-                        ...base,
-                        updated_at: agreedAt,
-                        current_step: nextStep,
-                        completed_steps: sortedCompleted,
-                        step_completed_at: {
-                            ...base.step_completed_at,
-                            '2': agreedAt,
-                        },
-                    }),
-                    description: `Onboarding progress & activation links for coach ${user.id}`,
+                const savedRecord = {
+                    ...base,
+                    schema_version: 2 as const,
                     updated_at: agreedAt,
-                },
-                { onConflict: 'key' }
-            )
-        } catch (progressErr) {
-            console.warn('Failed to sync step 2 onboarding progress:', progressErr)
+                    current_step: nextStep,
+                    completed_steps: sortedCompleted,
+                    step_completed_at: {
+                        ...base.step_completed_at,
+                        '2': agreedAt,
+                    },
+                }
+
+                await adminClient.from('app_configs').upsert(
+                    {
+                        key: configKey,
+                        value: JSON.stringify(savedRecord),
+                        description: `Onboarding progress & activation links for coach ${user.id}`,
+                        updated_at: agreedAt,
+                    },
+                    { onConflict: 'key' }
+                )
+
+                // STEP 1・3・4が既に完了していて最後にSTEP 2（契約）を完了した場合の補完自動作成＆通知
+                await finalizeCoachInitialOnboardingIfReady({
+                    coachId: user.id,
+                    justCompletedStep: 2,
+                    previousProgress: existingParsed,
+                    nextProgress: savedRecord,
+                })
+                await tryFinalizeOverallOnboardingIfMet(user.id, savedRecord)
+            } catch (progressErr) {
+                console.warn('Failed to sync step 2 onboarding progress:', progressErr)
+            }
         }
 
         revalidatePath('/coach')
@@ -185,45 +207,29 @@ export async function completeCoachOnboarding(googleChatEmail?: string) {
         }
 
         const adminClient = createAdminClient()
-
-        // 整合性検証: 実際に基本契約と覚書への同意ログが存在するか確認
-        const { data: agreements, error: verifyError } = await adminClient
-            .from('coach_contracts')
-            .select('contract_type')
-            .eq('coach_id', user.id)
-
-        if (verifyError || !agreements) {
-            return { success: false, error: '契約同意情報の確認に失敗しました。' }
+        if (googleChatEmail?.trim()) {
+            await adminClient
+                .from('profiles')
+                .update({ google_chat_email: googleChatEmail.trim().toLowerCase() })
+                .eq('id', user.id)
         }
 
-        const hasBasic = agreements.some(a => a.contract_type === 'basic_agreement')
-        const hasMemo = agreements.some(a => a.contract_type === 'compensation_memorandum')
+        const { parseOnboardingProgress, createEmptyOnboardingProgress } = await import('@/lib/coach-onboarding')
+        const { tryFinalizeOverallOnboardingIfMet } = await import('@/lib/coach-provisioning')
+        const { data: cfg } = await adminClient
+            .from('app_configs')
+            .select('value')
+            .eq('key', `coach_onboarding:${user.id}`)
+            .maybeSingle()
 
-        if (!hasBasic || !hasMemo) {
+        const currentProgress = parseOnboardingProgress(cfg?.value) ?? createEmptyOnboardingProgress()
+        const completedAll = await tryFinalizeOverallOnboardingIfMet(user.id, currentProgress)
+
+        if (!completedAll) {
             return {
                 success: false,
-                error: '業務委託契約書および報酬に関する覚書への同意ログが確認できません。契約に同意してから完了してください。'
+                error: '全6ステップ（プロフィール・契約3通(NDA含む)・振込口座・稼働枠・Google Chat・公式LINE）の完了が必要です。',
             }
-        }
-
-        const now = new Date().toISOString()
-
-        const updates: any = {
-            onboarding_completed_at: now
-        }
-        if (googleChatEmail?.trim()) {
-            updates.google_chat_email = googleChatEmail.trim()
-        }
-
-        // Service Role 経由で onboarding_completed_at を安全に更新
-        const { error: updateError } = await adminClient
-            .from('profiles')
-            .update(updates)
-            .eq('id', user.id)
-
-        if (updateError) {
-            console.error('Failed to update onboarding_completed_at:', updateError)
-            return { success: false, error: 'オンボーディング状態の更新に失敗しました。' }
         }
 
         revalidatePath('/coach')

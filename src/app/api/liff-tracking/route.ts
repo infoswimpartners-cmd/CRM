@@ -1,6 +1,7 @@
 import { NextResponse, after } from 'next/server';
 import { recordAccessLog, recordConfirmAbandon } from '@/lib/line-tracking-service';
 import { scheduleLazyConfirm30MinFollowup } from '@/lib/line-marketing-service';
+import { isPrefetchOrBotRequest } from '@/lib/bot-detection';
 
 export async function POST(req: Request) {
     try {
@@ -29,6 +30,11 @@ export async function POST(req: Request) {
                 step: 'confirm_30m_check',
                 queued: true,
             });
+        }
+
+        // 未認証のクローラー・ボット・プリフェッチによるアクセスログ汚染とフォロー遅延チェック発火を防止
+        if (!resolvedLineUserId && isPrefetchOrBotRequest(req.headers)) {
+            return NextResponse.json({ success: true, skipped: 'bot' });
         }
 
         // 案B: 既存のLIFFトラッキングリクエストのついでに、前回チェックから3分以上経過していれば

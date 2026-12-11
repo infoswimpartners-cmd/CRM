@@ -250,7 +250,7 @@ export function ProfileForm({ profileId, initialData, redirectPath, title = "プ
                     {enableRoleEdit && (
                         <div className="space-y-2">
                             <Label htmlFor="line_admin_invite_url">公式LINE管理者招待URL（オンボーディング用）</Label>
-                            <Input id="line_admin_invite_url" value={formData.line_admin_invite_url} onChange={handleChange} placeholder="https://line.me/R/ti/p/..." />
+                            <Input id="line_admin_invite_url" value={formData.line_admin_invite_url} onChange={handleChange} placeholder="https://manager.line.biz/invitation/..." />
                             <p className="text-xs text-muted-foreground">※設定するとコーチの初期設定画面で管理者追加ボタンが直接案内されます</p>
                         </div>
                     )}

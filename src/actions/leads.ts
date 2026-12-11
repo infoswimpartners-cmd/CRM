@@ -9,6 +9,7 @@ import { autoDetectLocationForLead } from '@/lib/location-matcher'
 import { buildStudentNotesFromApplication } from '@/lib/student-notes'
 import { formatFlexibleLocationChatNotice } from '@/lib/lead-location-proposal'
 import { syncLineDisplayNameForLead, syncLineDisplayNameForStudent } from '@/lib/line-display-name-service'
+import { getOfficialLineAccessTokenSync, hasOfficialLineAccessToken } from '@/lib/line-official-token'
 
 // 年齢を計算するヘルパー関数
 function calculateAge(birthDateString: string | null | undefined): number | null {
@@ -1264,13 +1265,8 @@ export async function assignLeadAction(
         // ※体験アサイン時点では担当コーチのLINEはまだ未追加のため、必ず「SWIM PARTNERS 公式LINE」から送信します
         const targetLineUserId = lead.line_user_id || resolvedStudentLineUserId
         if (targetLineUserId && lead.send_customer_notification !== false) {
-            // SWIM PARTNERS 公式LINEのアクセストークンを取得
-            const { data: tokenConfig } = await supabaseAdmin
-                .from('app_configs')
-                .select('value')
-                .eq('key', 'line_channel_access_token')
-                .maybeSingle()
-            const token = tokenConfig?.value || process.env.LINE_CHANNEL_ACCESS_TOKEN || ''
+            // SWIM PARTNERS 公式LINEのアクセストークンを環境変数から取得
+            const token = getOfficialLineAccessTokenSync()
 
             // 2人目の情報の組み立て
             let secondStudentSummary: string | null = null
@@ -1769,12 +1765,7 @@ export async function adminAssignLeadAction(
             notificationPromises.push(
                 (async () => {
                     try {
-                        const { data: tokenConfig } = await supabaseAdmin
-                            .from('app_configs')
-                            .select('value')
-                            .eq('key', 'line_channel_access_token')
-                            .maybeSingle()
-                        const token = tokenConfig?.value || process.env.LINE_CHANNEL_ACCESS_TOKEN || ''
+                        const token = getOfficialLineAccessTokenSync()
 
                         let secondStudentSummary: string | null = null
                         if (lead.second_student_name) {
@@ -2445,28 +2436,38 @@ export async function saveDisplaySettingsAction(settings: any) {
     }
 }
 
-// 12. LINE通知設定（トークンとテンプレート）の取得
+// 12. LINE通知設定（テンプレートおよび環境変数トークン設定状況）の取得（管理者のみ）
 export async function getLineConfigAction() {
-    const supabase = await createClient()
-
     try {
-        const { data: tokenData } = await supabase
-            .from('app_configs')
-            .select('value')
-            .eq('key', 'line_channel_access_token')
+        const supabase = await createClient()
+        const { data: { user } } = await supabase.auth.getUser()
+        if (!user) {
+            return { success: false, error: '管理者権限が必要です。' }
+        }
+
+        const { data: profile } = await supabase
+            .from('profiles')
+            .select('role')
+            .eq('id', user.id)
             .single()
 
-        const { data: templateData } = await supabase
+        if (profile?.role !== 'admin' && profile?.role !== 'owner') {
+            return { success: false, error: '管理者権限が必要です。' }
+        }
+
+        const supabaseAdmin = createAdminClient()
+
+        const { data: templateData } = await supabaseAdmin
             .from('app_configs')
             .select('value')
             .eq('key', 'line_assigned_template')
-            .single()
+            .maybeSingle()
 
-        const { data: paymentTemplateData } = await supabase
+        const { data: paymentTemplateData } = await supabaseAdmin
             .from('app_configs')
             .select('value')
             .eq('key', 'line_payment_template')
-            .single()
+            .maybeSingle()
 
         const defaultLineAssignedTemplate = `{{name}} 様
 
@@ -2505,7 +2506,7 @@ Swim Partners`
 
         return {
             success: true,
-            token: tokenData?.value || '',
+            hasEnvToken: hasOfficialLineAccessToken(),
             template: templateData?.value || defaultLineAssignedTemplate,
             paymentTemplate: paymentTemplateData?.value || defaultLinePaymentTemplate
         }
@@ -2515,8 +2516,8 @@ Swim Partners`
     }
 }
 
-// 13. LINE通知設定（トークンと各種テンプレート）の保存
-export async function saveLineConfigAction(token: string, template: string, paymentTemplate?: string) {
+// 13. LINE通知設定（各種テンプレート）の保存（トークンは環境変数管理のためDB保存しない）
+export async function saveLineConfigAction(template: string, paymentTemplate?: string) {
     try {
         const supabase = await createClient()
         const { data: { user } } = await supabase.auth.getUser()
@@ -2526,22 +2527,11 @@ export async function saveLineConfigAction(token: string, template: string, paym
             .eq('id', user?.id || '')
             .single()
 
-        if (profile?.role !== 'admin') {
+        if (profile?.role !== 'admin' && profile?.role !== 'owner') {
             return { success: false, error: '管理者権限が必要です。' }
         }
 
         const supabaseAdmin = createAdminClient()
-
-        // トークンの upsert
-        const { error: tokenError } = await supabaseAdmin
-            .from('app_configs')
-            .upsert({ 
-                key: 'line_channel_access_token', 
-                value: token,
-                description: '顧客へのLINEプッシュ送信に使用するLINE Channel Access Token（Messaging API）'
-            }, { onConflict: 'key' })
-
-        if (tokenError) throw tokenError
 
         // アサイン確定時テンプレートの upsert
         const { error: templateError } = await supabaseAdmin

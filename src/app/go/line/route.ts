@@ -15,6 +15,7 @@ import {
   type GA4AttributionData,
 } from '@/lib/ga4-attribution';
 import { recordAccessLog } from '@/lib/line-tracking-service';
+import { isPrefetchOrBotRequest } from '@/lib/bot-detection';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,6 +26,39 @@ const LINE_REDIRECT_URLS: Record<string, string> = {
 };
 
 const DEFAULT_REDIRECT_URL = LINE_REDIRECT_URLS.apply;
+
+const REDIRECT_RESPONSE_HEADERS = {
+  'Cache-Control': 'no-store, no-cache, must-revalidate',
+  'X-Robots-Tag': 'noindex, nofollow',
+} as const;
+
+/**
+ * クエリの type パラメータからリダイレクト先の公式LINE URL を解決する
+ */
+function resolveRedirectUrl(type: string, warnUnknown = false): string {
+  if (type && LINE_REDIRECT_URLS[type]) {
+    return LINE_REDIRECT_URLS[type];
+  }
+  if (type && warnUnknown) {
+    console.warn(
+      `[LINE Redirect] Unknown type="${type}", falling back to default (${DEFAULT_REDIRECT_URL})`
+    );
+  }
+  return DEFAULT_REDIRECT_URL;
+}
+
+/**
+ * HEAD /go/line
+ * クローラーやリンクチェッカーの HEAD リクエストで GET 計測が発火しないよう、リダイレクトのみ返却する
+ */
+export async function HEAD(request: NextRequest) {
+  const type = request.nextUrl.searchParams.get('type')?.trim() ?? '';
+  const targetUrl = resolveRedirectUrl(type);
+  return NextResponse.redirect(targetUrl, {
+    status: 302,
+    headers: REDIRECT_RESPONSE_HEADERS,
+  });
+}
 
 /**
  * GET /go/line
@@ -51,12 +85,14 @@ export async function GET(request: NextRequest) {
       searchParams.get('debug_mode') === '1' ||
       searchParams.get('debug') === '1';
 
-    if (type && LINE_REDIRECT_URLS[type]) {
-      targetUrl = LINE_REDIRECT_URLS[type];
-    } else if (type) {
-      console.warn(
-        `[LINE Redirect] Unknown type="${type}", falling back to default (${DEFAULT_REDIRECT_URL})`
-      );
+    targetUrl = resolveRedirectUrl(type, true);
+
+    // クローラー・ボット・プリフェッチの場合は計測（GA4・DB・Cookie）を行わずリダイレクトのみ返却
+    if (isPrefetchOrBotRequest(request.headers)) {
+      return NextResponse.redirect(targetUrl, {
+        status: 302,
+        headers: REDIRECT_RESPONSE_HEADERS,
+      });
     }
 
     // クエリ・Cookie・Referer から GA4 client_id / session_id / UTM / LP を抽出・統合
@@ -145,9 +181,7 @@ export async function GET(request: NextRequest) {
   // 処理2（転送）：302 リダイレクト（計測成否に関わらず必ず実行）
   const response = NextResponse.redirect(targetUrl, {
     status: 302,
-    headers: {
-      'Cache-Control': 'no-store, no-cache, must-revalidate',
-    },
+    headers: REDIRECT_RESPONSE_HEADERS,
   });
 
   // 同一ブラウザで /trial へ戻った際にも client_id / gclid / UTM / LP を引き継げるよう Cookie に保持

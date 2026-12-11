@@ -29,9 +29,9 @@ export const COACH_ONBOARDING_STEPS: readonly OnboardingStepDefinition[] = [
     {
         step: 1,
         key: 'profile',
-        title: 'プロフィール登録',
-        shortTitle: 'プロフィール',
-        description: '氏名・連絡先・顔写真・基本活動エリアを設定します。',
+        title: 'プロフィール・Gmail登録',
+        shortTitle: 'プロフィール・Gmail',
+        description: '氏名・連絡先・顔写真・基本活動エリア・Google Chat用Gmailを設定します。',
         estimatedMinutes: 2,
     },
     {
@@ -52,33 +52,36 @@ export const COACH_ONBOARDING_STEPS: readonly OnboardingStepDefinition[] = [
     },
     {
         step: 4,
-        key: 'line_admin',
-        title: '公式LINE管理者承認',
-        shortTitle: '公式LINE',
-        description: '本部が発行した招待URLからコーチ専用公式LINEの管理者承認を行います。',
+        key: 'availability',
+        title: '稼働可能日時の登録',
+        shortTitle: '稼働枠登録',
+        description: '指導可能な曜日・時間帯・エリアを登録します（ここまで待ち時間なしで完了できます）。',
         estimatedMinutes: 2,
-        requiresAdminActivation: true,
     },
     {
         step: 5,
         key: 'google_chat',
         title: 'Google Chatスペース参加',
         shortTitle: 'Google Chat',
-        description: '本部連絡用Gmailを確認し、案内されたGoogle Chatスペースへ参加します。',
+        description: '専用連絡スペースと【全体】業務連絡スペースの両方へ参加し、「参加しました」と返信します。',
         estimatedMinutes: 2,
         requiresAdminActivation: true,
     },
     {
         step: 6,
-        key: 'availability',
-        title: '稼働可能日時の登録',
-        shortTitle: '稼働枠登録',
-        description: '指導可能な曜日・時間帯・エリアを登録してセットアップを完了します。',
+        key: 'line_admin',
+        title: '公式LINE管理者承認',
+        shortTitle: '公式LINE',
+        description: '本部が作成したコーチ専用公式LINEの管理者承認（24時間以内）を行います。',
         estimatedMinutes: 2,
+        requiresAdminActivation: true,
     },
 ] as const
 
+export type GlobalChatInviteStatus = 'invited' | 'pending_approval' | 'not_needed'
+
 export interface CoachOnboardingProgressRecord {
+    schema_version?: 2
     started_at: string
     updated_at: string
     current_step: OnboardingStepNumber
@@ -88,11 +91,17 @@ export interface CoachOnboardingProgressRecord {
     line_admin_invite_updated_at?: string | null
     google_chat_space_url?: string | null
     google_chat_space_updated_at?: string | null
+    google_chat_space_name?: string | null
+    google_chat_webhook_id?: string | null
+    global_chat_invited_at?: string | null
+    global_chat_invite_status?: GlobalChatInviteStatus | null
     line_admin_confirmed_at?: string | null
     google_chat_joined_at?: string | null
     availability_confirmed_at?: string | null
-    /** ステップ3完了→ステップ4到達時に本部Google Chatへ通知した日時（二重送信防止用） */
+    /** ステップ4完了時に本部Google Chatへ通知した日時（二重送信防止用） */
     step4_notified_at?: string | null
+    /** ステップ4完了時にGoogle Chatスペースを自動プロビジョニングした日時 */
+    step4_auto_provisioned_at?: string | null
 }
 
 export interface CoachBankInfoData {
@@ -140,12 +149,15 @@ export interface ComputedOnboardingSummary {
     currentStep: OnboardingStepNumber
     isCompleted: boolean
     stagnantDays: number
-    waitingAdminStep: 4 | 5 | null
+    waitingAdminStep: 5 | 6 | null
     effectiveLineAdminUrl: string | null
     lineUrlUpdatedAt: string | null
     isLineUrlExpired: boolean
     effectiveGoogleChatSpaceUrl: string | null
     googleChatUrlUpdatedAt: string | null
+    googleChatSpaceName: string | null
+    globalChatInviteStatus: GlobalChatInviteStatus | null
+    globalChatInvitedAt: string | null
     lastActivityAt: string | null
     step4NotifiedAt: string | null
 }
@@ -228,6 +240,7 @@ export function createEmptyOnboardingProgress(
     nowIso: string = new Date().toISOString()
 ): CoachOnboardingProgressRecord {
     return {
+        schema_version: 2,
         started_at: nowIso,
         updated_at: nowIso,
         current_step: 1,
@@ -255,7 +268,15 @@ export function parseOnboardingProgress(raw: unknown): CoachOnboardingProgressRe
                 }
             }
         }
+        const validGlobalStatus =
+            record.global_chat_invite_status === 'invited' ||
+            record.global_chat_invite_status === 'pending_approval' ||
+            record.global_chat_invite_status === 'not_needed'
+                ? record.global_chat_invite_status
+                : null
+
         return {
+            schema_version: record.schema_version === 2 ? 2 : undefined,
             started_at: typeof record.started_at === 'string' ? record.started_at : new Date().toISOString(),
             updated_at: typeof record.updated_at === 'string' ? record.updated_at : new Date().toISOString(),
             current_step: ([1, 2, 3, 4, 5, 6].includes(record.current_step as number) ? record.current_step : 1) as OnboardingStepNumber,
@@ -269,10 +290,15 @@ export function parseOnboardingProgress(raw: unknown): CoachOnboardingProgressRe
             line_admin_invite_updated_at: typeof record.line_admin_invite_updated_at === 'string' ? record.line_admin_invite_updated_at : null,
             google_chat_space_url: typeof record.google_chat_space_url === 'string' ? record.google_chat_space_url : null,
             google_chat_space_updated_at: typeof record.google_chat_space_updated_at === 'string' ? record.google_chat_space_updated_at : null,
+            google_chat_space_name: typeof record.google_chat_space_name === 'string' ? record.google_chat_space_name : null,
+            google_chat_webhook_id: typeof record.google_chat_webhook_id === 'string' ? record.google_chat_webhook_id : null,
+            global_chat_invited_at: typeof record.global_chat_invited_at === 'string' ? record.global_chat_invited_at : null,
+            global_chat_invite_status: validGlobalStatus,
             line_admin_confirmed_at: typeof record.line_admin_confirmed_at === 'string' ? record.line_admin_confirmed_at : null,
             google_chat_joined_at: typeof record.google_chat_joined_at === 'string' ? record.google_chat_joined_at : null,
             availability_confirmed_at: typeof record.availability_confirmed_at === 'string' ? record.availability_confirmed_at : null,
             step4_notified_at: typeof record.step4_notified_at === 'string' ? record.step4_notified_at : null,
+            step4_auto_provisioned_at: typeof record.step4_auto_provisioned_at === 'string' ? record.step4_auto_provisioned_at : null,
         }
     } catch {
         return null
@@ -376,7 +402,13 @@ export interface ComputeOnboardingInput {
 export function computeOnboardingSummary(input: ComputeOnboardingInput): ComputedOnboardingSummary {
     const now = input.now ?? new Date()
     const progress = input.progress
-    const completedSet = new Set<OnboardingStepNumber>(progress?.completed_steps ?? [])
+    const isV2 = progress?.schema_version === 2
+
+    // 後方互換性: 旧v1データの completed_steps は 4/5/6 の意味が異なるため、1〜3 のみ引き継ぎ、
+    // 4(稼働枠)・5(Google Chat)・6(公式LINE) は明示タイムスタンプおよび実DBデータ基準で判定する
+    const completedSet = new Set<OnboardingStepNumber>(
+        (progress?.completed_steps ?? []).filter((s) => (isV2 ? true : s <= 3))
+    )
 
     // 既存DBデータからの自動補完（別画面や旧フローで完了済みの項目を反映）
     const hasBasic = input.contractTypes.includes('basic_agreement')
@@ -385,16 +417,16 @@ export function computeOnboardingSummary(input: ComputeOnboardingInput): Compute
     if (hasBasic && hasMemo && (hasNda || !!input.profile.onboarding_completed_at)) {
         completedSet.add(2)
     }
-    if (input.hasBankInfo && completedSet.has(3)) {
+    if (input.hasBankInfo) {
         completedSet.add(3)
     }
-    if (progress?.line_admin_confirmed_at) {
+    if (progress?.availability_confirmed_at || (input.profile.onboarding_completed_at && input.availabilityCount > 0)) {
         completedSet.add(4)
     }
     if (progress?.google_chat_joined_at) {
         completedSet.add(5)
     }
-    if (progress?.availability_confirmed_at || (input.profile.onboarding_completed_at && input.availabilityCount > 0)) {
+    if (progress?.line_admin_confirmed_at) {
         completedSet.add(6)
     }
 
@@ -429,10 +461,10 @@ export function computeOnboardingSummary(input: ComputeOnboardingInput): Compute
     const steps: ComputedStepState[] = COACH_ONBOARDING_STEPS.map((def) => {
         const isDone = completedSet.has(def.step)
         const isActivated =
-            def.step === 4
-                ? Boolean(effectiveLineAdminUrl)
-                : def.step === 5
-                    ? Boolean(effectiveGoogleChatSpaceUrl)
+            def.step === 5
+                ? Boolean(effectiveGoogleChatSpaceUrl)
+                : def.step === 6
+                    ? Boolean(effectiveLineAdminUrl)
                     : true
 
         let status: OnboardingStepStatus
@@ -446,6 +478,16 @@ export function computeOnboardingSummary(input: ComputeOnboardingInput): Compute
             status = 'not_started'
         }
 
+        // 旧v1保存時の completedAt 誤対応を防止
+        const explicitCompletedAt =
+            def.step === 4
+                ? progress?.availability_confirmed_at ?? (isV2 ? progress?.step_completed_at?.['4'] : null)
+                : def.step === 5
+                    ? progress?.google_chat_joined_at ?? (isV2 ? progress?.step_completed_at?.['5'] : null)
+                    : def.step === 6
+                        ? progress?.line_admin_confirmed_at ?? (isV2 ? progress?.step_completed_at?.['6'] : null)
+                        : progress?.step_completed_at?.[String(def.step)]
+
         return {
             step: def.step,
             key: def.key,
@@ -454,7 +496,7 @@ export function computeOnboardingSummary(input: ComputeOnboardingInput): Compute
             description: def.description,
             estimatedMinutes: def.estimatedMinutes,
             status,
-            completedAt: progress?.step_completed_at?.[String(def.step)] ?? (isOverallCompleted ? input.profile.onboarding_completed_at ?? null : null),
+            completedAt: explicitCompletedAt ?? (isOverallCompleted ? input.profile.onboarding_completed_at ?? null : null),
             requiresAdminActivation: Boolean(def.requiresAdminActivation),
             isActivated,
         }
@@ -465,12 +507,12 @@ export function computeOnboardingSummary(input: ComputeOnboardingInput): Compute
     const remainingSteps = Math.max(0, totalSteps - completedCount)
     const progressPercent = Math.round((completedCount / totalSteps) * 100)
 
-    const waitingAdminStep: 4 | 5 | null = isOverallCompleted
+    const waitingAdminStep: 5 | 6 | null = isOverallCompleted
         ? null
-        : currentStep === 4 && !effectiveLineAdminUrl
-            ? 4
-            : currentStep === 5 && !effectiveGoogleChatSpaceUrl
-                ? 5
+        : currentStep === 5 && !effectiveGoogleChatSpaceUrl
+            ? 5
+            : currentStep === 6 && !effectiveLineAdminUrl
+                ? 6
                 : null
 
     const lastActivityAt =
@@ -498,6 +540,9 @@ export function computeOnboardingSummary(input: ComputeOnboardingInput): Compute
         isLineUrlExpired: lineExpired,
         effectiveGoogleChatSpaceUrl,
         googleChatUrlUpdatedAt,
+        googleChatSpaceName: progress?.google_chat_space_name ?? null,
+        globalChatInviteStatus: progress?.global_chat_invite_status ?? null,
+        globalChatInvitedAt: progress?.global_chat_invited_at ?? null,
         lastActivityAt,
         step4NotifiedAt: progress?.step4_notified_at ?? null,
     }
@@ -705,10 +750,10 @@ export interface Step4ArrivalTransitionInput {
 }
 
 /**
- * ステップ3完了→ステップ4到達の状態遷移で本部Google Chat通知を発火すべきか判定する。
+ * ステップ4（稼働可能日時）完了時に本部Google Chat通知を発火すべきか判定する。
  * - 既に通知済み（step4_notified_at が存在）なら二度と送信しない
- * - 既にステップ4完了済み / オンボーディング全体完了済みなら送信しない
- * - 進捗の状態遷移（ステップ3の初回完了、または current_step が 4 に遷移した初回）でのみ true を返す
+ * - 既にステップ6（公式LINE）完了済み / オンボーディング全体完了済みなら送信しない
+ * - ステップ1〜4（プロフィール＆Gmail・契約・口座・稼働枠）が完了した初回遷移時のみ true を返す
  */
 export function shouldTriggerStep4ArrivalNotification(
     input: Step4ArrivalTransitionInput
@@ -717,24 +762,20 @@ export function shouldTriggerStep4ArrivalNotification(
     if (input.previousProgress?.step4_notified_at) return false
     if (input.nextProgress.step4_notified_at) return false
     if (
-        input.nextProgress.completed_steps.includes(4) ||
+        input.nextProgress.completed_steps.includes(6) ||
         Boolean(input.nextProgress.line_admin_confirmed_at)
     ) {
         return false
     }
 
-    const prevCompleted3 = input.previousProgress?.completed_steps.includes(3) ?? false
-    const nextCompleted3 = input.nextProgress.completed_steps.includes(3)
-    const prevCurrentStep = input.previousProgress?.current_step ?? 1
-    const nextCurrentStep = input.nextProgress.current_step
+    const hadAllInitialSteps = [1, 2, 3, 4].every((s) =>
+        input.previousProgress?.completed_steps.includes(s as OnboardingStepNumber)
+    )
+    const hasAllInitialSteps = [1, 2, 3, 4].every((s) =>
+        input.nextProgress.completed_steps.includes(s as OnboardingStepNumber)
+    )
 
-    // ステップ3が未完了→完了に状態遷移した場合
-    if (input.justCompletedStep === 3 && !prevCompleted3 && nextCompleted3) {
-        return true
-    }
-
-    // ステップ3完了済みの状態で、他ステップ完了により current_step が 4 へ状態遷移した場合
-    if (prevCurrentStep !== 4 && nextCurrentStep === 4 && nextCompleted3) {
+    if (!hadAllInitialSteps && hasAllInitialSteps) {
         return true
     }
 
@@ -744,14 +785,18 @@ export function shouldTriggerStep4ArrivalNotification(
 export interface Step4ArrivalMessageInput {
     coachName: string
     coachEmail?: string | null
+    googleChatEmail?: string | null
     coachId?: string | null
     siteUrl?: string | null
     reachedAt?: Date
+    chatProvisionStatus?: 'created' | 'already_exists' | 'skipped' | 'failed'
+    globalChatStatus?: GlobalChatInviteStatus | null
+    chatSpaceUrl?: string | null
 }
 
 /**
- * ステップ4到達時の本部Google Chat通知メッセージを生成する
- * （コーチ名と「LINE管理者招待URLを発行してください」を必ず含む）
+ * ステップ4（稼働枠登録）完了時の本部Google Chat通知メッセージを生成する
+ * ※トークンや24h招待URLなどの機密値は絶対に含めない
  */
 export function buildStep4ArrivalNotificationMessage(
     input: Step4ArrivalMessageInput
@@ -764,18 +809,37 @@ export function buildStep4ArrivalNotificationMessage(
         timeZone: 'Asia/Tokyo',
     })
 
+    const chatLine =
+        input.chatProvisionStatus === 'created'
+            ? `✅ Google Chat専用スペースを自動作成しました${input.chatSpaceUrl ? `（${input.chatSpaceUrl}）` : ''}`
+            : input.chatProvisionStatus === 'already_exists'
+                ? '✅ Google Chat専用スペースは既に作成済みです'
+                : input.chatProvisionStatus === 'failed'
+                    ? '⚠️ Google Chat自動作成が未完了です（管理画面から1クリック再実行してください）'
+                    : 'ℹ️ Google Chat自動作成は保留中です（管理画面から実行してください）'
+
+    const globalLine =
+        input.globalChatStatus === 'invited'
+            ? '✅ 【全体】業務連絡スペースへの自動招待を完了しました'
+            : input.globalChatStatus === 'pending_approval'
+                ? '🟡 登録メールと異なるGmailが指定されたため、【全体】業務連絡スペース招待は管理画面で1クリック承認待ちです'
+                : null
+
     const lines = [
-        '📣 *【コーチオンボーディング】ステップ4（公式LINE管理者承認）に到達しました*',
+        '📣 *【コーチオンボーディング】初期入力（STEP1〜4）が完了しました*',
         '────────────────────────',
-        `${safeName} コーチがステップ3（報酬振込先・源泉徴収登録）を完了し、ステップ4に到達しました。`,
-        '*LINE管理者招待URLを発行してください*（有効期限24時間のため、管理画面からご登録ください）。',
+        `${safeName} コーチがプロフィール・契約3通・振込口座・稼働可能日時の入力をすべて完了しました。`,
+        '*LINE管理者招待URLを発行してください*（CRMのLINE 3項目クイック登録へ入力すると自動でコーチへ案内が届きます）。',
         '',
         `*■ 対象コーチ*: ${safeName}`,
-        ...(input.coachEmail ? [`*■ メールアドレス*: ${input.coachEmail}`] : []),
-        `*■ 到達日時*: ${timestamp}`,
+        ...(input.coachEmail ? [`*■ 登録メール*: ${input.coachEmail}`] : []),
+        ...(input.googleChatEmail ? [`*■ Google Chat用Gmail*: ${input.googleChatEmail}`] : []),
+        `*■ Google Chat自動処理*: ${chatLine}`,
+        ...(globalLine ? [`*■ 【全体】スペース*: ${globalLine}`] : []),
+        `*■ 完了日時*: ${timestamp}`,
         '',
         '━━━━━━━━━━━━━━━━━━━━━━━━',
-        '▼ オンボーディング進捗・招待URL登録画面',
+        '▼ オンボーディング進捗・LINE 3項目登録／Chat承認画面',
         onboardingAdminUrl,
         ...(coachDetailUrl ? ['▼ コーチ詳細画面', coachDetailUrl] : []),
         '━━━━━━━━━━━━━━━━━━━━━━━━',
@@ -802,12 +866,16 @@ export interface DispatchStep4ArrivalNotificationParams {
     coachId: string
     coachName: string
     coachEmail?: string | null
+    googleChatEmail?: string | null
     previousProgress: CoachOnboardingProgressRecord | null
     nextProgress: CoachOnboardingProgressRecord
     justCompletedStep: OnboardingStepNumber
     isOverallCompleted?: boolean
     siteUrl?: string | null
     now?: Date
+    chatProvisionStatus?: 'created' | 'already_exists' | 'skipped' | 'failed'
+    globalChatStatus?: GlobalChatInviteStatus | null
+    chatSpaceUrl?: string | null
     inFlightCoaches?: Set<string>
     resolveWebhookUrl: () => Promise<string | null>
     sendMessage: (webhookUrl: string, messageText: string) => Promise<boolean>
@@ -842,7 +910,10 @@ export async function dispatchStep4ArrivalNotification(
     inFlight.add(params.coachId)
     try {
         const rawWebhookUrl = await params.resolveWebhookUrl()
-        const webhookUrl = sanitizeHttpUrl(rawWebhookUrl)
+        const trimmedRawWebhook = typeof rawWebhookUrl === 'string' ? rawWebhookUrl.trim() : ''
+        const webhookUrl =
+            sanitizeHttpUrl(trimmedRawWebhook) ??
+            (/^spaces\/[A-Za-z0-9_-]{4,64}$/.test(trimmedRawWebhook) ? trimmedRawWebhook : null)
         if (!webhookUrl) {
             return { sent: false, reason: 'webhook_not_configured' }
         }
@@ -851,9 +922,13 @@ export async function dispatchStep4ArrivalNotification(
         const message = buildStep4ArrivalNotificationMessage({
             coachName: params.coachName,
             coachEmail: params.coachEmail,
+            googleChatEmail: params.googleChatEmail,
             coachId: params.coachId,
             siteUrl: params.siteUrl,
             reachedAt: now,
+            chatProvisionStatus: params.chatProvisionStatus,
+            globalChatStatus: params.globalChatStatus,
+            chatSpaceUrl: params.chatSpaceUrl,
         })
 
         const sent = await params.sendMessage(webhookUrl, message)

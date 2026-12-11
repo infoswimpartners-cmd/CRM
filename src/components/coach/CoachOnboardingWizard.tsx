@@ -53,9 +53,9 @@ import { agreeToCoachContracts } from '@/actions/coach-contract'
 import {
     saveOnboardingProfileStep,
     saveOnboardingBankAndTaxStep,
+    saveOnboardingAvailabilityStep4,
     confirmOnboardingLineAdminStep,
     saveOnboardingGoogleChatStep,
-    completeOnboardingGuideStep6,
 } from '@/actions/coach-onboarding'
 import {
     addCoachAvailability,
@@ -64,6 +64,7 @@ import {
 import { AreaStationPicker } from '@/components/forms/AreaStationPicker'
 import { ProfileImageCropperDialog } from '@/components/forms/ProfileImageCropperDialog'
 import { validateAvatarSourceFile } from '@/lib/avatar-crop'
+import { CoachLineSetupGuide } from '@/components/coach/CoachLineSetupGuide'
 import {
     COACH_ONBOARDING_STEPS,
     formatOnboardingDateTime,
@@ -102,10 +103,12 @@ const STEP_ICONS: Record<OnboardingStepNumber, typeof User> = {
     1: User,
     2: FileText,
     3: CreditCard,
-    4: Smartphone,
+    4: Calendar,
     5: MessageSquare,
-    6: Calendar,
+    6: Smartphone,
 }
+
+const GLOBAL_COACH_CHAT_ROOM_URL = 'https://chat.google.com/room/AAQApUyscrc'
 
 export function CoachOnboardingWizard({
     profile,
@@ -136,7 +139,7 @@ export function CoachOnboardingWizard({
     const [loading, setLoading] = useState(false)
     const [refreshing, setRefreshing] = useState(false)
 
-    // デモモード用: 本部による ④LINE URL / ⑤Chat URL の登録状態をシミュレート可能にする
+    // デモモード用: 本部による ⑤Chat URL / ⑥LINE URL の登録状態をシミュレート可能にする
     const [demoLineEnabled, setDemoLineEnabled] = useState(true)
     const [demoChatEnabled, setDemoChatEnabled] = useState(true)
 
@@ -176,8 +179,8 @@ export function CoachOnboardingWizard({
     )
     const [invoiceNumber, setInvoiceNumber] = useState(initialTaxInfo?.invoice_number || '')
 
-    // --- STEP 4: 公式LINE管理者承認 ---
-    const [lineAdminConfirmed, setLineAdminConfirmed] = useState(completedSteps.includes(4))
+    // --- STEP 6: 公式LINE管理者承認 ---
+    const [lineAdminConfirmed, setLineAdminConfirmed] = useState(completedSteps.includes(6))
     const [step4NotifiedAt, setStep4NotifiedAt] = useState<string | null>(
         initialSummary?.step4NotifiedAt ?? null
     )
@@ -192,7 +195,7 @@ export function CoachOnboardingWizard({
     const isLineUrlExpired = isDemo ? false : Boolean(initialSummary?.isLineUrlExpired)
     const lineUrlUpdatedAt = initialSummary?.lineUrlUpdatedAt ?? null
 
-    // --- STEP 5: Google Chatスペース参加 ---
+    // --- STEP 1 / STEP 5: Google Chat用Gmail & スペース参加 ---
     const normalizedAccountEmail = (profile.email || '').toLowerCase().trim()
     const normalizedChatEmail = (profile.google_chat_email || '').toLowerCase().trim()
     const defaultIsGmail = normalizedAccountEmail.endsWith('@gmail.com')
@@ -207,14 +210,24 @@ export function CoachOnboardingWizard({
             : ''
     )
     const [googleChatJoinedConfirmed, setGoogleChatJoinedConfirmed] = useState(completedSteps.includes(5))
-    const serverChatSpaceUrl = sanitizeHttpUrl(initialSummary?.effectiveGoogleChatSpaceUrl ?? null)
+    const [provisionedChatUrl, setProvisionedChatUrl] = useState<string | null>(
+        sanitizeHttpUrl(initialSummary?.effectiveGoogleChatSpaceUrl ?? null)
+    )
+    const [globalChatInviteStatus, setGlobalChatInviteStatus] = useState(
+        initialSummary?.globalChatInviteStatus ?? null
+    )
+    const [savedChatEmail, setSavedChatEmail] = useState<string>(
+        (profile.google_chat_email || '').trim().toLowerCase()
+    )
+    const serverChatSpaceUrl =
+        provisionedChatUrl ?? sanitizeHttpUrl(initialSummary?.effectiveGoogleChatSpaceUrl ?? null)
     const effectiveGoogleChatSpaceUrl = isDemo
         ? demoChatEnabled
             ? 'https://chat.google.com/room/DEMO_SPACE_ID'
             : null
         : serverChatSpaceUrl
 
-    // --- STEP 6: 稼働可能日時の登録 ---
+    // --- STEP 4: 稼働可能日時の登録 ---
     const [availabilities, setAvailabilities] = useState<CoachAvailabilityItem[]>(initialAvailabilities)
     const [selectedDays, setSelectedDays] = useState<string[]>([])
     const [timeMode, setTimeMode] = useState<'preset' | 'range' | 'until'>('preset')
@@ -272,6 +285,16 @@ export function CoachOnboardingWizard({
         }
         setPendingImageSrc(null)
     }
+
+    useEffect(() => {
+        setGlobalChatInviteStatus(initialSummary?.globalChatInviteStatus ?? null)
+    }, [initialSummary?.globalChatInviteStatus])
+
+    useEffect(() => {
+        if (profile.google_chat_email) {
+            setSavedChatEmail(profile.google_chat_email.trim().toLowerCase())
+        }
+    }, [profile.google_chat_email])
 
     useEffect(() => {
         return () => {
@@ -358,9 +381,14 @@ export function CoachOnboardingWizard({
             toast.error('お名前（漢字）を入力してください')
             return
         }
+        const finalGmail = getEffectiveGoogleChatEmail()
+        if (!finalGmail || !finalGmail.includes('@')) {
+            toast.error('Google Chat招待用のGmailアドレスを入力してください')
+            return
+        }
 
         if (isDemo) {
-            toast.success('【デモ】ステップ1（プロフィール登録）を保存しました')
+            toast.success('【デモ】ステップ1（プロフィール・Gmail登録）を保存しました')
             setSignerName((prev) => prev || profileData.full_name)
             setBankData((prev) => ({
                 ...prev,
@@ -379,6 +407,7 @@ export function CoachOnboardingWizard({
                 phone_number: profileData.phone_number,
                 avatar_url: profileData.avatar_url,
                 base_area: profileData.base_area,
+                google_chat_email: finalGmail,
             })
 
             if (!res.success) {
@@ -386,7 +415,8 @@ export function CoachOnboardingWizard({
                 return
             }
 
-            toast.success('ステップ1: プロフィールを保存しました')
+            toast.success('ステップ1: プロフィールとGmailを保存しました')
+            setSavedChatEmail(finalGmail.toLowerCase())
             setSignerName((prev) => prev || profileData.full_name)
             setBankData((prev) => ({
                 ...prev,
@@ -468,14 +498,7 @@ export function CoachOnboardingWizard({
                 toast.error(res.error || '口座・税務情報の保存に失敗しました')
                 return
             }
-            if (res.step4NotifiedAt) {
-                setStep4NotifiedAt(res.step4NotifiedAt)
-            }
-            if (res.step4Notified) {
-                toast.success('ステップ3を保存し、本部へLINE管理者招待URLの発行を依頼しました')
-            } else {
-                toast.success('ステップ3: 振込先口座と源泉徴収設定を保存しました')
-            }
+            toast.success('ステップ3: 振込先口座と源泉徴収設定を保存しました')
             markStepCompleted(3, 4)
         } catch (err: any) {
             toast.error('エラーが発生しました: ' + err.message)
@@ -484,10 +507,10 @@ export function CoachOnboardingWizard({
         }
     }
 
-    // --- STEP 4 ハンドラ ---
+    // --- STEP 6 ハンドラ（公式LINE管理者承認・最終ステップ） ---
     const handleConfirmLineAdmin = async () => {
         if (!effectiveLineAdminUrl) {
-            toast.error('本部から招待URLが登録されるまでお待ちください。')
+            toast.error('公式LINEの招待URLが準備されるまでお待ちください。')
             return
         }
         if (!lineAdminConfirmed) {
@@ -496,8 +519,9 @@ export function CoachOnboardingWizard({
         }
 
         if (isDemo) {
-            toast.success('【デモ】ステップ4（公式LINE管理者承認）を完了しました')
-            markStepCompleted(4, 5)
+            setCompletedSteps([1, 2, 3, 4, 5, 6])
+            toast.success('【デモ】全6ステップが完了しました！')
+            markStepCompleted(6, 'completed')
             return
         }
 
@@ -508,8 +532,18 @@ export function CoachOnboardingWizard({
                 toast.error(res.error || '更新に失敗しました')
                 return
             }
-            toast.success('ステップ4: 公式LINE管理者承認を記録しました')
-            markStepCompleted(4, 5)
+            if (res.completedAll) {
+                toast.success('すべての手続きが完了しました！スイムパートナーズへようこそ。')
+                markStepCompleted(6, 'completed')
+                router.refresh()
+            } else {
+                toast.success('ステップ6: 公式LINE管理者承認を記録しました（未完了のステップを仕上げてください）')
+                const nextPending =
+                    ([1, 2, 3, 4, 5] as OnboardingStepNumber[]).find(
+                        (s) => !completedSteps.includes(s)
+                    ) ?? 5
+                markStepCompleted(6, nextPending)
+            }
         } catch (err: any) {
             toast.error('エラーが発生しました: ' + err.message)
         } finally {
@@ -517,7 +551,7 @@ export function CoachOnboardingWizard({
         }
     }
 
-    // --- STEP 5 ハンドラ ---
+    // --- STEP 5 ハンドラ（Google Chat参加） ---
     const getEffectiveGoogleChatEmail = () => {
         if (defaultIsGmail && useAccountEmail) {
             return (profile.email || '').trim()
@@ -532,11 +566,16 @@ export function CoachOnboardingWizard({
             return
         }
         if (confirmJoined && !effectiveGoogleChatSpaceUrl) {
-            toast.error('本部からスペース参加リンクが登録されるまでお待ちください。')
+            toast.error('スペース参加リンクが準備されるまでお待ちください。')
             return
         }
+        const isGlobalChatPending = !isDemo && globalChatInviteStatus === 'pending_approval'
         if (confirmJoined && !googleChatJoinedConfirmed) {
-            toast.error('Google Chatスペースへの参加確認チェックを入れてください。')
+            toast.error(
+                isGlobalChatPending
+                    ? '①専用連絡スペースへの参加・通知・返信チェックを入れてください。'
+                    : 'Google Chat 2スペースへの参加・通知・返信チェックを入れてください。'
+            )
             return
         }
 
@@ -560,11 +599,25 @@ export function CoachOnboardingWizard({
                 toast.error(res.error || '保存に失敗しました')
                 return
             }
+            if (res.chatSpaceUrl) {
+                setProvisionedChatUrl(res.chatSpaceUrl)
+            }
+            if ('globalChatInviteStatus' in res && res.globalChatInviteStatus !== undefined) {
+                setGlobalChatInviteStatus(res.globalChatInviteStatus)
+            }
+            setSavedChatEmail(finalEmail.toLowerCase())
             if (confirmJoined) {
-                toast.success('ステップ5: Google Chatスペース参加を記録しました')
-                markStepCompleted(5, 6)
+                if (res.completedAll) {
+                    toast.success('すべての手続きが完了しました！スイムパートナーズへようこそ。')
+                    markStepCompleted(5, 'completed')
+                    router.refresh()
+                } else {
+                    toast.success('ステップ5: Google Chatスペース参加を記録しました')
+                    markStepCompleted(5, 6)
+                }
             } else {
-                toast.success('Gmailアドレスを保存しました。本部からのリンク登録をお待ちください。')
+                toast.success('Gmailアドレスを保存し、Google Chatの設定を最新化しました。')
+                router.refresh()
             }
         } catch (err: any) {
             toast.error('エラーが発生しました: ' + err.message)
@@ -573,7 +626,7 @@ export function CoachOnboardingWizard({
         }
     }
 
-    // --- STEP 6 ハンドラ ---
+    // --- STEP 4 ハンドラ（稼働可能日時の登録） ---
     const toggleDay = (day: string) => {
         setSelectedDays((prev) =>
             prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]
@@ -680,27 +733,40 @@ export function CoachOnboardingWizard({
         }
     }
 
-    const handleCompleteAll = async () => {
+    const handleCompleteAvailabilityStep4 = async () => {
         if (availabilities.length === 0) {
             toast.error('稼働可能日時を1件以上登録してください。')
             return
         }
 
         if (isDemo) {
-            toast.success('【デモ】全6ステップが完了しました！')
-            markStepCompleted(6, 'completed')
+            toast.success('【デモ】ステップ4（稼働可能日時）を保存しました。STEP 5へ進みます')
+            markStepCompleted(4, 5)
             return
         }
 
         setLoading(true)
         try {
-            const res = await completeOnboardingGuideStep6()
+            const res = await saveOnboardingAvailabilityStep4()
             if (!res.success) {
-                toast.error(res.error || '完了処理に失敗しました')
+                toast.error(res.error || '稼働枠の保存に失敗しました')
                 return
             }
-            toast.success('すべての手続きが完了しました！Swim Partnersへようこそ。')
-            markStepCompleted(6, 'completed')
+            if (res.chatSpaceUrl) {
+                setProvisionedChatUrl(res.chatSpaceUrl)
+            }
+            if (res.globalChatInviteStatus) {
+                setGlobalChatInviteStatus(res.globalChatInviteStatus)
+            }
+            if (res.step4NotifiedAt) {
+                setStep4NotifiedAt(res.step4NotifiedAt)
+            }
+            if (res.chatProvisioned) {
+                toast.success('稼働枠を保存し、Google Chat専用スペースを自動準備しました！')
+            } else {
+                toast.success('ステップ4: 稼働可能日時を保存しました（本部へ準備通知を送信しました）')
+            }
+            markStepCompleted(4, 5)
             router.refresh()
         } catch (err: any) {
             toast.error('エラーが発生しました: ' + err.message)
@@ -713,8 +779,8 @@ export function CoachOnboardingWizard({
 
     const getStepCardStatus = (step: OnboardingStepNumber) => {
         if (completedSteps.includes(step)) return 'completed' as const
-        if (step === 4 && !effectiveLineAdminUrl) return 'waiting_admin' as const
         if (step === 5 && !effectiveGoogleChatSpaceUrl) return 'waiting_admin' as const
+        if (step === 6 && !effectiveLineAdminUrl) return 'waiting_admin' as const
         if (activeStep === step) return 'in_progress' as const
         return 'not_started' as const
     }
@@ -731,17 +797,6 @@ export function CoachOnboardingWizard({
                     <div className="flex flex-wrap items-center justify-center gap-2 text-[11px]">
                         <button
                             type="button"
-                            onClick={() => setDemoLineEnabled((v) => !v)}
-                            className={`px-2.5 py-1 rounded-lg font-semibold border transition-colors ${
-                                demoLineEnabled
-                                    ? 'bg-white text-emerald-700 border-white'
-                                    : 'bg-amber-600/80 text-white border-amber-300'
-                            }`}
-                        >
-                            ④LINE URL: {demoLineEnabled ? '本部登録済（有効）' : '未登録（待機中）'}
-                        </button>
-                        <button
-                            type="button"
                             onClick={() => setDemoChatEnabled((v) => !v)}
                             className={`px-2.5 py-1 rounded-lg font-semibold border transition-colors ${
                                 demoChatEnabled
@@ -749,7 +804,18 @@ export function CoachOnboardingWizard({
                                     : 'bg-amber-600/80 text-white border-amber-300'
                             }`}
                         >
-                            ⑤Chatリンク: {demoChatEnabled ? '本部登録済（有効）' : '未登録（待機中）'}
+                            ⑤Chatリンク: {demoChatEnabled ? '準備済（有効）' : '準備中（待機）'}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setDemoLineEnabled((v) => !v)}
+                            className={`px-2.5 py-1 rounded-lg font-semibold border transition-colors ${
+                                demoLineEnabled
+                                    ? 'bg-white text-emerald-700 border-white'
+                                    : 'bg-amber-600/80 text-white border-amber-300'
+                            }`}
+                        >
+                            ⑥LINE URL: {demoLineEnabled ? '本部登録済（有効）' : '未登録（待機中）'}
                         </button>
                     </div>
                 </div>
@@ -771,7 +837,7 @@ export function CoachOnboardingWizard({
 
             {/* 進捗バーカード（スマホでも常に進捗を把握） */}
             <div className="sticky top-2 z-30 rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200 shadow-sm p-3.5 sm:p-4 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                         <span className="text-sm sm:text-base font-extrabold text-slate-900">
                             {remainingSteps === 0 ? '全ステップ完了！' : `あと ${remainingSteps} ステップ`}
@@ -1093,13 +1159,84 @@ export function CoachOnboardingWizard({
                                         }
                                     />
                                 </div>
+
+                                {/* Google Chat招待用Gmailアドレス（STEP 1で事前取得し自動スペース作成に備える） */}
+                                <div className="space-y-2.5 pt-2 border-t">
+                                    <div>
+                                        <Label className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                                            <Mail className="h-4 w-4 text-blue-600 shrink-0" />
+                                            Google Chat用Gmailアドレス <span className="text-red-500">*</span>
+                                        </Label>
+                                        <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                                            STEP 4完了と同時に専用チャットスペースを自動準備するため、Google Chatで使用するGmailをここで確認します。
+                                        </p>
+                                    </div>
+
+                                    {defaultIsGmail ? (
+                                        <div className="space-y-2">
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setUseAccountEmail(true)}
+                                                    className={`p-3 rounded-xl border text-left transition-all ${
+                                                        useAccountEmail
+                                                            ? 'border-blue-600 bg-blue-50/60 ring-2 ring-blue-500/20'
+                                                            : 'border-slate-200 bg-white'
+                                                    }`}
+                                                >
+                                                    <div className="text-xs font-bold text-slate-800">
+                                                        登録メールをそのまま使う
+                                                    </div>
+                                                    <div className="text-[11px] font-mono text-slate-600 break-all mt-0.5">
+                                                        {profile.email}
+                                                    </div>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setUseAccountEmail(false)}
+                                                    className={`p-3 rounded-xl border text-left transition-all ${
+                                                        !useAccountEmail
+                                                            ? 'border-blue-600 bg-blue-50/60 ring-2 ring-blue-500/20'
+                                                            : 'border-slate-200 bg-white'
+                                                    }`}
+                                                >
+                                                    <div className="text-xs font-bold text-slate-800">
+                                                        別のGmailを指定する
+                                                    </div>
+                                                    <div className="text-[11px] text-slate-500 mt-0.5">
+                                                        別アカウントで参加する場合
+                                                    </div>
+                                                </button>
+                                            </div>
+                                            {!useAccountEmail && (
+                                                <Input
+                                                    type="email"
+                                                    value={customGmail}
+                                                    onChange={(e) => setCustomGmail(e.target.value)}
+                                                    placeholder="例: yourname@gmail.com"
+                                                    required
+                                                    className="h-11 bg-white"
+                                                />
+                                            )}
+                                        </div>
+                                    ) : (
+                                        <Input
+                                            type="email"
+                                            value={customGmail}
+                                            onChange={(e) => setCustomGmail(e.target.value)}
+                                            placeholder="例: yourname@gmail.com"
+                                            required
+                                            className="h-11 bg-white"
+                                        />
+                                    )}
+                                </div>
                             </CardContent>
 
                             <CardFooter className="bg-slate-50/80 border-t py-4 px-4 sm:px-6 flex justify-end">
                                 <Button
                                     type="submit"
                                     disabled={loading || !profileData.full_name.trim()}
-                                    className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-bold h-11 px-6 rounded-xl"
+                                    className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-bold h-11 px-4 sm:px-6 rounded-xl text-xs sm:text-sm"
                                 >
                                     {loading ? (
                                         <>
@@ -1384,7 +1521,7 @@ export function CoachOnboardingWizard({
                                     !signerName.trim() ||
                                     !signerAddress.trim()
                                 }
-                                className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-bold h-11 px-6 rounded-xl"
+                                className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-bold h-11 px-4 sm:px-6 rounded-xl text-xs sm:text-sm"
                             >
                                 {loading ? (
                                     <>
@@ -1599,7 +1736,7 @@ export function CoachOnboardingWizard({
                                 <Button
                                     type="submit"
                                     disabled={loading}
-                                    className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-bold h-11 px-6 rounded-xl"
+                                    className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-bold h-11 px-4 sm:px-6 rounded-xl text-xs sm:text-sm"
                                 >
                                     {loading ? (
                                         <>
@@ -1608,7 +1745,7 @@ export function CoachOnboardingWizard({
                                         </>
                                     ) : (
                                         <>
-                                            保存してSTEP 4へ（公式LINE）
+                                            保存してSTEP 4へ（稼働枠登録）
                                             <ChevronRight className="ml-1.5 h-4 w-4" />
                                         </>
                                     )}
@@ -1618,14 +1755,14 @@ export function CoachOnboardingWizard({
                     </Card>
                 )}
 
-                {/* ================= STEP 4: 公式LINE管理者承認 ================= */}
-                {activeStep === 4 && (
+                {/* ================= STEP 6: 公式LINE管理者承認（最終ステップ） ================= */}
+                {activeStep === 6 && (
                     <Card className="border-slate-200 shadow-sm rounded-2xl overflow-hidden">
                         <CardHeader className="bg-emerald-50/70 border-b pb-4 px-4 sm:px-6">
-                            <div className="flex items-center justify-between">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
                                 <span className="inline-flex items-center gap-1.5 text-emerald-700 font-bold text-xs">
                                     <Smartphone className="h-4 w-4" />
-                                    STEP 4 / 6（目安: 約2分）
+                                    STEP 6 / 6（最終ステップ・目安: 約2分）
                                 </span>
                                 {effectiveLineAdminUrl ? (
                                     <Badge className="bg-emerald-600 text-white border-0 text-[10px]">
@@ -1633,7 +1770,7 @@ export function CoachOnboardingWizard({
                                     </Badge>
                                 ) : (
                                     <Badge className="bg-amber-100 text-amber-800 border-0 text-[10px]">
-                                        本部登録待ち
+                                        本部準備中
                                     </Badge>
                                 )}
                             </div>
@@ -1669,7 +1806,7 @@ export function CoachOnboardingWizard({
                                         <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-start gap-2">
                                             <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
                                             <span>
-                                                登録から24時間以上経過しているため、招待URLが期限切れの可能性があります。開けない場合は本部へ再発行をご依頼ください。
+                                                登録から24時間以上経過しているため、招待URLが期限切れの可能性があります。開けない場合は新吉へ再発行をご依頼ください。
                                             </span>
                                         </div>
                                     )}
@@ -1705,15 +1842,15 @@ export function CoachOnboardingWizard({
                                         <Lock className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
                                         <div className="space-y-1">
                                             <div className="font-bold text-sm text-amber-950">
-                                                本部による招待URL登録をお待ちください
+                                                公式LINEの準備完了をお待ちください
                                             </div>
                                             <p className="text-xs text-slate-600 leading-relaxed">
-                                                公式LINEの管理者招待URLは<strong>24時間で失効</strong>するため、このステップに到達したタイミングで本部が発行・登録いたします。登録が完了すると下のボタンが有効になります。
+                                                公式LINEの管理者招待URLは<strong>24時間で失効</strong>するため、STEP 4完了後に専用アカウントを準備してすぐにお送りします。準備ができると専用チャット・メールでお知らせが届き、下のボタンが有効になります。
                                             </p>
                                             {!isDemo && step4NotifiedAt && (
                                                 <p className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1 pt-0.5">
                                                     <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                                                    本部へ招待URLの発行依頼を自動通知済みです
+                                                    準備依頼を自動通知済みです
                                                     {formatShortDateTime(step4NotifiedAt)
                                                         ? `（${formatShortDateTime(step4NotifiedAt)}）`
                                                         : ''}
@@ -1728,7 +1865,7 @@ export function CoachOnboardingWizard({
                                         className="w-full h-11 rounded-xl bg-slate-200 text-slate-500 font-bold"
                                     >
                                         <Lock className="mr-2 h-4 w-4" />
-                                        招待URL準備中（本部登録後に有効化）
+                                        招待URL準備中（登録後に自動有効化）
                                     </Button>
 
                                     <Button
@@ -1745,34 +1882,8 @@ export function CoachOnboardingWizard({
                                 </div>
                             )}
 
-                            {/* LINE公式アカウント管理アプリ案内 */}
-                            <div className="p-3.5 rounded-xl border bg-slate-50/80 space-y-2">
-                                <div className="font-semibold text-xs text-slate-800">
-                                    スマホ管理アプリ「LINE Official Account」のダウンロード
-                                </div>
-                                <div className="grid grid-cols-2 gap-2">
-                                    <Button variant="outline" size="sm" asChild className="bg-white text-xs h-9">
-                                        <a
-                                            href="https://apps.apple.com/jp/app/line-official-account/id1451478954"
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                        >
-                                            <ExternalLink className="mr-1 h-3.5 w-3.5 text-emerald-600" />
-                                            iOS版
-                                        </a>
-                                    </Button>
-                                    <Button variant="outline" size="sm" asChild className="bg-white text-xs h-9">
-                                        <a
-                                            href="https://play.google.com/store/apps/details?id=com.linecorp.lineoa"
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                        >
-                                            <ExternalLink className="mr-1 h-3.5 w-3.5 text-emerald-600" />
-                                            Android版
-                                        </a>
-                                    </Button>
-                                </div>
-                            </div>
+                            {/* 公式LINE 管理者参加（承認）手順ガイド・アプリDL・FAQ */}
+                            <CoachLineSetupGuide variant="onboarding" />
 
                             <div className="p-3 rounded-xl bg-amber-50/80 border border-amber-200 text-xs text-amber-800 flex items-start gap-2">
                                 <ShieldAlert className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
@@ -1786,17 +1897,17 @@ export function CoachOnboardingWizard({
                             <Button
                                 type="button"
                                 variant="ghost"
-                                onClick={() => setActiveStep(3)}
+                                onClick={() => setActiveStep(5)}
                                 className="w-full sm:w-auto h-10"
                             >
                                 <ChevronLeft className="mr-1 h-4 w-4" />
-                                STEP 3へ戻る
+                                STEP 5へ戻る
                             </Button>
                             <Button
                                 type="button"
                                 onClick={handleConfirmLineAdmin}
                                 disabled={loading || !effectiveLineAdminUrl || !lineAdminConfirmed}
-                                className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-11 px-6 rounded-xl"
+                                className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-11 px-4 sm:px-6 rounded-xl shadow-sm text-xs sm:text-sm"
                             >
                                 {loading ? (
                                     <>
@@ -1805,8 +1916,8 @@ export function CoachOnboardingWizard({
                                     </>
                                 ) : (
                                     <>
-                                        承認完了してSTEP 5へ
-                                        <ChevronRight className="ml-1.5 h-4 w-4" />
+                                        <CheckCircle2 className="mr-1.5 h-4 w-4" />
+                                        承認完了してセットアップを完了する
                                     </>
                                 )}
                             </Button>
@@ -1910,7 +2021,9 @@ export function CoachOnboardingWizard({
                                     </div>
                                 )}
 
-                                {!effectiveGoogleChatSpaceUrl && (
+                                {(!effectiveGoogleChatSpaceUrl ||
+                                    (savedChatEmail !== '' &&
+                                        getEffectiveGoogleChatEmail().toLowerCase() !== savedChatEmail)) && (
                                     <Button
                                         type="button"
                                         variant="outline"
@@ -1919,7 +2032,9 @@ export function CoachOnboardingWizard({
                                         onClick={() => handleSaveGoogleChat(false)}
                                         className="w-full sm:w-auto h-9 text-xs border-blue-200 text-blue-700 hover:bg-blue-50"
                                     >
-                                        Gmailアドレスを先に保存する
+                                        {effectiveGoogleChatSpaceUrl
+                                            ? 'Gmailアドレスを変更して再招待する'
+                                            : 'Gmailアドレスを先に保存する'}
                                     </Button>
                                 )}
                             </div>
@@ -1930,22 +2045,73 @@ export function CoachOnboardingWizard({
                                     <div className="space-y-1">
                                         <div className="font-bold text-sm text-blue-950 flex items-center gap-1.5">
                                             <CheckCircle2 className="h-4 w-4 text-blue-600 shrink-0" />
-                                            Google Chatスペースリンクが準備できました
+                                            {!isDemo && globalChatInviteStatus === 'pending_approval'
+                                                ? 'Google Chat 専用スペースの準備ができました'
+                                                : 'Google Chat 2スペースの準備ができました'}
                                         </div>
                                         <p className="text-xs text-slate-600 leading-relaxed">
-                                            下のボタンから専用スペースを開き、参加を完了してください。
+                                            {!isDemo && globalChatInviteStatus === 'pending_approval'
+                                                ? 'まず①専用連絡スペースへ参加し、通知設定を「すべて」にして「参加しました」と一言返信してください（②【全体】業務連絡スペースは本部承認後にご案内します）。'
+                                                : <>ルール上、以下の<strong>2つのスペース両方</strong>への参加が必要です。参加後、各スペースの通知設定を「すべて」にして「参加しました」と一言返信してください。</>}
                                         </p>
                                     </div>
 
-                                    <Button
-                                        asChild
-                                        className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold h-12 rounded-xl shadow-sm gap-2 text-sm"
-                                    >
-                                        <a href={effectiveGoogleChatSpaceUrl} target="_blank" rel="noopener noreferrer">
-                                            <ExternalLink className="h-4 w-4 shrink-0" />
-                                            Google Chatスペースに参加する
-                                        </a>
-                                    </Button>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                        <Button
+                                            asChild
+                                            className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold h-12 rounded-xl shadow-sm gap-2 text-xs sm:text-sm"
+                                        >
+                                            <a href={effectiveGoogleChatSpaceUrl} target="_blank" rel="noopener noreferrer">
+                                                <ExternalLink className="h-4 w-4 shrink-0" />
+                                                ① 専用連絡スペースに参加
+                                            </a>
+                                        </Button>
+
+                                        {!isDemo && globalChatInviteStatus === 'pending_approval' ? (
+                                            <Button
+                                                type="button"
+                                                disabled
+                                                variant="outline"
+                                                className="w-full bg-slate-100 text-slate-500 border-slate-200 font-bold h-12 rounded-xl gap-2 text-xs sm:text-sm"
+                                            >
+                                                <Lock className="h-4 w-4 shrink-0" />
+                                                ② 【全体】本部承認待ち
+                                            </Button>
+                                        ) : (
+                                            <Button
+                                                asChild
+                                                variant="outline"
+                                                className="w-full bg-white hover:bg-blue-50 text-blue-800 border-blue-300 font-bold h-12 rounded-xl shadow-xs gap-2 text-xs sm:text-sm"
+                                            >
+                                                <a href={GLOBAL_COACH_CHAT_ROOM_URL} target="_blank" rel="noopener noreferrer">
+                                                    <ExternalLink className="h-4 w-4 shrink-0" />
+                                                    ② 【全体】業務連絡に参加
+                                                </a>
+                                            </Button>
+                                        )}
+                                    </div>
+
+                                    {!isDemo && globalChatInviteStatus === 'pending_approval' && (
+                                        <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800 space-y-2">
+                                            <div className="flex items-start gap-2">
+                                                <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                                                <span>
+                                                    登録メールと異なるGmailを指定されたため、②【全体】業務連絡スペースの招待は本部確認後（数時間以内）に有効になります。先に①専用スペースへご参加ください。
+                                                </span>
+                                            </div>
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                onClick={handleRefreshStatus}
+                                                disabled={refreshing}
+                                                className="w-full h-8 text-xs bg-white border-amber-300 text-amber-900 hover:bg-amber-50"
+                                            >
+                                                <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                                                最新の状態を確認する
+                                            </Button>
+                                        </div>
+                                    )}
 
                                     <div className="flex items-start gap-2.5 pt-2 border-t border-blue-200/70">
                                         <Checkbox
@@ -1958,7 +2124,9 @@ export function CoachOnboardingWizard({
                                             htmlFor="onb_gchat_confirm"
                                             className="text-xs font-semibold text-slate-800 cursor-pointer leading-relaxed"
                                         >
-                                            Google Chatアプリでログインし、専用スペースへの参加を完了しました
+                                            {!isDemo && globalChatInviteStatus === 'pending_approval'
+                                                ? '①専用連絡スペースへ参加し、通知を「すべて」に設定して「参加しました」と返信しました（②全体スペースは本部承認後に参加します）'
+                                                : '2つのスペースへ参加し、通知を「すべて」に設定して「参加しました」と返信しました'}
                                         </Label>
                                     </div>
                                 </div>
@@ -1968,10 +2136,10 @@ export function CoachOnboardingWizard({
                                         <Lock className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
                                         <div className="space-y-1">
                                             <div className="font-bold text-sm text-amber-950">
-                                                本部によるスペース参加リンク登録をお待ちください
+                                                Google Chatスペースの準備をお待ちください
                                             </div>
                                             <p className="text-xs text-slate-600 leading-relaxed">
-                                                本部がGoogle Chatスペースの参加リンクを管理画面から登録すると、下の参加ボタンが自動的に有効になります。
+                                                STEP 4完了時に自動作成、または本部から参加リンクが登録されると下のボタンが有効になります（別のGmailに変更した場合は「Gmailアドレスを先に保存する」を押してください）。
                                             </p>
                                         </div>
                                     </div>
@@ -2043,7 +2211,7 @@ export function CoachOnboardingWizard({
                                 type="button"
                                 onClick={() => handleSaveGoogleChat(true)}
                                 disabled={loading || !effectiveGoogleChatSpaceUrl || !googleChatJoinedConfirmed}
-                                className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-bold h-11 px-6 rounded-xl"
+                                className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-bold h-11 px-4 sm:px-6 rounded-xl text-xs sm:text-sm"
                             >
                                 {loading ? (
                                     <>
@@ -2052,7 +2220,7 @@ export function CoachOnboardingWizard({
                                     </>
                                 ) : (
                                     <>
-                                        参加完了してSTEP 6へ
+                                        参加完了してSTEP 6へ（公式LINE）
                                         <ChevronRight className="ml-1.5 h-4 w-4" />
                                     </>
                                 )}
@@ -2061,14 +2229,14 @@ export function CoachOnboardingWizard({
                     </Card>
                 )}
 
-                {/* ================= STEP 6: 稼働可能日時の登録 ================= */}
-                {activeStep === 6 && (
+                {/* ================= STEP 4: 稼働可能日時の登録 ================= */}
+                {activeStep === 4 && (
                     <Card className="border-slate-200 shadow-sm rounded-2xl overflow-hidden">
                         <CardHeader className="bg-cyan-50/70 border-b pb-4 px-4 sm:px-6">
                             <div className="flex items-center justify-between">
                                 <span className="inline-flex items-center gap-1.5 text-cyan-700 font-bold text-xs">
                                     <Calendar className="h-4 w-4" />
-                                    STEP 6 / 6（最終ステップ・目安: 約2分）
+                                    STEP 4 / 6（目安: 約2分）
                                 </span>
                                 <Badge variant="outline" className="bg-white text-cyan-700 border-cyan-200 text-[10px]">
                                     登録済: {availabilities.length}件
@@ -2078,7 +2246,7 @@ export function CoachOnboardingWizard({
                                 稼働可能日時の登録
                             </CardTitle>
                             <CardDescription className="text-xs sm:text-sm text-slate-600">
-                                レッスンを担当できる曜日・時間帯・エリアを1件以上登録してください（後からいつでも変更できます）。
+                                レッスンを担当できる曜日・時間帯・エリアを1件以上登録してください（保存するとGoogle Chatスペースが自動で用意されます）。
                             </CardDescription>
                         </CardHeader>
 
@@ -2166,14 +2334,14 @@ export function CoachOnboardingWizard({
                                                     type="time"
                                                     value={startTime}
                                                     onChange={(e) => setStartTime(e.target.value)}
-                                                    className="h-10 bg-white flex-1"
+                                                    className="h-10 bg-white flex-1 min-w-0"
                                                 />
                                                 <span className="text-slate-400 text-xs">〜</span>
                                                 <Input
                                                     type="time"
                                                     value={endTime}
                                                     onChange={(e) => setEndTime(e.target.value)}
-                                                    className="h-10 bg-white flex-1"
+                                                    className="h-10 bg-white flex-1 min-w-0"
                                                 />
                                             </div>
                                         </TabsContent>
@@ -2183,7 +2351,7 @@ export function CoachOnboardingWizard({
                                                     type="time"
                                                     value={endTime}
                                                     onChange={(e) => setEndTime(e.target.value)}
-                                                    className="h-10 bg-white flex-1"
+                                                    className="h-10 bg-white flex-1 min-w-0"
                                                 />
                                                 <span className="text-xs font-semibold text-slate-600">まで</span>
                                             </div>
@@ -2289,27 +2457,27 @@ export function CoachOnboardingWizard({
                             <Button
                                 type="button"
                                 variant="ghost"
-                                onClick={() => setActiveStep(5)}
+                                onClick={() => setActiveStep(3)}
                                 className="w-full sm:w-auto h-10"
                             >
                                 <ChevronLeft className="mr-1 h-4 w-4" />
-                                STEP 5へ戻る
+                                STEP 3へ戻る
                             </Button>
                             <Button
                                 type="button"
-                                onClick={handleCompleteAll}
+                                onClick={handleCompleteAvailabilityStep4}
                                 disabled={loading || availabilities.length === 0}
-                                className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-11 px-6 rounded-xl shadow-sm"
+                                className="w-full sm:w-auto bg-cyan-600 hover:bg-cyan-700 text-white font-bold h-11 px-6 rounded-xl shadow-sm"
                             >
                                 {loading ? (
                                     <>
                                         <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                        完了処理中...
+                                        保存・スペース準備中...
                                     </>
                                 ) : (
                                     <>
-                                        <CheckCircle2 className="mr-1.5 h-4 w-4" />
-                                        すべての手続きを完了する
+                                        保存してSTEP 5へ（Google Chat）
+                                        <ChevronRight className="ml-1.5 h-4 w-4" />
                                     </>
                                 )}
                             </Button>
@@ -2346,9 +2514,9 @@ export function CoachOnboardingWizard({
                                             1
                                         </span>
                                         <div>
-                                            <div className="font-bold text-slate-900">本部による最終確認（1〜2営業日以内）</div>
+                                            <div className="font-bold text-slate-900">新吉による最終確認（1〜2営業日以内）</div>
                                             <p className="text-slate-600 mt-0.5">
-                                                ご登録いただいた口座情報・契約ログ・稼働可能日時を事務局にて確認します。
+                                                ご登録いただいた口座情報・契約ログ・稼働可能日時を確認し、順次ご案内を開始します。
                                             </p>
                                         </div>
                                     </li>

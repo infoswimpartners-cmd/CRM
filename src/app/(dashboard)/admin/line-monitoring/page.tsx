@@ -16,6 +16,7 @@ import {
     saveScheduleMonitoringWebhookAction,
     testScheduleMonitoringWebhookAction,
     verifyCoachLineTokenAction,
+    verifySavedCoachLineTokenAction,
     getOfficialLineStepLeadsAction,
     updateStepLeadStatusAction,
     triggerStepRemindersNowAction,
@@ -762,7 +763,7 @@ export default function LineMonitoringPage() {
                 bot_id: formBotId.trim(),
                 bot_name: formBotName.trim(),
                 gchat_webhook_id: formGChatWebhookId === 'none' ? null : (formGChatWebhookId || null),
-                channel_access_token: formChannelAccessToken.trim() || null
+                channel_access_token: formChannelAccessToken.trim() || undefined
             })
 
             if (res.success) {
@@ -780,21 +781,24 @@ export default function LineMonitoringPage() {
         }
     }
 
-    // LINEアクセストークン接続テスト
+    // LINEアクセストークン接続テスト（新規入力時は入力値、未入力時は保存済みトークンをサーバー側で検証）
     const handleVerifyFormToken = async () => {
-        if (!formChannelAccessToken.trim()) {
+        const trimmedToken = formChannelAccessToken.trim()
+        if (!trimmedToken && !(editingConfig?.has_token && editingConfig?.id)) {
             toast.error('チャネルアクセストークンを入力してください')
             return
         }
         setIsVerifyingFormToken(true)
         try {
-            const res = await verifyCoachLineTokenAction(formChannelAccessToken.trim())
+            const res = trimmedToken
+                ? await verifyCoachLineTokenAction(trimmedToken)
+                : await verifySavedCoachLineTokenAction(editingConfig!.id)
             if (res.success && res.botInfo) {
                 if (!formBotName && res.botInfo.displayName) setFormBotName(res.botInfo.displayName)
                 if (!formBotId && res.botInfo.basicId) setFormBotId(res.botInfo.basicId)
                 toast.success(`LINE接続確認OK: ${res.botInfo.displayName} (${res.botInfo.basicId || ''})`)
             } else {
-                toast.error(sanitizeErrorMessage(res.error, 'LINEトークンの検証に失敗しました'))
+                toast.error(sanitizeErrorMessage(res.success ? undefined : res.error, 'LINEトークンの検証に失敗しました'))
             }
         } catch (e: any) {
             toast.error(formatErrorToastMessage(e))
@@ -816,13 +820,13 @@ export default function LineMonitoringPage() {
         }
     }
 
-    const startEditConfig = (config: any) => {
+    const startEditConfig = (config: LineBotConfig) => {
         setEditingConfig(config)
         setFormCoachId(config.coach_id)
         setFormBotId(config.bot_id)
         setFormBotName(config.bot_name)
         setFormGChatWebhookId(config.gchat_webhook_id || 'none')
-        setFormChannelAccessToken(config.channel_access_token || '')
+        setFormChannelAccessToken('')
         setIsAddDialogOpen(true)
     }
 
@@ -1008,13 +1012,21 @@ export default function LineMonitoringPage() {
                                             <p className="text-xs text-slate-400">※ベーシックID（例: @123abcde）またはLINE Developersの「ボットユーザーID（U...）」のどちらでも設定可能です。</p>
                                         </div>
                                         <div className="flex flex-col gap-2">
-                                            <label className="text-sm font-medium text-slate-700">チャネルアクセストークン（長期）</label>
+                                            <div className="flex items-center justify-between gap-2">
+                                                <label className="text-sm font-medium text-slate-700">チャネルアクセストークン（長期）</label>
+                                                {editingConfig?.has_token && (
+                                                    <Badge variant="outline" className="text-[11px] bg-indigo-50 text-indigo-700 border-indigo-200">
+                                                        設定済み（変更時のみ入力）
+                                                    </Badge>
+                                                )}
+                                            </div>
                                             <div className="flex gap-2">
                                                 <Input 
                                                     type="password"
+                                                    autoComplete="new-password"
                                                     value={formChannelAccessToken} 
                                                     onChange={(e) => setFormChannelAccessToken(e.target.value)} 
-                                                    placeholder="LINE Developersの長期トークン"
+                                                    placeholder={editingConfig?.has_token ? '設定済み（変更する場合のみ新しいトークンを入力）' : 'LINE Developersの長期トークン'}
                                                     className="font-mono text-xs flex-1"
                                                 />
                                                 <Button 
@@ -1022,13 +1034,13 @@ export default function LineMonitoringPage() {
                                                     variant="outline" 
                                                     size="sm"
                                                     onClick={handleVerifyFormToken}
-                                                    disabled={isVerifyingFormToken || !formChannelAccessToken.trim()}
+                                                    disabled={isVerifyingFormToken || (!formChannelAccessToken.trim() && !(editingConfig?.has_token && editingConfig?.id))}
                                                     className="h-9 text-xs flex-none"
                                                 >
                                                     {isVerifyingFormToken ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : '接続確認'}
                                                 </Button>
                                             </div>
-                                            <p className="text-xs text-slate-400">※前日連絡を生徒に公式LINEプッシュ送信するために使用します。</p>
+                                            <p className="text-xs text-slate-400">※前日連絡を生徒に公式LINEプッシュ送信するために使用します。セキュリティ保護のため保存済みトークンは表示されません（空欄のまま更新しても既存トークンは維持されます）。</p>
                                         </div>
                                         <div className="flex flex-col gap-2">
                                             <label className="text-sm font-medium text-slate-700">通知先 Google Chat スペース（前日リマインド用）</label>

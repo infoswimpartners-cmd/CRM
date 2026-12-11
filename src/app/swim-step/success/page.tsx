@@ -101,7 +101,7 @@ export default function SwimStepSuccessPage() {
                   <a
                     href="/go/line?type=inquiry&pos=swim_step_success&page=/swim-step/success"
                     target="_blank"
-                    rel="noopener noreferrer"
+                    rel="nofollow noopener noreferrer"
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#06C755]/15 hover:bg-[#06C755]/25 text-[#059640] text-xs font-bold transition-colors"
                   >
                     <MessageCircle className="w-3.5 h-3.5 shrink-0" />

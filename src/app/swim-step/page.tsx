@@ -644,7 +644,7 @@ export default function SwimStepBookingPage() {
               <a
                 href="/go/line?type=inquiry&pos=swim_step_form&page=/swim-step"
                 target="_blank"
-                rel="noopener noreferrer"
+                rel="nofollow noopener noreferrer"
                 className="text-[11px] font-bold text-emerald-700 hover:underline whitespace-nowrap"
               >
                 クラス選びをLINEで相談 →
