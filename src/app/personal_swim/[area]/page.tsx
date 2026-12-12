@@ -30,7 +30,7 @@ import {
     HeroSwimmerAccent,
     HeroWaterRippleAccent,
 } from '@/components/site/EditorialIllustrations';
-import { LineIcon } from '@/components/site/SiteMotion';
+import { EnrollmentStepsSection, LineIcon } from '@/components/site/SiteMotion';
 
 export const revalidate = 3600;
 
@@ -1156,6 +1156,8 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
                     </div>
                 </section>
             )}
+
+            <EnrollmentStepsSection variant="white" />
 
             {/* 10. 最終CTAセクション（トップページ共通） */}
             <CtaSection

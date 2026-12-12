@@ -5,6 +5,7 @@ import { ArrowLeft, MapPin, Star } from 'lucide-react';
 import { getPublishedVoices, getVoiceBySlug } from '@/lib/site/cms';
 import { SITE_CONFIG } from '@/lib/site/site-data';
 import { CtaSection } from '@/components/site/CtaSection';
+import { EnrollmentStepsSection } from '@/components/site/SiteMotion';
 
 export const revalidate = 300;
 
@@ -112,6 +113,8 @@ export default async function VoiceDetailPage({ params }: PageProps) {
                     </div>
                 </div>
             </div>
+
+            <EnrollmentStepsSection variant="transparent" />
 
             <CtaSection pagePath={`/voices/${voice.slug}`} />
         </>

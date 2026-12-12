@@ -4,6 +4,7 @@ import { Star, ArrowRight, MapPin } from 'lucide-react';
 import { getPublishedVoices } from '@/lib/site/cms';
 import { SITE_CONFIG } from '@/lib/site/site-data';
 import { CtaSection } from '@/components/site/CtaSection';
+import { EnrollmentStepsSection } from '@/components/site/SiteMotion';
 
 export const revalidate = 300;
 
@@ -81,6 +82,8 @@ export default async function VoicesIndexPage() {
                     </div>
                 </div>
             </div>
+
+            <EnrollmentStepsSection variant="transparent" />
 
             <CtaSection pagePath="/voices" />
         </>

@@ -3,7 +3,7 @@ import Image from 'next/image';
 import { MapPin } from 'lucide-react';
 import { COACHES, SITE_CONFIG } from '@/lib/site/site-data';
 import { CtaSection } from '@/components/site/CtaSection';
-import { ScrollReveal, StaggerItem, StaggerList } from '@/components/site/SiteMotion';
+import { EnrollmentStepsSection, ScrollReveal, StaggerItem, StaggerList } from '@/components/site/SiteMotion';
 
 export const metadata: Metadata = {
     title: 'コーチのご紹介',
@@ -147,6 +147,8 @@ export default function SwimmingCoachPage() {
                     </p>
                 </div>
             </section>
+
+            <EnrollmentStepsSection variant="white" />
 
             <CtaSection pagePath="/swimmingcoach" />
         </>

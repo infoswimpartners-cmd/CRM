@@ -6,7 +6,7 @@ import { COACHES, FAQ_CATEGORIES, SITE_CONFIG, buildLineCtaHref } from '@/lib/si
 import { getPublishedVoices } from '@/lib/site/cms';
 import { FaqAccordion } from '@/components/site/FaqAccordion';
 import { CtaSection } from '@/components/site/CtaSection';
-import { LineIcon } from '@/components/site/SiteMotion';
+import { EnrollmentStepsSection, LineIcon } from '@/components/site/SiteMotion';
 
 export const revalidate = 300;
 
@@ -183,6 +183,8 @@ export default async function AdultTokyoLpPage() {
                     </p>
                 </div>
             </div>
+
+            <EnrollmentStepsSection variant="transparent" />
 
             <CtaSection pagePath={pagePath} />
         </>

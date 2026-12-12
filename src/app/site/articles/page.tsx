@@ -3,6 +3,7 @@ import { getPublishedArticles } from '@/lib/site/cms';
 import { SITE_CONFIG } from '@/lib/site/site-data';
 import { ArticleListView } from '@/components/site/ArticleListView';
 import { CtaSection } from '@/components/site/CtaSection';
+import { EnrollmentStepsSection } from '@/components/site/SiteMotion';
 
 export const revalidate = 300;
 
@@ -25,6 +26,7 @@ export default async function ArticlesIndexPage() {
                 heading="お役立ち記事・水泳上達コラム"
                 subheading="マンツーマン指導の現場から、進級テスト合格・25m完泳・大人の泳ぎ直しに役立つ実践的なノウハウをお届けします。"
             />
+            <EnrollmentStepsSection variant="white" />
             <CtaSection pagePath="/articles" />
         </>
     );
