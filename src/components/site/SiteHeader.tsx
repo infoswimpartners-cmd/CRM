@@ -34,12 +34,12 @@ export function SiteHeader({ isPreview = false }: SiteHeaderProps) {
     const pathname = usePathname() || '/';
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const isTopPage = pathname === '/' || pathname === '/site';
+    const hasFullBleedHero = isTopPage || pathname.startsWith('/personal_swim/');
     const [scrolled, setScrolled] = useState(false);
 
-    // トップページの全面FV上では透明ヘッダーとし、スクロール後に白ガラスヘッダーへ切り替える
+    // トップページおよび地域ページの全面FV上では透明ヘッダーとし、スクロール後に白ガラスヘッダーへ切り替える
     useEffect(() => {
-        if (!isTopPage) {
-            setScrolled(false);
+        if (!hasFullBleedHero) {
             return;
         }
 
@@ -52,9 +52,9 @@ export function SiteHeader({ isPreview = false }: SiteHeaderProps) {
         return () => {
             window.removeEventListener('scroll', handleScroll);
         };
-    }, [isTopPage]);
+    }, [hasFullBleedHero]);
 
-    const isOverlayHero = isTopPage && !scrolled && !mobileMenuOpen;
+    const isOverlayHero = hasFullBleedHero && !scrolled && !mobileMenuOpen;
 
     // モバイルメニュー展開中の背面スクロール防止と Escape キーでの閉じる操作
     useEffect(() => {
@@ -98,7 +98,7 @@ export function SiteHeader({ isPreview = false }: SiteHeaderProps) {
     return (
         <header
             className={`${
-                isTopPage ? 'fixed top-0 inset-x-0' : 'sticky top-0 w-full'
+                hasFullBleedHero ? 'fixed top-0 inset-x-0' : 'sticky top-0 w-full'
             } z-50 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                 isOverlayHero
                     ? 'bg-transparent border-b border-transparent'

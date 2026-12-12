@@ -5,14 +5,16 @@ import { LineIcon } from '@/components/site/SiteMotion';
 
 interface CtaSectionProps {
     pagePath?: string;
+    trialHref?: string;
     title?: string;
     description?: string;
 }
 
 export function CtaSection({
     pagePath = '/',
+    trialHref = '/trial',
     title,
-    description = 'ご希望のエリアと日時をLINEで送るだけ。水が苦手な方も、お子様のペースに合わせて進めたい方も安心してご相談いただけます。',
+    description = 'ご希望のエリアと日時をLINEまたはWebフォームで送るだけ。水が苦手な方も、お子様のペースに合わせて進めたい方も安心してご相談いただけます。',
 }: CtaSectionProps) {
     const lineApplyHref = buildLineCtaHref({
         type: 'apply',
@@ -28,8 +30,8 @@ export function CtaSection({
     return (
         <section className="relative overflow-hidden py-14 sm:py-24 lg:py-28 bg-[#D5ECF5]/35 backdrop-blur-[1px] border-t border-[#B5DCEA]/70">
             <div className="relative z-10 max-w-3xl mx-auto px-4 sm:px-6 text-center space-y-5 sm:space-y-6">
-                <p className="sp-num text-xs font-bold tracking-widest text-[#0E4D64] uppercase">
-                    Trial Lesson — ¥{SITE_CONFIG.trialPrice.toLocaleString()} / {SITE_CONFIG.trialDurationMinutes}min
+                <p className="sp-num text-xs font-bold tracking-wider text-[#0E4D64]">
+                    初回限定 {SITE_CONFIG.trialOfferSummary}
                 </p>
 
                 <h2 className="text-[20px] sm:text-3xl font-bold text-[#2D3748] leading-[1.45]">
@@ -62,7 +64,7 @@ export function CtaSection({
                             />
                         </a>
                         <Link
-                            href="/trial"
+                            href={trialHref}
                             className="group w-full sm:w-auto px-6 sm:px-8 py-4 rounded-full border border-[#0E4D64] bg-white hover:bg-[#0E4D64] text-[#0E4D64] hover:text-white text-xs sm:text-sm font-bold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-200"
                         >
                             <span>Webフォームから体験申込</span>
@@ -73,8 +75,8 @@ export function CtaSection({
                         </Link>
                     </div>
 
-                    <p className="text-xs text-[#475569]">
-                        入会金・年会費0円 ／ 強引な勧誘なし ／ LINEで完結
+                    <p className="sp-num text-xs text-[#475569] leading-relaxed">
+                        {SITE_CONFIG.bookingReceptionLabel} ／ 入会金・年会費0円 ／ 強引な勧誘なし
                     </p>
                 </div>
 
@@ -88,7 +90,7 @@ export function CtaSection({
                     >
                         公式LINEの無料相談
                     </a>{' '}
-                    から24時間受け付けています。
+                    からお気軽にどうぞ。
                 </p>
             </div>
         </section>

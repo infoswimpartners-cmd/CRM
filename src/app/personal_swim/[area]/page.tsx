@@ -4,13 +4,10 @@ import Image from 'next/image';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import {
-    CheckCircle2,
-    MapPin,
     ArrowRight,
     Waves,
     ChevronRight,
     Check,
-    Star,
     TrainFront,
 } from 'lucide-react';
 import {
@@ -22,15 +19,18 @@ import {
 } from '@/lib/area-seo-audit';
 import { getPublishedArticles, getPublishedVoices } from '@/lib/site/cms';
 import { getOptimizedAreaProfile, type CourseKey } from '@/lib/site/area-lp-optimizer';
-import { PRICING_DATA, SITE_CONFIG, buildLineCtaHref } from '@/lib/site/site-data';
-import { FaqAccordion } from '@/components/site/FaqAccordion';
-import { CtaSection } from '@/components/site/CtaSection';
 import {
-    HeroCenterWaterCircle,
-    HeroSwimmerAccent,
-    HeroWaterRippleAccent,
-} from '@/components/site/EditorialIllustrations';
-import { LineIcon } from '@/components/site/SiteMotion';
+    COMMON_FEATURED_FAQS,
+    SITE_CONFIG,
+    buildLineCtaHref,
+} from '@/lib/site/site-data';
+import { CtaSection } from '@/components/site/CtaSection';
+import { SiteHeroSection } from '@/components/site/SiteHeroSection';
+import { BrandMarqueeBand } from '@/components/site/BrandMarqueeBand';
+import { SiteSummaryBox } from '@/components/site/SiteSummaryBox';
+import { SiteVoicesSection } from '@/components/site/SiteVoicesSection';
+import { SitePricingSection } from '@/components/site/SitePricingSection';
+import { SiteFaqSection } from '@/components/site/SiteFaqSection';
 
 export const revalidate = 3600;
 
@@ -68,7 +68,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
         .join('・');
 
     const title = `${cleanAreaName}（${topStationsText}）の水泳個人レッスン・マンツーマン指導｜スイムパートナーズ`;
-    const description = `${cleanAreaName}（${topStationsText}周辺）のお近くの公営プール・マンション共用プール・ホテルのプール等へ出張する1対1の水泳個人レッスン。体験6,000円・入会金0円・交通費込み。クロール・息継ぎ・25m完泳・進級対策から大人初心者までLINEで簡単予約。`;
+    const description = `${cleanAreaName}（${topStationsText}周辺）のお近くの公営プール・マンション共用プール・ホテルのプール等へ出張する1対1の水泳個人レッスン。${SITE_CONFIG.trialOfferSummary}・入会金0円・交通費込み。${SITE_CONFIG.bookingReceptionLabel}。`;
 
     const canonicalPath = `/personal_swim/${areaData.slug}`;
 
@@ -114,7 +114,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 }
 
 /**
- * エリア専用LP（実データ最適化・最寄駅ベースコンプライアンス準拠）
+ * エリア専用LP（実データ最適化・最寄駅ベースコンプライアンス準拠・トップページ統一構成）
  */
 export default async function AreaPersonalSwimPage({ params }: PageProps) {
     const { area } = await params;
@@ -140,7 +140,6 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
         .slice(0, 2)
         .map((s) => s.stationName.split('・')[0])
         .join('・');
-    const marqueeWords = Array.from({ length: 8 });
 
     const buildTrialHref = (stationLabel?: string) => {
         const q = new URLSearchParams({
@@ -154,10 +153,11 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
     };
 
     const trialBookingUrl = buildTrialHref(primaryStation);
+    const pagePath = `/personal_swim/${areaData.slug}`;
     const lineHeroHref = buildLineCtaHref({
         type: 'apply',
         pos: 'hero',
-        page: `/personal_swim/${areaData.slug}`,
+        page: pagePath,
     });
 
     // エリアの傾向（大人重視 vs キッズ進級重視）に合わせて体験談を優先選出
@@ -181,36 +181,16 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
         })
         .slice(0, 3);
 
-    // エリア向けFAQ（ページ表示とJSON-LDを100%一致させる）
+    // 地域固有FAQ＋トップページ共通FAQを統合（ページ表示とJSON-LDを100%一致させる）
     const areaFaqItems = [
         {
             question: `${cleanAreaName}ではどのプールでレッスンを受講できますか？`,
             answer: `${stationSummaryText}など、ご自宅や職場から通いやすい最寄駅周辺のお近くの公営温水プールに加え、管理規約・施設規定で外部コーチの同伴利用が許可されているマンション共用プールやホテルのプールへの出張にも対応しています（※コーチ施設利用料が1,000円を超える場合は超過分実費）。施設ごとの利用規約や周囲の利用者様へのマナーを厳守し、安全にレッスンを実施しています（※具体的な公営施設名は施設規定への配慮から公開Webページ上では非掲載とし、お申し込み・ご相談時に個別にご案内しております）。`,
         },
-        {
-            question: '顔つけが苦手で水が怖い子どもや、全く泳げない大人でも大丈夫でしょうか？',
-            answer:
-                'はい、水慣れから大歓迎です。水恐怖症の克服や大人の初心者指導を得意とする専任コーチが、足がつく安心な環境で無理強いせず、お一人おひとりのペースに寄り添ってステップバイステップで伴走します。',
-        },
-        {
-            question: 'レッスン料金以外にコーチの交通費や高額な追加費用はかかりますか？',
-            answer: `いいえ、入会金・年会費は0円（単発スポット会員のみシステム管理費 年3,300円）で、担当コーチの出張交通費および通常の施設利用料も原則レッスン料に含まれています。ご自身のプール入場料（公営プールの場合 300〜600円程度）のみ窓口にてご負担ください。`,
-        },
-        {
-            question: '大手スイミングスクールで進級テストに合格できず悩んでいます。',
-            answer:
-                '1対1の60分間集中指導により、最短1〜数回での進級テスト合格・25m完泳も十分可能です。集団スクールでは順番待ちで実際に泳ぐ時間が数分になりがちですが、マンツーマンなら改善点だけをピンポイントで反復修正できます。',
-        },
-        {
-            question: '予約後の日程変更やキャンセルはできますか？',
-            answer:
-                'はい、前日正午（12:00）までのご連絡であれば手数料無料で翌月末までの別日へ振替が可能です。お子様の急な発熱やご予定の変更にも柔軟に対応いたします。',
-        },
-        {
-            question: 'レッスン中の動画撮影や動画カルテの送付はありますか？',
-            answer:
-                '通常の公営プールでのレッスンでは、施設規約上カメラ・スマートフォンでの撮影が禁止されているため、動画カルテの標準付帯はありません。専任コーチが1対1で実演とわかりやすい言語解説によりフォーム改善を行います。なお、撮影可能なプール施設をオプションとしてご利用いただく場合に限り、動画撮影によるフォーム確認に対応可能です（ご希望の方は事前に公式LINEよりご相談ください）。',
-        },
+        // トップ共通FAQのうち、公共プールマナー（上の地域固有FAQに統合済み）以外の全項目を統一表示
+        ...COMMON_FEATURED_FAQS.filter(
+            (faq) => !faq.question.includes('公共のプールで個人レッスン')
+        ),
         ...profile.extraFaqs,
     ];
 
@@ -233,10 +213,10 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
         '@graph': [
             {
                 '@type': 'SportsClub',
-                '@id': `${SITE_CONFIG.siteUrl}/personal_swim/${areaData.slug}#club`,
+                '@id': `${SITE_CONFIG.siteUrl}${pagePath}#club`,
                 name: `スイムパートナーズ（Swim Partners）${cleanAreaName} 出張水泳個人レッスン`,
                 description: `${cleanAreaName}（${stationSummaryText}周辺）のお近くの公営温水プール・マンション共用プール・ホテルのプール等へ出張する完全マンツーマン水泳個人指導スクール。`,
-                url: `${SITE_CONFIG.siteUrl}/personal_swim/${areaData.slug}`,
+                url: `${SITE_CONFIG.siteUrl}${pagePath}`,
                 logo: `${SITE_CONFIG.siteUrl}/logo_wide.png`,
                 image: `${SITE_CONFIG.siteUrl}${SITE_CONFIG.ogImagePath}`,
                 priceRange: '¥6,000〜',
@@ -251,19 +231,19 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
             },
             {
                 '@type': 'Service',
-                '@id': `${SITE_CONFIG.siteUrl}/personal_swim/${areaData.slug}#service`,
+                '@id': `${SITE_CONFIG.siteUrl}${pagePath}#service`,
                 name: `${cleanAreaName}の出張水泳個人レッスン（マンツーマン指導）`,
                 serviceType: '出張型マンツーマン水泳個人レッスン（公営温水プール・マンション共用プール・ホテルプール対応）',
                 description: `${cleanAreaName}（${stationSummaryText}周辺）へ専任プロコーチが出張する1対1の水泳個人レッスン。公営プール・マンション共用プール・ホテルのプールに対応（3歳〜大人・初心者歓迎）。`,
                 provider: {
-                    '@id': `${SITE_CONFIG.siteUrl}/personal_swim/${areaData.slug}#club`,
+                    '@id': `${SITE_CONFIG.siteUrl}${pagePath}#club`,
                 },
                 areaServed: structuredAreaServed,
                 offers: [
                     {
                         '@type': 'Offer',
-                        name: '初回限定 体験レッスン（60分）',
-                        price: 6000,
+                        name: `初回限定 体験レッスン ${SITE_CONFIG.trialDurationLabel}`,
+                        price: SITE_CONFIG.trialPrice,
                         priceCurrency: 'JPY',
                     },
                     {
@@ -282,7 +262,7 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
             },
             {
                 '@type': 'FAQPage',
-                '@id': `${SITE_CONFIG.siteUrl}/personal_swim/${areaData.slug}#faq`,
+                '@id': `${SITE_CONFIG.siteUrl}${pagePath}#faq`,
                 mainEntity: areaFaqItems.map((item) => ({
                     '@type': 'Question',
                     name: item.question,
@@ -305,7 +285,7 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
                         '@type': 'ListItem',
                         position: 2,
                         name: `${cleanAreaName}の水泳個人レッスン`,
-                        item: `${SITE_CONFIG.siteUrl}/personal_swim/${areaData.slug}`,
+                        item: `${SITE_CONFIG.siteUrl}${pagePath}`,
                     },
                 ],
             },
@@ -357,242 +337,40 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
                 dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
             />
 
-            {/* 1. ファーストビュー (Hero Section)：トップページ準拠・水色エディトリアルイラスト構成 */}
-            <section className="relative overflow-hidden bg-[#F4FAFC]/68 border-b border-[#D6EAF2]">
-                <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-0 pt-5 pb-8 lg:py-0 lg:min-h-[700px] lg:h-[min(780px,calc(100vh-84px))] space-y-5 lg:space-y-0">
-                    {/* --- PC用ビジュアル層 (lg以上のみ表示・絶対配置) --- */}
-                    <div className="hidden lg:block pointer-events-none" aria-hidden="true">
-                        {/* 中央シンボル円（澄んだ水面サークル） */}
-                        <div className="absolute left-1/2 top-[46%] -translate-x-1/2 -translate-y-1/2 w-[390px] xl:w-[460px] aspect-square">
-                            <HeroCenterWaterCircle className="w-full h-full" />
-                        </div>
-
-                        {/* 余白の細いティール線画ワンポイント */}
-                        <div className="absolute top-9 left-[56%]">
-                            <HeroSwimmerAccent className="w-24 xl:w-28 h-auto" />
-                        </div>
-                        <div className="absolute bottom-10 left-[44%]">
-                            <HeroWaterRippleAccent className="w-24 xl:w-28 h-auto" />
-                        </div>
-                    </div>
-
-                    <div className="hidden lg:block">
-                        {/* イラスト1（左上）：水慣れ・浮く体験 */}
-                        <div className="absolute top-6 left-[3%] xl:left-[5%] w-[235px] xl:w-[290px] aspect-[4/3] z-10 overflow-hidden rounded-[46%_54%_52%_48%/48%_44%_56%_52%] border border-[#CBE6F0] bg-white">
-                            <Image
-                                src="/images/site/hero/fv-kids-float.png"
-                                alt={`${cleanAreaName}で優しいコーチに支えられて水に浮く水慣れレッスンのイラスト`}
-                                fill
-                                priority
-                                fetchPriority="high"
-                                sizes="(max-width: 1280px) 235px, 290px"
-                                className="object-cover object-center"
-                            />
-                        </div>
-
-                        {/* イラスト2（右上）：大人のリラックス水泳 */}
-                        <div className="absolute top-7 right-[3%] xl:right-[4%] w-[240px] xl:w-[295px] aspect-[5/4] z-10 overflow-hidden rounded-[52%_48%_44%_56%/46%_52%_48%_54%] border border-[#CBE6F0] bg-white">
-                            <Image
-                                src="/images/site/hero/fv-adult-swim.png"
-                                alt={`${cleanAreaName}で自分のペースでリラックスしてクロールを泳ぐ大人の女性のイラスト`}
-                                fill
-                                priority
-                                sizes="(max-width: 1280px) 240px, 295px"
-                                className="object-cover object-center"
-                            />
-                        </div>
-
-                        {/* イラスト3（右下）：できた！を分かち合う笑顔 */}
-                        <div className="absolute bottom-7 right-[4%] xl:right-[6%] w-[250px] xl:w-[310px] aspect-[4/3] z-10 overflow-hidden rounded-[48%_52%_54%_46%/52%_46%_54%_48%] border border-[#CBE6F0] bg-white">
-                            <Image
-                                src="/images/site/hero/fv-success-smile.png"
-                                alt={`${cleanAreaName}のマンツーマンレッスンで泳げるようになり笑顔でハイタッチするイラスト`}
-                                fill
-                                priority
-                                sizes="(max-width: 1280px) 250px, 310px"
-                                className="object-cover object-center"
-                            />
-                        </div>
-                    </div>
-
-                    {/* --- モバイル・タブレット用ビジュアル層 (lg未満のみ表示) --- */}
-                    <div className="lg:hidden relative h-[248px] sm:h-[300px] max-w-[350px] sm:max-w-[440px] mx-auto">
-                        <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[198px] sm:w-[245px] aspect-square">
-                            <HeroCenterWaterCircle className="w-full h-full" />
-                        </div>
-
-                        {/* 左上イラスト */}
-                        <div className="absolute top-0 left-0 w-[148px] sm:w-[185px] aspect-[4/3] overflow-hidden rounded-[46%_54%_52%_48%/48%_44%_56%_52%] border border-[#CBE6F0] bg-white">
-                            <Image
-                                src="/images/site/hero/fv-kids-float.png"
-                                alt={`${cleanAreaName}で優しいコーチに支えられて水に浮く水慣れレッスンのイラスト`}
-                                fill
-                                priority
-                                fetchPriority="high"
-                                sizes="(max-width: 640px) 148px, 185px"
-                                className="object-cover object-center"
-                            />
-                        </div>
-
-                        {/* 右下イラスト：大人女性も安心して通えるレッスン */}
-                        <div className="absolute bottom-0 right-0 w-[156px] sm:w-[195px] aspect-[4/3] overflow-hidden rounded-[48%_52%_54%_46%/52%_46%_54%_48%] border border-[#CBE6F0] bg-white">
-                            <Image
-                                src="/images/site/hero/fv-adult-swim.png"
-                                alt={`${cleanAreaName}で自分のペースでリラックスしてクロールを泳ぐ大人の女性のイラスト`}
-                                fill
-                                priority
-                                sizes="(max-width: 640px) 156px, 195px"
-                                className="object-cover object-center"
-                            />
-                        </div>
-
-                        <HeroWaterRippleAccent className="pointer-events-none w-20 h-auto absolute bottom-3 left-2" />
-                    </div>
-
-                    {/* --- 共通コピー＆即行動CTAブロック（単一H1：1ページ1つのみ） --- */}
-                    <div className="relative z-20 max-w-md mx-auto lg:mx-0 lg:max-w-[515px] lg:absolute lg:bottom-7 lg:left-[3%] xl:left-[5%] lg:bg-white/86 lg:backdrop-blur-[3px] lg:rounded-[32px] lg:border lg:border-[#E6F4F9] lg:p-6 xl:p-7 space-y-3 lg:space-y-3.5">
-                        <div className="inline-flex max-w-full items-center gap-1.5 px-3 lg:px-3.5 py-1 rounded-full bg-[#E6F4F9] border border-[#CBE6F0] text-[10px] sm:text-xs lg:text-[11px] font-bold tracking-wider text-[#0E4D64]">
-                            <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            <span>
-                                {cleanAreaName} 出張対応
-                                <span className="hidden sm:inline">｜{primaryStationsShort}周辺</span>
-                            </span>
-                        </div>
-
-                        <div className="space-y-1.5 lg:space-y-2">
-                            <p className="text-[24px] sm:text-[28px] lg:text-[32px] xl:text-[38px] font-bold leading-[1.08] tracking-[-0.02em] text-[#0E4D64]">
-                                Where Confidence
-                                <br />
-                                Begins.
-                            </p>
-
-                            <h1 className="text-[18px] sm:text-xl lg:text-[20px] xl:text-[22px] font-bold text-[#2D3748] leading-[1.4] lg:pt-0.5">
-                                <span className="inline-block text-[#0E4D64]">{cleanAreaName}の</span>
-                                <span className="inline-block">水泳個人レッスン・</span>
-                                <span className="inline-block">マンツーマン指導</span>
-                                <span className="sr-only">
-                                    ｜スイムパートナーズ（{stationSummaryText}周辺）
-                                </span>
-                            </h1>
-                        </div>
-
-                        <p className="hidden lg:block text-xs xl:text-[13px] text-[#475569] leading-relaxed">
-                            {profile.heroLeadCopy}
-                        </p>
-
-                        <div className="space-y-2 pt-0.5">
-                            <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
-                                <a
-                                    href={lineHeroHref}
-                                    target="_blank"
-                                    rel="nofollow noopener noreferrer"
-                                    className="group w-full lg:w-auto px-6 py-3.5 rounded-full bg-[#05A847] hover:bg-[#04913D] text-white text-xs sm:text-sm lg:text-xs xl:text-sm font-bold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-200"
-                                >
-                                    <LineIcon className="w-4 h-4" />
-                                    <span>LINEで体験予約・相談</span>
-                                    <ArrowRight
-                                        className="w-4 h-4 shrink-0 group-hover:translate-x-1 transition-transform duration-200"
-                                        aria-hidden="true"
-                                    />
-                                </a>
-                                <Link
-                                    href={trialBookingUrl}
-                                    className="hidden lg:inline-flex group px-5 py-3.5 rounded-full border border-[#0E4D64] bg-white hover:bg-[#0E4D64] text-[#0E4D64] hover:text-white text-xs xl:text-sm font-bold whitespace-nowrap items-center justify-center gap-1.5 transition-colors duration-200"
-                                >
-                                    <span>Webフォーム</span>
-                                    <ArrowRight
-                                        className="w-3.5 h-3.5 shrink-0 group-hover:translate-x-1 transition-transform duration-200"
-                                        aria-hidden="true"
-                                    />
-                                </Link>
-                            </div>
-
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] xl:text-xs text-[#475569]">
-                                <span className="sp-num">
-                                    <span className="lg:hidden">初回6,000円・入会金0円・交通費込み</span>
-                                    <span className="hidden lg:inline">初回6,000円（60分）・入会金0円・交通費込み・強引な勧誘なし</span>
-                                </span>
-                                <Link
-                                    href={trialBookingUrl}
-                                    className="lg:hidden font-bold text-[#0E4D64] underline underline-offset-2 whitespace-nowrap"
-                                >
-                                    Webフォームから申し込む
-                                </Link>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </section>
+            {/* 1. ファーストビュー：トップページ統一の全面写真シネマティック構成＋地域固有コピー */}
+            <SiteHeroSection
+                areaLabel={`${cleanAreaName} 出張マンツーマン`}
+                areaSubLabel={`${primaryStationsShort}周辺のお近くのプールへ出張`}
+                heading={
+                    <>
+                        {cleanAreaName}の
+                        <br />
+                        水泳個人レッスン
+                    </>
+                }
+                srOnlySuffix={`・マンツーマン指導｜スイムパートナーズ（${stationSummaryText}周辺）`}
+                leadCopy={
+                    <>
+                        {primaryStationsShort}など最寄駅周辺のプールへ専任コーチが出張。
+                        <br className="hidden sm:inline" />
+                        水が苦手でも、自分のペースで上達できます。
+                    </>
+                }
+                lineHref={lineHeroHref}
+                trialHref={trialBookingUrl}
+                photoAlt={`${cleanAreaName}の水泳個人レッスンイメージ（ビート板を持ってプールで笑顔で泳ぐ子ども）`}
+            />
 
             {/* 1.2 FV直下セクション区切り：SWIM PARTNERS 無限ループマーキー帯 */}
-            <div className="relative z-10 bg-white/78 backdrop-blur-[2px] border-b border-[#D6EAF2] py-3.5 sm:py-4 overflow-hidden select-none">
-                <div className="sp-marquee-track">
-                    <div className="flex items-center gap-8 sm:gap-12 pr-8 sm:pr-12">
-                        {marqueeWords.map((_, idx) => (
-                            <span
-                                key={`mq-a-${idx}`}
-                                className="inline-flex items-center gap-8 sm:gap-12 text-[11px] sm:text-xs font-bold tracking-[0.28em] text-[#0E4D64]/75 uppercase whitespace-nowrap"
-                            >
-                                <span>SWIM PARTNERS</span>
-                                <span className="w-1.5 h-1.5 rounded-full bg-[#A5D8E8]" aria-hidden="true" />
-                            </span>
-                        ))}
-                    </div>
-                    <div className="flex items-center gap-8 sm:gap-12 pr-8 sm:pr-12" aria-hidden="true">
-                        {marqueeWords.map((_, idx) => (
-                            <span
-                                key={`mq-b-${idx}`}
-                                className="inline-flex items-center gap-8 sm:gap-12 text-[11px] sm:text-xs font-bold tracking-[0.28em] text-[#0E4D64]/75 uppercase whitespace-nowrap"
-                            >
-                                <span>SWIM PARTNERS</span>
-                                <span className="w-1.5 h-1.5 rounded-full bg-[#A5D8E8]" />
-                            </span>
-                        ))}
-                    </div>
-                </div>
-            </div>
+            <BrandMarqueeBand />
 
-            {/* 1.5. AIO要点サマリー (bg-transparent) */}
-            <section aria-label={`${cleanAreaName}のサービス要点`} className="py-6 sm:py-8 bg-transparent border-b border-[#CBE6F0]/80">
-                <div className="max-w-5xl mx-auto px-4">
-                    <div className="bg-white/94 rounded-2xl border border-[#D6EAF2] p-5 sm:p-7 space-y-4">
-                        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#D6EAF2]">
-                            <span className="text-[11px] font-bold tracking-widest uppercase text-[#0E4D64]">
-                                Area Summary
-                            </span>
-                            <span className="text-xs font-bold text-[#2D3748]">
-                                {cleanAreaName} 出張レッスン概要
-                            </span>
-                        </div>
-                        <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 text-xs sm:text-[13px] leading-relaxed">
-                            <div className="space-y-1">
-                                <dt className="font-bold text-[#0E4D64]">対応形態</dt>
-                                <dd className="text-[#475569]">
-                                    3歳のお子様から大人・初心者まで対応する完全1対1の出張水泳レッスン（2名同時受講は2人目半額）
-                                </dd>
-                            </div>
-                            <div className="space-y-1 sm:border-l sm:border-[#D6EAF2] sm:pl-5">
-                                <dt className="font-bold text-[#0E4D64]">主な対応最寄駅・施設</dt>
-                                <dd className="text-[#475569]">
-                                    {stationSummaryText}周辺のお近くの公営温水プールや、マンション共用プール・ホテルのプール等のご指定施設（※規約上同伴許可のある施設）
-                                </dd>
-                            </div>
-                            <div className="space-y-1 lg:border-l lg:border-[#D6EAF2] lg:pl-5">
-                                <dt className="font-bold text-[#0E4D64]">料金体系</dt>
-                                <dd className="sp-num text-[#475569]">
-                                    体験6,000円／通常単発10,000円／月4回プラン 1回9,000円〜。入会金0円・交通費込み（※単発のみ年額3,300円）
-                                </dd>
-                            </div>
-                            <div className="space-y-1 sm:border-l sm:border-[#D6EAF2] sm:pl-5">
-                                <dt className="font-bold text-[#0E4D64]">ご予約・ご相談</dt>
-                                <dd className="text-[#475569]">
-                                    公式LINEまたはWeb申込フォームで最寄駅と希望日時を送るだけ
-                                </dd>
-                            </div>
-                        </dl>
-                    </div>
-                </div>
-            </section>
+            {/* 1.5. AIO要点サマリー（トップページ共通コンポーネント＋地域固有の最寄駅情報） */}
+            <SiteSummaryBox
+                ariaLabel={`${cleanAreaName}のサービス要点`}
+                subtitle={`${cleanAreaName} 出張レッスン概要`}
+                areaLabel="主な対応最寄駅・施設"
+                areaDescription={`${cleanAreaName}（${stationSummaryText}周辺）のお近くの公営温水プールや、マンション共用プール・ホテルのプール等のご指定施設（※施設規約の範囲内）`}
+            />
 
             {/* 2. 出張対応の最寄駅エリアセクション（具体プール名は非掲載） */}
             <section id="stations" className="py-14 sm:py-20 bg-white/50 border-b border-[#E2EFF4] scroll-mt-20">
@@ -927,174 +705,27 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
                 </div>
             </section>
 
-            {/* 6. 受講された方の声 (bg-white/50) */}
-            {sortedVoices.length > 0 && (
-                <section className="py-14 sm:py-20 bg-white/50 border-b border-[#E2EFF4]">
-                    <div className="max-w-5xl mx-auto px-4 space-y-8">
-                        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-                            <div className="space-y-2">
-                                <p className="text-xs font-bold tracking-widest uppercase text-[#0E4D64]">
-                                    Voice
-                                </p>
-                                <h2 className="text-2xl sm:text-3xl font-bold text-[#2D3748]">
-                                    レッスンを受講された方の声
-                                </h2>
-                            </div>
-                            <Link
-                                href="/voices"
-                                className="inline-flex items-center gap-1 text-sm font-bold text-[#0E4D64] hover:text-[#2D3748] shrink-0"
-                            >
-                                <span>利用者の声一覧を見る</span>
-                                <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-                            </Link>
-                        </div>
+            {/* 6. 受講された方の声（トップページ共通コンポーネント・エリア傾向優先選出） */}
+            <SiteVoicesSection
+                voices={sortedVoices}
+                sectionBgClassName="bg-white/50 border-b border-[#E2EFF4]"
+            />
 
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                            {sortedVoices.map((voice) => (
-                                <Link
-                                    key={voice.slug}
-                                    href={`/voices/${voice.slug}`}
-                                    className="group bg-white/94 rounded-2xl border border-[#D6EAF2] p-6 hover:border-[#0E4D64] hover:-translate-y-0.5 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] flex flex-col justify-between gap-4"
-                                >
-                                    <div className="space-y-3">
-                                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                                            <span className="px-2.5 py-1 rounded-full bg-[#E6F4F9] text-[#0E4D64] text-[11px] font-bold">
-                                                {voice.customerLabel}
-                                            </span>
-                                            <div
-                                                className="flex items-center gap-0.5 text-[#0E4D64]"
-                                                aria-label={`評価 ${voice.rating} / 5`}
-                                            >
-                                                {Array.from({ length: voice.rating }).map((_, idx) => (
-                                                    <Star key={idx} className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
-                                                ))}
-                                            </div>
-                                        </div>
-                                        <h3 className="text-base font-bold text-[#2D3748] group-hover:text-[#0E4D64] transition-colors leading-snug">
-                                            「{voice.title}」
-                                        </h3>
-                                        <p className="text-xs sm:text-sm text-[#475569] leading-relaxed line-clamp-3">
-                                            {voice.summary}
-                                        </p>
-                                    </div>
-                                    <span className="inline-flex items-center gap-1 text-xs font-bold text-[#0E4D64] pt-3 border-t border-[#D6EAF2]">
-                                        <span>体験談を詳しく読む</span>
-                                        <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                                    </span>
-                                </Link>
-                            ))}
-                        </div>
-                    </div>
-                </section>
-            )}
+            {/* 7. 料金プラン（トップページ共通コンポーネント） */}
+            <SitePricingSection
+                pagePath={pagePath}
+                trialHref={trialBookingUrl}
+                sectionBgClassName="bg-transparent border-b border-[#CBE6F0]/80"
+            />
 
-            {/* 7. 明朗な料金体系セクション (bg-transparent) */}
-            <section className="py-14 sm:py-20 bg-transparent border-b border-[#CBE6F0]/80">
-                <div className="max-w-4xl mx-auto px-4">
-                    <div className="text-center max-w-2xl mx-auto mb-10 space-y-3">
-                        <p className="text-xs font-bold tracking-widest uppercase text-[#0E4D64]">
-                            Pricing
-                        </p>
-                        <h2 className="text-2xl sm:text-3xl font-bold text-[#2D3748]">
-                            明朗な料金体系（入会金・年会費 0円）
-                        </h2>
-                        <p className="text-sm sm:text-base text-[#475569]">
-                            コーチ交通費や通常の施設利用料も含めた明朗価格。不透明な追加費用はいただきません。
-                        </p>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-3xl mx-auto mb-8">
-                        {/* 体験レッスン */}
-                        <div className="p-6 sm:p-7 rounded-2xl bg-[#E6F4F9]/92 border border-[#0E4D64] flex flex-col justify-between">
-                            <div>
-                                <div className="inline-block text-xs font-bold px-3 py-1 rounded-full bg-[#0E4D64] text-white mb-3">
-                                    初回限定
-                                </div>
-                                <h3 className="text-xl font-bold text-[#2D3748] mb-2">
-                                    マンツーマン体験レッスン（60分）
-                                </h3>
-                                <div className="sp-num text-3xl font-bold text-[#0E4D64] mb-4">
-                                    ¥{SITE_CONFIG.trialPrice.toLocaleString()}
-                                    <span className="text-base font-normal text-[#475569] ml-1">（税込）</span>
-                                </div>
-                                <ul className="space-y-2 text-xs sm:text-sm text-[#2D3748] mb-6">
-                                    {PRICING_DATA.trial.features.map((feat) => (
-                                        <li key={feat} className="flex items-center gap-2">
-                                            <CheckCircle2 className="w-4 h-4 text-[#0E4D64] shrink-0" aria-hidden="true" />
-                                            <span>{feat}</span>
-                                        </li>
-                                    ))}
-                                    <li className="flex items-center gap-2">
-                                        <CheckCircle2 className="w-4 h-4 text-[#0E4D64] shrink-0" aria-hidden="true" />
-                                        <span>入会金・年会費は一切かかりません</span>
-                                    </li>
-                                </ul>
-                            </div>
-                            <Link
-                                href={trialBookingUrl}
-                                className="w-full inline-flex items-center justify-center gap-1.5 py-3 px-5 rounded-full text-sm font-bold text-white bg-[#05A847] hover:bg-[#04913D] transition-colors"
-                            >
-                                <span>体験レッスンを予約する</span>
-                                <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                            </Link>
-                        </div>
-
-                        {/* 継続レッスン */}
-                        <div className="p-6 sm:p-7 rounded-2xl bg-white/94 border border-[#D6EAF2] flex flex-col justify-between">
-                            <div>
-                                <div className="inline-block text-xs font-bold px-3 py-1 rounded-full bg-[#F4FAFC] border border-[#D6EAF2] text-[#0E4D64] mb-3">
-                                    継続プラン
-                                </div>
-                                <h3 className="text-xl font-bold text-[#2D3748] mb-2">
-                                    月会費プラン / 単発スポット
-                                </h3>
-                                <div className="sp-num text-2xl font-bold text-[#2D3748] mb-4">
-                                    ¥9,000〜
-                                    <span className="text-base font-normal text-[#475569] ml-1">/ 回（税込・月4回時）</span>
-                                </div>
-                                <p className="text-xs sm:text-sm text-[#475569] leading-relaxed mb-4">
-                                    月2回（¥19,000）・月4回（¥36,000）などの定期プラン、または必要な時だけの単発スポット（1回 ¥10,000）から選べます。
-                                </p>
-                                <div className="p-3.5 bg-[#F4FAFC] border border-[#D6EAF2] rounded-xl text-xs text-[#475569] space-y-1.5">
-                                    <p>・コーチ交通費・通常施設利用料込み</p>
-                                    <p>・前日正午までのご連絡で翌月末まで振替無料</p>
-                                    <p>・兄弟・親子ペア（2名同時）は2人目半額</p>
-                                </div>
-                            </div>
-                            <div className="pt-4 border-t border-[#D6EAF2] mt-4 text-center">
-                                <Link
-                                    href="/course-price"
-                                    className="inline-flex items-center gap-1 text-xs font-bold text-[#0E4D64] hover:text-[#2D3748]"
-                                >
-                                    <span>全コースの詳細料金を見る</span>
-                                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                                </Link>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </section>
-
-            {/* 8. よくある質問（FAQ）セクション (bg-white/50) */}
-            <section className="py-14 sm:py-20 bg-white/50 border-b border-[#E2EFF4]">
-                <div className="max-w-3xl mx-auto px-4">
-                    <div className="text-center max-w-2xl mx-auto mb-10 space-y-3">
-                        <p className="text-xs font-bold tracking-widest uppercase text-[#0E4D64]">
-                            FAQ
-                        </p>
-                        <h2 className="text-2xl sm:text-3xl font-bold text-[#2D3748]">
-                            {cleanAreaName}の水泳個人レッスンに関するよくある質問
-                        </h2>
-                        <p className="text-sm sm:text-base text-[#475569]">
-                            初めて水泳マンツーマン指導を受講される方からよくいただくご質問にお答えします。
-                        </p>
-                    </div>
-
-                    <div className="bg-white/94 rounded-2xl border border-[#D6EAF2] px-4 sm:px-6">
-                        <FaqAccordion items={areaFaqItems} idPrefix={`area-faq-${areaData.slug}`} />
-                    </div>
-                </div>
-            </section>
+            {/* 8. よくある質問（FAQ）セクション（トップページ共通コンポーネント＋地域固有FAQ統合） */}
+            <SiteFaqSection
+                items={areaFaqItems}
+                idPrefix={`area-faq-${areaData.slug}`}
+                heading={`${cleanAreaName}の水泳個人レッスンに関するよくある質問`}
+                description="初めて水泳マンツーマン指導を受講される方からよくいただくご質問にお答えします。"
+                sectionBgClassName="bg-white/50 border-b border-[#E2EFF4]"
+            />
 
             {/* 9. 関連お役立ち記事 (bg-transparent) */}
             {relatedArticles.length > 0 && (
@@ -1159,7 +790,8 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
 
             {/* 10. 最終CTAセクション（トップページ共通） */}
             <CtaSection
-                pagePath={`/personal_swim/${areaData.slug}`}
+                pagePath={pagePath}
+                trialHref={trialBookingUrl}
                 title={`${cleanAreaName}での体験レッスンを、まずは60分お試しください`}
                 description={`「${primaryStation}の近くで受けたい」「うちの子でも集中できる？」そんなご相談もお気軽にどうぞ。強引な勧誘は一切ございません。`}
             />

@@ -134,20 +134,20 @@ export function StaggerItem({
 const HOW_TO_START_STEPS = [
     {
         stepLabel: 'STEP. 1',
-        title: 'LINE友だち追加・希望エリア送信',
-        desc: '公式LINEから「ご希望のエリア・プール（未定も可）」と「大まかな希望日時」をお送りください。24時間いつでも送れます。',
+        title: 'LINEまたはWebフォームから申込',
+        desc: '公式LINEまたはWebフォームから「ご希望のエリア・最寄駅」と「希望日時」をお送りください。24時間Web受付（通常1〜3日以内に確定連絡）で承っております。',
         renderIllustration: () => <StepLineIllustration className="w-16 h-16 shrink-0" />,
     },
     {
         stepLabel: 'STEP. 2',
-        title: 'コーチと日時調整',
-        desc: '女性コーチのご希望や目的に合わせて専任コーチをご案内し、無理のない日程と待ち合わせ場所をLINEで確定します。',
+        title: 'コーチと日時・場所を確定',
+        desc: '女性コーチのご希望や目的に合わせて専任コーチをご案内し、無理のない日程と待ち合わせ場所を公式LINEで確定します。',
         renderIllustration: () => <StepScheduleIllustration className="w-16 h-16 shrink-0" />,
     },
     {
         stepLabel: 'STEP. 3',
-        title: '体験レッスン受講',
-        desc: '当日は現地プールでコーチと合流。まずは現在の水慣れや目標を伺い、自分のペースで60分のマンツーマン体験を楽しみます。',
+        title: '体験レッスン受講（60分・休憩・着替え込み）',
+        desc: '当日は現地プールでコーチと合流。まずは現在の水慣れや目標を伺い、自分のペースで6,000円・60分（休憩・着替え込み）のマンツーマン体験を楽しみます。',
         renderIllustration: () => <StepLessonIllustration className="w-16 h-16 shrink-0" />,
     },
 ];
