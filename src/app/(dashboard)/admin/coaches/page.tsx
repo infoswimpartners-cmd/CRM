@@ -139,6 +139,16 @@ export default async function CoachListPage() {
                             Webhook設定
                         </Link>
                     </Button>
+                    <Button
+                        variant="outline"
+                        asChild
+                        className="gap-1.5 border-emerald-200 text-emerald-800 bg-emerald-50/50 hover:bg-emerald-100 font-semibold text-xs sm:text-sm"
+                    >
+                        <Link href="/admin/google-chat-user-send">
+                            <Sparkles className="h-4 w-4 text-emerald-600 shrink-0" />
+                            Chat本人送信・Space設定
+                        </Link>
+                    </Button>
                 </div>
             </div>
 
