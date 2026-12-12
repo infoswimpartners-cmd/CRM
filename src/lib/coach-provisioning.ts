@@ -22,6 +22,7 @@ import {
     type CoachOnboardingProgressRecord,
     type GlobalChatInviteStatus,
     type OnboardingStepNumber,
+    canFinalizeCoachOnboarding,
     createEmptyOnboardingProgress,
     dispatchStep4ArrivalNotification,
     hasCompleteBankInfo,
@@ -401,6 +402,12 @@ export async function provisionCoachGoogleChatSpaces(params: {
         }
 
         // 3. 進捗レコードを更新
+        const nextInvitedAt =
+            isTargetEmailChanged && !baseProgress.google_chat_joined_at
+                ? nowIso
+                : baseProgress.google_chat_invited_at ||
+                  baseProgress.google_chat_space_updated_at ||
+                  nowIso
         const nextProgress: CoachOnboardingProgressRecord = {
             ...baseProgress,
             schema_version: 2,
@@ -409,6 +416,7 @@ export async function provisionCoachGoogleChatSpaces(params: {
             google_chat_space_updated_at: baseProgress.google_chat_space_updated_at || nowIso,
             google_chat_space_name: spaceName,
             google_chat_webhook_id: webhookId,
+            google_chat_invited_at: nextInvitedAt,
             global_chat_invite_status: globalInviteStatus,
             global_chat_invited_at: globalInvitedAt,
             step4_auto_provisioned_at: baseProgress.step4_auto_provisioned_at || nowIso,
@@ -1232,16 +1240,6 @@ export async function tryFinalizeOverallOnboardingIfMet(
     if (!profile) return false
     if (profile.onboarding_completed_at) return true
 
-    const hasStep1 = nextRecord.completed_steps.includes(1) && Boolean(toNullableString(profile.full_name))
-    const hasChat =
-        Boolean(nextRecord.google_chat_joined_at) || nextRecord.completed_steps.includes(5)
-    const hasLine =
-        Boolean(nextRecord.line_admin_confirmed_at) || nextRecord.completed_steps.includes(6)
-
-    if (!hasStep1 || !hasChat || !hasLine) {
-        return false
-    }
-
     const [{ data: agreements }, { data: bankCfg }, { count: availabilityCount }] =
         await Promise.all([
             adminClient.from('coach_contracts').select('contract_type').eq('coach_id', coachId),
@@ -1261,9 +1259,18 @@ export async function tryFinalizeOverallOnboardingIfMet(
     const hasNda = (agreements ?? []).some((a) => a.contract_type === 'nda')
     const bankInfo = parseCoachBankInfo(bankCfg?.value, profile)
     const hasBank = hasCompleteBankInfo(bankInfo)
-    const hasAvail = Boolean(availabilityCount && availabilityCount >= 1)
 
-    if (!hasBasic || !hasMemo || !hasNda || !hasBank || !hasAvail) {
+    if (
+        !canFinalizeCoachOnboarding({
+            progress: nextRecord,
+            hasFullName: Boolean(toNullableString(profile.full_name)),
+            hasBasicAgreement: hasBasic,
+            hasCompensationMemorandum: hasMemo,
+            hasNda,
+            hasBankInfo: hasBank,
+            availabilityCount: availabilityCount ?? 0,
+        })
+    ) {
         return false
     }
 

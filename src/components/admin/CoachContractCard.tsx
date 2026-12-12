@@ -23,9 +23,17 @@ interface CoachContractCardProps {
     contracts: ContractRecord[]
     onboardingCompletedAt?: string | null
     coachId?: string
+    googleChatJoined?: boolean
+    isManualOverride?: boolean
 }
 
-export function CoachContractCard({ contracts, onboardingCompletedAt, coachId }: CoachContractCardProps) {
+export function CoachContractCard({
+    contracts,
+    onboardingCompletedAt,
+    coachId,
+    googleChatJoined,
+    isManualOverride,
+}: CoachContractCardProps) {
     const [loading, setLoading] = useState(false)
     const basicContract = contracts.find(c => c.contract_type === 'basic_agreement')
     const memoContract = contracts.find(c => c.contract_type === 'compensation_memorandum')
@@ -49,7 +57,9 @@ export function CoachContractCard({ contracts, onboardingCompletedAt, coachId }:
     const handleToggleStatus = async (targetCompleted: boolean) => {
         if (!coachId) return
         const confirmMsg = targetCompleted
-            ? 'このコーチを「初期セットアップ完了済み」としてダッシュボード利用を許可しますか？'
+            ? googleChatJoined === false
+                ? 'このコーチはGoogle Chat参加が未確認です。例外として手動でオンボーディング完了扱いにしますか？（Chat参加ステータスは未参加のまま保持されます）'
+                : 'このコーチを「初期セットアップ完了済み」としてダッシュボード利用を許可しますか？'
             : 'このコーチのセットアップ完了を解除し、初期設定画面（オンボーディング）へ誘導するように戻しますか？'
 
         if (!window.confirm(confirmMsg)) return
@@ -77,11 +87,13 @@ export function CoachContractCard({ contracts, onboardingCompletedAt, coachId }:
                         <FileCheck className="h-5 w-5 text-blue-600" />
                         契約締結・規約同意ログ
                     </CardTitle>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                         {onboardingCompletedAt ? (
                             <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200 gap-1">
                                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-                                初期セットアップ完了
+                                {isManualOverride && googleChatJoined === false
+                                    ? '手動完了（Chat未確認）'
+                                    : '初期セットアップ完了'}
                             </Badge>
                         ) : (
                             <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-200 gap-1">
