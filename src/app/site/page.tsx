@@ -38,9 +38,11 @@ import { OpeningDiveIntro } from '@/components/site/OpeningDiveIntro';
 export const revalidate = 300;
 
 export const metadata: Metadata = {
-    title: '東京・関東・大阪の出張水泳個人レッスン｜スイムパートナーズ',
+    title: {
+        absolute: '水泳個人レッスン・出張マンツーマン指導｜スイムパートナーズ',
+    },
     description:
-        '東京・神奈川・千葉・埼玉・大阪のお近くの公営プール・マンション共用プール・ホテルのプールへ出張する1対1の水泳個人レッスン。体験6,000円・入会金0円・交通費込み。子ども（3歳〜）の水苦手克服から大人初心者の泳ぎ直しまで、LINEで簡単予約。',
+        '東京・神奈川・千葉・埼玉・大阪のお近くの公営プール・マンション共用プール・ホテルのプールへ出張する水泳個人レッスン（1対1マンツーマン指導）。体験6,000円・入会金0円・交通費込み。子ども（3歳〜）の水苦手克服から大人初心者の泳ぎ直しまで、LINEで簡単予約。',
     alternates: {
         canonical: `${SITE_CONFIG.siteUrl}/`,
     },
@@ -1046,6 +1048,49 @@ export default async function PublicTopPage() {
                             各地域をクリックすると、対応している最寄駅エリアやレッスンの詳細をご確認いただけます。
                         </p>
                     </ScrollReveal>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                        <Link
+                            href="/adult/tokyo-minato-shibuya-shinagawa-meguro"
+                            className="rounded-xl border border-[#CBE6F0] bg-white/94 hover:border-[#0E4D64] p-4 flex items-center justify-between gap-2 transition-colors"
+                        >
+                            <div>
+                                <span className="text-[11px] font-bold text-[#0E4D64] block">大人向け特集LP</span>
+                                <span className="text-xs font-bold text-[#2D3748]">東京の大人・初心者個人指導</span>
+                            </div>
+                            <ArrowRight className="w-4 h-4 text-[#0E4D64] shrink-0" aria-hidden="true" />
+                        </Link>
+                        <Link
+                            href="/course-price"
+                            className="rounded-xl border border-[#CBE6F0] bg-white/94 hover:border-[#0E4D64] p-4 flex items-center justify-between gap-2 transition-colors"
+                        >
+                            <div>
+                                <span className="text-[11px] font-bold text-[#0E4D64] block">料金・25m完泳保証</span>
+                                <span className="text-xs font-bold text-[#2D3748]">目的別プラン・料金詳細を見る</span>
+                            </div>
+                            <ArrowRight className="w-4 h-4 text-[#0E4D64] shrink-0" aria-hidden="true" />
+                        </Link>
+                        <Link
+                            href="/articles/swimming_tips_up"
+                            className="rounded-xl border border-[#CBE6F0] bg-white/94 hover:border-[#0E4D64] p-4 flex items-center justify-between gap-2 transition-colors"
+                        >
+                            <div>
+                                <span className="text-[11px] font-bold text-[#0E4D64] block">人気記事</span>
+                                <span className="text-xs font-bold text-[#2D3748]">進級が早い子の共通点5選</span>
+                            </div>
+                            <ArrowRight className="w-4 h-4 text-[#0E4D64] shrink-0" aria-hidden="true" />
+                        </Link>
+                        <Link
+                            href="/articles/swim-school-level-test-stuck"
+                            className="rounded-xl border border-[#CBE6F0] bg-white/94 hover:border-[#0E4D64] p-4 flex items-center justify-between gap-2 transition-colors"
+                        >
+                            <div>
+                                <span className="text-[11px] font-bold text-[#0E4D64] block">進級対策ガイド</span>
+                                <span className="text-xs font-bold text-[#2D3748]">進級テストに受からない理由</span>
+                            </div>
+                            <ArrowRight className="w-4 h-4 text-[#0E4D64] shrink-0" aria-hidden="true" />
+                        </Link>
+                    </div>
 
                     <div className="bg-white/94 rounded-2xl border border-[#D6EAF2] px-5 sm:px-8 divide-y divide-[#D6EAF2]">
                         {[

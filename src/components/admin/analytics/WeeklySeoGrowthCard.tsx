@@ -244,6 +244,53 @@ export function WeeklySeoGrowthCard({
                             </div>
                         </div>
 
+                        {/* 実施済み施策の週次効果検証（ベースライン比較） */}
+                        {snapshot.experimentEvaluations &&
+                            snapshot.experimentEvaluations.length > 0 && (
+                                <div className="space-y-2.5">
+                                    <h3 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                                        <CheckCircle2 className="w-4 h-4 text-[#0E4D64] shrink-0" />
+                                        <span>実施済み施策の週次効果検証（ベースライン比較）</span>
+                                    </h3>
+                                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                                        {snapshot.experimentEvaluations.map((ev) => (
+                                            <div
+                                                key={ev.experimentId}
+                                                className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-1.5"
+                                            >
+                                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                                    <p className="text-xs font-bold text-slate-900">
+                                                        {ev.title}
+                                                    </p>
+                                                    <span
+                                                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap ${
+                                                            ev.verdict === 'improved'
+                                                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                                : ev.verdict === 'regressed'
+                                                                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                                                : ev.verdict === 'flat'
+                                                                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                                                : 'bg-sky-50 text-sky-700 border-sky-200'
+                                                        }`}
+                                                    >
+                                                        {ev.verdictLabel}
+                                                    </span>
+                                                </div>
+                                                <p className="text-[11px] text-slate-500">
+                                                    実施日: {ev.implementedAt}（経過 {ev.daysSinceImplemented}日）
+                                                </p>
+                                                <p className="text-xs text-slate-700 leading-relaxed">
+                                                    {ev.summary}
+                                                </p>
+                                                <p className="text-[11px] text-[#0E4D64] font-medium">
+                                                    次アクション: {ev.nextAction}
+                                                </p>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
                         {/* 今週の優先改善アクション */}
                         <div className="space-y-2.5">
                             <h3 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">

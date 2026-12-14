@@ -1143,6 +1143,20 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
                             </Link>
                         ))}
                     </div>
+                    <div className="pt-3 border-t border-[#D6EAF2] flex flex-wrap gap-3 text-xs font-bold text-[#0E4D64]">
+                        <Link href="/" className="hover:underline">
+                            トップページ（全エリア総合・水泳個人レッスン）
+                        </Link>
+                        <Link href="/course-price" className="hover:underline">
+                            料金プラン・25m完泳保証パッケージ
+                        </Link>
+                        <Link
+                            href="/adult/tokyo-minato-shibuya-shinagawa-meguro"
+                            className="hover:underline"
+                        >
+                            東京の大人向けマンツーマン水泳レッスン
+                        </Link>
+                    </div>
                 </div>
             </section>
         </>

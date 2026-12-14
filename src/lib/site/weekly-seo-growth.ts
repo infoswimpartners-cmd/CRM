@@ -12,6 +12,11 @@ import {
     buildKgiProgressSnapshot,
     type KgiProgressSnapshot,
 } from '@/lib/kgi-config';
+import {
+    evaluateSeoExperiments,
+    getRegisteredSeoExperiments,
+    type SeoExperimentEvaluation,
+} from '@/lib/site/seo-experiments';
 
 export const WEEKLY_SEO_GROWTH_CONFIG_KEY = 'weekly_seo_growth_history_v1';
 const MAX_HISTORY_WEEKS = 52;
@@ -70,6 +75,7 @@ export interface WeeklySeoGrowthSnapshot {
     ga4Error?: string;
     kpis: WeeklySeoGrowthKpis;
     kgiProgress?: KgiProgressSnapshot;
+    experimentEvaluations?: SeoExperimentEvaluation[];
     deltas: WeeklySeoGrowthDeltas | null;
     quickWinOpportunities: SeoQueryOpportunity[];
     lowCtrTitleCandidates: SeoQueryOpportunity[];
@@ -126,6 +132,7 @@ export function buildWeeklySeoGrowthSnapshot(input: {
     weeklyTrialLeads: number;
     previousSnapshot?: WeeklySeoGrowthSnapshot | null;
     kgiProgress?: KgiProgressSnapshot;
+    experimentEvaluations?: SeoExperimentEvaluation[];
     gscError?: string;
     ga4Error?: string;
 }): WeeklySeoGrowthSnapshot {
@@ -320,6 +327,20 @@ export function buildWeeklySeoGrowthSnapshot(input: {
         });
     }
 
+    const staleExperiment = (input.experimentEvaluations || []).find(
+        (ev) =>
+            ev.daysSinceImplemented >= 14 &&
+            (ev.verdict === 'regressed' || ev.verdict === 'flat')
+    );
+    if (staleExperiment) {
+        recommendedActions.push({
+            priority: 'P1',
+            category: 'conversion',
+            title: `実施後${staleExperiment.daysSinceImplemented}日経過の「${staleExperiment.title}」を再改善（判定: ${staleExperiment.verdictLabel}）`,
+            detail: staleExperiment.nextAction,
+        });
+    }
+
     if (recommendedActions.length === 0) {
         recommendedActions.push({
             priority: 'P2',
@@ -339,6 +360,9 @@ export function buildWeeklySeoGrowthSnapshot(input: {
         ...(input.ga4Error ? { ga4Error: input.ga4Error } : {}),
         kpis,
         ...(input.kgiProgress ? { kgiProgress: input.kgiProgress } : {}),
+        ...(input.experimentEvaluations && input.experimentEvaluations.length > 0
+            ? { experimentEvaluations: input.experimentEvaluations }
+            : {}),
         deltas,
         quickWinOpportunities,
         lowCtrTitleCandidates,
@@ -394,6 +418,8 @@ export async function runWeeklySeoGrowthPipeline(): Promise<WeeklySeoGrowthPipel
         leadsCountResult,
         recentLessonsResult,
         targets2027Result,
+        registeredExperiments,
+        recentLeadsAttrResult,
     ] = await Promise.all([
         fetchSearchConsoleAnalytics().catch((err) => {
             gscError = err instanceof Error ? err.message : String(err);
@@ -426,6 +452,13 @@ export async function runWeeklySeoGrowthPipeline(): Promise<WeeklySeoGrowthPipel
                   .eq('key', 'analytics_targets_2027')
                   .maybeSingle()
             : Promise.resolve({ data: null, error: null }),
+        getRegisteredSeoExperiments(supabase),
+        supabase
+            ? supabase
+                  .from('leads')
+                  .select('utm_source, landing_page')
+                  .gte('created_at', thirtyDaysAgoIso)
+            : Promise.resolve({ data: [], error: null }),
     ]);
 
     if (!gscData && !gscError) {
@@ -483,6 +516,32 @@ export async function runWeeklySeoGrowthPipeline(): Promise<WeeklySeoGrowthPipel
         monthlyTargets2027,
     });
 
+    // 直近30日の体験リードにおける UTM/LP 帰属計測率を算出
+    const recentLeadRows = (recentLeadsAttrResult?.data ?? []) as Array<{
+        utm_source?: string | null;
+        landing_page?: string | null;
+    }>;
+    let attributedLeadsRatePercent = 0;
+    if (recentLeadRows.length > 0) {
+        const attributedCount = recentLeadRows.filter((row) => {
+            const hasUtm = Boolean(row.utm_source && row.utm_source.trim());
+            const lp = (row.landing_page || '').trim();
+            const hasMeaningfulLp = Boolean(lp && lp !== '/trial' && lp !== '(direct)');
+            return hasUtm || hasMeaningfulLp;
+        }).length;
+        attributedLeadsRatePercent =
+            Math.round((attributedCount / recentLeadRows.length) * 1000) / 10;
+    }
+
+    const experimentEvaluations = evaluateSeoExperiments({
+        now,
+        experiments: registeredExperiments,
+        keywordPages: gscData?.keywordPages ?? [],
+        kgiProgress,
+        weeklyTrialLeads,
+        attributedLeadsRatePercent,
+    });
+
     const currentWeekKey = resolveJstWeekKey(now);
     const existingSnapshots = existingHistory?.snapshots ?? [];
     const previousSnapshot =
@@ -495,6 +554,7 @@ export async function runWeeklySeoGrowthPipeline(): Promise<WeeklySeoGrowthPipel
         weeklyTrialLeads,
         previousSnapshot,
         kgiProgress,
+        experimentEvaluations,
         gscError,
         ga4Error,
     });
