@@ -61,6 +61,8 @@ export interface AreaOptimizationRunResult {
     analyzedLeadsCount: number;
     gscConnected: boolean;
     ga4Connected: boolean;
+    gscError?: string;
+    ga4Error?: string;
     removedPoolMentionsCount: number;
     updatedAt: string;
 }
@@ -405,13 +407,29 @@ export async function runAreaLpOptimizationPipeline(): Promise<AreaOptimizationR
         }
     }
 
-    // GSC・GA4 データの取得（接続済みの場合のみ反映）
+    // GSC・GA4 データの取得（接続済みの場合のみ反映・エラー時は原因を可視化）
+    let gscError: string | undefined;
+    let ga4Error: string | undefined;
     const [gscData, ga4Data] = await Promise.all([
-        fetchSearchConsoleAnalytics().catch(() => null),
-        fetchGA4Analytics().catch(() => null),
+        fetchSearchConsoleAnalytics().catch((err) => {
+            gscError = err instanceof Error ? err.message : String(err);
+            console.error('[AreaLpOptimizer] GSC fetch error:', gscError);
+            return null;
+        }),
+        fetchGA4Analytics().catch((err) => {
+            ga4Error = err instanceof Error ? err.message : String(err);
+            console.error('[AreaLpOptimizer] GA4 fetch error:', ga4Error);
+            return null;
+        }),
     ]);
     gscConnected = Boolean(gscData && gscData.keywordPages.length > 0);
     ga4Connected = Boolean(ga4Data && ga4Data.totalSessions > 0);
+    if (!gscConnected && !gscError && !gscData) {
+        gscError = 'GSC認証情報またはデータ取得結果が空です（SEARCH_CONSOLE_SITE_URL / GOOGLE_SERVICE_ACCOUNT_KEY を確認）';
+    }
+    if (!ga4Connected && !ga4Error && !ga4Data) {
+        ga4Error = 'GA4認証情報またはデータ取得結果が空です（GA4_PROPERTY_ID / GOOGLE_SERVICE_ACCOUNT_KEY を確認）';
+    }
 
     const profiles: Record<string, AreaLpOptimizationProfile> = {};
 
@@ -565,6 +583,8 @@ export async function runAreaLpOptimizationPipeline(): Promise<AreaOptimizationR
         analyzedLeadsCount,
         gscConnected,
         ga4Connected,
+        ...(gscError ? { gscError } : {}),
+        ...(ga4Error ? { ga4Error } : {}),
         removedPoolMentionsCount,
         updatedAt: nowIso,
     };

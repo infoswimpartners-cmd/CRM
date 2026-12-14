@@ -12,6 +12,8 @@ import { TargetSettingsCard } from '@/components/admin/analytics/TargetSettingsC
 import { LessonCountChart } from '@/components/admin/analytics/LessonCountChart'
 import { getCachedAppConfigs, getCachedCoaches } from '@/lib/master-cache'
 import { CustomerSalesSummary } from '@/components/admin/analytics/CustomerSalesSummary'
+import { WeeklySeoGrowthCard } from '@/components/admin/analytics/WeeklySeoGrowthCard'
+import { getLatestWeeklySeoGrowthHistory } from '@/lib/site/weekly-seo-growth'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -73,6 +75,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         cachedCoaches,
         { data: students },
         { data: schedules },
+        seoGrowthHistory,
     ] = await Promise.all([
         // 報酬設定・目標値設定を一括キャッシュ取得
         getCachedAppConfigs(['reward_settings', targetsConfigKey]),
@@ -107,6 +110,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
             .select('id, student_id, start_time, price, is_overage, is_reported, stripe_invoice_item_id')
             .gte('start_time', fetchStart.toISOString())
             .lte('start_time', yearEnd.toISOString()),
+        getLatestWeeklySeoGrowthHistory(),
     ])
 
     const coaches = cachedCoaches.map((c) => ({
@@ -431,6 +435,12 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
                     stripe_invoice_item_id: s.stripe_invoice_item_id || null
                 }))}
                 year={selectedYear}
+            />
+
+            {/* 週次SEO成長分析・改善アクション */}
+            <WeeklySeoGrowthCard
+                snapshot={seoGrowthHistory?.snapshots?.[0] ?? null}
+                historyCount={seoGrowthHistory?.snapshots?.length ?? 0}
             />
         </div>
     )

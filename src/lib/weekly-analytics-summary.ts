@@ -2,6 +2,10 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { AREA_SEO_AUDIT_DATA } from '@/lib/area-seo-audit';
 import { extractLandingPagePath } from '@/lib/ga4-attribution';
 import type { AioCaseStudyStatus } from '@/lib/aio-case-studies';
+import {
+  getLatestWeeklySeoGrowthHistory,
+  type WeeklySeoGrowthSnapshot,
+} from '@/lib/site/weekly-seo-growth';
 
 export const MONTHLY_TARGET_LESSONS = 200;
 
@@ -232,6 +236,7 @@ export interface WeeklyAnalyticsSummaryResponse {
     recent_published_slugs: string[];
     published_by_area: Record<string, number>;
   };
+  seo_growth_snapshot?: WeeklySeoGrowthSnapshot | null;
 }
 
 function round1(val: number): number {
@@ -579,6 +584,7 @@ export async function fetchWeeklyAnalyticsSummary(
     coachesRes,
     availabilitiesRes,
     aioCasesRes,
+    seoGrowthHistory,
   ] = await Promise.all([
     supabase
       .from('lessons')
@@ -609,6 +615,7 @@ export async function fetchWeeklyAnalyticsSummary(
       .select('slug, area_slug, status, published_at, created_at')
       .order('created_at', { ascending: false })
       .limit(1000),
+    getLatestWeeklySeoGrowthHistory(),
   ]);
 
   if (lessonsRes.error) throw new Error(`lessons query failed: ${lessonsRes.error.message}`);
@@ -625,7 +632,7 @@ export async function fetchWeeklyAnalyticsSummary(
     throw new Error(`aio_case_studies query failed: ${aioCasesRes.error.message}`);
   }
 
-  return buildWeeklyAnalyticsSummary({
+  const summary = buildWeeklyAnalyticsSummary({
     days,
     now,
     lessons: (lessonsRes.data || []) as SummaryLessonInput[],
@@ -636,4 +643,9 @@ export async function fetchWeeklyAnalyticsSummary(
     availabilities: (availabilitiesRes.data || []) as SummaryAvailabilityInput[],
     aioCases: (aioCasesRes.data || []) as SummaryAioCaseInput[],
   });
+
+  return {
+    ...summary,
+    seo_growth_snapshot: seoGrowthHistory?.snapshots?.[0] ?? null,
+  };
 }
