@@ -94,53 +94,58 @@ export function ArticleListView({
                             </Link>
                         </div>
                     ) : (
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-7 gap-y-10">
-                            {articles.map((article) => (
-                                <Link
-                                    key={article.slug}
-                                    href={`/articles/${article.slug}`}
-                                    className="group flex flex-col justify-between bg-white/94 border border-[#D6EAF2] rounded-2xl overflow-hidden hover:border-[#0E4D64] hover:-translate-y-0.5 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
-                                >
-                                    <div>
-                                        <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#F4FAFC] border-b border-[#D6EAF2]">
-                                            <Image
-                                                src={article.thumbnailUrl}
-                                                alt={article.title}
-                                                fill
-                                                sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-                                                className="object-cover group-hover:scale-[1.03] transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
-                                            />
-                                            <span className="absolute top-3 left-3 px-3 py-1 rounded-full bg-white/95 border border-[#D6EAF2] text-[#0E4D64] text-[11px] font-bold tracking-wide">
-                                                {article.categoryLabel}
+                        <>
+                            <h2 className="sr-only">
+                                記事一覧（全{articles.length}件）
+                            </h2>
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-7 gap-y-10">
+                                {articles.map((article) => (
+                                    <Link
+                                        key={article.slug}
+                                        href={`/articles/${article.slug}`}
+                                        className="group flex flex-col justify-between bg-white/94 border border-[#D6EAF2] rounded-2xl overflow-hidden hover:border-[#0E4D64] hover:-translate-y-0.5 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                                    >
+                                        <div>
+                                            <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#F4FAFC] border-b border-[#D6EAF2]">
+                                                <Image
+                                                    src={article.thumbnailUrl}
+                                                    alt={article.title}
+                                                    fill
+                                                    sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+                                                    className="object-cover group-hover:scale-[1.03] transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                                                />
+                                                <span className="absolute top-3 left-3 px-3 py-1 rounded-full bg-white/95 border border-[#D6EAF2] text-[#0E4D64] text-[11px] font-bold tracking-wide">
+                                                    {article.categoryLabel}
+                                                </span>
+                                            </div>
+
+                                            <div className="p-5 space-y-2.5">
+                                                <time
+                                                    dateTime={article.publishedAt}
+                                                    className="sp-num block text-xs text-[#475569]"
+                                                >
+                                                    {new Date(article.publishedAt).toLocaleDateString('ja-JP')}
+                                                </time>
+                                                <h3 className="text-base sm:text-[17px] font-bold text-[#2D3748] group-hover:text-[#0E4D64] transition-colors leading-snug line-clamp-2">
+                                                    {article.title}
+                                                </h3>
+                                                <p className="text-xs sm:text-sm text-[#475569] leading-relaxed line-clamp-2">
+                                                    {article.excerpt}
+                                                </p>
+                                            </div>
+                                        </div>
+
+                                        <div className="px-5 pb-4 pt-2 border-t border-[#D6EAF2] flex items-center justify-between text-xs">
+                                            <span className="text-[#475569]">{article.authorName}</span>
+                                            <span className="inline-flex items-center gap-1 font-bold text-[#0E4D64]">
+                                                <span>記事を読む</span>
+                                                <ArrowRight className="w-3.5 h-3.5 shrink-0 group-hover:translate-x-1 transition-transform duration-200" aria-hidden="true" />
                                             </span>
                                         </div>
-
-                                        <div className="p-5 space-y-2.5">
-                                            <time
-                                                dateTime={article.publishedAt}
-                                                className="sp-num block text-xs text-[#475569]"
-                                            >
-                                                {new Date(article.publishedAt).toLocaleDateString('ja-JP')}
-                                            </time>
-                                            <h2 className="text-base sm:text-[17px] font-bold text-[#2D3748] group-hover:text-[#0E4D64] transition-colors leading-snug line-clamp-2">
-                                                {article.title}
-                                            </h2>
-                                            <p className="text-xs sm:text-sm text-[#475569] leading-relaxed line-clamp-2">
-                                                {article.excerpt}
-                                            </p>
-                                        </div>
-                                    </div>
-
-                                    <div className="px-5 pb-4 pt-2 border-t border-[#D6EAF2] flex items-center justify-between text-xs">
-                                        <span className="text-[#475569]">{article.authorName}</span>
-                                        <span className="inline-flex items-center gap-1 font-bold text-[#0E4D64]">
-                                            <span>記事を読む</span>
-                                            <ArrowRight className="w-3.5 h-3.5 shrink-0 group-hover:translate-x-1 transition-transform duration-200" aria-hidden="true" />
-                                        </span>
-                                    </div>
-                                </Link>
-                            ))}
-                        </div>
+                                    </Link>
+                                ))}
+                            </div>
+                        </>
                     )}
                 </div>
             </section>

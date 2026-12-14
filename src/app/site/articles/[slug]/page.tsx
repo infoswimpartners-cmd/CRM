@@ -30,15 +30,19 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     if (!article) {
         return { title: '記事が見つかりません' };
     }
+    // layout.tsx の title.template（「%s｜スイムパートナーズ」）と重複しないよう末尾ブランド名を除去
+    const cleanTitle = article.title
+        .replace(/\s*[｜|]\s*(?:スイムパートナーズ|Swim Partners(?:（スイムパートナーズ）)?)\s*$/i, '')
+        .trim();
     return {
-        title: article.title,
+        title: cleanTitle,
         description: article.metaDescription,
         alternates: {
             canonical: `${SITE_CONFIG.siteUrl}/articles/${article.slug}`,
         },
         openGraph: {
             type: 'article',
-            title: article.title,
+            title: cleanTitle,
             description: article.metaDescription,
             url: `${SITE_CONFIG.siteUrl}/articles/${article.slug}`,
             publishedTime: article.publishedAt,

@@ -35,9 +35,90 @@ export default async function AdultTokyoLpPage() {
     const pagePath = '/adult/tokyo-minato-shibuya-shinagawa-meguro';
     const marqueeWords = Array.from({ length: 8 });
     const lineHeroHref = buildLineCtaHref({ type: 'apply', pos: 'hero', page: pagePath });
+    const pageUrl = `${SITE_CONFIG.siteUrl}${pagePath}`;
+
+    const adultStructuredDataJsonLd = {
+        '@context': 'https://schema.org',
+        '@graph': [
+            {
+                '@type': 'Service',
+                '@id': `${pageUrl}#service`,
+                name: '大人向け平日午前・出張マンツーマン水泳個人レッスン（都心5区限定）',
+                serviceType: '水泳個人レッスン・大人の泳ぎ直し指導',
+                provider: {
+                    '@id': `${SITE_CONFIG.siteUrl}/#organization`,
+                },
+                areaServed: ['渋谷区', '品川区', '目黒区', '世田谷区', '港区'],
+                offers: [
+                    {
+                        '@type': 'Offer',
+                        name: '初回体験レッスン（60分）',
+                        price: 6000,
+                        priceCurrency: 'JPY',
+                    },
+                    {
+                        '@type': 'Offer',
+                        name: '単発レッスン（60分）',
+                        price: 10000,
+                        priceCurrency: 'JPY',
+                    },
+                    {
+                        '@type': 'Offer',
+                        name: '月2回プラン（60分）',
+                        price: 19000,
+                        priceCurrency: 'JPY',
+                    },
+                    {
+                        '@type': 'Offer',
+                        name: '月4回プラン（60分）',
+                        price: 36000,
+                        priceCurrency: 'JPY',
+                    },
+                ],
+            },
+            ...(adultFaqs.length > 0
+                ? [
+                      {
+                          '@type': 'FAQPage',
+                          '@id': `${pageUrl}#faq`,
+                          mainEntity: adultFaqs.map((item) => ({
+                              '@type': 'Question',
+                              name: item.question,
+                              acceptedAnswer: {
+                                  '@type': 'Answer',
+                                  text: item.answer,
+                              },
+                          })),
+                      },
+                  ]
+                : []),
+            {
+                '@type': 'BreadcrumbList',
+                '@id': `${pageUrl}#breadcrumb`,
+                itemListElement: [
+                    {
+                        '@type': 'ListItem',
+                        position: 1,
+                        name: 'スイムパートナーズ ホーム',
+                        item: `${SITE_CONFIG.siteUrl}/`,
+                    },
+                    {
+                        '@type': 'ListItem',
+                        position: 2,
+                        name: '大人の水泳個人レッスン（都心・城南5区）',
+                        item: pageUrl,
+                    },
+                ],
+            },
+        ],
+    };
 
     return (
         <>
+            <script
+                type="application/ld+json"
+                dangerouslySetInnerHTML={{ __html: JSON.stringify(adultStructuredDataJsonLd) }}
+            />
             {/* 1. ファーストビュー：トップページ準拠・全面写真シネマティック構成 */}
             <section className="relative min-h-[680px] h-[100svh] max-h-[940px] w-full overflow-hidden flex flex-col justify-between border-b border-[#D6EAF2] bg-[#0B394F]">
                 {/* フルブリード背景写真（静的インポート＋LCP最優先プリロード） */}
