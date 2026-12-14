@@ -17,6 +17,10 @@ import {
     type PortalArticleCard,
     type RawGeneratedArticleRow,
 } from '@/lib/member-article-recommender';
+import {
+    sanitizeArticleHtml,
+    stripRawCompetitorMarkdownSection,
+} from '@/lib/site/cms';
 
 export type { SwimSkillItem } from '@/lib/swim-skills-master';
 export type { SchoolGradeBand, SwimStageNumber, SwimStepItem } from '@/lib/swim-steps-master';
@@ -1215,11 +1219,18 @@ export async function getMemberArticleDetail(
                   }))
             : [];
 
+        const cleanContentMd = stripRawCompetitorMarkdownSection(
+            String((row as any).content_md || '')
+        );
+        const cleanContentHtml = sanitizeArticleHtml(
+            String((row as any).content_html || '')
+        );
+
         const article: PortalArticleDetail = rankedThis
             ? {
                   ...rankedThis,
-                  contentMd: String((row as any).content_md || ''),
-                  contentHtml: String((row as any).content_html || ''),
+                  contentMd: cleanContentMd,
+                  contentHtml: cleanContentHtml,
                   faqItems: faqList,
               }
             : {
@@ -1237,8 +1248,8 @@ export async function getMemberArticleDetail(
                   score: 0,
                   isRecommended: false,
                   recommendReason: null,
-                  contentMd: String((row as any).content_md || ''),
-                  contentHtml: String((row as any).content_html || ''),
+                  contentMd: cleanContentMd,
+                  contentHtml: cleanContentHtml,
                   faqItems: faqList,
               };
 

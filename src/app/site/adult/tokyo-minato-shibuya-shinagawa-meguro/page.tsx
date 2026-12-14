@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
+import heroKickboardPhoto from '../../../../../public/images/site/hero/fv-hero-kickboard-wide.jpg';
 import { ArrowRight } from 'lucide-react';
 import { COACHES, FAQ_CATEGORIES, SITE_CONFIG, buildLineCtaHref } from '@/lib/site/site-data';
 import { getPublishedVoices } from '@/lib/site/cms';
@@ -32,61 +33,160 @@ export default async function AdultTokyoLpPage() {
     ];
 
     const pagePath = '/adult/tokyo-minato-shibuya-shinagawa-meguro';
+    const marqueeWords = Array.from({ length: 8 });
+    const lineHeroHref = buildLineCtaHref({ type: 'apply', pos: 'hero', page: pagePath });
 
     return (
         <>
-            <section className="bg-white/60 backdrop-blur-[2px] border-b border-[#CBE6F0]/80">
-                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20 lg:py-24">
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-                        <div className="lg:col-span-6 space-y-5">
-                            <span className="inline-flex items-center px-3.5 py-1 rounded-full bg-[#E6F4F9] border border-[#CBE6F0] text-xs font-bold tracking-wider text-[#0E4D64]">
-                                渋谷・品川・目黒・世田谷・港区 限定
-                            </span>
-                            <h1 className="text-3xl sm:text-4xl lg:text-[2.75rem] font-bold text-[#2D3748] leading-[1.3]">
-                                平日午前中、プロを独り占め。
-                                <br />
-                                『大人の泳ぎ直し』始めませんか？
-                            </h1>
-                            <p className="sp-body text-[#475569]">
-                                「集団レッスンは周囲の目が気になる」「自己流で25m以上泳げない」という大人の方へ。比較的空いている平日午前の公営プールはもちろん、ご自宅のマンション共用プールやホテルのプール（※施設規約の範囲内）へ出張し、あなたのペースに合わせて最短でフォームを改善します。
-                            </p>
-                            <div className="grid grid-cols-1 sm:flex sm:flex-row items-stretch sm:items-center gap-3 pt-2 w-full sm:w-auto">
-                                <a
-                                    href={buildLineCtaHref({ type: 'apply', pos: 'hero', page: pagePath })}
-                                    target="_blank"
-                                    rel="nofollow noopener noreferrer"
-                                    className="group w-full sm:w-auto px-5 sm:px-7 py-3.5 sm:py-4 rounded-full bg-[#05A847] hover:bg-[#04913D] text-white text-xs sm:text-sm font-bold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-200"
-                                >
-                                    <LineIcon className="w-4 h-4" />
-                                    <span>LINEで空き状況を相談</span>
-                                    <ArrowRight className="w-4 h-4 shrink-0 group-hover:translate-x-1 transition-transform duration-200" aria-hidden="true" />
-                                </a>
-                                <Link
-                                    href="/trial?category=adult"
-                                    className="group w-full sm:w-auto px-5 sm:px-7 py-3.5 sm:py-4 rounded-full border border-[#0E4D64] bg-white text-[#0E4D64] hover:bg-[#0E4D64] hover:text-white text-xs sm:text-sm font-bold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-200"
-                                >
-                                    <span className="sp-num">Webで体験予約（6,000円/60分）</span>
-                                    <ArrowRight className="w-4 h-4 shrink-0 group-hover:translate-x-1 transition-transform duration-200" aria-hidden="true" />
-                                </Link>
-                            </div>
-                        </div>
+            {/* 1. ファーストビュー：トップページ準拠・全面写真シネマティック構成 */}
+            <section className="relative min-h-[680px] h-[100svh] max-h-[940px] w-full overflow-hidden flex flex-col justify-between border-b border-[#D6EAF2] bg-[#0B394F]">
+                {/* フルブリード背景写真（静的インポート＋LCP最優先プリロード） */}
+                <div className="absolute inset-0 pointer-events-none select-none">
+                    <Image
+                        src={heroKickboardPhoto}
+                        alt="渋谷・品川・目黒・世田谷・港区の大人向け水泳個人レッスンイメージ"
+                        fill
+                        priority
+                        fetchPriority="high"
+                        quality={85}
+                        placeholder="blur"
+                        sizes="100vw"
+                        className="object-cover object-[50%_40%] lg:object-[50%_44%]"
+                    />
+                    {/* 水色シネマティックベール：上下引き締め＋中央を明るく残す放射ベール */}
+                    <div
+                        aria-hidden="true"
+                        className="absolute inset-0 bg-gradient-to-b from-[#072B3E]/55 via-[#093247]/28 to-[#062231]/68"
+                    />
+                    <div
+                        aria-hidden="true"
+                        className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_44%,rgba(8,42,58,0.08)_0%,rgba(5,28,40,0.48)_100%)]"
+                    />
+                </div>
 
-                        <div className="lg:col-span-6">
-                            <div className="relative aspect-[16/10] w-full overflow-hidden rounded-2xl border border-[#CBE6F0] bg-[#F4FAFC]">
+                {/* 中央メインコンテンツ（モバイル縦積み／PCは左右に配置し中央を空ける） */}
+                <div className="relative z-10 flex-1 flex items-center w-full max-w-6xl mx-auto px-5 sm:px-8 pt-20 sm:pt-24 lg:pt-24 pb-4">
+                    <div className="w-full grid grid-cols-1 lg:grid-cols-12 items-center gap-y-4 lg:gap-y-0">
+                        {/* Block A：純白モノクロ版公式ロゴ＋エリア属性（PC左） */}
+                        <div className="lg:col-span-4 lg:col-start-1 text-center lg:text-left space-y-2 drop-shadow-[0_2px_12px_rgba(4,22,34,0.48)]">
+                            <p className="text-[10px] sm:text-[11px] font-semibold tracking-[0.26em] text-white/90 uppercase">
+                                ADULT PERSONAL SWIMMING
+                            </p>
+                            <div className="py-1 flex justify-center lg:justify-start">
                                 <Image
-                                    src="/images/site/articles/adult-private-swim.png"
-                                    alt="大人の水泳マンツーマンレッスン"
-                                    fill
+                                    src="/logo_wide_hero.png"
+                                    alt="Swim Partners（スイムパートナーズ）"
+                                    width={1024}
+                                    height={245}
                                     priority
-                                    fetchPriority="high"
-                                    sizes="(max-width: 1024px) 100vw, 50vw"
-                                    className="object-cover"
+                                    className="h-10 sm:h-11 lg:h-12 xl:h-[52px] w-auto object-contain"
                                 />
                             </div>
+                            <p className="pt-0.5 text-[11px] sm:text-xs font-medium tracking-[0.1em] text-white/90 leading-relaxed">
+                                渋谷・品川・目黒・世田谷・港区 限定
+                                <span className="block mt-0.5 text-[10.5px] sm:text-[11px] text-white/80">
+                                    平日午前特化 出張マンツーマン
+                                </span>
+                            </p>
+                        </div>
+
+                        {/* Block B：主役日本語キャッチコピー＋リード文（PC右：中央4列は空ける） */}
+                        <div className="lg:col-span-4 lg:col-start-9 text-center lg:text-left space-y-2.5 drop-shadow-[0_2px_14px_rgba(4,22,34,0.52)]">
+                            <h1 className="text-[22px] sm:text-[28px] lg:text-[26px] xl:text-[30px] font-bold leading-[1.55] tracking-[0.04em] text-white">
+                                平日午前中、
+                                <br />
+                                プロを独り占め。
+                                <span className="block text-[15px] sm:text-[18px] lg:text-[16px] xl:text-[19px] font-bold text-[#CBEFF9] mt-1">
+                                    『大人の泳ぎ直し』始めませんか？
+                                </span>
+                                <span className="sr-only">
+                                    ｜東京・港区・渋谷区・品川区・目黒区・世田谷区の大人向け水泳個人レッスン
+                                </span>
+                            </h1>
+                            <p className="text-[12.5px] sm:text-sm text-white/95 leading-[1.75] tracking-[0.04em]">
+                                人目を気にせず、自分のペースで。
+                                <br className="hidden sm:inline" />
+                                公営・マンション・ホテルのプールへ出張します。
+                            </p>
+                        </div>
+
+                        {/* Block C：分かりやすい2大体験申込ボタン＋安心マイクロコピー */}
+                        <div className="lg:col-span-12 mt-4 sm:mt-7 lg:mt-14 flex flex-col items-center text-center">
+                            <div className="w-full max-w-[340px] sm:max-w-none flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4">
+                                <a
+                                    href={lineHeroHref}
+                                    target="_blank"
+                                    rel="nofollow noopener noreferrer"
+                                    className="group w-full sm:w-auto min-h-[54px] px-7 sm:px-8 py-3.5 rounded-full bg-[#06C755] hover:bg-[#05B34C] active:scale-[0.99] text-white text-sm sm:text-[15px] font-bold whitespace-nowrap inline-flex items-center justify-center gap-2.5 ring-2 ring-white/45 shadow-[0_10px_28px_rgba(6,199,85,0.4)] transition-all duration-200"
+                                >
+                                    <LineIcon className="w-4 h-4 shrink-0" />
+                                    <span>LINEで空き状況を相談</span>
+                                    <ArrowRight
+                                        className="w-4 h-4 shrink-0 group-hover:translate-x-1 transition-transform duration-200"
+                                        aria-hidden="true"
+                                    />
+                                </a>
+
+                                <Link
+                                    href="/trial?category=adult"
+                                    className="group w-full sm:w-auto min-h-[50px] sm:min-h-[54px] px-6 sm:px-7 py-3 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/65 text-white text-xs sm:text-sm font-bold whitespace-nowrap inline-flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(5,24,36,0.22)] transition-all duration-200"
+                                >
+                                    <span>Webフォームから体験申込</span>
+                                    <ArrowRight
+                                        className="w-3.5 h-3.5 shrink-0 group-hover:translate-x-1 transition-transform duration-200"
+                                        aria-hidden="true"
+                                    />
+                                </Link>
+                            </div>
+
+                            <p className="sp-num mt-3 text-[11px] sm:text-xs font-medium tracking-[0.06em] text-white/95 drop-shadow-[0_1px_6px_rgba(4,22,34,0.55)]">
+                                初回体験 6,000円（60分）／入会金0円
+                                <span className="hidden sm:inline">／</span>
+                                <br className="sm:hidden" />
+                                交通費込み・強引な勧誘なし
+                            </p>
                         </div>
                     </div>
                 </div>
+
+                {/* 下部中央 SCROLL DOWN インジケーター */}
+                <div className="relative z-10 flex flex-col items-center justify-end pb-0 pointer-events-none select-none">
+                    <span className="text-[10px] font-semibold tracking-[0.26em] text-white/90 uppercase drop-shadow-[0_1px_6px_rgba(4,22,34,0.5)]">
+                        SCROLL DOWN
+                    </span>
+                    <div className="relative mt-2 w-px h-8 sm:h-12 bg-white/35 overflow-hidden">
+                        <span className="sp-scroll-line-pulse absolute inset-x-0 top-0 h-5 bg-white" />
+                    </div>
+                </div>
             </section>
+
+            {/* 1.2 FV直下セクション区切り：SWIM PARTNERS 無限ループマーキー帯 */}
+            <div className="relative z-10 bg-white/78 backdrop-blur-[2px] border-b border-[#D6EAF2] py-3.5 sm:py-4 overflow-hidden select-none">
+                <div className="sp-marquee-track">
+                    <div className="flex items-center gap-8 sm:gap-12 pr-8 sm:pr-12">
+                        {marqueeWords.map((_, idx) => (
+                            <span
+                                key={`mq-a-${idx}`}
+                                className="inline-flex items-center gap-8 sm:gap-12 text-[11px] sm:text-xs font-bold tracking-[0.28em] text-[#0E4D64]/75 uppercase whitespace-nowrap"
+                            >
+                                <span>SWIM PARTNERS</span>
+                                <span className="w-1.5 h-1.5 rounded-full bg-[#A5D8E8]" aria-hidden="true" />
+                            </span>
+                        ))}
+                    </div>
+                    <div className="flex items-center gap-8 sm:gap-12 pr-8 sm:pr-12" aria-hidden="true">
+                        {marqueeWords.map((_, idx) => (
+                            <span
+                                key={`mq-b-${idx}`}
+                                className="inline-flex items-center gap-8 sm:gap-12 text-[11px] sm:text-xs font-bold tracking-[0.28em] text-[#0E4D64]/75 uppercase whitespace-nowrap"
+                            >
+                                <span>SWIM PARTNERS</span>
+                                <span className="w-1.5 h-1.5 rounded-full bg-[#A5D8E8]" />
+                            </span>
+                        ))}
+                    </div>
+                </div>
+            </div>
 
             <section className="bg-transparent border-b border-[#CBE6F0]/80 py-16 sm:py-24">
                 <div className="max-w-5xl mx-auto px-4 sm:px-6 space-y-10">
