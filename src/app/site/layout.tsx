@@ -15,8 +15,7 @@ export const metadata: Metadata = {
         default: 'Swim Partners（スイムパートナーズ）| 東京・関東・大阪の出張水泳個人レッスン',
         template: '%s｜スイムパートナーズ',
     },
-    description:
-        '東京・神奈川・千葉・埼玉・大阪の公営温水プールに出張対応する完全マンツーマンの水泳個人レッスン。入会金・年会費0円、体験レッスン6,000円（60分）。子どもの進級・25m完泳から大人の泳ぎ直しまで専任プロコーチが指導します。',
+    description: `東京・神奈川・千葉・埼玉・大阪の公営温水プール・マンション共用プール・ホテルのプールに出張対応する完全マンツーマンの水泳個人レッスン。入会金・年会費0円、${SITE_CONFIG.trialOfferSummary}。${SITE_CONFIG.bookingReceptionLabel}。`,
     openGraph: {
         type: 'website',
         locale: 'ja_JP',
