@@ -988,7 +988,23 @@ export function CoachOnboardingWizard({
                                             {item.description}
                                         </p>
 
-                                        <div className="pt-1.5 flex justify-end">
+                                        <div className="pt-1.5 flex flex-wrap items-center justify-end gap-2">
+                                            {item.step === 5 && effectiveGoogleChatSpaceUrl && (
+                                                <Button
+                                                    asChild
+                                                    size="sm"
+                                                    className="h-8 text-xs font-bold rounded-lg px-3 bg-blue-600 hover:bg-blue-700 text-white gap-1.5"
+                                                >
+                                                    <a
+                                                        href={effectiveGoogleChatSpaceUrl}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                    >
+                                                        <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                                                        スペースに参加する
+                                                    </a>
+                                                </Button>
+                                            )}
                                             <Button
                                                 type="button"
                                                 size="sm"
@@ -2139,19 +2155,10 @@ export function CoachOnboardingWizard({
                                                 Google Chatスペースの準備をお待ちください
                                             </div>
                                             <p className="text-xs text-slate-600 leading-relaxed">
-                                                STEP 4完了時に自動作成、または本部から参加リンクが登録されると下のボタンが有効になります（別のGmailに変更した場合は「Gmailアドレスを先に保存する」を押してください）。
+                                                STEP 4完了時の自動作成、または本部から参加リンクが登録されるとスペース参加ボタンが表示されます（別のGmailに変更した場合は「Gmailアドレスを先に保存する」を押してください）。
                                             </p>
                                         </div>
                                     </div>
-
-                                    <Button
-                                        type="button"
-                                        disabled
-                                        className="w-full h-11 rounded-xl bg-slate-200 text-slate-500 font-bold"
-                                    >
-                                        <Lock className="mr-2 h-4 w-4" />
-                                        参加リンク準備中（本部登録後に有効化）
-                                    </Button>
 
                                     <Button
                                         type="button"

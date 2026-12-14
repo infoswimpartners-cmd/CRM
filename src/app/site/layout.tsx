@@ -12,8 +12,8 @@ import { SITE_CONFIG } from '@/lib/site/site-data';
 export const metadata: Metadata = {
     metadataBase: new URL(SITE_CONFIG.siteUrl),
     title: {
-        default: 'Swim Partners（スイムパートナーズ）| 東京・神奈川・千葉・埼玉・大阪の出張水泳個人レッスン',
-        template: '%s | Swim Partners（スイムパートナーズ）',
+        default: 'Swim Partners（スイムパートナーズ）| 東京・関東・大阪の出張水泳個人レッスン',
+        template: '%s｜スイムパートナーズ',
     },
     description: `東京・神奈川・千葉・埼玉・大阪の公営温水プール・マンション共用プール・ホテルのプールに出張対応する完全マンツーマンの水泳個人レッスン。入会金・年会費0円、${SITE_CONFIG.trialOfferSummary}。${SITE_CONFIG.bookingReceptionLabel}。`,
     openGraph: {

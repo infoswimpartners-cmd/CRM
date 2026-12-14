@@ -47,11 +47,13 @@ import { toast } from 'sonner'
 import {
     COACH_ONBOARDING_STEPS,
     formatOnboardingDateTime,
+    getGoogleChatJoinSourceLabel,
     type AdminCoachOnboardingRow,
 } from '@/lib/coach-onboarding'
 import {
     quickSetupCoachLineByAdmin,
     triggerCoachGoogleChatProvisionByAdmin,
+    updateCoachGoogleChatJoinStatusByAdmin,
     updateCoachOnboardingLinksByAdmin,
 } from '@/actions/coach-onboarding'
 import { buildCoachLineOnlyInviteMessage } from '@/lib/coach-line-guide'
@@ -60,7 +62,7 @@ interface CoachOnboardingAdminTableProps {
     rows: AdminCoachOnboardingRow[]
 }
 
-type FilterMode = 'all' | 'in_progress' | 'waiting_admin' | 'completed'
+type FilterMode = 'all' | 'in_progress' | 'waiting_admin' | 'chat_unjoined' | 'completed'
 
 export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTableProps) {
     const router = useRouter()
@@ -74,6 +76,7 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
     const [saving, setSaving] = useState(false)
     const [provisioningChat, setProvisioningChat] = useState(false)
     const [approvingGlobalChat, setApprovingGlobalChat] = useState(false)
+    const [updatingChatJoin, setUpdatingChatJoin] = useState(false)
     const [copiedGmail, setCopiedGmail] = useState(false)
     const [copiedLineTemplate, setCopiedLineTemplate] = useState(false)
     // LINE クイック登録用（Channel ID + Channel Secret / 旧長期トークン互換）
@@ -92,6 +95,9 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
             (r.summary.waitingAdminStep !== null ||
                 r.summary.globalChatInviteStatus === 'pending_approval')
     )
+    const chatUnjoinedRows = rows.filter(
+        (r) => r.summary.googleChatInvite.isUnjoinedAfterInvite
+    )
     const stagnantRows = inProgressRows.filter((r) => r.summary.stagnantDays >= 3)
     const completedRows = rows.filter((r) => r.summary.isCompleted)
 
@@ -104,6 +110,9 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
                 (row.summary.waitingAdminStep === null &&
                     row.summary.globalChatInviteStatus !== 'pending_approval'))
         ) {
+            return false
+        }
+        if (filter === 'chat_unjoined' && !row.summary.googleChatInvite.isUnjoinedAfterInvite) {
             return false
         }
         if (filter === 'completed' && !row.summary.isCompleted) return false
@@ -268,6 +277,58 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
         }
     }
 
+    const handleToggleChatJoin = async (coachId: string, joined: boolean) => {
+        setUpdatingChatJoin(true)
+        try {
+            const res = await updateCoachGoogleChatJoinStatusByAdmin(coachId, { joined })
+            if (!res.success) {
+                toast.error(res.error || 'Chat参加ステータスの更新に失敗しました')
+                return
+            }
+            toast.success(
+                joined
+                    ? res.completedAll
+                        ? 'Google Chat参加済みを記録し、全オンボーディングを完了確定しました'
+                        : 'Google Chat参加済み（管理者手動確認）を記録しました'
+                    : 'Google Chat参加ステータスを未参加に戻しました'
+            )
+            setEditingRow((prev) => {
+                if (!prev || prev.coachId !== coachId) return prev
+                const nowIso = new Date().toISOString()
+                return {
+                    ...prev,
+                    summary: {
+                        ...prev.summary,
+                        googleChatInvite: {
+                            ...prev.summary.googleChatInvite,
+                            status: joined
+                                ? 'joined'
+                                : prev.summary.googleChatInvite.invitedAt ||
+                                    prev.summary.googleChatInvite.spaceUrl
+                                  ? 'invited_pending'
+                                  : 'not_invited',
+                            isJoined: joined,
+                            isUnjoinedAfterInvite:
+                                !joined &&
+                                Boolean(
+                                    prev.summary.googleChatInvite.invitedAt ||
+                                        prev.summary.googleChatInvite.spaceUrl
+                                ),
+                            joinedAt: joined ? nowIso : null,
+                            joinSource: joined ? 'admin_manual' : null,
+                            unjoinedDays: joined ? null : 0,
+                        },
+                    },
+                }
+            })
+            router.refresh()
+        } catch (err: any) {
+            toast.error('エラーが発生しました: ' + err.message)
+        } finally {
+            setUpdatingChatJoin(false)
+        }
+    }
+
     const formatDateTime = (iso?: string | null) => formatOnboardingDateTime(iso)
 
     return (
@@ -343,6 +404,7 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
                             { id: 'all', label: `すべて (${rows.length})` },
                             { id: 'in_progress', label: `進行中 (${inProgressRows.length})` },
                             { id: 'waiting_admin', label: `準備・承認待ち (${waitingAdminRows.length})` },
+                            { id: 'chat_unjoined', label: `Chat未参加 (${chatUnjoinedRows.length})` },
                             { id: 'completed', label: `完了済 (${completedRows.length})` },
                         ] as const
                     ).map((tab) => (
@@ -352,7 +414,11 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
                             size="sm"
                             variant={filter === tab.id ? 'default' : 'outline'}
                             onClick={() => setFilter(tab.id)}
-                            className="h-8 text-xs font-semibold rounded-lg"
+                            className={`h-8 text-xs font-semibold rounded-lg ${
+                                tab.id === 'chat_unjoined' && filter !== 'chat_unjoined' && chatUnjoinedRows.length > 0
+                                    ? 'border-amber-300 text-amber-800 bg-amber-50/60 hover:bg-amber-100'
+                                    : ''
+                            }`}
                         >
                             {tab.label}
                         </Button>
@@ -378,7 +444,7 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
                             <TableHead className="min-w-[180px]">コーチ</TableHead>
                             <TableHead className="min-w-[210px]">現在ステップ・進捗</TableHead>
                             <TableHead className="w-[100px]">滞留日数</TableHead>
-                            <TableHead className="min-w-[130px]">⑤ Google Chat</TableHead>
+                            <TableHead className="min-w-[155px]">⑤ Google Chat招待</TableHead>
                             <TableHead className="min-w-[130px]">⑥ LINE招待URL</TableHead>
                             <TableHead className="text-right min-w-[180px]">操作</TableHead>
                         </TableRow>
@@ -421,7 +487,9 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
                                             <div className="flex items-center gap-1.5 flex-wrap">
                                                 {summary.isCompleted ? (
                                                     <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 border-0 text-[11px]">
-                                                        全6ステップ完了
+                                                        {summary.isManualOverride && !summary.googleChatInvite.isJoined
+                                                            ? '手動完了（Chat未確認）'
+                                                            : '全6ステップ完了'}
                                                     </Badge>
                                                 ) : (
                                                     <>
@@ -482,27 +550,55 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
                                         )}
                                     </TableCell>
 
-                                    {/* ⑤ Google Chatリンク */}
+                                    {/* ⑤ Google Chat招待ステータス */}
                                     <TableCell>
-                                        {summary.effectiveGoogleChatSpaceUrl ? (
+                                        {summary.googleChatInvite.status === 'joined' ? (
                                             <div className="space-y-0.5">
-                                                <Badge className="bg-blue-100 text-blue-700 hover:bg-blue-100 border-0 text-[10px]">
-                                                    有効化済
+                                                <Badge
+                                                    className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 border-0 text-[10px] gap-1"
+                                                    title={getGoogleChatJoinSourceLabel(summary.googleChatInvite.joinSource)}
+                                                >
+                                                    <CheckCircle2 className="h-3 w-3" />
+                                                    参加済
+                                                </Badge>
+                                                {summary.googleChatInvite.joinedAt && (
+                                                    <div className="text-[10px] text-slate-400">
+                                                        {formatDateTime(summary.googleChatInvite.joinedAt)}
+                                                    </div>
+                                                )}
+                                                <div className="text-[10px] text-slate-400">
+                                                    {getGoogleChatJoinSourceLabel(summary.googleChatInvite.joinSource)}
+                                                </div>
+                                            </div>
+                                        ) : summary.googleChatInvite.status === 'invited_pending' ? (
+                                            <div className="space-y-0.5">
+                                                <Badge
+                                                    className={`border-0 text-[10px] gap-1 ${
+                                                        (summary.googleChatInvite.unjoinedDays ?? 0) >= 3
+                                                            ? 'bg-red-100 text-red-700 hover:bg-red-100 font-bold'
+                                                            : 'bg-amber-100 text-amber-800 hover:bg-amber-100 font-semibold'
+                                                    }`}
+                                                >
+                                                    <AlertCircle className="h-3 w-3" />
+                                                    未参加
+                                                    {summary.googleChatInvite.unjoinedDays !== null
+                                                        ? `（${summary.googleChatInvite.unjoinedDays}日）`
+                                                        : ''}
                                                 </Badge>
                                                 {summary.globalChatInviteStatus === 'pending_approval' && (
                                                     <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100 border-0 text-[10px] block w-fit">
                                                         全体招待承認待
                                                     </Badge>
                                                 )}
-                                                {summary.googleChatUrlUpdatedAt && (
-                                                    <div className="text-[10px] text-slate-400">
-                                                        {formatDateTime(summary.googleChatUrlUpdatedAt)}
+                                                {summary.googleChatInvite.invitedAt && (
+                                                    <div className="text-[10px] text-slate-500">
+                                                        招待: {formatDateTime(summary.googleChatInvite.invitedAt)}
                                                     </div>
                                                 )}
                                             </div>
                                         ) : (
                                             <Badge variant="outline" className="text-slate-500 border-slate-200 text-[10px]">
-                                                未登録
+                                                未招待
                                             </Badge>
                                         )}
                                     </TableCell>
@@ -682,6 +778,60 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
                                     placeholder="https://chat.google.com/room/..."
                                     className="bg-white font-mono text-xs h-10"
                                 />
+                                <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-white border border-blue-100 text-xs">
+                                    <div className="space-y-0.5">
+                                        <div className="font-semibold text-slate-800 flex items-center gap-1.5">
+                                            <span>参加ステータス:</span>
+                                            {editingRow.summary.googleChatInvite.isJoined ? (
+                                                <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 border-0 text-[10px]">
+                                                    参加済（{getGoogleChatJoinSourceLabel(editingRow.summary.googleChatInvite.joinSource)}）
+                                                </Badge>
+                                            ) : editingRow.summary.googleChatInvite.isUnjoinedAfterInvite ? (
+                                                <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100 border-0 text-[10px]">
+                                                    招待済・未参加
+                                                    {editingRow.summary.googleChatInvite.unjoinedDays !== null
+                                                        ? `（${editingRow.summary.googleChatInvite.unjoinedDays}日経過）`
+                                                        : ''}
+                                                </Badge>
+                                            ) : (
+                                                <Badge variant="outline" className="text-[10px] text-slate-500">
+                                                    未招待
+                                                </Badge>
+                                            )}
+                                        </div>
+                                        {editingRow.summary.googleChatInvite.invitedAt && (
+                                            <div className="text-[11px] text-slate-500">
+                                                招待日時: {formatDateTime(editingRow.summary.googleChatInvite.invitedAt)}
+                                            </div>
+                                        )}
+                                    </div>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant={editingRow.summary.googleChatInvite.isJoined ? 'outline' : 'default'}
+                                        disabled={updatingChatJoin}
+                                        onClick={() =>
+                                            handleToggleChatJoin(
+                                                editingRow.coachId,
+                                                !editingRow.summary.googleChatInvite.isJoined
+                                            )
+                                        }
+                                        className={`h-8 text-xs font-semibold gap-1 ${
+                                            editingRow.summary.googleChatInvite.isJoined
+                                                ? 'border-slate-300 text-slate-600'
+                                                : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                        }`}
+                                    >
+                                        {updatingChatJoin ? (
+                                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                        ) : (
+                                            <CheckCircle2 className="h-3.5 w-3.5" />
+                                        )}
+                                        {editingRow.summary.googleChatInvite.isJoined
+                                            ? '未参加に戻す'
+                                            : '参加済みにする（手動確認）'}
+                                    </Button>
+                                </div>
                                 <div className="flex items-center justify-between text-[11px] text-blue-800">
                                     <span>自動作成またはURL登録でSTEP 5が即有効になります。</span>
                                     <a

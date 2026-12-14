@@ -80,6 +80,38 @@ export const COACH_ONBOARDING_STEPS: readonly OnboardingStepDefinition[] = [
 
 export type GlobalChatInviteStatus = 'invited' | 'pending_approval' | 'not_needed'
 
+/**
+ * Google Chat参加判定のソース（将来のGoogle Chat API自動判定に備えた統一列挙型）
+ */
+export type GoogleChatJoinVerificationMethod =
+    | 'coach_self_report'
+    | 'admin_manual'
+    | 'api_auto'
+
+/**
+ * コーチのGoogle Chatスペース招待・参加ステータス
+ * - not_invited: 未招待（スペースURL未登録・招待日時未記録）
+ * - invited_pending: 招待済み・未参加（参加未確認）
+ * - joined: 参加済み（手動確認 / 本人確認 / 将来のAPI自動判定）
+ */
+export type GoogleChatInviteStatus =
+    | 'not_invited'
+    | 'invited_pending'
+    | 'joined'
+
+export interface GoogleChatInviteState {
+    status: GoogleChatInviteStatus
+    invitedAt: string | null
+    joinedAt: string | null
+    isJoined: boolean
+    isUnjoinedAfterInvite: boolean
+    unjoinedDays: number | null
+    joinSource: GoogleChatJoinVerificationMethod | null
+    lastCheckedAt: string | null
+    spaceUrl: string | null
+    spaceName: string | null
+}
+
 export interface CoachOnboardingProgressRecord {
     schema_version?: 2
     started_at: string
@@ -93,15 +125,29 @@ export interface CoachOnboardingProgressRecord {
     google_chat_space_updated_at?: string | null
     google_chat_space_name?: string | null
     google_chat_webhook_id?: string | null
+    /** Google Chatスペースへの招待済み日時（未設定時は google_chat_space_updated_at 等にフォールバック） */
+    google_chat_invited_at?: string | null
     global_chat_invited_at?: string | null
     global_chat_invite_status?: GlobalChatInviteStatus | null
     line_admin_confirmed_at?: string | null
     google_chat_joined_at?: string | null
+    /** 参加判定ソース（admin_manual / coach_self_report / api_auto） */
+    google_chat_join_source?: GoogleChatJoinVerificationMethod | null
+    /** 最終参加確認日時（手動確認・将来の自動ポーリング共通） */
+    google_chat_join_checked_at?: string | null
+    /** 最終確認実行者（管理者ユーザーID または 'system:google_chat_api' 等） */
+    google_chat_join_checked_by?: string | null
+    /** 参加確認に関する任意メモ */
+    google_chat_join_note?: string | null
     availability_confirmed_at?: string | null
     /** ステップ4完了時に本部Google Chatへ通知した日時（二重送信防止用） */
     step4_notified_at?: string | null
     /** ステップ4完了時にGoogle Chatスペースを自動プロビジョニングした日時 */
     step4_auto_provisioned_at?: string | null
+    /** 管理者が例外的に手動でオンボーディング完了にした日時 */
+    onboarding_manual_override_at?: string | null
+    /** 例外手動完了を実行した管理者ID */
+    onboarding_manual_override_by?: string | null
 }
 
 export interface CoachBankInfoData {
@@ -148,6 +194,7 @@ export interface ComputedOnboardingSummary {
     progressPercent: number
     currentStep: OnboardingStepNumber
     isCompleted: boolean
+    isManualOverride: boolean
     stagnantDays: number
     waitingAdminStep: 5 | 6 | null
     effectiveLineAdminUrl: string | null
@@ -158,6 +205,7 @@ export interface ComputedOnboardingSummary {
     googleChatSpaceName: string | null
     globalChatInviteStatus: GlobalChatInviteStatus | null
     globalChatInvitedAt: string | null
+    googleChatInvite: GoogleChatInviteState
     lastActivityAt: string | null
     step4NotifiedAt: string | null
 }
@@ -275,6 +323,13 @@ export function parseOnboardingProgress(raw: unknown): CoachOnboardingProgressRe
                 ? record.global_chat_invite_status
                 : null
 
+        const validJoinSource: GoogleChatJoinVerificationMethod | null =
+            record.google_chat_join_source === 'coach_self_report' ||
+            record.google_chat_join_source === 'admin_manual' ||
+            record.google_chat_join_source === 'api_auto'
+                ? record.google_chat_join_source
+                : null
+
         return {
             schema_version: record.schema_version === 2 ? 2 : undefined,
             started_at: typeof record.started_at === 'string' ? record.started_at : new Date().toISOString(),
@@ -292,17 +347,207 @@ export function parseOnboardingProgress(raw: unknown): CoachOnboardingProgressRe
             google_chat_space_updated_at: typeof record.google_chat_space_updated_at === 'string' ? record.google_chat_space_updated_at : null,
             google_chat_space_name: typeof record.google_chat_space_name === 'string' ? record.google_chat_space_name : null,
             google_chat_webhook_id: typeof record.google_chat_webhook_id === 'string' ? record.google_chat_webhook_id : null,
+            google_chat_invited_at: typeof record.google_chat_invited_at === 'string' ? record.google_chat_invited_at : null,
             global_chat_invited_at: typeof record.global_chat_invited_at === 'string' ? record.global_chat_invited_at : null,
             global_chat_invite_status: validGlobalStatus,
             line_admin_confirmed_at: typeof record.line_admin_confirmed_at === 'string' ? record.line_admin_confirmed_at : null,
             google_chat_joined_at: typeof record.google_chat_joined_at === 'string' ? record.google_chat_joined_at : null,
+            google_chat_join_source: validJoinSource,
+            google_chat_join_checked_at: typeof record.google_chat_join_checked_at === 'string' ? record.google_chat_join_checked_at : null,
+            google_chat_join_checked_by: typeof record.google_chat_join_checked_by === 'string' ? record.google_chat_join_checked_by : null,
+            google_chat_join_note: typeof record.google_chat_join_note === 'string' ? record.google_chat_join_note : null,
             availability_confirmed_at: typeof record.availability_confirmed_at === 'string' ? record.availability_confirmed_at : null,
             step4_notified_at: typeof record.step4_notified_at === 'string' ? record.step4_notified_at : null,
             step4_auto_provisioned_at: typeof record.step4_auto_provisioned_at === 'string' ? record.step4_auto_provisioned_at : null,
+            onboarding_manual_override_at: typeof record.onboarding_manual_override_at === 'string' ? record.onboarding_manual_override_at : null,
+            onboarding_manual_override_by: typeof record.onboarding_manual_override_by === 'string' ? record.onboarding_manual_override_by : null,
         }
     } catch {
         return null
     }
+}
+
+/**
+ * Google Chat参加判定ソースの日本語ラベルを返す
+ */
+export function getGoogleChatJoinSourceLabel(
+    source?: GoogleChatJoinVerificationMethod | null
+): string {
+    switch (source) {
+        case 'admin_manual':
+            return '管理者手動確認'
+        case 'coach_self_report':
+            return 'コーチ本人確認'
+        case 'api_auto':
+            return 'API自動判定'
+        default:
+            return '参加確認済'
+    }
+}
+
+/**
+ * Google Chatスペースへの参加確認が完了しているかを厳格に判定する
+ */
+export function hasConfirmedGoogleChatJoin(
+    progress?: CoachOnboardingProgressRecord | null
+): boolean {
+    return Boolean(progress?.google_chat_joined_at)
+}
+
+/**
+ * CoachOnboardingProgressRecord から Google Chat 招待・参加ステータスと未参加経過日数を算出する純粋関数。
+ * 既存データ（google_chat_invited_at 未設定で google_chat_space_updated_at 等のみ存在）にも後方互換で対応する。
+ */
+export function computeGoogleChatInviteState(
+    progress?: CoachOnboardingProgressRecord | null,
+    now: Date = new Date()
+): GoogleChatInviteState {
+    const spaceUrl = sanitizeHttpUrl(progress?.google_chat_space_url ?? null)
+    const spaceName = toNullableString(progress?.google_chat_space_name)
+    const joinedAt = toNullableString(progress?.google_chat_joined_at)
+
+    const invitedAt =
+        toNullableString(progress?.google_chat_invited_at) ??
+        (spaceUrl ? toNullableString(progress?.google_chat_space_updated_at) : null) ??
+        toNullableString(progress?.global_chat_invited_at) ??
+        (spaceUrl ? toNullableString(progress?.step4_auto_provisioned_at) : null) ??
+        null
+
+    const isJoined = Boolean(joinedAt)
+    let status: GoogleChatInviteStatus
+    if (isJoined) {
+        status = 'joined'
+    } else if (invitedAt || spaceUrl) {
+        status = 'invited_pending'
+    } else {
+        status = 'not_invited'
+    }
+
+    const isUnjoinedAfterInvite = status === 'invited_pending'
+    const unjoinedDays =
+        isUnjoinedAfterInvite && invitedAt ? calculateStagnantDays(invitedAt, now) : null
+
+    const joinSource: GoogleChatJoinVerificationMethod | null = isJoined
+        ? progress?.google_chat_join_source ?? 'coach_self_report'
+        : null
+
+    const lastCheckedAt =
+        toNullableString(progress?.google_chat_join_checked_at) ?? joinedAt ?? null
+
+    return {
+        status,
+        invitedAt,
+        joinedAt,
+        isJoined,
+        isUnjoinedAfterInvite,
+        unjoinedDays,
+        joinSource,
+        lastCheckedAt,
+        spaceUrl,
+        spaceName,
+    }
+}
+
+export interface GoogleChatJoinCheckResult {
+    joined: boolean
+    source: GoogleChatJoinVerificationMethod
+    checkedBy?: string | null
+    checkedAtIso?: string
+    note?: string | null
+    /** 招待済み日時が未記録の場合に補完する日時 */
+    invitedAtIso?: string | null
+}
+
+/**
+ * 手動チェック・コーチ本人確認・将来のGoogle Chat API自動判定の結果を
+ * CoachOnboardingProgressRecord へ反映する純粋関数。
+ */
+export function applyGoogleChatJoinCheckResult(
+    existing: CoachOnboardingProgressRecord | null,
+    result: GoogleChatJoinCheckResult
+): CoachOnboardingProgressRecord {
+    const nowIso = result.checkedAtIso ?? new Date().toISOString()
+    const base = existing ?? createEmptyOnboardingProgress(nowIso)
+    const isV2 = base.schema_version === 2
+    const initialSteps = (base.completed_steps ?? []).filter((s) => (isV2 ? true : s <= 3))
+    const completedSet = new Set<OnboardingStepNumber>(initialSteps)
+    if (base.availability_confirmed_at) completedSet.add(4)
+    if (base.line_admin_confirmed_at) completedSet.add(6)
+
+    const nextStepCompletedAt: Record<string, string> = { ...base.step_completed_at }
+
+    const resolvedInvitedAt =
+        result.invitedAtIso ??
+        base.google_chat_invited_at ??
+        base.google_chat_space_updated_at ??
+        base.global_chat_invited_at ??
+        base.step4_auto_provisioned_at ??
+        null
+
+    if (result.joined) {
+        completedSet.add(5)
+        nextStepCompletedAt['5'] = base.google_chat_joined_at ?? nowIso
+    } else {
+        completedSet.delete(5)
+        delete nextStepCompletedAt['5']
+    }
+
+    const sortedCompleted = Array.from(completedSet).sort((a, b) => a - b) as OnboardingStepNumber[]
+    const derivedNext =
+        (([1, 2, 3, 4, 5, 6] as OnboardingStepNumber[]).find((s) => !completedSet.has(s)) ??
+            6) as OnboardingStepNumber
+
+    return {
+        ...base,
+        schema_version: 2,
+        updated_at: nowIso,
+        current_step: derivedNext,
+        completed_steps: sortedCompleted,
+        step_completed_at: nextStepCompletedAt,
+        google_chat_invited_at: resolvedInvitedAt,
+        google_chat_joined_at: result.joined ? base.google_chat_joined_at ?? nowIso : null,
+        google_chat_join_source: result.joined ? result.source : null,
+        google_chat_join_checked_at: nowIso,
+        google_chat_join_checked_by: result.checkedBy ?? null,
+        google_chat_join_note:
+            result.note !== undefined ? result.note : base.google_chat_join_note ?? null,
+    }
+}
+
+export interface CanFinalizeOnboardingInput {
+    progress: CoachOnboardingProgressRecord | null
+    hasFullName: boolean
+    hasBasicAgreement: boolean
+    hasCompensationMemorandum: boolean
+    hasNda: boolean
+    hasBankInfo: boolean
+    availabilityCount: number
+}
+
+/**
+ * オンボーディング全体完了（profiles.onboarding_completed_at 自動確定）の必須条件を判定する純粋関数。
+ * 要件4: 「Chat参加確認（google_chat_joined_at）」を必須とし、未参加のまま完了扱いにしない。
+ * （例外は管理者による手動完了 toggleCoachOnboardingStatusByAdmin のみ）
+ */
+export function canFinalizeCoachOnboarding(input: CanFinalizeOnboardingInput): boolean {
+    const progress = input.progress
+    if (!progress) return false
+
+    const hasStep1 = progress.completed_steps.includes(1) && input.hasFullName
+    const hasChatJoined = hasConfirmedGoogleChatJoin(progress)
+    const hasLineConfirmed =
+        Boolean(progress.line_admin_confirmed_at) || progress.completed_steps.includes(6)
+
+    return Boolean(
+        hasStep1 &&
+            input.hasBasicAgreement &&
+            input.hasCompensationMemorandum &&
+            input.hasNda &&
+            input.hasBankInfo &&
+            input.availabilityCount >= 1 &&
+            hasChatJoined &&
+            hasLineConfirmed
+    )
 }
 
 /**
@@ -405,9 +650,10 @@ export function computeOnboardingSummary(input: ComputeOnboardingInput): Compute
     const isV2 = progress?.schema_version === 2
 
     // 後方互換性: 旧v1データの completed_steps は 4/5/6 の意味が異なるため、1〜3 のみ引き継ぎ、
-    // 4(稼働枠)・5(Google Chat)・6(公式LINE) は明示タイムスタンプおよび実DBデータ基準で判定する
+    // 4(稼働枠)・5(Google Chat)・6(公式LINE) は明示タイムスタンプおよび実DBデータ基準で判定する。
+    // STEP 5 は必ず google_chat_joined_at（Chat参加確認）がある場合のみ完了扱いとする。
     const completedSet = new Set<OnboardingStepNumber>(
-        (progress?.completed_steps ?? []).filter((s) => (isV2 ? true : s <= 3))
+        (progress?.completed_steps ?? []).filter((s) => (isV2 ? s !== 5 : s <= 3))
     )
 
     // 既存DBデータからの自動補完（別画面や旧フローで完了済みの項目を反映）
@@ -423,7 +669,7 @@ export function computeOnboardingSummary(input: ComputeOnboardingInput): Compute
     if (progress?.availability_confirmed_at || (input.profile.onboarding_completed_at && input.availabilityCount > 0)) {
         completedSet.add(4)
     }
-    if (progress?.google_chat_joined_at) {
+    if (hasConfirmedGoogleChatJoin(progress)) {
         completedSet.add(5)
     }
     if (progress?.line_admin_confirmed_at) {
@@ -432,11 +678,15 @@ export function computeOnboardingSummary(input: ComputeOnboardingInput): Compute
 
     // 既にオンボーディング全体が完了している場合は全ステップ完了扱い
     const isOverallCompleted = !!input.profile.onboarding_completed_at
+    const isManualOverride = Boolean(progress?.onboarding_manual_override_at)
     if (isOverallCompleted) {
         for (const s of [1, 2, 3, 4, 5, 6] as OnboardingStepNumber[]) {
             completedSet.add(s)
         }
     }
+
+    // Google Chat 招待・参加ステータスを算出（手動完了例外時も実際のChat参加状態をそのまま保持）
+    const googleChatInvite = computeGoogleChatInviteState(progress, now)
 
     // 有効な招待URLの解決（app_configs優先、profiles.line_admin_invite_urlへフォールバック）
     const effectiveLineAdminUrl = sanitizeHttpUrl(
@@ -445,9 +695,7 @@ export function computeOnboardingSummary(input: ComputeOnboardingInput): Compute
     const lineUrlUpdatedAt = progress?.line_admin_invite_updated_at ?? null
     const lineExpired = effectiveLineAdminUrl ? isLineInviteUrlExpired(lineUrlUpdatedAt, now) : false
 
-    const effectiveGoogleChatSpaceUrl = sanitizeHttpUrl(
-        progress?.google_chat_space_url ?? null
-    )
+    const effectiveGoogleChatSpaceUrl = googleChatInvite.spaceUrl
     const googleChatUrlUpdatedAt = progress?.google_chat_space_updated_at ?? null
 
     // 次に進むべき未完了ステップを特定
@@ -483,7 +731,7 @@ export function computeOnboardingSummary(input: ComputeOnboardingInput): Compute
             def.step === 4
                 ? progress?.availability_confirmed_at ?? (isV2 ? progress?.step_completed_at?.['4'] : null)
                 : def.step === 5
-                    ? progress?.google_chat_joined_at ?? (isV2 ? progress?.step_completed_at?.['5'] : null)
+                    ? progress?.google_chat_joined_at ?? null
                     : def.step === 6
                         ? progress?.line_admin_confirmed_at ?? (isV2 ? progress?.step_completed_at?.['6'] : null)
                         : progress?.step_completed_at?.[String(def.step)]
@@ -533,6 +781,7 @@ export function computeOnboardingSummary(input: ComputeOnboardingInput): Compute
         progressPercent,
         currentStep,
         isCompleted: isOverallCompleted,
+        isManualOverride,
         stagnantDays,
         waitingAdminStep,
         effectiveLineAdminUrl,
@@ -543,6 +792,7 @@ export function computeOnboardingSummary(input: ComputeOnboardingInput): Compute
         googleChatSpaceName: progress?.google_chat_space_name ?? null,
         globalChatInviteStatus: progress?.global_chat_invite_status ?? null,
         globalChatInvitedAt: progress?.global_chat_invited_at ?? null,
+        googleChatInvite,
         lastActivityAt,
         step4NotifiedAt: progress?.step4_notified_at ?? null,
     }

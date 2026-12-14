@@ -364,10 +364,11 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
             {/* 1.2 FV直下セクション区切り：SWIM PARTNERS 無限ループマーキー帯 */}
             <BrandMarqueeBand />
 
-            {/* 1.5. AIO要点サマリー（トップページ共通コンポーネント＋地域固有の最寄駅情報） */}
+            {/* 1.5. AIO要点サマリー（トップページ共通コンポーネント＋地域固有の最寄駅情報・リード文） */}
             <SiteSummaryBox
                 ariaLabel={`${cleanAreaName}のサービス要点`}
                 subtitle={`${cleanAreaName} 出張レッスン概要`}
+                leadCopy={profile.heroLeadCopy}
                 areaLabel="主な対応最寄駅・施設"
                 areaDescription={`${cleanAreaName}（${stationSummaryText}周辺）のお近くの公営温水プールや、マンション共用プール・ホテルのプール等のご指定施設（※施設規約の範囲内）`}
             />

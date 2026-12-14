@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import React from "react";
 import "@/app/site/site-theme.css";
 import { UnderwaterAmbientLayer } from "@/components/site/UnderwaterAmbientLayer";
+import { GoogleAnalytics } from "@/components/analytics/GoogleAnalytics";
 
 export const metadata: Metadata = {
   title: "体験予約フォーム｜Swim Partners",
@@ -39,6 +40,7 @@ export default function TrialLayout({
       style={TRIAL_FONT_STYLE}
       className="sp-site-root relative min-h-screen bg-[#F2F9FC] text-[#2D3748] overflow-x-clip"
     >
+      <GoogleAnalytics />
       <link rel="preconnect" href="https://fonts.googleapis.com" />
       <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
       <link

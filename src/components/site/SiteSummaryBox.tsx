@@ -4,6 +4,8 @@ import { SITE_CONFIG } from '@/lib/site/site-data';
 export interface SiteSummaryBoxProps {
     ariaLabel: string;
     subtitle: string;
+    /** 任意：地域LP等で表示する補足リード文 */
+    leadCopy?: string;
     areaLabel?: string;
     areaDescription: string;
     /** トップページ用：対応エリアクイック確認アコーディオン等の下部スロット */
@@ -17,6 +19,7 @@ export interface SiteSummaryBoxProps {
 export function SiteSummaryBox({
     ariaLabel,
     subtitle,
+    leadCopy,
     areaLabel = '対応エリア',
     areaDescription,
     footerSlot,
@@ -36,6 +39,11 @@ export function SiteSummaryBox({
                             {subtitle}
                         </span>
                     </div>
+                    {leadCopy && (
+                        <p className="text-xs sm:text-[13px] text-[#475569] leading-relaxed">
+                            {leadCopy}
+                        </p>
+                    )}
                     <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 text-xs sm:text-[13px] leading-relaxed">
                         <div className="space-y-1">
                             <dt className="font-bold text-[#0E4D64]">サービス概要</dt>

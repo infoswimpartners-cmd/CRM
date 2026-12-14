@@ -62,7 +62,6 @@ export async function GET(
                 end_time,
                 location,
                 notes,
-                status,
                 students (
                     full_name,
                     second_student_name
@@ -80,7 +79,7 @@ export async function GET(
         const appUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_SITE_URL || 'https://manager.swim-partners.com'
 
         const events: IcsEventItem[] = (schedules || [])
-            .filter((s: any) => s.status !== 'cancelled' && s.start_time && s.end_time)
+            .filter((s: any) => s.start_time && s.end_time)
             .map((s: any) => {
                 const student = s.students
                 let summary = s.title || 'レッスン'
