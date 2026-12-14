@@ -220,7 +220,7 @@ const getCoachDashboardData = cache(async (
             .from('lesson_schedules')
             .select(`
                 id, title, start_time, end_time, location,
-                student_id, coach_id, notes, status, attendance_type,
+                student_id, coach_id, notes, attendance_type,
                 students (
                     id,
                     full_name,
@@ -311,7 +311,6 @@ const getCoachDashboardData = cache(async (
             student_id: s.student_id || studentObj?.id,
             coach_id: s.coach_id,
             notes: s.notes,
-            status: s.status,
             attendance_type: s.attendance_type,
             student: studentObj || undefined,
             students: studentObj || undefined,

@@ -58,7 +58,7 @@ export async function calculateHistoricalPayments(
         .from('app_configs')
         .select('value')
         .eq('key', `coach_tax:${coachId}`)
-        .single()
+        .maybeSingle()
 
     let taxEnabled = true // Default to true
     if (taxConfig) {

@@ -54,7 +54,7 @@ export default async function FinancePage() {
             .from('app_configs')
             .select('value')
             .eq('key', `coach_tax:${user.id}`)
-            .single()
+            .maybeSingle()
     ])
 
     let taxEnabled = true
