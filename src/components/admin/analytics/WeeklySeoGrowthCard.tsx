@@ -6,6 +6,7 @@ import {
     CheckCircle2,
     Search,
     Sparkles,
+    Target,
     TrendingUp,
 } from 'lucide-react';
 
@@ -84,6 +85,108 @@ export function WeeklySeoGrowthCard({
                     </div>
                 ) : (
                     <>
+                        {/* 2027年7月必達 KGIロードマップ進捗 */}
+                        {snapshot.kgiProgress && (
+                            <div className="rounded-xl border border-[#0E4D64]/20 bg-[#F4FAFC] p-4 space-y-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <h3 className="text-sm font-bold text-[#0E4D64] flex items-center gap-1.5">
+                                        <Target className="w-4 h-4 shrink-0" />
+                                        <span>
+                                            2027年7月必達 KGIロードマップ進捗（月商220万円 / 年所得1,000万円超）
+                                        </span>
+                                    </h3>
+                                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-white text-[#0E4D64] border border-[#0E4D64]/20">
+                                        目標月まで残り {snapshot.kgiProgress.monthsRemainingToTarget}ヶ月
+                                    </span>
+                                </div>
+
+                                <div className="space-y-1">
+                                    <div className="flex justify-between text-xs text-slate-600 tabular-nums">
+                                        <span>
+                                            直近30日売上: ¥{snapshot.kgiProgress.trailing30dRevenueYen.toLocaleString()}
+                                        </span>
+                                        <span className="font-semibold text-[#0E4D64]">
+                                            {snapshot.kgiProgress.monthlyRevenuePacePercent}% / 目標 ¥{snapshot.kgiProgress.targetMonthlyRevenueYen.toLocaleString()}
+                                        </span>
+                                    </div>
+                                    <div className="w-full h-2 rounded-full bg-white border border-slate-200 overflow-hidden">
+                                        <div
+                                            className="h-full bg-[#0E4D64] transition-all"
+                                            style={{
+                                                width: `${Math.min(100, Math.max(2, snapshot.kgiProgress.monthlyRevenuePacePercent))}%`,
+                                            }}
+                                        />
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                                    <div className="rounded-lg bg-white border border-slate-200 p-3 space-y-0.5">
+                                        <p className="text-[11px] text-slate-500 font-medium">
+                                            直近30日売上 vs 月商220万
+                                        </p>
+                                        <p className="text-base font-bold text-slate-900 tabular-nums">
+                                            ¥{snapshot.kgiProgress.trailing30dRevenueYen.toLocaleString()}
+                                        </p>
+                                        <p className="text-[11px] text-slate-500 tabular-nums">
+                                            残ギャップ: ¥{snapshot.kgiProgress.revenueGapToTargetYen.toLocaleString()}
+                                        </p>
+                                    </div>
+
+                                    <div className="rounded-lg bg-white border border-slate-200 p-3 space-y-0.5">
+                                        <p className="text-[11px] text-slate-500 font-medium">
+                                            粗利率 vs 目安 {snapshot.kgiProgress.requiredGrossMarginPercent}%
+                                        </p>
+                                        <p className="text-base font-bold text-slate-900 tabular-nums">
+                                            {snapshot.kgiProgress.trailing30dGrossMarginPercent}%
+                                            <span className="text-xs font-normal text-slate-500 ml-1">
+                                                (¥{snapshot.kgiProgress.trailing30dGrossProfitYen.toLocaleString()})
+                                            </span>
+                                        </p>
+                                        <p className="text-[11px] text-slate-500 tabular-nums">
+                                            年所得見込: ¥{snapshot.kgiProgress.projectedAnnualIncomeYen.toLocaleString()}
+                                        </p>
+                                    </div>
+
+                                    <div className="rounded-lg bg-white border border-slate-200 p-3 space-y-0.5">
+                                        <p className="text-[11px] text-slate-500 font-medium">
+                                            平均単価 vs ¥{snapshot.kgiProgress.targetUnitPriceFor200LessonsYen.toLocaleString()}
+                                        </p>
+                                        <p className="text-base font-bold text-slate-900 tabular-nums">
+                                            ¥{snapshot.kgiProgress.trailing30dAverageUnitPriceYen.toLocaleString()}
+                                        </p>
+                                        <p className="text-[11px] text-slate-500 tabular-nums">
+                                            現単価必要回数: {snapshot.kgiProgress.requiredMonthlyLessonsAtCurrentUnitPrice}回/月
+                                        </p>
+                                    </div>
+
+                                    <div className="rounded-lg bg-white border border-slate-200 p-3 space-y-0.5">
+                                        <p className="text-[11px] text-slate-500 font-medium">
+                                            週間体験申込 vs 週{snapshot.kgiProgress.weeklyTargetTrialLeads}件
+                                        </p>
+                                        <div className="flex items-center gap-2">
+                                            <p className="text-base font-bold text-[#0E4D64] tabular-nums">
+                                                {snapshot.kpis.weeklyTrialLeads}件
+                                            </p>
+                                            <span
+                                                className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                                    snapshot.kgiProgress.weeklyTrialLeadsGap === 0
+                                                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                                        : 'bg-rose-50 text-rose-700 border border-rose-200'
+                                                }`}
+                                            >
+                                                {snapshot.kgiProgress.weeklyTrialLeadsGap === 0
+                                                    ? '達成'
+                                                    : `不足 ${snapshot.kgiProgress.weeklyTrialLeadsGap}件`}
+                                            </span>
+                                        </div>
+                                        <p className="text-[11px] text-slate-500 tabular-nums">
+                                            当月ロードマップ: ¥{snapshot.kgiProgress.currentMonthTargetRevenueYen.toLocaleString()}
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
                         {/* 主要KPI＋前週比 */}
                         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-1">

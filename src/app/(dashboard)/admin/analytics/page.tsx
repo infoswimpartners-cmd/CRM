@@ -13,7 +13,11 @@ import { LessonCountChart } from '@/components/admin/analytics/LessonCountChart'
 import { getCachedAppConfigs, getCachedCoaches } from '@/lib/master-cache'
 import { CustomerSalesSummary } from '@/components/admin/analytics/CustomerSalesSummary'
 import { WeeklySeoGrowthCard } from '@/components/admin/analytics/WeeklySeoGrowthCard'
-import { getLatestWeeklySeoGrowthHistory } from '@/lib/site/weekly-seo-growth'
+import { SeoWeeklyChatSettingsCard } from '@/components/admin/analytics/SeoWeeklyChatSettingsCard'
+import {
+    getLatestWeeklySeoGrowthHistory,
+    getSeoWeeklyChatConfigSummary,
+} from '@/lib/site/weekly-seo-growth'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -76,6 +80,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         { data: students },
         { data: schedules },
         seoGrowthHistory,
+        seoChatConfigSummary,
     ] = await Promise.all([
         // 報酬設定・目標値設定を一括キャッシュ取得
         getCachedAppConfigs(['reward_settings', targetsConfigKey]),
@@ -111,6 +116,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
             .gte('start_time', fetchStart.toISOString())
             .lte('start_time', yearEnd.toISOString()),
         getLatestWeeklySeoGrowthHistory(),
+        getSeoWeeklyChatConfigSummary(),
     ])
 
     const coaches = cachedCoaches.map((c) => ({
@@ -158,6 +164,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     // 利用可能な年度一覧（最古レコード1件から oldestYear .. currentYear を生成）
     const availableYearsSet = new Set<number>()
     availableYearsSet.add(currentYear)
+    availableYearsSet.add(Math.max(currentYear + 1, 2027))
     availableYearsSet.add(selectedYear)
     const oldestLessonDate = oldestLessonRows?.[0]?.lesson_date
     if (oldestLessonDate) {
@@ -442,6 +449,9 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
                 snapshot={seoGrowthHistory?.snapshots?.[0] ?? null}
                 historyCount={seoGrowthHistory?.snapshots?.length ?? 0}
             />
+
+            {/* オーナー専用 Google Chat 週次通知設定 */}
+            <SeoWeeklyChatSettingsCard initialSummary={seoChatConfigSummary} />
         </div>
     )
 }
