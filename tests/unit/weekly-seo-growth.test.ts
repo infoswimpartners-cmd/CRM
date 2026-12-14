@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { inferSourceMediumFromReferrer } from '../../src/lib/ga4-attribution';
 import { buildKgiProgressSnapshot } from '../../src/lib/kgi-config';
+import {
+    evaluateSeoExperiments,
+    type SeoExperimentRecord,
+} from '../../src/lib/site/seo-experiments';
 import {
     buildWeeklySeoGrowthSnapshot,
     resolveJstWeekKey,
@@ -208,6 +213,125 @@ test('buildWeeklySeoGrowthSnapshot reflects KGI targets in recommendedActions', 
     assert.ok(
         snapshot.recommendedActions.some(
             (a) => a.priority === 'P1' && a.title.includes('年所得1,000万円超')
+        )
+    );
+});
+
+test('inferSourceMediumFromReferrer maps search, AI search, and ignores own domain', () => {
+    assert.deepEqual(
+        inferSourceMediumFromReferrer('https://www.google.com/search?q=swim', 'swim-partners.com'),
+        { utmSource: 'google', utmMedium: 'organic' }
+    );
+    assert.deepEqual(
+        inferSourceMediumFromReferrer('https://chatgpt.com/', 'swim-partners.com'),
+        { utmSource: 'chatgpt', utmMedium: 'ai_search' }
+    );
+    assert.deepEqual(
+        inferSourceMediumFromReferrer('https://l.instagram.com/', 'swim-partners.com'),
+        { utmSource: 'instagram', utmMedium: 'social' }
+    );
+    assert.deepEqual(
+        inferSourceMediumFromReferrer('https://swim-partners.com/articles/swimming_tips_up', 'swim-partners.com'),
+        {}
+    );
+});
+
+test('evaluateSeoExperiments handles measuring, improved, and stale regressed states', () => {
+    const baseExperiments: SeoExperimentRecord[] = [
+        {
+            id: 'exp-ctr',
+            title: '主力記事CTR最適化',
+            category: 'ctr_title',
+            implementedAt: '2026-12-14',
+            targetPaths: ['/articles/swimming_tips_up'],
+            targetKeywords: ['スイミング センスのある子'],
+            hypothesis: 'h',
+            expectedImpact: 'e',
+            baseline: { clicks: 28, impressions: 400, ctrPercent: 7.0, averagePosition: 6.4 },
+            status: 'active',
+        },
+        {
+            id: 'exp-attr',
+            title: '帰属計測復旧',
+            category: 'attribution',
+            implementedAt: '2026-12-14',
+            targetPaths: ['/trial'],
+            targetKeywords: [],
+            hypothesis: 'h',
+            expectedImpact: 'e',
+            baseline: { clicks: 0, impressions: 0, ctrPercent: 0, averagePosition: 0, weeklyTrialLeads: 2, attributedRatePercent: 0 },
+            status: 'active',
+        },
+    ];
+
+    // 初日（measuring）
+    const day0 = evaluateSeoExperiments({
+        now: new Date('2026-12-14T10:00:00Z'),
+        experiments: baseExperiments,
+        keywordPages: [
+            {
+                keyword: 'スイミング センスのある子',
+                pageUrl: 'https://swim-partners.com/articles/swimming_tips_up',
+                clicks: 28,
+                impressions: 400,
+                ctr: '7.0%',
+                position: 6.4,
+            },
+        ],
+        weeklyTrialLeads: 2,
+        attributedLeadsRatePercent: 0,
+    });
+    assert.equal(day0[0].verdict, 'measuring');
+    assert.equal(day0[1].verdict, 'measuring');
+
+    // 14日後（クリック改善 & 帰属改善）
+    const day14 = evaluateSeoExperiments({
+        now: new Date('2026-12-28T10:00:00Z'),
+        experiments: baseExperiments,
+        keywordPages: [
+            {
+                keyword: 'スイミング センスのある子',
+                pageUrl: 'https://swim-partners.com/articles/swimming_tips_up',
+                clicks: 52,
+                impressions: 450,
+                ctr: '11.6%',
+                position: 3.1,
+            },
+        ],
+        weeklyTrialLeads: 5,
+        attributedLeadsRatePercent: 85,
+    });
+    assert.equal(day14[0].verdict, 'improved');
+    assert.equal(day14[1].verdict, 'improved');
+
+    // 15日後に悪化していれば buildWeeklySeoGrowthSnapshot に P1 再改善アクションが出る
+    const day15Regressed = evaluateSeoExperiments({
+        now: new Date('2026-12-29T10:00:00Z'),
+        experiments: [baseExperiments[0]],
+        keywordPages: [
+            {
+                keyword: 'スイミング センスのある子',
+                pageUrl: 'https://swim-partners.com/articles/swimming_tips_up',
+                clicks: 10,
+                impressions: 300,
+                ctr: '3.3%',
+                position: 9.5,
+            },
+        ],
+        weeklyTrialLeads: 2,
+    });
+    assert.equal(day15Regressed[0].verdict, 'regressed');
+
+    const snapshotWithStale = buildWeeklySeoGrowthSnapshot({
+        now: new Date('2026-12-29T10:00:00Z'),
+        gscData: null,
+        ga4Data: null,
+        weeklyTrialLeads: 2,
+        experimentEvaluations: day15Regressed,
+    });
+    assert.ok(
+        snapshotWithStale.recommendedActions.some(
+            (a) => a.priority === 'P1' && a.title.includes('再改善')
         )
     );
 });

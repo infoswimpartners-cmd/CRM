@@ -431,6 +431,82 @@ export function persistClientAttribution(data: GA4AttributionData): void {
   }
 }
 
+function isOwnSiteHostname(hostname: string): boolean {
+  const host = hostname.split(':')[0].toLowerCase();
+  return host === 'swim-partners.com' || host.endsWith('.swim-partners.com');
+}
+
+function isOwnSiteLandingPage(rawLandingPage?: string): boolean {
+  if (!rawLandingPage) return false;
+  if (rawLandingPage.startsWith('/')) return true;
+  try {
+    const parsed = new URL(rawLandingPage);
+    return isOwnSiteHostname(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 外部リファラーURLから流入元（utmSource / utmMedium）を推論する
+ * 自社ドメイン間の遷移や空値の場合は空オブジェクトを返す
+ */
+export function inferSourceMediumFromReferrer(
+  referrerUrl?: string | null,
+  currentHost = ''
+): Partial<GA4AttributionData> {
+  const raw = cleanString(referrerUrl, 2048);
+  if (!raw) return {};
+
+  try {
+    const parsed = new URL(raw);
+    const refHost = parsed.hostname.toLowerCase();
+    const normalizedCurrentHost = currentHost.split(':')[0].toLowerCase();
+    if (!refHost || refHost === normalizedCurrentHost || isOwnSiteHostname(refHost)) {
+      return {};
+    }
+
+    if (refHost === 'gemini.google.com') {
+      return { utmSource: 'gemini', utmMedium: 'ai_search' };
+    }
+    if (refHost.includes('google.')) {
+      return { utmSource: 'google', utmMedium: 'organic' };
+    }
+    if (refHost === 'search.yahoo.co.jp' || refHost.endsWith('.yahoo.co.jp') || refHost === 'yahoo.co.jp') {
+      return { utmSource: 'yahoo', utmMedium: 'organic' };
+    }
+    if (refHost === 'bing.com' || refHost.endsWith('.bing.com')) {
+      return { utmSource: 'bing', utmMedium: 'organic' };
+    }
+    if (refHost === 'duckduckgo.com' || refHost.endsWith('.duckduckgo.com')) {
+      return { utmSource: 'duckduckgo', utmMedium: 'organic' };
+    }
+    if (
+      refHost === 'chatgpt.com' ||
+      refHost === 'chat.openai.com' ||
+      refHost.endsWith('.chatgpt.com')
+    ) {
+      return { utmSource: 'chatgpt', utmMedium: 'ai_search' };
+    }
+    if (refHost === 'perplexity.ai' || refHost.endsWith('.perplexity.ai')) {
+      return { utmSource: 'perplexity', utmMedium: 'ai_search' };
+    }
+    if (refHost === 'claude.ai' || refHost.endsWith('.claude.ai')) {
+      return { utmSource: 'claude', utmMedium: 'ai_search' };
+    }
+    if (refHost === 'instagram.com' || refHost.endsWith('.instagram.com') || refHost === 'l.instagram.com') {
+      return { utmSource: 'instagram', utmMedium: 'social' };
+    }
+    if (refHost === 'line.me' || refHost === 'liff.line.me' || refHost.endsWith('.line.me')) {
+      return { utmSource: 'line', utmMedium: 'referral' };
+    }
+
+    return { utmSource: refHost, utmMedium: 'referral' };
+  } catch {
+    return {};
+  }
+}
+
 /**
  * LP着地時・フォーム利用時に URL クエリ / Cookie / localStorage / referrer から
  * gclid / wbraid / gbraid / UTM / GA4 client_id / ランディングページを統合取得し永続化する
@@ -442,6 +518,9 @@ export function captureAndPersistClientAttribution(): GA4AttributionData {
     const urlParams = new URLSearchParams(window.location.search);
     const fromQuery = extractAttributionFromSearchParams(urlParams);
     const fromCookies = extractAttributionFromCookieMap(parseCookieHeader(document.cookie));
+    if (fromCookies.landingPage && !isOwnSiteLandingPage(fromCookies.landingPage)) {
+      delete fromCookies.landingPage;
+    }
 
     let fromStorage: GA4AttributionData = {};
     try {
@@ -449,6 +528,9 @@ export function captureAndPersistClientAttribution(): GA4AttributionData {
       if (rawStored) {
         const parsed = JSON.parse(rawStored);
         if (parsed && typeof parsed === 'object') {
+          const storedLp = sanitizeLandingPage(
+            parsed.landingPage || parsed.landing_page || parsed.lp
+          );
           fromStorage = {
             gaClientId: parseGaClientId(parsed.gaClientId || parsed.ga_client_id || parsed.cid),
             gaSessionId: parseGaSessionId(parsed.gaSessionId || parsed.ga_session_id || parsed.sid),
@@ -460,7 +542,7 @@ export function captureAndPersistClientAttribution(): GA4AttributionData {
             utmCampaign: cleanString(parsed.utmCampaign || parsed.utm_campaign || parsed.uc, 128),
             utmTerm: cleanString(parsed.utmTerm || parsed.utm_term || parsed.ut, 128),
             utmContent: cleanString(parsed.utmContent || parsed.utm_content || parsed.uo, 128),
-            landingPage: sanitizeLandingPage(parsed.landingPage || parsed.landing_page || parsed.lp),
+            landingPage: isOwnSiteLandingPage(storedLp) ? storedLp : undefined,
             capturedAt: cleanString(parsed.capturedAt || parsed.at, 64),
           };
         }
@@ -470,10 +552,16 @@ export function captureAndPersistClientAttribution(): GA4AttributionData {
     }
 
     const referrer = document.referrer || '';
+    const inferredFromReferrer = inferSourceMediumFromReferrer(
+      referrer,
+      window.location.hostname
+    );
+    const sanitizedRefLp = referrer ? sanitizeLandingPage(referrer) : undefined;
     const fromReferrer: GA4AttributionData = referrer
       ? {
+          ...inferredFromReferrer,
           ...extractUtmFromUrl(referrer),
-          landingPage: sanitizeLandingPage(referrer),
+          ...(isOwnSiteLandingPage(sanitizedRefLp) ? { landingPage: sanitizedRefLp } : {}),
         }
       : {};
 
@@ -488,6 +576,14 @@ export function captureAndPersistClientAttribution(): GA4AttributionData {
       fromReferrer,
       fallbackCurrentPage
     );
+
+    if ((merged.gclid || merged.wbraid || merged.gbraid) && !merged.utmSource) {
+      merged.utmSource = 'google';
+      merged.utmMedium = merged.utmMedium || 'cpc';
+    } else if (!merged.utmSource && inferredFromReferrer.utmSource) {
+      merged.utmSource = inferredFromReferrer.utmSource;
+      merged.utmMedium = merged.utmMedium || inferredFromReferrer.utmMedium;
+    }
 
     const hasNewQueryCampaignOrClick = Boolean(
       fromQuery.gclid ||
