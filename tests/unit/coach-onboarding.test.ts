@@ -3,14 +3,19 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {
     COACH_ONBOARDING_STEPS,
+    applyGoogleChatJoinCheckResult,
     buildAdminCoachOnboardingRows,
     buildStep4ArrivalNotificationMessage,
     calculateStagnantDays,
+    canFinalizeCoachOnboarding,
+    computeGoogleChatInviteState,
     computeOnboardingSummary,
     createEmptyOnboardingProgress,
     dispatchStep4ArrivalNotification,
     formatOnboardingDateTime,
+    getGoogleChatJoinSourceLabel,
     hasCompleteBankInfo,
+    hasConfirmedGoogleChatJoin,
     isAdminOnboardingRole,
     isLineInviteUrlExpired,
     parseCoachBankInfo,
@@ -664,7 +669,141 @@ async function runTests() {
     assert.equal(spaceDispatch.sent, true, 'spaces/XXXX 形式のGoogle Chatスペース名でも送信許可されること')
     assert.deepEqual(spaceSentTargets, ['spaces/AAQATestSpace1'])
 
-    console.log('✅ All coach-onboarding unit & regression tests passed (17/17 assertion groups)!')
+    // 18. Google Chat 招待ステータス管理（未招待 / 招待済・未参加＋経過日数 / 参加済＋判定ソース）
+    const notInvitedState = computeGoogleChatInviteState(null, now)
+    assert.equal(notInvitedState.status, 'not_invited')
+    assert.equal(notInvitedState.isJoined, false)
+    assert.equal(notInvitedState.isUnjoinedAfterInvite, false)
+    assert.equal(notInvitedState.unjoinedDays, null)
+    assert.equal(notInvitedState.invitedAt, null)
+
+    const legacyPendingProgress = {
+        ...createEmptyOnboardingProgress('2026-11-25T00:00:00Z'),
+        schema_version: 2 as const,
+        google_chat_space_url: 'https://chat.google.com/room/LEGACY_ROOM',
+        google_chat_space_updated_at: '2026-11-28T10:00:00Z',
+    }
+    const legacyPendingState = computeGoogleChatInviteState(legacyPendingProgress, now)
+    assert.equal(legacyPendingState.status, 'invited_pending', '旧データ(space_updated_atのみ)も招待済・未参加として扱われること')
+    assert.equal(legacyPendingState.invitedAt, '2026-11-28T10:00:00Z')
+    assert.equal(legacyPendingState.isUnjoinedAfterInvite, true)
+    assert.equal(legacyPendingState.unjoinedDays, 3, '招待日時からの未参加経過日数が正確に算出されること')
+
+    // 19. 手動チェック / 本人確認 / 将来API自動判定 共通ヘルパー（applyGoogleChatJoinCheckResult）
+    const manualJoined = applyGoogleChatJoinCheckResult(legacyPendingProgress, {
+        joined: true,
+        source: 'admin_manual',
+        checkedBy: 'admin-user-1',
+        checkedAtIso: '2026-12-01T11:30:00Z',
+    })
+    assert.equal(hasConfirmedGoogleChatJoin(manualJoined), true)
+    assert.equal(manualJoined.google_chat_join_source, 'admin_manual')
+    assert.equal(manualJoined.google_chat_join_checked_by, 'admin-user-1')
+    assert.equal(manualJoined.completed_steps.includes(5), true)
+    const manualJoinedState = computeGoogleChatInviteState(manualJoined, now)
+    assert.equal(manualJoinedState.status, 'joined')
+    assert.equal(manualJoinedState.unjoinedDays, null)
+    assert.equal(getGoogleChatJoinSourceLabel(manualJoinedState.joinSource), '管理者手動確認')
+
+    // 将来のAPI自動判定ソースもパース＆保持できること
+    const apiAutoJoined = applyGoogleChatJoinCheckResult(legacyPendingProgress, {
+        joined: true,
+        source: 'api_auto',
+        checkedBy: 'system:google_chat_api',
+        checkedAtIso: '2026-12-01T11:45:00Z',
+    })
+    const parsedApiAuto = parseOnboardingProgress(JSON.stringify(apiAutoJoined))
+    assert.equal(parsedApiAuto?.google_chat_join_source, 'api_auto')
+    assert.equal(getGoogleChatJoinSourceLabel(parsedApiAuto?.google_chat_join_source), 'API自動判定')
+
+    // 未参加に戻す操作で google_chat_joined_at・STEP 5 がクリアされ、招待日時は保持されること
+    const revertedUnjoined = applyGoogleChatJoinCheckResult(manualJoined, {
+        joined: false,
+        source: 'admin_manual',
+        checkedBy: 'admin-user-1',
+        checkedAtIso: '2026-12-01T11:50:00Z',
+    })
+    assert.equal(hasConfirmedGoogleChatJoin(revertedUnjoined), false)
+    assert.equal(revertedUnjoined.completed_steps.includes(5), false)
+    assert.equal(revertedUnjoined.google_chat_invited_at, '2026-11-28T10:00:00Z')
+    assert.equal(computeGoogleChatInviteState(revertedUnjoined, now).status, 'invited_pending')
+
+    // 20. オンボーディング完了条件に「Chat参加確認」を厳格に含める（未参加のまま完了扱いにしない・手動完了例外は別管理）
+    const unjoinedWithStep5InArray = {
+        ...createEmptyOnboardingProgress('2026-11-28T00:00:00Z'),
+        schema_version: 2 as const,
+        completed_steps: [1, 2, 3, 4, 5, 6] as (1 | 2 | 3 | 4 | 5 | 6)[],
+        availability_confirmed_at: '2026-11-29T00:00:00Z',
+        google_chat_space_url: 'https://chat.google.com/room/UNJOINED_ROOM',
+        google_chat_invited_at: '2026-11-29T01:00:00Z',
+        google_chat_joined_at: null,
+        line_admin_confirmed_at: '2026-11-30T00:00:00Z',
+    }
+    assert.equal(
+        canFinalizeCoachOnboarding({
+            progress: unjoinedWithStep5InArray,
+            hasFullName: true,
+            hasBasicAgreement: true,
+            hasCompensationMemorandum: true,
+            hasNda: true,
+            hasBankInfo: true,
+            availabilityCount: 1,
+        }),
+        false,
+        'google_chat_joined_at が未設定なら completed_steps に 5 があっても自動完了できないこと'
+    )
+    const unjoinedSummary = computeOnboardingSummary({
+        progress: unjoinedWithStep5InArray,
+        profile: { full_name: '未参加 テスト', onboarding_completed_at: null },
+        contractTypes: ['basic_agreement', 'compensation_memorandum', 'nda'],
+        hasBankInfo: true,
+        availabilityCount: 1,
+        now,
+    })
+    assert.equal(unjoinedSummary.steps[4].status, 'in_progress', 'Chat未参加時はSTEP5が完了扱いにならないこと')
+    assert.equal(unjoinedSummary.googleChatInvite.isUnjoinedAfterInvite, true)
+    assert.equal(unjoinedSummary.googleChatInvite.unjoinedDays, 2)
+
+    // 例外：管理者が手動完了した場合でも googleChatInvite は未参加のまま正確に保持されること
+    const manualOverrideSummary = computeOnboardingSummary({
+        progress: {
+            ...unjoinedWithStep5InArray,
+            onboarding_manual_override_at: '2026-12-01T10:00:00Z',
+            onboarding_manual_override_by: 'admin-user-1',
+        },
+        profile: { full_name: '手動完了 テスト', onboarding_completed_at: '2026-12-01T10:00:00Z' },
+        contractTypes: ['basic_agreement', 'compensation_memorandum', 'nda'],
+        hasBankInfo: true,
+        availabilityCount: 1,
+        now,
+    })
+    assert.equal(manualOverrideSummary.isCompleted, true)
+    assert.equal(manualOverrideSummary.isManualOverride, true)
+    assert.equal(manualOverrideSummary.googleChatInvite.isJoined, false, '手動完了例外でもChat未参加の事実は偽装しないこと')
+    assert.equal(manualOverrideSummary.googleChatInvite.isUnjoinedAfterInvite, true)
+
+    // Chat参加確認済みなら自動完了条件を満たすこと
+    const joinedProgressForFinalize = applyGoogleChatJoinCheckResult(unjoinedWithStep5InArray, {
+        joined: true,
+        source: 'admin_manual',
+        checkedBy: 'admin-user-1',
+        checkedAtIso: '2026-12-01T11:55:00Z',
+    })
+    assert.equal(
+        canFinalizeCoachOnboarding({
+            progress: joinedProgressForFinalize,
+            hasFullName: true,
+            hasBasicAgreement: true,
+            hasCompensationMemorandum: true,
+            hasNda: true,
+            hasBankInfo: true,
+            availabilityCount: 1,
+        }),
+        true,
+        '全要件＋Chat参加確認済みなら自動完了条件を満たすこと'
+    )
+
+    console.log('✅ All coach-onboarding unit & regression tests passed (20/20 assertion groups)!')
 }
 
 runTests().catch((err) => {

@@ -24,6 +24,10 @@ import {
     COACH_ACTIVITY_STATUS_PREFIX,
     normalizeCoachActivityStatus,
 } from '@/lib/coach-activity-status'
+import {
+    computeGoogleChatInviteState,
+    parseOnboardingProgress,
+} from '@/lib/coach-onboarding'
 
 export const dynamic = 'force-dynamic'
 
@@ -95,32 +99,26 @@ export default async function CoachDetailPage({ params }: PageProps) {
         .eq('coach_id', id)
         .order('agreed_at', { ascending: false })
 
-    // Fetch coach onboarding config for Google Chat space URL
-    const { data: onboardingCfg } = await supabase
-        .from('app_configs')
-        .select('value')
-        .eq('key', `coach_onboarding:${id}`)
-        .maybeSingle()
-
-    let onboardingGoogleChatSpaceUrl: string | null = null
-    let onboardingLineUrl: string | null = null
-    if (onboardingCfg?.value) {
-        try {
-            const parsed = JSON.parse(onboardingCfg.value)
-            onboardingGoogleChatSpaceUrl = parsed?.google_chat_space_url || null
-            onboardingLineUrl = parsed?.line_admin_invite_url || null
-        } catch {
-            // ignore
-        }
-    }
-
-    // app_configs からコーチの稼働ステータスを取得
+    // Fetch coach onboarding config for Google Chat space URL & invite status
     const supabaseAdmin = createAdminClient()
-    const { data: activityCfg } = await supabaseAdmin
-        .from('app_configs')
-        .select('value')
-        .eq('key', `${COACH_ACTIVITY_STATUS_PREFIX}${id}`)
-        .maybeSingle()
+    const [{ data: onboardingCfg }, { data: activityCfg }] = await Promise.all([
+        supabaseAdmin
+            .from('app_configs')
+            .select('value')
+            .eq('key', `coach_onboarding:${id}`)
+            .maybeSingle(),
+        supabaseAdmin
+            .from('app_configs')
+            .select('value')
+            .eq('key', `${COACH_ACTIVITY_STATUS_PREFIX}${id}`)
+            .maybeSingle(),
+    ])
+
+    const parsedOnboarding = parseOnboardingProgress(onboardingCfg?.value)
+    const googleChatInvite = computeGoogleChatInviteState(parsedOnboarding)
+    const onboardingGoogleChatSpaceUrl: string | null = googleChatInvite.spaceUrl
+    const onboardingLineUrl: string | null = parsedOnboarding?.line_admin_invite_url || null
+    const isManualOverride = Boolean(parsedOnboarding?.onboarding_manual_override_at)
 
     const activityStatus = normalizeCoachActivityStatus(
         activityCfg?.value ?? coach.activity_status
@@ -208,6 +206,7 @@ export default async function CoachDetailPage({ params }: PageProps) {
                 coachId={coach.id}
                 googleChatEmail={coach.google_chat_email}
                 googleChatSpaceUrl={onboardingGoogleChatSpaceUrl}
+                googleChatInvite={googleChatInvite}
                 loginEmail={coach.email}
                 lineAdminInviteUrl={onboardingLineUrl || coach.line_admin_invite_url}
                 coachName={coach.full_name || ''}
@@ -257,6 +256,8 @@ export default async function CoachDetailPage({ params }: PageProps) {
                 contracts={coachContracts || []}
                 onboardingCompletedAt={coach.onboarding_completed_at}
                 coachId={coach.id}
+                googleChatJoined={googleChatInvite.isJoined}
+                isManualOverride={isManualOverride}
             />
 
             <div className="grid gap-6 md:grid-cols-2">

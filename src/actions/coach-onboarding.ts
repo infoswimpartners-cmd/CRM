@@ -26,6 +26,7 @@ import {
     type ComputedOnboardingSummary,
     type OnboardingStepNumber,
     type RawCoachProfileRow,
+    applyGoogleChatJoinCheckResult,
     buildAdminCoachOnboardingRows,
     computeOnboardingSummary,
     createEmptyOnboardingProgress,
@@ -906,8 +907,11 @@ export async function saveOnboardingGoogleChatStep(input: {
                 }
             }
             const nowIso = new Date().toISOString()
-            const nextRecord = mergeStepCompletion(existing, 5, undefined, {
-                google_chat_joined_at: nowIso,
+            const nextRecord = applyGoogleChatJoinCheckResult(existing, {
+                joined: true,
+                source: 'coach_self_report',
+                checkedBy: user.id,
+                checkedAtIso: nowIso,
             })
             const writeRes = await writeProgressRecord(adminClient, user.id, nextRecord)
             if (writeRes.error) {
@@ -921,6 +925,7 @@ export async function saveOnboardingGoogleChatStep(input: {
             revalidatePath('/coach/onboarding')
             revalidatePath('/admin/coaches/onboarding')
             revalidatePath('/admin/coaches')
+            revalidatePath(`/admin/coaches/${user.id}`)
             return {
                 success: true,
                 completedAll,
@@ -1142,6 +1147,12 @@ export async function updateCoachOnboardingLinksByAdmin(
         const lineChanged = sanitizedLine !== (base.line_admin_invite_url ?? null)
         const chatChanged = sanitizedChat !== (base.google_chat_space_url ?? null)
 
+        const nextInvitedAt = sanitizedChat
+            ? base.google_chat_invited_at ?? base.google_chat_space_updated_at ?? nowIso
+            : base.google_chat_joined_at
+              ? base.google_chat_invited_at ?? null
+              : null
+
         const nextRecord: CoachOnboardingProgressRecord = {
             ...base,
             line_admin_invite_url: sanitizedLine,
@@ -1156,6 +1167,7 @@ export async function updateCoachOnboardingLinksByAdmin(
                     ? nowIso
                     : base.google_chat_space_updated_at
                 : null,
+            google_chat_invited_at: nextInvitedAt,
         }
 
         const writeRes = await writeProgressRecord(adminClient, coachId, nextRecord)
@@ -1176,11 +1188,93 @@ export async function updateCoachOnboardingLinksByAdmin(
         revalidatePath('/admin/coaches')
         revalidatePath('/admin/coaches/onboarding')
         revalidatePath(`/admin/coaches/${coachId}`)
+        revalidatePath('/coach')
         revalidatePath('/coach/onboarding')
         return { success: true }
     } catch (err: any) {
         console.error('[coach-onboarding] updateCoachOnboardingLinksByAdmin error:', err)
         return { success: false, error: err?.message || '招待リンクの保存に失敗しました。' }
+    }
+}
+
+/**
+ * 【管理者専用】Google Chat招待済み日時・参加済みステータスを手動更新する
+ * （将来のGoogle Chat API自動判定と共通の applyGoogleChatJoinCheckResult を経由する）
+ */
+export async function updateCoachGoogleChatJoinStatusByAdmin(
+    coachId: string,
+    input: {
+        joined?: boolean
+        markInvited?: boolean
+        note?: string | null
+    }
+): Promise<{ success: boolean; completedAll?: boolean; error?: string }> {
+    try {
+        const supabase = await createClient()
+        const {
+            data: { user },
+            error: authError,
+        } = await supabase.auth.getUser()
+
+        if (authError || !user) {
+            return { success: false, error: '認証エラーが発生しました。' }
+        }
+
+        const { data: adminProfile } = await supabase
+            .from('profiles')
+            .select('role')
+            .eq('id', user.id)
+            .single()
+
+        if (!isAdminOnboardingRole(adminProfile?.role)) {
+            return { success: false, error: 'この操作には管理者権限が必要です。' }
+        }
+
+        const adminClient = createAdminClient()
+        const existing = await readProgressRecord(adminClient, coachId)
+        const nowIso = new Date().toISOString()
+
+        let nextRecord: CoachOnboardingProgressRecord
+        if (typeof input.joined === 'boolean') {
+            nextRecord = applyGoogleChatJoinCheckResult(existing, {
+                joined: input.joined,
+                source: 'admin_manual',
+                checkedBy: user.id,
+                checkedAtIso: nowIso,
+                note: input.note,
+                invitedAtIso: input.markInvited ? nowIso : undefined,
+            })
+        } else if (input.markInvited) {
+            const base = existing ?? createEmptyOnboardingProgress(nowIso)
+            nextRecord = {
+                ...base,
+                schema_version: 2,
+                updated_at: nowIso,
+                google_chat_invited_at: nowIso,
+            }
+        } else {
+            return { success: false, error: '更新内容が指定されていません。' }
+        }
+
+        const writeRes = await writeProgressRecord(adminClient, coachId, nextRecord)
+        if (writeRes.error) {
+            return { success: false, error: 'Google Chat招待ステータスの更新に失敗しました。' }
+        }
+
+        let completedAll = false
+        if (input.joined === true) {
+            completedAll = await tryFinalizeOverallOnboardingIfMet(coachId, nextRecord)
+        }
+
+        revalidatePath('/admin/coaches')
+        revalidatePath('/admin/coaches/onboarding')
+        revalidatePath(`/admin/coaches/${coachId}`)
+        revalidatePath('/coach')
+        revalidatePath('/coach/onboarding')
+        return { success: true, completedAll }
+    } catch (err: any) {
+        console.error('[coach-onboarding] updateCoachGoogleChatJoinStatusByAdmin error:', err)
+        return { success: false, error: err?.message || 'ステータスの更新に失敗しました。' }
     }
 }
 

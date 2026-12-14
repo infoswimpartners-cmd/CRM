@@ -9,6 +9,12 @@ import {
     CoachActivityStatus,
     normalizeCoachActivityStatus,
 } from '@/lib/coach-activity-status'
+import {
+    ONBOARDING_CONFIG_PREFIX,
+    computeGoogleChatInviteState,
+    parseOnboardingProgress,
+    type GoogleChatInviteState,
+} from '@/lib/coach-onboarding'
 import { Button } from '@/components/ui/button'
 import Link from 'next/link'
 import { ChevronLeft, Bell, Sparkles, ListChecks } from 'lucide-react'
@@ -45,12 +51,21 @@ export default async function CoachListPage() {
         return acc
     }, {} as Record<string, number>)
 
-    // app_configs から各コーチの稼働ステータスを取得
+    // app_configs から各コーチの稼働ステータスおよびGoogle Chat招待ステータスを並列取得
     const supabaseAdmin = createAdminClient()
-    const { data: activityConfigs } = await supabaseAdmin
-        .from('app_configs')
-        .select('key, value')
-        .like('key', `${COACH_ACTIVITY_STATUS_PREFIX}%`)
+    const [
+        { data: activityConfigs },
+        { data: onboardingConfigs },
+    ] = await Promise.all([
+        supabaseAdmin
+            .from('app_configs')
+            .select('key, value')
+            .like('key', `${COACH_ACTIVITY_STATUS_PREFIX}%`),
+        supabaseAdmin
+            .from('app_configs')
+            .select('key, value')
+            .like('key', `${ONBOARDING_CONFIG_PREFIX}%`),
+    ])
 
     const activityStatusMap = new Map<string, CoachActivityStatus>()
     for (const cfg of activityConfigs || []) {
@@ -60,11 +75,22 @@ export default async function CoachListPage() {
         }
     }
 
+    const now = new Date()
+    const googleChatInviteMap = new Map<string, GoogleChatInviteState>()
+    for (const cfg of onboardingConfigs || []) {
+        const coachId = cfg.key.slice(ONBOARDING_CONFIG_PREFIX.length)
+        if (!coachId) continue
+        const parsed = parseOnboardingProgress(cfg.value)
+        googleChatInviteMap.set(coachId, computeGoogleChatInviteState(parsed, now))
+    }
+
+    const emptyInviteState = computeGoogleChatInviteState(null, now)
     const coachesWithActivityStatus = (coaches || []).map((coach: any) => ({
         ...coach,
         activity_status:
             activityStatusMap.get(coach.id) ??
             normalizeCoachActivityStatus(coach.activity_status),
+        google_chat_invite: googleChatInviteMap.get(coach.id) ?? emptyInviteState,
     }))
 
     return (

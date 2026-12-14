@@ -14,6 +14,7 @@ import { calculateCoachRate, calculateMonthlyStats, type LessonData } from '@/li
 import { type RecentReport } from '@/components/admin/RecentReportsWidget'
 import { ManualBanner } from '@/components/dashboard/ManualBanner'
 import { BankAlertBanner } from '@/components/dashboard/BankAlertBanner'
+import { GoogleChatInviteBanner } from '@/components/dashboard/GoogleChatInviteBanner'
 import { AnnouncementsWidget } from '@/components/dashboard/AnnouncementsWidget'
 import { TodayScheduleWidget } from '@/components/dashboard/TodayScheduleWidget'
 import { CoachKpiCards } from '@/components/dashboard/CoachKpiCards'
@@ -57,6 +58,13 @@ export default async function CoachDashboard() {
         <div className="space-y-3 sm:space-y-4 md:space-y-6 animate-fade-in-up pb-6 md:pb-10 min-w-0 overflow-x-clip">
             {/* Manual Banner (スリム1行バー) */}
             <ManualBanner />
+
+            {/* Google Chat 未参加コーチ向け参加導線バナー（参加リンク登録済＆未参加時のみ表示） */}
+            <SectionErrorBoundary sectionTitle="Google Chatスペース参加">
+                <Suspense fallback={null}>
+                    <GoogleChatInviteBanner userId={user.id} />
+                </Suspense>
+            </SectionErrorBoundary>
 
             {/* Bank Info Alert Banner（メイン描画をブロックしないよう Suspense 化） */}
             <SectionErrorBoundary sectionTitle="振込先口座の確認">
