@@ -1,6 +1,5 @@
 /**
  * 2027年7月必達KGI（月商220万円・年間所得1,000万円超）設定＆進捗計算ユーティリティ
- * およびオーナー専用 Google Chat 週次レポート通知先のバリデーション・マスク処理
  */
 
 export const KGI_TARGET_MONTHLY_REVENUE_YEN = 2_200_000;
@@ -19,8 +18,6 @@ export const KGI_TARGET_UNIT_PRICE_FOR_200_LESSONS_YEN = 11_000;
 
 export const KGI_ESTIMATED_STRIPE_FEE_RATE = 0.036;
 export const KGI_ESTIMATED_MONTHLY_FIXED_COST_YEN = 100_000;
-
-export const SEO_WEEKLY_CHAT_CONFIG_KEY = 'seo_weekly_report_chat_config_v1';
 
 export const DEFAULT_2027_MONTHLY_REVENUE_TARGETS: Record<number, number> = {
     1: 800_000,
@@ -57,23 +54,6 @@ export interface KgiProgressSnapshot {
     weeklyTrialLeadsGap: number;
     requiredMonthlyLessonsAtCurrentUnitPrice: number;
     targetUnitPriceFor200LessonsYen: number;
-}
-
-export interface SeoWeeklyChatConfigRecord {
-    webhookUrl: string;
-    spaceLabel: string;
-    enabled: boolean;
-    updatedAt: string;
-    updatedBy?: string;
-}
-
-export interface SeoWeeklyChatConfigPublicSummary {
-    configured: boolean;
-    source: 'db' | 'env' | 'none';
-    enabled: boolean;
-    spaceLabel: string;
-    maskedTarget: string | null;
-    updatedAt: string | null;
 }
 
 function round1(value: number): number {
@@ -181,68 +161,4 @@ export function buildKgiProgressSnapshot(input: {
         requiredMonthlyLessonsAtCurrentUnitPrice,
         targetUnitPriceFor200LessonsYen: KGI_TARGET_UNIT_PRICE_FOR_200_LESSONS_YEN,
     };
-}
-
-/**
- * Google Chat 送信先（Incoming Webhook URL または spaces/XXXX 形式）を厳格検証する（SSRF防止）
- */
-export function validateSeoChatWebhookTarget(raw: string): {
-    valid: boolean;
-    normalized?: string;
-    error?: string;
-} {
-    const trimmed = String(raw || '').trim();
-    if (!trimmed) {
-        return { valid: false, error: 'Google Chat Webhook URL を入力してください。' };
-    }
-
-    if (/^spaces\/[A-Za-z0-9_-]{4,64}$/.test(trimmed)) {
-        return { valid: true, normalized: trimmed };
-    }
-
-    try {
-        const parsed = new URL(trimmed);
-        if (
-            parsed.protocol !== 'https:' ||
-            parsed.hostname !== 'chat.googleapis.com' ||
-            !parsed.pathname.startsWith('/v1/spaces/')
-        ) {
-            return {
-                valid: false,
-                error:
-                    'Google Chat の公式Webhook URL（https://chat.googleapis.com/v1/spaces/...）またはスペースID（spaces/...）のみ指定できます。',
-            };
-        }
-        if (!parsed.searchParams.get('key') || !parsed.searchParams.get('token')) {
-            return {
-                valid: false,
-                error: 'Google Chat Webhook URL の形式が完全ではありません（key・tokenパラメータが必要です）。',
-            };
-        }
-        return { valid: true, normalized: parsed.toString() };
-    } catch {
-        return {
-            valid: false,
-            error: '有効な Google Chat Webhook URL ではありません。',
-        };
-    }
-}
-
-/**
- * クライアント表示用に Webhook URL の機密パラメータ（key・token）を完全に伏せる
- */
-export function maskWebhookTarget(raw: string): string {
-    const trimmed = String(raw || '').trim();
-    if (!trimmed) return '';
-    if (/^spaces\/[A-Za-z0-9_-]{4,64}$/.test(trimmed)) {
-        return trimmed;
-    }
-    try {
-        const parsed = new URL(trimmed);
-        const spaceMatch = parsed.pathname.match(/^\/v1\/spaces\/([A-Za-z0-9_-]+)/);
-        const spaceId = spaceMatch?.[1] || '****';
-        return `https://chat.googleapis.com/v1/spaces/${spaceId}/...（設定済み）`;
-    } catch {
-        return '（設定済み・マスク表示）';
-    }
 }

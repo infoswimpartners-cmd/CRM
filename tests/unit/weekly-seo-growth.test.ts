@@ -1,13 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-    buildKgiProgressSnapshot,
-    maskWebhookTarget,
-    validateSeoChatWebhookTarget,
-} from '../../src/lib/kgi-config';
+import { buildKgiProgressSnapshot } from '../../src/lib/kgi-config';
 import {
     buildWeeklySeoGrowthSnapshot,
-    formatWeeklySeoGrowthChatMessage,
     resolveJstWeekKey,
     type WeeklySeoGrowthSnapshot,
 } from '../../src/lib/site/weekly-seo-growth';
@@ -158,7 +153,7 @@ test('buildKgiProgressSnapshot computes gaps, remaining months, and projected an
     assert.ok(kgi.projectedAnnualIncomeYen > 0 && kgi.projectedAnnualIncomeYen < 2_000_000);
 });
 
-test('buildWeeklySeoGrowthSnapshot and formatWeeklySeoGrowthChatMessage reflect KGI targets', () => {
+test('buildWeeklySeoGrowthSnapshot reflects KGI targets in recommendedActions', () => {
     const kgi = buildKgiProgressSnapshot({
         now: new Date('2026-12-14T00:00:00Z'),
         trailing30dRevenueYen: 616_300,
@@ -214,36 +209,5 @@ test('buildWeeklySeoGrowthSnapshot and formatWeeklySeoGrowthChatMessage reflect 
         snapshot.recommendedActions.some(
             (a) => a.priority === 'P1' && a.title.includes('年所得1,000万円超')
         )
-    );
-
-    const chatText = formatWeeklySeoGrowthChatMessage(snapshot, { isTest: true });
-    assert.ok(chatText.includes('[テスト送信]'));
-    assert.ok(chatText.includes('¥2,200,000'));
-    assert.ok(chatText.includes('¥10,000,000+'));
-    assert.ok(chatText.includes('46%'));
-    assert.ok(chatText.includes('検索クリック: *91*'));
-    assert.ok(chatText.includes('水泳 個人レッスン 港区'));
-});
-
-test('validateSeoChatWebhookTarget and maskWebhookTarget enforce allowlist and redact secrets', () => {
-    const validUrl =
-        'https://chat.googleapis.com/v1/spaces/AAQA1234abcd/messages?key=AIzaDummyKey&token=SecretTokenVal';
-    const resValid = validateSeoChatWebhookTarget(validUrl);
-    assert.equal(resValid.valid, true);
-    assert.equal(resValid.normalized, validUrl);
-
-    const masked = maskWebhookTarget(validUrl);
-    assert.ok(masked.includes('AAQA1234abcd'));
-    assert.ok(!masked.includes('SecretTokenVal'));
-    assert.ok(!masked.includes('AIzaDummyKey'));
-
-    const resSpace = validateSeoChatWebhookTarget('spaces/AAQATestSpace123');
-    assert.equal(resSpace.valid, true);
-    assert.equal(maskWebhookTarget('spaces/AAQATestSpace123'), 'spaces/AAQATestSpace123');
-
-    assert.equal(validateSeoChatWebhookTarget('https://evil.example.com/webhook').valid, false);
-    assert.equal(
-        validateSeoChatWebhookTarget('https://chat.googleapis.com/v1/spaces/AAQA1234abcd/messages').valid,
-        false
     );
 });
