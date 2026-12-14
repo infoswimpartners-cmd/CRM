@@ -19,6 +19,7 @@ import {
 } from '@/lib/member-article-recommender';
 import {
     sanitizeArticleHtml,
+    sanitizeFaqAnswer,
     stripRawCompetitorMarkdownSection,
 } from '@/lib/site/cms';
 
@@ -1215,7 +1216,7 @@ export async function getMemberArticleDetail(
                   .filter((f: any) => f && (f.question || f.answer))
                   .map((f: any) => ({
                       question: String(f.question || ''),
-                      answer: String(f.answer || ''),
+                      answer: sanitizeFaqAnswer(String(f.answer || '')),
                   }))
             : [];
 

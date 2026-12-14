@@ -243,6 +243,16 @@ export function stripRawCompetitorMarkdownSection(md: string): string {
 }
 
 /**
+ * FAQ回答テキスト末尾に混入した生Markdown・CTA断片・JSON-LD等を安全に切り落とす
+ */
+export function sanitizeFaqAnswer(answer: string): string {
+    if (!answer) return '';
+    return answer
+        .replace(/\s*(?:👉\s*\[|\{\s*"@context"\s*:|#{2,4}\s+)[\s\S]*$/g, '')
+        .trim();
+}
+
+/**
  * 記事HTMLから危険なタグを除去し、二重H1・生Markdown・404リンク・旧配色を正規化する
  */
 export function sanitizeArticleHtml(rawHtml: string): string {
@@ -468,7 +478,7 @@ async function fetchAllPublishedArticlesUncached(): Promise<PublicArticle[]> {
         const sanitizedFaqs = Array.isArray(item.faq_items)
             ? item.faq_items.map((f) => ({
                   question: sanitizeArticleTextClaims(f.question),
-                  answer: sanitizeArticleTextClaims(f.answer),
+                  answer: sanitizeFaqAnswer(sanitizeArticleTextClaims(f.answer)),
               }))
             : [];
 
