@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { runAreaLpOptimizationPipeline } from '@/lib/site/area-lp-optimizer';
 import { runWeeklySeoGrowthPipeline } from '@/lib/site/weekly-seo-growth';
+import { runWeeklyBusinessExpansionPipeline } from '@/lib/site/business-expansion-analytics';
 
 /**
  * エリアLP継続自動最適化＆週次SEO成長スナップショット Cron API
@@ -18,9 +19,16 @@ export async function GET(request: Request) {
             }
         }
 
-        const [areaOptimization, seoGrowth] = await Promise.all([
+        const [areaOptimization, seoGrowth, businessExpansion] = await Promise.all([
             runAreaLpOptimizationPipeline(),
             runWeeklySeoGrowthPipeline(),
+            runWeeklyBusinessExpansionPipeline(30).catch((err) => {
+                console.warn('[Cron optimize-area-lps] businessExpansion warning:', err);
+                return {
+                    success: false,
+                    error: err instanceof Error ? err.message : String(err),
+                };
+            }),
         ]);
 
         // エリアLP全ルートおよび公開トップのISRキャッシュを更新
@@ -34,6 +42,7 @@ export async function GET(request: Request) {
         return NextResponse.json({
             ...areaOptimization,
             seoGrowth,
+            businessExpansion,
         });
     } catch (err: any) {
         console.error('[Cron optimize-area-lps Error]:', err);

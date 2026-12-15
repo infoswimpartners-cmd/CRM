@@ -14,8 +14,13 @@ import { getCachedAppConfigs, getCachedCoaches } from '@/lib/master-cache'
 import { CustomerSalesSummary } from '@/components/admin/analytics/CustomerSalesSummary'
 import { WeeklySeoGrowthCard } from '@/components/admin/analytics/WeeklySeoGrowthCard'
 import { WeeklyFunnelAnalyticsCard } from '@/components/admin/analytics/WeeklyFunnelAnalyticsCard'
+import { BusinessExpansionAnalyticsCard } from '@/components/admin/analytics/BusinessExpansionAnalyticsCard'
 import { getLatestWeeklySeoGrowthHistory } from '@/lib/site/weekly-seo-growth'
 import { fetchWeeklyFunnelAnalytics } from '@/lib/site/weekly-funnel-analytics'
+import {
+    fetchBusinessExpansionAnalytics,
+    getLatestWeeklyBusinessExpansionHistory,
+} from '@/lib/site/business-expansion-analytics'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -79,6 +84,8 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         { data: schedules },
         seoGrowthHistory,
         weeklyFunnelAnalytics,
+        businessExpansionAnalytics,
+        businessExpansionHistory,
     ] = await Promise.all([
         // 報酬設定・目標値設定を一括キャッシュ取得
         getCachedAppConfigs(['reward_settings', targetsConfigKey]),
@@ -115,6 +122,8 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
             .lte('start_time', yearEnd.toISOString()),
         getLatestWeeklySeoGrowthHistory(),
         fetchWeeklyFunnelAnalytics({ days: 7 }).catch(() => null),
+        fetchBusinessExpansionAnalytics(30).catch(() => null),
+        getLatestWeeklyBusinessExpansionHistory().catch(() => null),
     ])
 
     const coaches = cachedCoaches.map((c) => ({
@@ -450,6 +459,13 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
 
             {/* 週次アクセス・導線ファネル分析（月曜会議用） */}
             <WeeklyFunnelAnalyticsCard analytics={weeklyFunnelAnalytics} />
+
+            {/* サイト別CVR・有望エリア発掘（事業拡大データ） */}
+            <BusinessExpansionAnalyticsCard
+                analytics={businessExpansionAnalytics}
+                latestSnapshot={businessExpansionHistory?.snapshots?.[0] ?? null}
+                historyCount={businessExpansionHistory?.snapshots?.length ?? 0}
+            />
         </div>
     )
 }

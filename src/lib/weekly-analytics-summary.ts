@@ -10,6 +10,12 @@ import {
   fetchWeeklyFunnelAnalytics,
   type WeeklyFunnelAnalytics,
 } from '@/lib/site/weekly-funnel-analytics';
+import {
+  fetchBusinessExpansionAnalytics,
+  getLatestWeeklyBusinessExpansionHistory,
+  type BusinessExpansionAnalytics,
+  type WeeklyBusinessExpansionSnapshot,
+} from '@/lib/site/business-expansion-analytics';
 
 export const MONTHLY_TARGET_LESSONS = 200;
 
@@ -61,6 +67,13 @@ const AREA_KEYWORD_RULES: Array<{ slug: string; pattern: RegExp }> = [
   { slug: 'hakkei', pattern: /八景|金沢|磯子|横須賀/ },
   { slug: 'hachioji', pattern: /八王子|町田|多摩|調布|府中|国分寺|立川|三鷹|吉祥寺|西東京/ },
   { slug: 'saitama', pattern: /さいたま|埼玉|大宮|浦和|川口|草加|越谷|三郷|八潮/ },
+  { slug: 'ome-hamura', pattern: /青梅|羽村|福生|あきる野/ },
+  { slug: 'suita', pattern: /吹田|江坂|千里山|万博/ },
+  { slug: 'toyonaka', pattern: /豊中|千里中央|庄内|曽根/ },
+  { slug: 'takatsuki', pattern: /高槻|富田/ },
+  { slug: 'ikeda', pattern: /池田|石橋阪大/ },
+  { slug: 'settsu', pattern: /摂津|千里丘|正雀/ },
+  { slug: 'osaka', pattern: /大阪|梅田|難波|なんば|天王寺|新大阪|京橋|淀屋橋/ },
 ];
 
 /**
@@ -242,6 +255,8 @@ export interface WeeklyAnalyticsSummaryResponse {
   };
   seo_growth_snapshot?: WeeklySeoGrowthSnapshot | null;
   funnel_analytics?: WeeklyFunnelAnalytics | null;
+  business_expansion?: BusinessExpansionAnalytics | null;
+  business_expansion_snapshot?: WeeklyBusinessExpansionSnapshot | null;
 }
 
 function round1(val: number): number {
@@ -591,6 +606,8 @@ export async function fetchWeeklyAnalyticsSummary(
     aioCasesRes,
     seoGrowthHistory,
     funnelAnalytics,
+    businessExpansion,
+    businessExpansionHistory,
   ] = await Promise.all([
     supabase
       .from('lessons')
@@ -626,6 +643,14 @@ export async function fetchWeeklyAnalyticsSummary(
       console.warn('[WeeklyAnalyticsSummary] funnel_analytics warning:', err);
       return null;
     }),
+    fetchBusinessExpansionAnalytics(Math.max(days, 30)).catch((err) => {
+      console.warn('[WeeklyAnalyticsSummary] business_expansion warning:', err);
+      return null;
+    }),
+    getLatestWeeklyBusinessExpansionHistory().catch((err) => {
+      console.warn('[WeeklyAnalyticsSummary] business_expansion_history warning:', err);
+      return null;
+    }),
   ]);
 
   if (lessonsRes.error) throw new Error(`lessons query failed: ${lessonsRes.error.message}`);
@@ -658,5 +683,7 @@ export async function fetchWeeklyAnalyticsSummary(
     ...summary,
     seo_growth_snapshot: seoGrowthHistory?.snapshots?.[0] ?? null,
     funnel_analytics: funnelAnalytics,
+    business_expansion: businessExpansion,
+    business_expansion_snapshot: businessExpansionHistory?.snapshots?.[0] ?? null,
   };
 }
