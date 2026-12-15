@@ -6,6 +6,10 @@ import {
   getLatestWeeklySeoGrowthHistory,
   type WeeklySeoGrowthSnapshot,
 } from '@/lib/site/weekly-seo-growth';
+import {
+  fetchWeeklyFunnelAnalytics,
+  type WeeklyFunnelAnalytics,
+} from '@/lib/site/weekly-funnel-analytics';
 
 export const MONTHLY_TARGET_LESSONS = 200;
 
@@ -237,6 +241,7 @@ export interface WeeklyAnalyticsSummaryResponse {
     published_by_area: Record<string, number>;
   };
   seo_growth_snapshot?: WeeklySeoGrowthSnapshot | null;
+  funnel_analytics?: WeeklyFunnelAnalytics | null;
 }
 
 function round1(val: number): number {
@@ -585,6 +590,7 @@ export async function fetchWeeklyAnalyticsSummary(
     availabilitiesRes,
     aioCasesRes,
     seoGrowthHistory,
+    funnelAnalytics,
   ] = await Promise.all([
     supabase
       .from('lessons')
@@ -616,6 +622,10 @@ export async function fetchWeeklyAnalyticsSummary(
       .order('created_at', { ascending: false })
       .limit(1000),
     getLatestWeeklySeoGrowthHistory(),
+    fetchWeeklyFunnelAnalytics({ days, now }).catch((err) => {
+      console.warn('[WeeklyAnalyticsSummary] funnel_analytics warning:', err);
+      return null;
+    }),
   ]);
 
   if (lessonsRes.error) throw new Error(`lessons query failed: ${lessonsRes.error.message}`);
@@ -647,5 +657,6 @@ export async function fetchWeeklyAnalyticsSummary(
   return {
     ...summary,
     seo_growth_snapshot: seoGrowthHistory?.snapshots?.[0] ?? null,
+    funnel_analytics: funnelAnalytics,
   };
 }

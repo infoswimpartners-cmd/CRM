@@ -13,7 +13,9 @@ import { LessonCountChart } from '@/components/admin/analytics/LessonCountChart'
 import { getCachedAppConfigs, getCachedCoaches } from '@/lib/master-cache'
 import { CustomerSalesSummary } from '@/components/admin/analytics/CustomerSalesSummary'
 import { WeeklySeoGrowthCard } from '@/components/admin/analytics/WeeklySeoGrowthCard'
+import { WeeklyFunnelAnalyticsCard } from '@/components/admin/analytics/WeeklyFunnelAnalyticsCard'
 import { getLatestWeeklySeoGrowthHistory } from '@/lib/site/weekly-seo-growth'
+import { fetchWeeklyFunnelAnalytics } from '@/lib/site/weekly-funnel-analytics'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -76,6 +78,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         { data: students },
         { data: schedules },
         seoGrowthHistory,
+        weeklyFunnelAnalytics,
     ] = await Promise.all([
         // 報酬設定・目標値設定を一括キャッシュ取得
         getCachedAppConfigs(['reward_settings', targetsConfigKey]),
@@ -111,6 +114,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
             .gte('start_time', fetchStart.toISOString())
             .lte('start_time', yearEnd.toISOString()),
         getLatestWeeklySeoGrowthHistory(),
+        fetchWeeklyFunnelAnalytics({ days: 7 }).catch(() => null),
     ])
 
     const coaches = cachedCoaches.map((c) => ({
@@ -443,6 +447,9 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
                 snapshot={seoGrowthHistory?.snapshots?.[0] ?? null}
                 historyCount={seoGrowthHistory?.snapshots?.length ?? 0}
             />
+
+            {/* 週次アクセス・導線ファネル分析（月曜会議用） */}
+            <WeeklyFunnelAnalyticsCard analytics={weeklyFunnelAnalytics} />
         </div>
     )
 }
