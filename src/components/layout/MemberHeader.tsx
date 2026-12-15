@@ -3,12 +3,14 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Bell, Menu } from 'lucide-react';
+import { Bell, Menu, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { createClient } from '@/lib/supabase/client';
 import { signOut as nextAuthSignOut } from 'next-auth/react';
 import { MemberBrandLogo } from '@/components/member/MemberBrandLogo';
 import MemberMobileSidebar from './MemberMobileSidebar';
+import { usePortalSidebar } from './PortalSidebarContext';
+import { SidebarSettingsPopover } from './SidebarSettingsPopover';
 
 /**
  * ナビゲーション（ヘッダー・サイドバー・ボトムナビ）を非表示にする認証・特殊ルート一覧
@@ -81,6 +83,7 @@ export default function MemberHeader({
 }: MemberHeaderProps) {
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
     const pathname = usePathname();
+    const { isEffectivelyCollapsed, toggleCollapse, settings } = usePortalSidebar();
 
     // 認証系・ポータル遷移ルートではヘッダーを非表示
     if (isMemberAuthRoute(pathname)) return null;
@@ -104,6 +107,30 @@ export default function MemberHeader({
             <header className="sticky top-0 z-40 w-full bg-white/95 backdrop-blur-sm border-b border-[#CFE7F5]">
                 <div className="w-full max-w-5xl mx-auto px-3.5 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-3">
                     <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+                        <div className="hidden lg:flex items-center gap-1 shrink-0">
+                            <button
+                                type="button"
+                                onClick={toggleCollapse}
+                                title={
+                                    settings.autoHideOnLeave
+                                        ? 'サイドパネルを固定表示する (⌘B / Ctrl+B)'
+                                        : isEffectivelyCollapsed
+                                          ? 'サイドパネルを開く (⌘B / Ctrl+B)'
+                                          : 'サイドパネルをしまう (⌘B / Ctrl+B)'
+                                }
+                                aria-label={isEffectivelyCollapsed ? 'サイドパネルを開く' : 'サイドパネルをしまう'}
+                                className="inline-flex items-center justify-center h-9 w-9 rounded-xl text-[#4A657C] hover:text-[#0277B6] hover:bg-[#F3FAFE] transition-colors"
+                            >
+                                {isEffectivelyCollapsed ? (
+                                    <PanelLeftOpen className="h-4.5 w-4.5" />
+                                ) : (
+                                    <PanelLeftClose className="h-4.5 w-4.5" />
+                                )}
+                            </button>
+                            {isEffectivelyCollapsed && settings.collapseStyle === 'hidden' && (
+                                <SidebarSettingsPopover compact side="bottom" align="start" tone="sky" />
+                            )}
+                        </div>
                         <Link
                             href="/member/dashboard"
                             className="lg:hidden inline-flex items-center shrink-0 min-h-[44px]"
