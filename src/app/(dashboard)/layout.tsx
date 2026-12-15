@@ -32,11 +32,12 @@ export default async function DashboardLayout({
 }) {
     const headersList = await headers()
     const pathname = headersList.get('x-pathname') || ''
+    const fullPath = headersList.get('x-full-path') || pathname
 
     const { user, userError, profile } = await getCachedProfile()
 
     if (!user || userError) {
-        const redirectUrl = pathname ? `/login?redirectTo=${encodeURIComponent(pathname)}` : '/login'
+        const redirectUrl = fullPath ? `/login?redirectTo=${encodeURIComponent(fullPath)}` : '/login'
         redirect(redirectUrl)
     }
 

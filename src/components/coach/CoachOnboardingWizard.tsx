@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useRef, useEffect } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
@@ -2550,6 +2551,34 @@ export function CoachOnboardingWizard({
                                         </div>
                                     </li>
                                 </ol>
+                            </div>
+
+                            {/* ログイン情報のご案内 */}
+                            <div className="max-w-md mx-auto p-4 sm:p-5 rounded-2xl bg-blue-50/70 border border-blue-200 text-left space-y-2.5 shadow-xs">
+                                <div className="font-bold text-sm text-blue-950 flex items-center gap-1.5 border-b border-blue-200/80 pb-2">
+                                    <Mail className="h-4 w-4 text-blue-600 shrink-0" />
+                                    ログイン情報のご案内（ブックマーク・保存推奨）
+                                </div>
+                                <div className="space-y-1 text-xs text-slate-700">
+                                    <span className="text-[11px] font-semibold text-blue-900 block">
+                                        ログイン用メールアドレス（ID）
+                                    </span>
+                                    <span className="font-mono text-xs sm:text-sm font-bold text-slate-900 break-all block bg-white/80 px-2.5 py-1.5 rounded-lg border border-blue-100">
+                                        {profile.email}
+                                    </span>
+                                </div>
+                                <p className="text-xs text-slate-700 leading-relaxed">
+                                    コーチポータルおよびレッスン報告フォームは、すべて初期登録時にご自身で設定されたメールアドレスとパスワードでログインできます。
+                                </p>
+                                <div className="pt-0.5">
+                                    <Link
+                                        href="/forgot-password"
+                                        className="text-xs font-semibold text-blue-700 hover:underline inline-flex items-center gap-1"
+                                    >
+                                        <Lock className="h-3.5 w-3.5 shrink-0" />
+                                        パスワードを忘れた場合の再設定はこちら
+                                    </Link>
+                                </div>
                             </div>
 
                             <div className="pt-2">
