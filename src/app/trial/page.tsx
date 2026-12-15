@@ -35,6 +35,7 @@ import { TRIAL_REFERRAL_PRICE, TRIAL_REGULAR_PRICE } from "@/lib/constants/prici
 import { sendFormTrackingEvent } from "@/lib/form-tracking-client";
 import { captureAndPersistClientAttribution } from "@/lib/ga4-attribution";
 import { buildLineCtaHref } from "@/lib/site/site-data";
+import { shouldSkipLiffInitOnHost } from "@/lib/trial-form-mode";
 
 // 項目別フォーカス離脱計測の対象フィールドIDセット
 const TRACKED_TRIAL_FIELDS = new Set([
@@ -415,12 +416,17 @@ export default function BookingForm() {
         };
 
         const liffId = process.env.NEXT_PUBLIC_TRIAL_LIFF_ID || process.env.NEXT_PUBLIC_LIFF_ID;
-        
-        // LIFF IDが未設定の場合はWebモードとして安全にフォールバックしつつ閲覧ログを記録
-        if (!liffId) {
+        const skipLiffForPublicWeb = shouldSkipLiffInitOnHost(window.location.hostname);
+
+        // 公開Webサイトドメイン、またはLIFF ID未設定の場合はLIFF初期化・LINEログインを行わずWebモードで即座に動作
+        if (!liffId || skipLiffForPublicWeb) {
           const fallbackUid = urlParams.get("userId") || urlParams.get("line_user_id") || urlParams.get("uid");
           if (fallbackUid && isMounted) {
             setUserId(fallbackUid);
+          }
+          if (refFromUrl && isMounted) {
+            setFormData(prev => prev.referrerName ? prev : { ...prev, referrerName: refFromUrl });
+            setHasReferrer(true);
           }
           trackViewAccess(fallbackUid || undefined);
           if (isMounted) {
@@ -430,7 +436,22 @@ export default function BookingForm() {
           return;
         }
 
-        await liff.init({ liffId });
+        // LIFF初期化がハングしてフォーム表示をブロックしないよう4000msでタイムアウト保護
+        let liffInitTimer: number | undefined;
+        try {
+          await Promise.race([
+            liff.init({ liffId }),
+            new Promise<never>((_, reject) => {
+              liffInitTimer = window.setTimeout(() => {
+                reject(new Error("LIFF init timeout (4000ms)"));
+              }, 4000);
+            }),
+          ]);
+        } finally {
+          if (liffInitTimer !== undefined) {
+            window.clearTimeout(liffInitTimer);
+          }
+        }
 
         if (!isMounted) return;
 

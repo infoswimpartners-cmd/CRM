@@ -265,6 +265,7 @@ export async function appendTrialBookingToMasterSpreadsheet(
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(data),
                 redirect: 'follow',
+                signal: AbortSignal.timeout(8000),
             });
 
             if (response.ok) {
