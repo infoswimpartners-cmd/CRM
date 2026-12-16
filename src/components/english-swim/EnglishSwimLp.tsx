@@ -530,11 +530,13 @@ export function EnglishSwimLp() {
                         {INSTRUCTOR_PROFILE.role}
                       </span>
                     </div>
-                    <h3 className="text-2xl sm:text-3xl font-bold text-[#2D3748]">
+                    <h3 className="text-xl sm:text-2xl lg:text-3xl font-bold text-[#2D3748]">
                       {INSTRUCTOR_PROFILE.name}
-                      <span className="block sm:inline sm:ml-3 text-sm font-medium tracking-wider text-[#475569] mt-1 sm:mt-0">
-                        （{INSTRUCTOR_PROFILE.nameJa}）
-                      </span>
+                      {INSTRUCTOR_PROFILE.nameJa && (
+                        <span className="block sm:inline sm:ml-3 text-sm font-medium tracking-wider text-[#475569] mt-1 sm:mt-0">
+                          （{INSTRUCTOR_PROFILE.nameJa}）
+                        </span>
+                      )}
                     </h3>
                     {INSTRUCTOR_PROFILE.originCountry && (
                       <p className="text-xs text-[#475569]">

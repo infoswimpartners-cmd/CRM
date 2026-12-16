@@ -12,7 +12,6 @@ import './member-portal.css';
 // 会員マイページ専用Googleフォント設定
 const plusJakartaSans = Plus_Jakarta_Sans({
     subsets: ['latin'],
-    weight: ['400', '500', '600', '700'],
     variable: '--font-plus-jakarta',
     display: 'swap',
 });

@@ -16,7 +16,6 @@ const zenKaku = Zen_Kaku_Gothic_New({
 
 const plusJakarta = Plus_Jakarta_Sans({
   subsets: ['latin'],
-  weight: ['500', '600', '700'],
   variable: '--font-jakarta',
   display: 'swap',
 });

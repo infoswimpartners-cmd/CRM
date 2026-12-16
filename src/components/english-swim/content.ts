@@ -5,13 +5,13 @@
 
 export interface InstructorProfile {
   name: string;
-  nameJa: string;
+  nameJa: string | null;
   initials: string;
   role: string;
   /**
    * 【実写真差し替えガイド】
    * 実写真支給後は `/public/images/english-swim/` に画像を配置し、
-   * 例: `'/images/english-swim/keisha-kraai.jpg'` のようにパスを設定してください。
+   * 例: `'/images/english-swim/instructor.jpg'` のようにパスを設定してください。
    * null のままの場合は、AI人物写真を使わず上品なイニシャル／線画ポートレート枠を表示します。
    */
   photoUrl: string | null;
@@ -31,10 +31,10 @@ export interface InstructorProfile {
 }
 
 export const INSTRUCTOR_PROFILE: InstructorProfile = {
-  name: 'Keisha Kraai',
-  nameJa: 'ケイシャ・クラーイ',
-  initials: 'KK',
-  role: '担当英語水泳インストラクター（現役英語教師）',
+  name: '専任英語水泳インストラクター',
+  nameJa: null,
+  initials: 'EN',
+  role: '現役英語教師 × Swim Partners 監修メソッド',
   photoUrl: null,
   originCountry: null,
   personalMessage: null,

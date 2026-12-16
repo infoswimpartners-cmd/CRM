@@ -372,7 +372,7 @@ export function InstructorPortraitFrame({
       <div className="relative aspect-[3/4] w-full max-w-[300px] mx-auto overflow-hidden rounded-2xl border border-[#D6EAF2] bg-white">
         <Image
           src={photoUrl}
-          alt={`${name} 講師`}
+          alt={name}
           fill
           sizes="(max-width: 768px) 300px, 340px"
           className="object-cover object-top"
@@ -384,7 +384,7 @@ export function InstructorPortraitFrame({
   return (
     <div
       className="relative aspect-[3/4] w-full max-w-[300px] mx-auto rounded-2xl border border-[#CBE6F0] bg-[#F3F9FB] p-6 flex flex-col items-center justify-between text-center"
-      aria-label={`${name} 講師 ポートレート枠`}
+      aria-label={`${name} ポートレート枠`}
     >
       <div className="w-full flex items-center justify-between text-[10px] font-bold tracking-widest uppercase text-[#0E4D64]/75">
         <span>INSTRUCTOR</span>
@@ -423,9 +423,9 @@ export function InstructorPortraitFrame({
       </div>
 
       <div className="space-y-1">
-        <p className="text-sm font-bold tracking-wide text-[#0E4D64]">{name}</p>
+        <p className="text-sm font-bold tracking-wide text-[#0E4D64]">English Swim Instructor</p>
         <p className="text-[11px] text-[#475569]">
-          本人写真は準備完了次第掲載予定
+          担当講師の詳細は日程調整時にご案内
         </p>
       </div>
     </div>
