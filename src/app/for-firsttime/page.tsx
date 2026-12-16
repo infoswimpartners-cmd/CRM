@@ -71,22 +71,30 @@ const FLOW_STEPS = [
 const MANNERS_LIST = [
   {
     number: '01',
+    tag: '知人・友人として',
     title: '「知人・友人」としての振る舞いをお願いいたします',
+    highlight: '「知人同士の練習」としてご利用ください',
     body: '多くの公営プールでは営利目的の指導が禁止されております。トラブルを未然に防ぎ、今後も継続して快適な環境で練習を行うため、当日はあくまで「知人同士の練習」という体裁でのご利用をお願いしております。',
   },
   {
     number: '02',
+    tag: '呼称のマナー',
     title: 'プール内での呼称に関するお願い',
+    highlight: '「先生・コーチ」ではなく「〇〇さん」と呼んでください',
     body: '周囲の利用者様や施設スタッフへの配慮として、プール施設内では担当コーチを「先生」「コーチ」と呼ばないようご注意ください。「〇〇さん」といった、一般的なお名前での呼称をお願いいたします。',
   },
   {
     number: '03',
+    tag: '直接連絡の禁止',
     title: '施設への直接のお問い合わせ厳禁',
+    highlight: '施設への直接連絡は厳禁・すべて公式LINEへご連絡ください',
     body: 'スイムパートナーズは各公営施設とは一切無関係の独立したサービスです。ご予約やレッスン内容・合流場所に関するお問い合わせを、施設側へ直接行うことは絶対にお控えください。ご連絡はすべて公式LINEにて承ります。',
   },
   {
     number: '04',
+    tag: 'スタッフ対応',
     title: '施設スタッフに声をかけられた際の対応',
+    highlight: '声をかけられた際は「個人の練習・知人の付き添い」とお答えください',
     body: '万が一、施設スタッフの方に声をかけられた場合は、落ち着いて「個人の練習・知人の付き添いです」とお答えください。日頃より大声での指導やコース占有を避け、施設ルールを遵守したサポートを行っております。',
   },
 ];
@@ -148,15 +156,28 @@ export default function FirstTimeGuidePage() {
             aria-label="ページ内目次"
             className="fg-no-scrollbar -mx-1 flex items-center gap-1.5 overflow-x-auto pb-2.5 pt-0.5 px-1"
           >
-            {QUICK_NAV_ITEMS.map((item) => (
-              <a
-                key={item.href}
-                href={item.href}
-                className="whitespace-nowrap shrink-0 rounded-full border border-[#D6EAF2] bg-white/94 px-3.5 py-1 text-xs font-medium text-[#2D3748] transition-colors hover:border-[#0E4D64] hover:bg-[#E6F4F9] hover:text-[#0E4D64]"
-              >
-                {item.label}
-              </a>
-            ))}
+            {QUICK_NAV_ITEMS.map((item) => {
+              const isManners = item.href === '#manners';
+              return (
+                <a
+                  key={item.href}
+                  href={item.href}
+                  className={
+                    isManners
+                      ? 'whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 rounded-full border border-[#0E4D64] bg-[#E6F4F9] px-3.5 py-1 text-xs font-bold text-[#0E4D64] transition-colors hover:bg-[#0E4D64] hover:text-white'
+                      : 'whitespace-nowrap shrink-0 rounded-full border border-[#D6EAF2] bg-white/94 px-3.5 py-1 text-xs font-medium text-[#2D3748] transition-colors hover:border-[#0E4D64] hover:bg-[#E6F4F9] hover:text-[#0E4D64]'
+                  }
+                >
+                  {isManners && (
+                    <span
+                      aria-hidden="true"
+                      className="h-1.5 w-1.5 rounded-full bg-[#D97706] shrink-0"
+                    />
+                  )}
+                  <span>{item.label}</span>
+                </a>
+              );
+            })}
           </nav>
         </div>
       </header>
@@ -190,7 +211,8 @@ export default function FirstTimeGuidePage() {
                   href="#manners"
                   className="w-full sm:w-auto px-6 py-3.5 text-xs sm:text-sm whitespace-nowrap inline-flex items-center justify-center gap-2 rounded-full border border-[#0E4D64] bg-white/94 font-bold text-[#0E4D64] transition-colors hover:bg-[#E6F4F9]"
                 >
-                  <span>公営プールでのお願いを読む</span>
+                  <ShieldAlert className="h-4 w-4 shrink-0 text-[#D97706]" />
+                  <span>公営プールでのお願いを読む（必読）</span>
                 </a>
               </div>
             </div>
@@ -216,51 +238,72 @@ export default function FirstTimeGuidePage() {
           </div>
         </section>
 
-        {/* 3. 大切なお願いと注意事項 (bg-white/50) */}
-        <section id="manners" className="scroll-mt-28 bg-white/50 py-16 sm:py-24 border-b border-[#E2EFF4]">
+        {/* 3. 大切なお願いと注意事項（反転ディープティール強調セクション） */}
+        <section
+          id="manners"
+          className="scroll-mt-28 bg-[#0E4D64] text-white py-16 sm:py-24 border-y-4 border-[#0B394F]"
+        >
           <div className="mx-auto max-w-4xl px-4 sm:px-6 space-y-8">
-            <div className="space-y-2.5">
-              <p className="fg-en text-xs font-bold uppercase tracking-[0.18em] text-[#0E4D64]">
-                IMPORTANT MANNERS
-              </p>
-              <h2 className="fg-heading text-2xl sm:text-3xl font-bold text-[#2D3748]">
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FEF3C7] px-3.5 py-1 text-xs font-bold text-[#92400E] whitespace-nowrap">
+                  <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+                  <span>必読｜レッスン前の重要ルール</span>
+                </span>
+                <p className="fg-en text-xs font-bold uppercase tracking-[0.18em] text-[#A5D8E8]">
+                  IMPORTANT MANNERS
+                </p>
+              </div>
+              <h2 className="fg-heading text-2xl sm:text-3xl font-bold text-white">
                 大切なお願いと注意事項
               </h2>
-              <p className="text-[15px] text-[#475569] leading-[1.8]">
+              <p className="text-[15px] text-[#E6F4F9] leading-[1.8]">
                 当サービスは公営プールを利用しております。安定した運営とトラブル防止のため、以下のマナーを必ずお守りくださいますようお願い申し上げます。
               </p>
             </div>
 
-            <div className="rounded-2xl border border-[#CBE6F0] bg-[#E6F4F9]/80 p-5 sm:p-6 flex items-start gap-3.5">
-              <ShieldAlert className="h-5 w-5 text-[#0E4D64] shrink-0 mt-0.5" />
+            <div className="rounded-2xl border border-[#5CB6D6]/50 bg-[#0B394F] p-5 sm:p-6 flex items-start gap-3.5">
+              <ShieldAlert className="h-5 w-5 text-[#FDE68A] shrink-0 mt-0.5" />
               <div className="min-w-0 flex-1 space-y-1">
-                <p className="text-sm sm:text-base font-bold text-[#0E4D64]">
+                <p className="text-sm sm:text-base font-bold text-white">
                   施設への配慮が、良質なレッスン環境を守ります
                 </p>
-                <p className="text-xs sm:text-sm text-[#475569] leading-relaxed">
+                <p className="text-xs sm:text-sm text-[#E6F4F9] leading-relaxed">
                   公営プールは地域の皆様が共有する施設です。以下の4点につきまして、事前のご確認と当日のご協力をよろしくお願いいたします。
                 </p>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
               {MANNERS_LIST.map((item) => (
-                <div
+                <article
                   key={item.number}
-                  className="rounded-2xl border border-[#D6EAF2] bg-white/94 p-6 space-y-3"
+                  className="rounded-2xl bg-white text-[#2D3748] border border-[#CBE6F0] overflow-hidden flex flex-col"
                 >
-                  <div className="flex items-center gap-2.5">
-                    <span className="fg-en fg-tabular inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#0E4D64] text-xs font-bold text-white">
-                      {item.number}
-                    </span>
-                    <h3 className="text-base font-bold text-[#2D3748] leading-snug">
+                  <div className="h-1.5 bg-[#D97706]" />
+                  <div className="p-5 sm:p-6 space-y-3.5 flex-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="fg-en fg-tabular inline-flex items-center rounded-full bg-[#0E4D64] px-3 py-1 text-[11px] font-bold tracking-[0.12em] text-white whitespace-nowrap">
+                        RULE {item.number}
+                      </span>
+                      <span className="inline-flex items-center rounded-full bg-[#FEF3C7] px-3 py-1 text-[11px] font-bold text-[#92400E] whitespace-nowrap">
+                        {item.tag}
+                      </span>
+                    </div>
+
+                    <h3 className="fg-heading text-base sm:text-lg font-bold text-[#2D3748] leading-snug">
                       {item.title}
                     </h3>
+
+                    <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-xs sm:text-sm font-bold text-[#92400E] leading-relaxed">
+                      {item.highlight}
+                    </div>
+
+                    <p className="text-sm text-[#475569] leading-[1.85]">
+                      {item.body}
+                    </p>
                   </div>
-                  <p className="text-sm text-[#475569] leading-[1.85]">
-                    {item.body}
-                  </p>
-                </div>
+                </article>
               ))}
             </div>
           </div>

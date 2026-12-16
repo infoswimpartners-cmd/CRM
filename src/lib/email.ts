@@ -144,7 +144,7 @@ export class EmailService {
             } else if (mergedVariables.trial_date && !mergedVariables.lesson_date) {
                 mergedVariables.lesson_date = mergedVariables.trial_date
             }
-            if (triggerId === 'trial_payment_completed' && !mergedVariables.guide_url) {
+            if (['trial_payment_completed', 'reception_completed', 'trial_lesson_reserved'].includes(triggerId) && !mergedVariables.guide_url) {
                 const appUrl = (process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_SITE_URL || 'https://manager.swim-partners.com').replace(/\/$/, '')
                 mergedVariables.guide_url = `${appUrl}/for-firsttime`
             }

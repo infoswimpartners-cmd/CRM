@@ -9,6 +9,7 @@ export interface TrialReceptionCardParams {
     datetime3?: string | null
     station?: string | null
     secondStudentName?: string | null
+    guideUrl?: string | null
 }
 
 /**
@@ -24,6 +25,12 @@ export function buildTrialReceptionLineMessages(params: TrialReceptionCardParams
     const dt3 = (params.datetime3 || '').trim()
     const station = (params.station || '').trim()
     const secondStudentName = (params.secondStudentName || '').trim()
+    const defaultAppUrl = (
+        process.env.NEXT_PUBLIC_APP_URL ||
+        process.env.NEXT_PUBLIC_SITE_URL ||
+        'https://manager.swim-partners.com'
+    ).replace(/\/$/, '')
+    const resolvedGuideUrl = (params.guideUrl || `${defaultAppUrl}/for-firsttime`).trim()
 
     // 体験確定・お支払い案内カードと統一した水色調カラー設計
     const accentSky = '#0EA5E9'
@@ -171,7 +178,32 @@ export function buildTrialReceptionLineMessages(params: TrialReceptionCardParams
             paddingBottom: '20px',
             paddingStart: '22px',
             paddingEnd: '22px',
+            spacing: 'sm',
             contents: [
+                {
+                    type: 'box',
+                    layout: 'vertical',
+                    backgroundColor: '#F3F9FB',
+                    borderColor: '#0E4D64',
+                    borderWidth: '1px',
+                    cornerRadius: '8px',
+                    paddingAll: '12px',
+                    action: {
+                        type: 'uri',
+                        label: '初めての方へガイドを確認する',
+                        uri: resolvedGuideUrl,
+                    },
+                    contents: [
+                        {
+                            type: 'text',
+                            text: '初めての方へガイド（持ち物・注意事項）',
+                            color: '#0E4D64',
+                            size: 'sm',
+                            weight: 'bold',
+                            align: 'center',
+                        },
+                    ],
+                },
                 {
                     type: 'text',
                     text: '日程のご変更やご質問がございましたら、こちらのトークへそのままご返信ください。',
@@ -205,6 +237,8 @@ export function buildTrialReceptionLineMessages(params: TrialReceptionCardParams
         '01. 担当コーチ・日程の調整（最大3日以内に公式LINEより確定をご案内します）',
         '02. コーチLINE追加・体験料のお支払い（確定案内よりお手続きをお願いいたします）',
         '03. 体験レッスン当日（担当コーチと集合場所を確認のうえ実施します）',
+        '',
+        `初めての方へガイド: ${resolvedGuideUrl}`,
     ].filter((line): line is string => line !== null)
 
     return {
