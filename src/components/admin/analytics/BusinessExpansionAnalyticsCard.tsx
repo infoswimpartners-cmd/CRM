@@ -156,11 +156,20 @@ export function BusinessExpansionAnalyticsCard({
 
   const healthItems = [
     {
+      name: 'Google Tag Manager（GTM）',
+      ok: tracking_health.gtm_configured,
+      detail: tracking_health.gtm_configured
+        ? `コンテナID: ${tracking_health.gtm_id_preview}（公開サイト・LP・申込フォーム・会員マイページへ配信中）`
+        : 'NEXT_PUBLIC_GTM_ID が未設定です',
+    },
+    {
       name: 'GA4 フロント計測タグ（gtag.js）',
-      ok: tracking_health.ga4_configured,
-      detail: tracking_health.ga4_id_preview
-        ? `測定ID: ${tracking_health.ga4_id_preview}（公開サイト・体験・入会・スイムステップ全設置）`
-        : 'NEXT_PUBLIC_GA_MEASUREMENT_ID が未設定です',
+      ok: tracking_health.ga4_configured || tracking_health.gtm_configured,
+      detail: tracking_health.gtm_configured
+        ? 'GTM 経由で GA4 を配信中（直接 gtag 二重計測は自動抑止）'
+        : tracking_health.ga4_id_preview
+          ? `測定ID: ${tracking_health.ga4_id_preview}（公開サイト・体験・入会・スイムステップ全設置）`
+          : 'NEXT_PUBLIC_GA_MEASUREMENT_ID が未設定です',
     },
     {
       name: 'Google 広告コンバージョンタグ ＆ LINEクリック計測',
@@ -174,7 +183,9 @@ export function BusinessExpansionAnalyticsCard({
       ok: tracking_health.clarity_configured,
       detail: tracking_health.clarity_configured
         ? '公開サイト・全申込フォームでヒートマップ／操作録画を取得中'
-        : 'NEXT_PUBLIC_CLARITY_PROJECT_ID をVercelへ設定すると即時稼働します（コード設置済み）',
+        : tracking_health.gtm_configured
+          ? 'GTM 経由で Clarity を配信中（直接タグ環境変数は不要。直接読込したい場合のみ NEXT_PUBLIC_CLARITY_PROJECT_ID を設定）'
+          : 'NEXT_PUBLIC_CLARITY_PROJECT_ID をVercelへ設定すると即時稼働します（コード設置済み）',
     },
     {
       name: '公開サイト行動計測（スクロール深度・CTA・FAQ）',

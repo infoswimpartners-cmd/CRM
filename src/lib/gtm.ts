@@ -10,6 +10,7 @@ declare global {
     dataLayer?: unknown[];
     gtag?: (...args: unknown[]) => void;
     __spGtmInitialized?: boolean;
+    __spLastGtmUrl?: string;
   }
 }
 
@@ -146,12 +147,21 @@ export function buildGtmInitScript(
     'window.gtag = window.gtag || function(){window.dataLayer.push(arguments);};',
     'if (!window.__spGtmInitialized) {',
     '  window.__spGtmInitialized = true;',
-    `  window.dataLayer.push({ page_group: ${safePageGroup}, page_path: ${safePagePath} });`,
+    `  var __spInitialPath = (window.location.pathname + window.location.search) || ${safePagePath};`,
+    `  window.dataLayer.push({ page_group: ${safePageGroup}, page_path: __spInitialPath });`,
     '  (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({"gtm.start":',
     '  new Date().getTime(),event:"gtm.js"});var f=d.getElementsByTagName(s)[0],',
     '  j=d.createElement(s),dl=l!="dataLayer"?"&l="+l:"";j.async=true;j.src=',
     '  "https://www.googletagmanager.com/gtm.js?id="+i+dl;f.parentNode.insertBefore(j,f);',
     `  })(window,document,"script","dataLayer",${safeGtmId});`,
+    '  window.dataLayer.push({',
+    '    event: "sp_page_view",',
+    '    page_path: __spInitialPath,',
+    '    page_location: window.location.href,',
+    '    page_title: document.title,',
+    `    page_group: ${safePageGroup},`,
+    '  });',
+    '  window.__spLastGtmUrl = __spInitialPath;',
     '}',
   ].join('\n');
 }

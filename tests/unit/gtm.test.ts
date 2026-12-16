@@ -116,16 +116,22 @@ function runTests() {
   const initScript = buildGtmInitScript('GTM-NS4WBD7K', 'area_lp', '/personal_swim/shinagawa');
   const pageGroupPushIndex = initScript.indexOf('page_group: "area_lp"');
   const gtmStartIndex = initScript.indexOf('"gtm.start"');
+  const spPageViewIndex = initScript.indexOf('event: "sp_page_view"');
 
   assert.ok(pageGroupPushIndex !== -1, 'page_group がスクリプト内に含まれること');
   assert.ok(gtmStartIndex !== -1, 'gtm.start がスクリプト内に含まれること');
+  assert.ok(spPageViewIndex !== -1, '初回 sp_page_view イベントがスクリプト内に含まれること');
   assert.ok(
-    pageGroupPushIndex < gtmStartIndex,
-    'gtm.start より前に page_group が dataLayer へ push されること'
+    pageGroupPushIndex < gtmStartIndex && gtmStartIndex < spPageViewIndex,
+    'page_group 先行プッシュ → gtm.start → 初回 sp_page_view の順で送出されること'
   );
   assert.ok(
     initScript.includes('window.__spGtmInitialized'),
     'レイアウト跨ぎ遷移の二重注入防止ガードが含まれること'
+  );
+  assert.ok(
+    initScript.includes('window.__spLastGtmUrl'),
+    '初回と遷移時の二重発火防止用の URL 記録が含まれること'
   );
   assert.ok(
     initScript.includes('window.gtag = window.gtag ||'),

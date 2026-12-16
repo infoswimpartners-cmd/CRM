@@ -14,6 +14,7 @@ import {
 } from '@/lib/google-search-console';
 import { resolveClarityProjectId } from '@/components/analytics/MicrosoftClarity';
 import { resolveGaMeasurementId } from '@/components/analytics/GoogleAnalytics';
+import { resolveGtmId } from '@/lib/gtm';
 import {
   resolveGoogleAdsId,
   resolveGoogleAdsLineLabel,
@@ -107,6 +108,8 @@ export interface ExistingAreaPerformanceItem {
 }
 
 export interface TrackingHealthStatus {
+  gtm_configured: boolean;
+  gtm_id_preview: string | null;
   ga4_configured: boolean;
   ga4_id_preview: string | null;
   google_ads_configured: boolean;
@@ -117,6 +120,21 @@ export interface TrackingHealthStatus {
   gsc_api_connected: boolean;
   site_engagement_events_enabled: boolean;
   form_dropoff_tracking_enabled: boolean;
+}
+
+export interface MemberPageUsageItem {
+  page_path: string;
+  page_label: string;
+  sessions: number;
+  pageviews: number;
+  avg_duration_sec: number;
+  engagement_rate_percent: number;
+}
+
+export interface MemberPagesSummary {
+  total_sessions: number;
+  total_pageviews: number;
+  pages: MemberPageUsageItem[];
 }
 
 export interface BusinessExpansionAnalytics {
@@ -136,6 +154,7 @@ export interface BusinessExpansionAnalytics {
     by_host: HostSummaryItem[];
   };
   pages: SitePagePerformanceItem[];
+  member_pages: MemberPagesSummary;
   untapped_opportunities: UntappedAreaOpportunity[];
   existing_area_performance: ExistingAreaPerformanceItem[];
   tracking_health: TrackingHealthStatus;
@@ -372,6 +391,67 @@ export function normalizePublicAnalyticsPath(rawPath: string | null | undefined)
   return pathname;
 }
 
+/**
+ * 会員マイページ・退会パスの正規化（/member*, /withdraw* のみ対象とし、それ以外は null）
+ */
+export function normalizeMemberAnalyticsPath(rawPath?: string | null): string | null {
+  const input = (rawPath || '').trim();
+  if (!input) return null;
+
+  let pathname = input;
+  if (input.startsWith('http://') || input.startsWith('https://')) {
+    try {
+      pathname = new URL(input).pathname || '/';
+    } catch {
+      return null;
+    }
+  } else {
+    pathname = input.split('?')[0].split('#')[0] || '/';
+  }
+
+  if (!pathname.startsWith('/')) {
+    pathname = `/${pathname}`;
+  }
+  if (pathname.length > 1 && pathname.endsWith('/')) {
+    pathname = pathname.slice(0, -1);
+  }
+
+  if (
+    pathname === '/member' ||
+    pathname.startsWith('/member/') ||
+    pathname === '/withdraw' ||
+    pathname.startsWith('/withdraw/')
+  ) {
+    return pathname;
+  }
+
+  return null;
+}
+
+/**
+ * 会員ページパスに対応する日本語ラベルを返す
+ */
+export function getMemberPageLabel(path: string): string {
+  if (path === '/member' || path === '/member/dashboard') return '会員ダッシュボード';
+  if (path.startsWith('/member/reservation')) return '会員レッスン予約';
+  if (path.startsWith('/member/schedule')) return '会員スケジュール';
+  if (path.startsWith('/member/reports')) return '会員レッスンレポート';
+  if (path.startsWith('/member/billing')) return '会員お支払い・契約';
+  if (path.startsWith('/member/tickets')) return '会員チケット';
+  if (path.startsWith('/member/profile')) return '会員プロフィール';
+  if (path.startsWith('/member/contact')) return '会員お問い合わせ';
+  if (path.startsWith('/member/login')) return '会員ログイン';
+  if (path.startsWith('/member/signup')) return '会員新規登録';
+  if (path.startsWith('/member/activate')) return '会員アカウント有効化';
+  if (path.startsWith('/member/cancel')) return '会員予約キャンセル';
+  if (path.startsWith('/member/skills')) return '会員スキル';
+  if (path.startsWith('/member/news')) return '会員お知らせ';
+  if (path.startsWith('/member/articles')) return '会員向け記事';
+  if (path.startsWith('/member/lessons')) return '会員レッスン詳細';
+  if (path.startsWith('/withdraw')) return '退会手続き';
+  return path;
+}
+
 function isNoiseGa4Row(row: GA4PagePerformanceRow): boolean {
   const host = (row.hostName || '').toLowerCase();
   if (host.includes('localhost') || host.includes('127.0.0.1') || host.includes('vercel.app')) {
@@ -469,6 +549,10 @@ export function buildBusinessExpansionAnalytics(
   }
 
   const pageMap = new Map<string, PageAccum>();
+  const memberPageMap = new Map<
+    string,
+    { sessions: number; pageviews: number; engagedSessions: number; durationSum: number }
+  >();
   const hostMap = new Map<string, { sessions: number; pageviews: number; keyEvents: number }>();
 
   const getOrCreatePage = (path: string): PageAccum => {
@@ -491,6 +575,24 @@ export function buildBusinessExpansionAnalytics(
 
   for (const row of input.ga4Pages || []) {
     if (isNoiseGa4Row(row)) continue;
+
+    // 会員マイページ（/member/*, /withdraw）は公開集客ページとは別枠で集計する
+    const memberPath = normalizeMemberAnalyticsPath(row.pagePath);
+    if (memberPath) {
+      const mAcc = memberPageMap.get(memberPath) || {
+        sessions: 0,
+        pageviews: 0,
+        engagedSessions: 0,
+        durationSum: 0,
+      };
+      mAcc.sessions += row.sessions;
+      mAcc.pageviews += row.pageviews;
+      mAcc.engagedSessions += row.engagedSessions;
+      mAcc.durationSum += row.averageSessionDuration * Math.max(row.sessions, 0);
+      memberPageMap.set(memberPath, mAcc);
+      continue;
+    }
+
     const normalizedPath = normalizePublicAnalyticsPath(row.pagePath);
     if (!normalizedPath) continue;
 
@@ -859,7 +961,32 @@ export function buildBusinessExpansionAnalytics(
     return b.ga4_lp_sessions + b.ga4_region_sessions - (a.ga4_lp_sessions + a.ga4_region_sessions);
   });
 
+  const memberPagesList: MemberPageUsageItem[] = [];
+  let memberTotalSessions = 0;
+  let memberTotalPageviews = 0;
+
+  for (const [path, acc] of memberPageMap.entries()) {
+    memberTotalSessions += acc.sessions;
+    memberTotalPageviews += acc.pageviews;
+    memberPagesList.push({
+      page_path: path,
+      page_label: getMemberPageLabel(path),
+      sessions: acc.sessions,
+      pageviews: acc.pageviews,
+      avg_duration_sec: acc.sessions > 0 ? Math.round(acc.durationSum / acc.sessions) : 0,
+      engagement_rate_percent:
+        acc.sessions > 0 ? round1((acc.engagedSessions / acc.sessions) * 100) : 0,
+    });
+  }
+
+  memberPagesList.sort((a, b) => {
+    if (b.pageviews !== a.pageviews) return b.pageviews - a.pageviews;
+    return b.sessions - a.sessions;
+  });
+
   const defaultHealth: TrackingHealthStatus = {
+    gtm_configured: false,
+    gtm_id_preview: null,
     ga4_configured: false,
     ga4_id_preview: null,
     google_ads_configured: false,
@@ -890,6 +1017,11 @@ export function buildBusinessExpansionAnalytics(
       by_host: byHost,
     },
     pages,
+    member_pages: {
+      total_sessions: memberTotalSessions,
+      total_pageviews: memberTotalPageviews,
+      pages: memberPagesList,
+    },
     untapped_opportunities: untappedOpportunities.slice(0, 15),
     existing_area_performance: existingAreaPerformance,
     tracking_health: defaultHealth,
@@ -944,6 +1076,7 @@ export async function fetchBusinessExpansionAnalytics(
       .select('coach_id, area'),
   ]);
 
+  const gtmId = resolveGtmId();
   const gaMeasurementId = resolveGaMeasurementId();
   const googleAdsId = resolveGoogleAdsId();
   const googleAdsLineLabel = resolveGoogleAdsLineLabel();
@@ -963,6 +1096,8 @@ export async function fetchBusinessExpansionAnalytics(
     coaches: (coachesRes.data || []) as ExpansionCoachInput[],
     availabilities: (availabilitiesRes.data || []) as ExpansionAvailabilityInput[],
     trackingHealth: {
+      gtm_configured: Boolean(gtmId),
+      gtm_id_preview: gtmId,
       ga4_configured: Boolean(gaMeasurementId),
       ga4_id_preview: gaMeasurementId,
       google_ads_configured: Boolean(googleAdsId),
