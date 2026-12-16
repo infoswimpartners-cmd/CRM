@@ -522,7 +522,8 @@ function getMockVariables(key: string): Record<string, string> {
                 frequency: '週1回',
                 second_name: '',
                 other: '特になし',
-                all_inputs: '【お名前】: テスト 太郎\n【最寄り駅】: 渋谷駅\n【第一希望】: 2024年1月10日 10:00\n【その他】: 特になし'
+                all_inputs: '【お名前】: テスト 太郎\n【最寄り駅】: 渋谷駅\n【第一希望】: 2024年1月10日 10:00\n【その他】: 特になし',
+                guide_url: `${(process.env.NEXT_PUBLIC_APP_URL || 'https://manager.swim-partners.com').replace(/\/$/, '')}/for-firsttime`,
             }
         case 'trial_form_submitted_admin':
             return {
@@ -545,9 +546,15 @@ function getMockVariables(key: string): Record<string, string> {
         case 'trial_payment_request':
             return {
                 ...common,
+                coach_name: '鈴木 コーチ',
+                lesson_date: '2024年1月1日 10:00',
                 trial_date: '2024年1月1日 10:00',
+                location: '東京体育館プール',
+                second_student_info: '',
                 amount: '6,000',
-                payment_link: 'https://example.com/pay/test_link_123'
+                payment_link: 'https://example.com/pay/test_link_123',
+                coach_line_url: 'https://lin.ee/example_coach',
+                guide_url: `${(process.env.NEXT_PUBLIC_APP_URL || 'https://manager.swim-partners.com').replace(/\/$/, '')}/for-firsttime`,
             }
         case 'enrollment_complete':
         case 'enrollment_completed':

@@ -873,6 +873,7 @@ export async function POST(req: Request) {
               第三希望: payload.datetime3 || '未指定',
               skill_level: payload.skillLevel || '',
               notes: combinedNotes || '',
+              guide_url: `${(process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_SITE_URL || 'https://manager.swim-partners.com').replace(/\/$/, '')}/for-firsttime`,
             }, undefined, {
               forceEmail: true,
               ...(!effectiveLineUserId

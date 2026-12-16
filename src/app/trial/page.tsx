@@ -20,7 +20,9 @@ import {
   Info,
   Check,
   ShieldCheck,
-  MessageCircle
+  MessageCircle,
+  BookOpen,
+  ArrowRight
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -1172,6 +1174,27 @@ export default function BookingForm() {
                     </div>
                   </div>
                 </div>
+              </div>
+
+              {/* 初めての方へガイド案内 */}
+              <div className="rounded-2xl border border-[#CBE6F0] bg-[#F3F9FB] p-4 sm:p-5 space-y-3">
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-[#FEF3C7] px-3 py-0.5 text-[11px] font-bold text-[#92400E]">
+                  <BookOpen className="h-3.5 w-3.5 shrink-0" />
+                  <span>レッスン前の必読ガイド</span>
+                </div>
+                <h2 className="text-sm sm:text-base font-bold text-[#0E4D64]">
+                  初めての方へ（持ち物・公営プールでのお願い）
+                </h2>
+                <p className="text-xs leading-relaxed text-[#475569]">
+                  当日の持ち物、公営プール利用時の大切なマナー、お支払い・キャンセル規定をまとめています。レッスン前に必ずご確認ください。
+                </p>
+                <Link
+                  href="/for-firsttime"
+                  className="w-full px-5 py-3 rounded-full bg-[#0E4D64] hover:bg-[#0B394F] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors"
+                >
+                  <span>「初めての方へ」ガイドを確認する</span>
+                  <ArrowRight className="h-4 w-4 shrink-0" />
+                </Link>
               </div>
 
               {/* お友達紹介特典の適用確認 */}

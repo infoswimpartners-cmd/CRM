@@ -45,6 +45,7 @@ const TRIGGER_VARIABLES: Record<string, { key: string; label: string }[]> = {
         { key: 'second_name', label: '2人目お名前' },
         { key: 'other', label: 'その他（備考）' },
         { key: 'all_inputs', label: '全入力内容' },
+        { key: 'guide_url', label: '初めての方へガイドURL' },
     ],
     trial_form_submitted_admin: [
         { key: 'name', label: '申込者氏名' },
@@ -76,6 +77,7 @@ const TRIGGER_VARIABLES: Record<string, { key: string; label: string }[]> = {
         { key: 'amount', label: '体験レッスン料金' },
         { key: 'payment_link', label: '決済リンクURL' },
         { key: 'second_student_info', label: '2人目の情報' },
+        { key: 'guide_url', label: '初めての方へガイドURL' },
     ],
     trial_payment_completed: [
         { key: 'full_name', label: '氏名' },
