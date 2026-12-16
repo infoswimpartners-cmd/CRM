@@ -101,6 +101,14 @@ export function SiteFooter({ isPreview = false }: SiteFooterProps) {
                                     大人の水泳個人レッスン（平日午前）
                                 </Link>
                             </li>
+                            <li>
+                                <Link
+                                    href="/english-swim"
+                                    className="hover:text-[#0E4D64] transition-colors"
+                                >
+                                    英語 × マンツーマン水泳（東京・横浜）
+                                </Link>
+                            </li>
                         </ul>
                     </div>
 

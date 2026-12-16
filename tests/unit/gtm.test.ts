@@ -50,6 +50,7 @@ function runTests() {
   // 公開LP・フォーム・会員マイページは計測対象
   const trackablePaths = [
     '/site',
+    '/english-swim',
     '/pricing',
     '/personal_swim/shinagawa',
     '/trial',
@@ -97,6 +98,7 @@ function runTests() {
   // 3. getPageGroup の検証
   assert.equal(getPageGroup('/'), 'public_home');
   assert.equal(getPageGroup('/site'), 'public_home');
+  assert.equal(getPageGroup('/english-swim'), 'lp_english_swim');
   assert.equal(getPageGroup('/personal_swim/shinagawa'), 'area_lp');
   assert.equal(getPageGroup('/trial'), 'form_trial');
   assert.equal(getPageGroup('/swim-step'), 'form_swim_step');

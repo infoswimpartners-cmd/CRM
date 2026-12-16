@@ -16,6 +16,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     // 1. コア公開ページ
     const staticPaths: { path: string; priority: number; changeFrequency: 'daily' | 'weekly' | 'monthly' }[] = [
         { path: '/', priority: 1.0, changeFrequency: 'daily' },
+        { path: '/english-swim', priority: 0.9, changeFrequency: 'weekly' },
         { path: '/course-price', priority: 0.9, changeFrequency: 'weekly' },
         { path: '/swimmingcoach', priority: 0.85, changeFrequency: 'weekly' },
         { path: '/faq', priority: 0.8, changeFrequency: 'weekly' },

@@ -63,6 +63,11 @@ export default async function ArticleDetailPage({ params }: PageProps) {
         .filter((a) => a.slug !== article.slug)
         .slice(0, 3);
 
+    const isEnglishSwimRelatedArticle = article.tags.some((t) =>
+        ['english-swim', 'elementary', 'junior', 'beginner', 'water-phobia'].includes(t)
+    );
+    const isEnglishSwimDedicatedArticle = article.tags.includes('english-swim');
+
     const articleJsonLd: Record<string, any> = {
         '@context': 'https://schema.org',
         '@graph': [
@@ -223,6 +228,31 @@ export default async function ArticleDetailPage({ params }: PageProps) {
                             />
                         </div>
 
+                        {isEnglishSwimRelatedArticle && (
+                            <Link
+                                href="/english-swim"
+                                className="group block rounded-2xl border border-[#CBE6F0] bg-[#E6F4F9]/85 p-5 sm:p-6 hover:border-[#0E4D64] transition-colors"
+                            >
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <div className="space-y-1">
+                                        <p className="text-[11px] font-bold text-[#0E4D64]">
+                                            NEW・先行体験受付中｜東京都内全域＆横浜エリア出張
+                                        </p>
+                                        <p className="text-sm sm:text-base font-bold text-[#2D3748] group-hover:text-[#0E4D64] transition-colors">
+                                            子ども初心者向け「英語 × マンツーマン水泳」コース
+                                        </p>
+                                        <p className="sp-num text-xs text-[#475569] leading-relaxed">
+                                            現役英語教師のオールイングリッシュ1対1指導。先行体験 5,500円・入会金0円・保護者窓口は日本語対応。
+                                        </p>
+                                    </div>
+                                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0E4D64] shrink-0 whitespace-nowrap">
+                                        <span>LP・料金を見る</span>
+                                        <ArrowRight className="w-3.5 h-3.5 shrink-0 group-hover:translate-x-1 transition-transform duration-200" aria-hidden="true" />
+                                    </span>
+                                </div>
+                            </Link>
+                        )}
+
                         {article.faqItems.length > 0 && (
                             <section className="space-y-4 pt-6 border-t border-[#D6EAF2]">
                                 <h2 className="text-xl font-bold text-[#2D3748]">
@@ -292,7 +322,14 @@ export default async function ArticleDetailPage({ params }: PageProps) {
                 </section>
             )}
 
-            <CtaSection pagePath={`/articles/${article.slug}`} />
+            <CtaSection
+                pagePath={`/articles/${article.slug}`}
+                trialHref={
+                    isEnglishSwimDedicatedArticle
+                        ? '/trial?course=english_swim&pos=article_bottom'
+                        : '/trial'
+                }
+            />
         </>
     );
 }

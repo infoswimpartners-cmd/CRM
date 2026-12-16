@@ -549,6 +549,7 @@ export const ARTICLE_TAGS = [
     { slug: 'private-lesson', label: '個人レッスン' },
     { slug: 'diet', label: 'ダイエット・健康' },
     { slug: 'school-exam', label: '進級・検定対策' },
+    { slug: 'english-swim', label: '英語×水泳' },
 ] as const;
 
 export interface LegacyArticleStub {

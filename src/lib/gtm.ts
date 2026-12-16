@@ -16,6 +16,7 @@ declare global {
 export type PageGroup =
   | 'public_home'
   | 'area_lp'
+  | 'lp_english_swim'
   | 'form_trial'
   | 'form_swim_step'
   | 'form_enroll'
@@ -110,6 +111,7 @@ export function isTrackablePath(
 export function getPageGroup(pathname: string | null | undefined): PageGroup {
   const normalized = (pathname || '').trim();
   if (normalized === '/' || normalized === '/site') return 'public_home';
+  if (matchesPathPrefix(normalized, '/english-swim')) return 'lp_english_swim';
   if (matchesPathPrefix(normalized, '/personal_swim')) return 'area_lp';
   if (matchesPathPrefix(normalized, '/trial')) return 'form_trial';
   if (matchesPathPrefix(normalized, '/swim-step')) return 'form_swim_step';

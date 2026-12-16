@@ -12,6 +12,7 @@ import {
     LEGACY_STUDIO_ARTICLE_STUBS,
     type SiteVoiceItem,
 } from '@/lib/site/site-data';
+import { ENGLISH_SWIM_ARTICLES } from '@/lib/site/english-swim-articles';
 import { sanitizeConcretePoolNames, sanitizeFalseVideoClaims } from '@/lib/area-seo-audit';
 
 export interface PublicArticle {
@@ -513,7 +514,33 @@ async function fetchAllPublishedArticlesUncached(): Promise<PublicArticle[]> {
         }
     }
 
-    // 2. Studioサイトマップの全30記事のうちDB未登録のスラッグのみ補完（下書き設定済みスラッグは非公開維持）
+    // 2. 英語×マンツーマン水泳のSEO記事を統合（DB未登録＆非公開指定なしのスラッグのみ補完）
+    for (const seed of ENGLISH_SWIM_ARTICLES) {
+        if (!articleMap.has(seed.slug) && !nonPublishedSlugs.has(seed.slug)) {
+            const cleanTitle = sanitizeArticleTextClaims(seed.title);
+            const cleanMeta = sanitizeArticleTextClaims(seed.metaDescription);
+            const cleanBody = sanitizeArticleTextClaims(seed.bodyMarkdown);
+            articleMap.set(seed.slug, {
+                id: `english_swim_${seed.slug}`,
+                slug: seed.slug,
+                title: cleanTitle,
+                keyword: seed.keyword,
+                metaDescription: cleanMeta,
+                excerpt: cleanMeta,
+                contentHtml: markdownToHtml(cleanBody),
+                contentMd: cleanBody,
+                categorySlug: seed.categorySlug,
+                categoryLabel: getCategoryLabel(seed.categorySlug),
+                tags: seed.tags,
+                thumbnailUrl: seed.thumbnailUrl,
+                authorName: 'Swim Partners 指導チーム',
+                faqItems: seed.faqItems,
+                publishedAt: seed.publishedAt,
+            });
+        }
+    }
+
+    // 3. Studioサイトマップの全30記事のうちDB未登録のスラッグのみ補完（下書き設定済みスラッグは非公開維持）
     for (const stub of LEGACY_STUDIO_ARTICLE_STUBS) {
         if (!articleMap.has(stub.slug) && !nonPublishedSlugs.has(stub.slug)) {
             const cleanTitle = sanitizeArticleTextClaims(stub.title);

@@ -22,6 +22,7 @@ const HEADER_NAV_ITEMS = [
 
 const SUB_PAGE_LINKS = [
     { href: '/course-price', label: '料金プラン・システム詳細' },
+    { href: '/english-swim', label: '英語×マンツーマン水泳' },
     { href: '/swimmingcoach', label: 'コーチ紹介一覧' },
     { href: '/voices', label: '利用者の声一覧' },
     { href: '/faq', label: 'よくあるご質問全件' },

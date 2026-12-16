@@ -469,6 +469,40 @@ export default async function PublicTopPage() {
                         </StaggerItem>
                     </StaggerList>
 
+                    {/* 新コース導線：英語×マンツーマン水泳（既存流入からの初週オーガニック獲得・内部リンク強化） */}
+                    <ScrollReveal>
+                        <Link
+                            href="/english-swim"
+                            className="group block rounded-2xl border border-[#CBE6F0] bg-white/94 p-5 sm:p-7 hover:border-[#0E4D64] hover:-translate-y-0.5 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                        >
+                            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                                <div className="space-y-1.5">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <span className="px-2.5 py-0.5 rounded-full bg-[#0E4D64] text-white text-[11px] font-bold tracking-wider">
+                                            NEW・先行体験受付中
+                                        </span>
+                                        <span className="text-xs font-bold text-[#0E4D64]">
+                                            東京都内全域（品川・目黒・港・世田谷ほか）＆横浜エリア出張対応
+                                        </span>
+                                    </div>
+                                    <h3 className="text-base sm:text-lg font-bold text-[#2D3748] group-hover:text-[#0E4D64] transition-colors">
+                                        子ども初心者向け「英語 × マンツーマン水泳」コース
+                                    </h3>
+                                    <p className="sp-num text-xs sm:text-sm text-[#475569] leading-relaxed">
+                                        現役英語教師によるオールイングリッシュ1対1指導。1回の送迎で英語と泳力を同時に育てます（先行体験 5,500円・入会金0円・日本語サポート完備）。
+                                    </p>
+                                </div>
+                                <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#0E4D64] shrink-0 whitespace-nowrap">
+                                    <span>詳細・料金を見る</span>
+                                    <ArrowRight
+                                        className="w-4 h-4 shrink-0 group-hover:translate-x-1 transition-transform duration-200"
+                                        aria-hidden="true"
+                                    />
+                                </span>
+                            </div>
+                        </Link>
+                    </ScrollReveal>
+
                     <div className="text-center pt-2 space-y-2.5">
                         <a
                             href={lineApplyServiceHref}

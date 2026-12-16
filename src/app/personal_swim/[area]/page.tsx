@@ -797,13 +797,39 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
                 description={`「${primaryStation}の近くで受けたい」「うちの子でも集中できる？」そんなご相談もお気軽にどうぞ。強引な勧誘は一切ございません。`}
             />
 
-            {/* 11. 近隣エリアリンク一覧（内部リンクSEO） */}
+            {/* 11. 近隣エリアリンク一覧（内部リンクSEO）＋ 東京・横浜向け英語水泳導線 */}
             <section className="py-12 bg-white/50 border-t border-[#E2EFF4] text-xs">
-                <div className="max-w-5xl mx-auto px-4 space-y-3">
-                    <div className="flex items-center gap-1.5 text-[#0E4D64] font-bold">
-                        <Waves className="w-4 h-4 shrink-0" aria-hidden="true" />
-                        <span>他の出張対応エリア:</span>
-                    </div>
+                <div className="max-w-5xl mx-auto px-4 space-y-5">
+                    {(areaData.prefecture === 'tokyo' || areaData.slug === 'yokohama') && (
+                        <Link
+                            href="/english-swim"
+                            className="group block rounded-2xl border border-[#CBE6F0] bg-[#E6F4F9]/80 p-4 sm:p-5 hover:border-[#0E4D64] transition-colors"
+                        >
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div className="space-y-1">
+                                    <p className="text-[11px] font-bold text-[#0E4D64]">
+                                        NEW・先行体験受付中｜子ども初心者向け（3歳〜小学6年生）
+                                    </p>
+                                    <p className="text-sm sm:text-base font-bold text-[#2D3748] group-hover:text-[#0E4D64] transition-colors">
+                                        {cleanAreaName}で「英語 × マンツーマン水泳」もご受講いただけます
+                                    </p>
+                                    <p className="sp-num text-xs text-[#475569] leading-relaxed">
+                                        現役英語教師が{primaryStation}周辺のご希望プールへ出張（完全1対1・入会金0円・先行体験 5,500円・保護者窓口は日本語対応）。
+                                    </p>
+                                </div>
+                                <span className="inline-flex items-center gap-1 text-xs font-bold text-[#0E4D64] shrink-0 whitespace-nowrap">
+                                    <span>詳細を見る</span>
+                                    <ArrowRight className="w-3.5 h-3.5 shrink-0 group-hover:translate-x-1 transition-transform duration-200" aria-hidden="true" />
+                                </span>
+                            </div>
+                        </Link>
+                    )}
+
+                    <div className="space-y-3">
+                        <div className="flex items-center gap-1.5 text-[#0E4D64] font-bold">
+                            <Waves className="w-4 h-4 shrink-0" aria-hidden="true" />
+                            <span>他の出張対応エリア:</span>
+                        </div>
                     <div className="flex flex-wrap gap-2">
                         {AREA_SEO_AUDIT_DATA.map((item) => (
                             <Link
@@ -832,7 +858,11 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
                         >
                             東京の大人向けマンツーマン水泳レッスン
                         </Link>
+                        <Link href="/english-swim" className="hover:underline">
+                            子ども初心者向け 英語×マンツーマン水泳（東京・横浜）
+                        </Link>
                     </div>
+                </div>
                 </div>
             </section>
         </>
