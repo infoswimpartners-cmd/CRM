@@ -83,6 +83,7 @@ const TRIGGER_VARIABLES: Record<string, { key: string; label: string }[]> = {
         { key: 'location', label: '施設名・集合場所' },
         { key: 'coach_name', label: 'コーチ名' },
         { key: 'amount', label: '金額' },
+        { key: 'guide_url', label: '初めての方へガイドURL' },
     ],
     enrollment_completed: [
         { key: 'name', label: '氏名' },

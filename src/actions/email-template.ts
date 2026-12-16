@@ -584,7 +584,10 @@ function getMockVariables(key: string): Record<string, string> {
                 ...common,
                 full_name: 'テスト 太郎',
                 lesson_date: '2024年1月1日 10:00',
-                location: 'テスト市民プール'
+                location: 'テスト市民プール',
+                coach_name: '鈴木 コーチ',
+                amount: '6,000',
+                guide_url: `${(process.env.NEXT_PUBLIC_APP_URL || 'https://manager.swim-partners.com').replace(/\/$/, '')}/for-firsttime`,
             }
         case 'lesson_report_sent':
         case 'notice_lesson_report':

@@ -144,6 +144,10 @@ export class EmailService {
             } else if (mergedVariables.trial_date && !mergedVariables.lesson_date) {
                 mergedVariables.lesson_date = mergedVariables.trial_date
             }
+            if (triggerId === 'trial_payment_completed' && !mergedVariables.guide_url) {
+                const appUrl = (process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_SITE_URL || 'https://manager.swim-partners.com').replace(/\/$/, '')
+                mergedVariables.guide_url = `${appUrl}/for-firsttime`
+            }
 
             // 1. LINE連携および生徒情報の事前確認（同一メールアドレスの重複登録に対応）
             let student = null
