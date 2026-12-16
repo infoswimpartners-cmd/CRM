@@ -15,6 +15,9 @@ import { CustomerSalesSummary } from '@/components/admin/analytics/CustomerSales
 import { WeeklySeoGrowthCard } from '@/components/admin/analytics/WeeklySeoGrowthCard'
 import { WeeklyFunnelAnalyticsCard } from '@/components/admin/analytics/WeeklyFunnelAnalyticsCard'
 import { BusinessExpansionAnalyticsCard } from '@/components/admin/analytics/BusinessExpansionAnalyticsCard'
+import { AiAnalyticsHubCard } from '@/components/admin/analytics/AiAnalyticsHubCard'
+import { fetchGA4Analytics } from '@/lib/google-analytics'
+import { buildAiAnalyticsHubPayload } from '@/lib/analytics/ai-analytics-hub'
 import { getLatestWeeklySeoGrowthHistory } from '@/lib/site/weekly-seo-growth'
 import { fetchWeeklyFunnelAnalytics } from '@/lib/site/weekly-funnel-analytics'
 import {
@@ -86,6 +89,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         weeklyFunnelAnalytics,
         businessExpansionAnalytics,
         businessExpansionHistory,
+        ga4Traffic,
     ] = await Promise.all([
         // 報酬設定・目標値設定を一括キャッシュ取得
         getCachedAppConfigs(['reward_settings', targetsConfigKey]),
@@ -124,6 +128,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         fetchWeeklyFunnelAnalytics({ days: 7 }).catch(() => null),
         fetchBusinessExpansionAnalytics(30).catch(() => null),
         getLatestWeeklyBusinessExpansionHistory().catch(() => null),
+        fetchGA4Analytics().catch(() => null),
     ])
 
     const coaches = cachedCoaches.map((c) => ({
@@ -167,6 +172,20 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     // LTV = A × B
     const ltv = Math.floor(avgOrderValue * avgPurchaseFrequency)
     // ----------------------
+
+    // 統合アナリティクス＆AI分析ハブ用ペイロードを構築（既存クエリ結果を再利用）
+    const aiHubPayload = buildAiAnalyticsHubPayload({
+        days: 30,
+        revenue: {
+            revenue_ytd_jpy: totalRevenue,
+            ltv_jpy: ltv,
+            unique_customers_ytd: uniqueCustomerCount,
+        },
+        ga4Traffic,
+        businessExpansion: businessExpansionAnalytics,
+        funnelAnalytics: weeklyFunnelAnalytics,
+        seoGrowthSnapshot: seoGrowthHistory?.snapshots?.[0] ?? null,
+    })
 
     // 利用可能な年度一覧（最古レコード1件から oldestYear .. currentYear を生成）
     const availableYearsSet = new Set<number>()
@@ -391,6 +410,9 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
                     </CardContent>
                 </Card>
             </div>
+
+            {/* 統合アナリティクス ＆ AI分析ハブ */}
+            <AiAnalyticsHubCard initialPayload={aiHubPayload} />
 
             {/* 月次グラフエリア (売上予測とレッスン数) */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
