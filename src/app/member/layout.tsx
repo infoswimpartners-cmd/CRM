@@ -4,6 +4,7 @@ import MemberHeader from '@/components/layout/MemberHeader';
 import MemberBottomNav from '@/components/layout/MemberBottomNav';
 import MemberDesktopSidebar from '@/components/layout/MemberDesktopSidebar';
 import { PortalSidebarProvider } from '@/components/layout/PortalSidebarContext';
+import { GoogleTagManager } from '@/components/analytics/GoogleTagManager';
 import { getCachedMemberData } from '@/lib/member-data';
 import { getMemberUnreadAnnouncementCount } from '@/lib/member-portal-data';
 import './member-portal.css';
@@ -40,6 +41,7 @@ export default async function MembersLayout({ children }: { children: ReactNode 
 
     return (
         <PortalSidebarProvider storageKey="sp_member_sidebar_settings">
+            <GoogleTagManager />
             <div
                 className={`${plusJakartaSans.variable} ${zenKakuGothicNew.variable} member-portal-root min-h-screen flex w-full bg-[#F3FAFE] text-[#0F2940] selection:bg-[#0277B6]/15 selection:text-[#0277B6]`}
             >

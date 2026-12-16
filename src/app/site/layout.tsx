@@ -7,6 +7,7 @@ import { SiteFooter } from '@/components/site/SiteFooter';
 import { StickyMobileCta } from '@/components/site/StickyMobileCta';
 import { UnderwaterAmbientLayer } from '@/components/site/UnderwaterAmbientLayer';
 import { GoogleAnalytics } from '@/components/analytics/GoogleAnalytics';
+import { GoogleTagManager } from '@/components/analytics/GoogleTagManager';
 import { MicrosoftClarity } from '@/components/analytics/MicrosoftClarity';
 import { SiteEngagementTracker } from '@/components/analytics/SiteEngagementTracker';
 import { SITE_CONFIG } from '@/lib/site/site-data';
@@ -93,6 +94,7 @@ export default async function PublicSiteLayout({
             style={SITE_FONT_STYLE}
             className="sp-site-root relative min-h-screen flex flex-col bg-[#F2F9FC] text-[#2D3748] overflow-x-clip pb-[76px] md:pb-0"
         >
+            <GoogleTagManager />
             <GoogleAnalytics />
             <MicrosoftClarity />
             <SiteEngagementTracker />

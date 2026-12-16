@@ -3,6 +3,7 @@ import React from "react";
 import "@/app/site/site-theme.css";
 import { UnderwaterAmbientLayer } from "@/components/site/UnderwaterAmbientLayer";
 import { GoogleAnalytics } from "@/components/analytics/GoogleAnalytics";
+import { GoogleTagManager } from "@/components/analytics/GoogleTagManager";
 import { MicrosoftClarity } from "@/components/analytics/MicrosoftClarity";
 
 export const metadata: Metadata = {
@@ -41,6 +42,7 @@ export default function TrialLayout({
       style={TRIAL_FONT_STYLE}
       className="sp-site-root relative min-h-screen bg-[#F2F9FC] text-[#2D3748] overflow-x-clip"
     >
+      <GoogleTagManager />
       <GoogleAnalytics />
       <MicrosoftClarity />
       <link rel="preconnect" href="https://fonts.googleapis.com" />

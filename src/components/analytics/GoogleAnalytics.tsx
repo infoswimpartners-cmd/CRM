@@ -9,6 +9,7 @@ import {
     resolveGoogleAdsLineLabel,
 } from '@/lib/google-ads-tag';
 import { GoogleAdsLineClickTracker } from '@/components/analytics/GoogleAdsLineClickTracker';
+import { resolveGtmId } from '@/lib/gtm';
 
 export { resolveGoogleAdsId, resolveGoogleAdsLineLabel };
 
@@ -44,7 +45,13 @@ export function GoogleAnalytics({
     googleAdsId,
     googleAdsLineLabel,
 }: GoogleAnalyticsProps = {}) {
-    const candidate = measurementId !== undefined ? measurementId?.trim() : resolveGaMeasurementId();
+    // GTM が有効な場合は GTM 側から GA4 を配信するため、GA4 の直接 gtag('config') による二重計測を抑止する
+    const gtmActive = measurementId === undefined && resolveGtmId() !== null;
+    const candidate = gtmActive
+        ? null
+        : measurementId !== undefined
+          ? measurementId?.trim()
+          : resolveGaMeasurementId();
     const resolvedId = candidate && GA_MEASUREMENT_ID_PATTERN.test(candidate) ? candidate : null;
 
     const adsCandidate = googleAdsId !== undefined ? googleAdsId?.trim() : resolveGoogleAdsId();

@@ -33,6 +33,7 @@ import { sanitizeErrorMessage } from "@/lib/error-formatter";
 import { getAreaBySlugOrId } from "@/lib/area-seo-audit";
 import { TRIAL_REFERRAL_PRICE, TRIAL_REGULAR_PRICE } from "@/lib/constants/pricing";
 import { sendFormTrackingEvent } from "@/lib/form-tracking-client";
+import { pushDataLayer, pushFormStepEvent } from "@/lib/gtm";
 import { captureAndPersistClientAttribution } from "@/lib/ga4-attribution";
 import { buildLineCtaHref } from "@/lib/site/site-data";
 import { shouldSkipLiffInitOnHost } from "@/lib/trial-form-mode";
@@ -889,6 +890,13 @@ export default function BookingForm() {
         referrerName: formData.referrerName.trim() || undefined,
       }),
     }).catch(() => {});
+
+    // GTM dataLayer へ確認画面到達を送信（PII は含めない）
+    pushFormStepEvent({
+      formType: "trial",
+      step: "confirm",
+      isLiff: isLiffEnvironment,
+    });
   };
 
   // 編集に戻る
@@ -996,6 +1004,14 @@ export default function BookingForm() {
         setIsSubmitted(true);
         setIsConfirming(false);
         window.scrollTo({ top: 0, behavior: "smooth" });
+
+        // GTM dataLayer へ体験予約完了イベントを送信（PII は含めない）
+        pushDataLayer({
+          event: "trial_booking_complete",
+          form_type: "trial",
+          is_liff: isLiffEnvironment,
+          lesson_area: formData.station.trim() || undefined,
+        });
 
         // LIFFクライアント内の場合は一定時間後に閉じる案内または自動クローズ
         if (typeof liff !== "undefined" && liff.isInClient && liff.isInClient()) {

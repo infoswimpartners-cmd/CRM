@@ -1,5 +1,6 @@
 import React from 'react';
 import { GoogleAnalytics } from '@/components/analytics/GoogleAnalytics';
+import { GoogleTagManager } from '@/components/analytics/GoogleTagManager';
 import { MicrosoftClarity } from '@/components/analytics/MicrosoftClarity';
 
 /**
@@ -13,6 +14,7 @@ export default function EnrollLayout({
 }) {
   return (
     <>
+      <GoogleTagManager />
       <GoogleAnalytics />
       <MicrosoftClarity />
       {children}
