@@ -1,0 +1,83 @@
+/* 初めての方へ（/for-firsttime）ページ専用スタイル */
+
+.fg-root {
+  font-family: var(--font-fg-sans), "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN", "Hiragino Sans", Meiryo, sans-serif;
+  color: #2D3748;
+  background-color: #F2F9FC;
+}
+
+.fg-en {
+  font-family: var(--font-fg-en), "Plus Jakarta Sans", sans-serif;
+}
+
+.fg-heading {
+  font-feature-settings: "palt";
+  letter-spacing: -0.02em;
+  line-height: 1.35;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.fg-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* モバイル横スクロールタブのスクロールバー抑制 */
+.fg-no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.fg-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* ネイティブ details アコーディオン（Modern Web Guidance 準拠） */
+.fg-details summary {
+  list-style: none;
+}
+
+.fg-details summary::-webkit-details-marker {
+  display: none;
+}
+
+.fg-details::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+
+.fg-details:not([open])::details-content {
+  block-size: 0;
+}
+
+.fg-details .fg-plus-vertical {
+  transform-origin: center;
+  transform: scaleY(1);
+}
+
+.fg-details[open] .fg-plus-vertical {
+  transform: scaleY(0);
+}
+
+.fg-details .fg-plus-icon {
+  transform: rotate(0deg);
+}
+
+.fg-details[open] .fg-plus-icon {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .fg-details::details-content {
+    transition:
+      block-size 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+      content-visibility 0.3s allow-discrete,
+      display 0.3s allow-discrete;
+  }
+
+  .fg-details .fg-plus-vertical,
+  .fg-details .fg-plus-icon {
+    transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
