@@ -2,15 +2,14 @@ import { AllReportsTable } from '@/components/admin/AllReportsTable'
 import { Button } from '@/components/ui/button'
 import { ArrowLeft } from 'lucide-react'
 import Link from 'next/link'
-import { createClient } from '@/lib/supabase/server'
+import { getCachedProfile } from '@/lib/auth-cache'
 import { AdminCreateReportButton } from '@/components/admin/reports/AdminCreateReportButton'
 
 export const dynamic = 'force-dynamic'
 
 export default async function AdminReportsPage() {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    const { data: profile } = await supabase.from('profiles').select('role').eq('id', user?.id).single()
+    // リクエスト内でキャッシュされたプロフィール情報を利用（認証・DB重複取得を防止）
+    const { profile } = await getCachedProfile()
     const isAdmin = profile?.role === 'admin' || profile?.role === 'owner'
 
     return (

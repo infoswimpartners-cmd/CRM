@@ -1,164 +1,201 @@
-import { createClient } from '@/lib/supabase/server';
-import { getServerSession } from 'next-auth/next';
-import { authOptions } from '@/lib/auth';
-import { createAdminClient } from '@/lib/supabase/admin';
-import { redirect } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, MapPin, User, Clock, Play, MessageSquare } from 'lucide-react';
+import { ArrowLeft, Calendar, Clock, FileText, MapPin, Play, User } from 'lucide-react';
+import { getCachedMemberData } from '@/lib/member-data';
+import { getMemberRecordDetail } from '@/lib/member-portal-data';
 import { LessonMediaGallery } from './_components/LessonMediaGallery';
 
-export default async function ReportDetailPage({ params }: { params: Promise<{ lessonId: string }> }) {
-    const supabase = await createClient();
-    const { data: authData } = await supabase.auth.getUser();
-    const user = authData?.user;
-    const session = await getServerSession(authOptions);
+/**
+ * JST基準でレッスン日時を整形する
+ */
+function formatLessonDateTime(isoStr: string): { dateLabel: string; timeLabel: string } {
+    const date = new Date(isoStr);
+    if (Number.isNaN(date.getTime())) {
+        return { dateLabel: isoStr, timeLabel: '' };
+    }
 
-    if (!user && !session) {
+    const dateLabel = new Intl.DateTimeFormat('ja-JP', {
+        timeZone: 'Asia/Tokyo',
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+        weekday: 'short',
+    }).format(date);
+
+    const timeLabel = new Intl.DateTimeFormat('ja-JP', {
+        timeZone: 'Asia/Tokyo',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+    }).format(date);
+
+    return { dateLabel, timeLabel };
+}
+
+export default async function ReportDetailPage({
+    params,
+}: {
+    params: Promise<{ lessonId: string }>;
+}) {
+    // 1. 必ずログインセッションと会員情報を取得する
+    const { user, student } = await getCachedMemberData();
+
+    if (!user) {
         redirect('/member/login');
     }
 
-    const { lessonId } = await params;
-    const client = user ? supabase : createAdminClient();
-
-    const { data: lesson, error } = await client
-        .from('lessons')
-        .select(`
-            *,
-            profiles ( full_name, avatar_url )
-        `)
-        .eq('id', lessonId)
-        .single();
-
-    if (error || !lesson) {
-        return <div>レポートが見つかりません</div>;
+    if (!student) {
+        notFound();
     }
 
-    // メディア情報を取得
-    const { data: mediaItems } = await client
-        .from('lesson_media')
-        .select('*')
-        .eq('lesson_id', lessonId)
-        .order('display_order', { ascending: true });
+    // 2. student.id と lessonId で所有者検証を行い、他生徒のレポートは404拒否する
+    const { lessonId } = await params;
+    const detail = await getMemberRecordDetail(student.id, lessonId);
 
-    const date = new Date(lesson.lesson_date);
+    if (!detail) {
+        notFound();
+    }
+
+    const { record, mediaItems } = detail;
+    const { dateLabel, timeLabel } = formatLessonDateTime(record.lessonDate);
 
     return (
-        <div className="space-y-6 pb-24">
-            {/* ヘッダー */}
-            <div className="flex items-center gap-3">
-                <Link href="/member/dashboard" className="p-2.5 rounded-2xl bg-white border border-sky-100 hover:bg-sky-50 text-slate-600 hover:text-sky-600 transition-colors shadow-sm">
-                    <ArrowLeft size={18} />
+        <div className="space-y-6 pb-8">
+            {/* 戻る導線・タイトルヘッダー */}
+            <header className="space-y-3">
+                <Link
+                    href="/member/reports"
+                    className="inline-flex items-center gap-1.5 min-h-[44px] -my-2 text-xs sm:text-sm font-medium text-[#4A657C] hover:text-[#0369A1] whitespace-nowrap transition-colors"
+                >
+                    <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>記録・動画一覧へ戻る</span>
                 </Link>
-                <div>
-                    <h1 className="text-xl md:text-2xl font-bold text-slate-800 tracking-tight">
-                        {date.toLocaleDateString('ja-JP', { month: 'long', day: 'numeric' })} のレポート
+
+                <div className="space-y-1.5">
+                    <p className="text-xs font-semibold tracking-widest uppercase text-[#0369A1]">
+                        Lesson Report
+                    </p>
+                    <h1 className="member-heading text-xl sm:text-2xl font-bold text-[#0F2940] member-tabular tabular-nums">
+                        {dateLabel} のレッスン記録
                     </h1>
-                    <p className="text-xs text-slate-400 mt-0.5">
-                        {date.getFullYear()}年 · {lesson.profiles?.full_name || '担当コーチ'}
+                    <p className="text-sm text-[#4A657C]">
+                        担当: {record.coachName} コーチ
                     </p>
                 </div>
-            </div>
+            </header>
 
-            {/* 基本情報カード */}
-            <div className="glass-card p-5 space-y-3.5 border-sky-100/60 bg-white/80 rounded-2xl shadow-sm">
-                <div className="flex items-center gap-3 text-sm">
-                    <div className="w-8 h-8 rounded-xl bg-sky-50 flex items-center justify-center shrink-0 border border-sky-100">
-                        <Clock className="w-4 h-4 text-sky-600" />
+            {/* レッスン基本情報 */}
+            <section
+                aria-label="レッスン基本情報"
+                className="bg-white border border-[#CFE7F5] rounded-2xl p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-3 gap-4"
+            >
+                <div className="flex items-start gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-[#E8F6FD] border border-[#CFE7F5] flex items-center justify-center shrink-0 text-[#0277B6]">
+                        <Calendar className="w-4 h-4 shrink-0" aria-hidden="true" />
                     </div>
-                    <span className="font-medium text-slate-800">
-                        {date.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })}
-                    </span>
-                </div>
-                <div className="flex items-center gap-3 text-sm">
-                    <div className="w-8 h-8 rounded-xl bg-cyan-50 flex items-center justify-center shrink-0 border border-cyan-100">
-                        <MapPin className="w-4 h-4 text-cyan-600" />
+                    <div className="min-w-0 flex-1">
+                        <p className="text-xs font-medium text-[#4A657C]">実施日時</p>
+                        <p className="text-sm font-bold text-[#0F2940] member-tabular tabular-nums">
+                            {dateLabel}
+                        </p>
+                        {timeLabel && (
+                            <p className="text-xs text-[#4A657C] member-tabular tabular-nums inline-flex items-center gap-1 mt-0.5">
+                                <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                {timeLabel}
+                            </p>
+                        )}
                     </div>
-                    <span className="text-slate-700">{lesson.location || '場所未定'}</span>
                 </div>
-                <div className="flex items-center gap-3 text-sm">
-                    <div className="w-8 h-8 rounded-xl bg-blue-50 flex items-center justify-center shrink-0 border border-blue-100">
-                        <User className="w-4 h-4 text-blue-600" />
+
+                <div className="flex items-start gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-[#E8F6FD] border border-[#CFE7F5] flex items-center justify-center shrink-0 text-[#0277B6]">
+                        <MapPin className="w-4 h-4 shrink-0" aria-hidden="true" />
                     </div>
-                    <span className="text-slate-700">{lesson.profiles?.full_name || '担当コーチ'}</span>
+                    <div className="min-w-0 flex-1">
+                        <p className="text-xs font-medium text-[#4A657C]">レッスン場所</p>
+                        <p className="text-sm font-bold text-[#0F2940]">
+                            {record.location}
+                        </p>
+                    </div>
                 </div>
-            </div>
 
-            {/* 動画・写真セクション（メディアがある場合のみ表示） */}
-            {mediaItems && mediaItems.length > 0 && (
-                <section className="space-y-3">
-                    <h2 className="text-sm font-bold text-slate-700 flex items-center gap-2 px-1">
-                        <Play className="w-4 h-4 text-sky-500" />
-                        レッスン動画・写真
-                        <span className="text-xs font-normal text-slate-400">({mediaItems.length}件)</span>
-                    </h2>
-                    <LessonMediaGallery mediaItems={mediaItems} />
-                </section>
-            )}
+                <div className="flex items-start gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-[#E8F6FD] border border-[#CFE7F5] flex items-center justify-center shrink-0 text-[#0277B6]">
+                        <User className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                        <p className="text-xs font-medium text-[#4A657C]">担当コーチ</p>
+                        <p className="text-sm font-bold text-[#0F2940]">
+                            {record.coachName} コーチ
+                        </p>
+                    </div>
+                </div>
+            </section>
 
-            {/* フィードバックセクション（1つのカードに統合） */}
-            <section className="space-y-4">
-                <h2 className="text-sm font-bold text-slate-700 flex items-center gap-2 px-1">
-                    <MessageSquare className="w-4 h-4 text-sky-500" />
-                    コーチからのフィードバック
-                </h2>
+            {/* コーチからのご連絡（フォーム「お客様へのフィードバック」連動） */}
+            <section
+                aria-labelledby="coach-message-heading"
+                className="bg-white border border-[#CFE7F5] rounded-2xl p-5 sm:p-6 space-y-4"
+            >
+                <div className="flex items-center gap-3 pb-3 border-b border-[#CFE7F5]">
+                    <div className="w-9 h-9 rounded-xl bg-[#E8F6FD] border border-[#CFE7F5] flex items-center justify-center shrink-0 text-[#0277B6]">
+                        <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    </div>
+                    <div>
+                        <p className="text-[11px] font-semibold tracking-widest uppercase text-[#0369A1]">
+                            Feedback
+                        </p>
+                        <h2
+                            id="coach-message-heading"
+                            className="member-heading text-base sm:text-lg font-bold text-[#0F2940]"
+                        >
+                            コーチからのご連絡
+                        </h2>
+                    </div>
+                </div>
 
-                {(lesson.coach_comment || lesson.menu_description || lesson.feedback_good || lesson.feedback_next) ? (
-                    <div className="glass-card overflow-hidden bg-white/90 border-sky-100 rounded-3xl shadow-sm">
-                        <div className="px-6 py-4 bg-gradient-to-r from-sky-600 to-blue-600 text-white flex items-center justify-between shadow-sm">
-                            <h3 className="text-sm font-bold flex items-center gap-2">
-                                <MessageSquare className="w-4 h-4" />
-                                レッスンレポート
-                            </h3>
-                            {lesson.profiles?.full_name && (
-                                <span className="text-xs font-semibold text-white bg-white/20 px-3 py-1 rounded-full">
-                                    {lesson.profiles.full_name} コーチ
-                                </span>
-                            )}
-                        </div>
-                        <div className="p-6 md:p-8 space-y-6">
-                            {/* メインのコメント・フィードバック */}
-                            <div className="whitespace-pre-wrap text-sm md:text-base leading-relaxed text-slate-800 font-medium">
-                                {lesson.coach_comment || lesson.menu_description}
-                            </div>
-
-                            {/* もしcoach_commentとmenu_descriptionの両方が別々に入力されている場合 */}
-                            {lesson.coach_comment && lesson.menu_description && lesson.coach_comment !== lesson.menu_description && (
-                                <div className="pt-4 border-t border-slate-100">
-                                    <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">実施メニュー</h4>
-                                    <div className="whitespace-pre-wrap text-sm leading-relaxed text-slate-600 bg-sky-50/40 p-4 rounded-2xl border border-sky-100/60">
-                                        {lesson.menu_description}
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* 過去データの個別項目がある場合もここに集約 */}
-                            {lesson.feedback_good && (
-                                <div className="pt-4 border-t border-slate-100">
-                                    <h4 className="text-xs font-bold text-emerald-600 mb-1">【良かった点・成長したポイント】</h4>
-                                    <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
-                                        {lesson.feedback_good}
-                                    </p>
-                                </div>
-                            )}
-                            {lesson.feedback_next && (
-                                <div className="pt-4 border-t border-slate-100">
-                                    <h4 className="text-xs font-bold text-amber-600 mb-1">【次回へのアドバイス・目標】</h4>
-                                    <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
-                                        {lesson.feedback_next}
-                                    </p>
-                                </div>
-                            )}
-                        </div>
+                {record.hasCoachMessage ? (
+                    <div className="member-accent-box bg-[#F3FAFE] border border-[#CFE7F5] text-[15px] sm:text-base leading-[1.85] tracking-[0.02em] text-[#0F2940] whitespace-pre-wrap">
+                        {record.coachMessage}
                     </div>
                 ) : (
-                    <div className="glass-card p-8 text-center bg-white/80 border-sky-100 rounded-3xl shadow-sm">
-                        <div className="w-12 h-12 rounded-2xl bg-sky-50 flex items-center justify-center mx-auto mb-3 text-sky-400">
-                            <MessageSquare className="w-5 h-5 opacity-60" />
-                        </div>
-                        <p className="text-sm text-slate-400">まだフィードバックはありません</p>
+                    <div className="rounded-xl bg-[#F3FAFE] border border-[#CFE7F5] p-4 sm:p-5 text-[15px] leading-[1.85] tracking-[0.02em] text-[#4A657C]">
+                        担当コーチからのご連絡はまだありません。
                     </div>
                 )}
             </section>
+
+            {/* レッスン動画・写真ギャラリー */}
+            {mediaItems.length > 0 && (
+                <section
+                    aria-labelledby="lesson-media-heading"
+                    className="bg-white border border-[#CFE7F5] rounded-2xl p-5 sm:p-6 space-y-4"
+                >
+                    <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#CFE7F5]">
+                        <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-9 h-9 rounded-xl bg-[#E8F6FD] border border-[#CFE7F5] flex items-center justify-center shrink-0 text-[#0277B6]">
+                                <Play className="w-4 h-4 shrink-0" aria-hidden="true" />
+                            </div>
+                            <div>
+                                <p className="text-[11px] font-semibold tracking-widest uppercase text-[#0369A1]">
+                                    Form Media
+                                </p>
+                                <h2
+                                    id="lesson-media-heading"
+                                    className="member-heading text-base sm:text-lg font-bold text-[#0F2940]"
+                                >
+                                    フォーム動画・写真
+                                </h2>
+                            </div>
+                        </div>
+                        <span className="px-3 py-1 rounded-full bg-[#E8F6FD] border border-[#CFE7F5] text-xs font-medium text-[#0369A1] member-tabular tabular-nums whitespace-nowrap shrink-0">
+                            {mediaItems.length}件
+                        </span>
+                    </div>
+
+                    <LessonMediaGallery mediaItems={mediaItems} />
+                </section>
+            )}
         </div>
     );
 }

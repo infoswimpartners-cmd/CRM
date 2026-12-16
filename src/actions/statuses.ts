@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
+import { MASTER_CACHE_TAGS, revalidateMasterCache } from '@/lib/master-cache'
 
 export async function createStudentStatus(data: { id: string, name: string, color_class: string }) {
     const supabase = await createClient()
@@ -25,6 +26,7 @@ export async function createStudentStatus(data: { id: string, name: string, colo
 
     revalidatePath('/admin/masters/statuses')
     revalidatePath('/customers')
+    revalidateMasterCache(MASTER_CACHE_TAGS.STUDENT_STATUSES)
     return { success: true }
 }
 
@@ -47,6 +49,7 @@ export async function updateStudentStatus(data: { id: string, name: string, colo
 
     revalidatePath('/admin/masters/statuses')
     revalidatePath('/customers')
+    revalidateMasterCache(MASTER_CACHE_TAGS.STUDENT_STATUSES)
     return { success: true }
 }
 
@@ -80,6 +83,7 @@ export async function deleteStudentStatus(id: string) {
 
     revalidatePath('/admin/masters/statuses')
     revalidatePath('/customers')
+    revalidateMasterCache(MASTER_CACHE_TAGS.STUDENT_STATUSES)
     return { success: true }
 }
 
@@ -96,6 +100,7 @@ export async function updateStudentStatusOrder(items: { id: string, display_orde
         }
         revalidatePath('/admin/masters/statuses')
         revalidatePath('/customers')
+        revalidateMasterCache(MASTER_CACHE_TAGS.STUDENT_STATUSES)
         return { success: true }
     } catch (error) {
         console.error('Failed to update status order:', error)

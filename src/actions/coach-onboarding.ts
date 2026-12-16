@@ -3,8 +3,21 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
-import { sanitizeEmail } from '@/lib/utils/emailValidation'
+import { isValidEmailFormat, sanitizeEmail } from '@/lib/utils/emailValidation'
+import { sendGoogleChatMessage } from '@/lib/google-chat'
 import {
+    finalizeCoachInitialOnboardingIfReady,
+    provisionCoachGoogleChatSpaces,
+    provisionCoachLineAccount,
+    tryFinalizeOverallOnboardingIfMet,
+} from '@/lib/coach-provisioning'
+import {
+    sanitizeGoogleChatSpaceUrl,
+    sanitizeLineAdminInviteUrl,
+} from '@/lib/secret-crypto'
+import {
+    ONBOARDING_CONFIG_PREFIX,
+    ONBOARDING_HQ_WEBHOOK_CONFIG_KEY,
     type AdminCoachOnboardingRow,
     type CoachAvailabilityItem,
     type CoachBankInfoData,
@@ -12,13 +25,71 @@ import {
     type CoachTaxInfoData,
     type ComputedOnboardingSummary,
     type OnboardingStepNumber,
+    type RawCoachProfileRow,
+    applyGoogleChatJoinCheckResult,
+    buildAdminCoachOnboardingRows,
     computeOnboardingSummary,
     createEmptyOnboardingProgress,
+    dispatchStep4ArrivalNotification,
+    hasCompleteBankInfo,
+    isAdminOnboardingRole,
+    parseCoachBankInfo,
+    parseCoachTaxInfo,
     parseOnboardingProgress,
     sanitizeHttpUrl,
+    toNullableString,
+    toSafeString,
 } from '@/lib/coach-onboarding'
 
-const ONBOARDING_CONFIG_PREFIX = 'coach_onboarding:'
+async function fetchAuthCreatedAtMap(
+    adminClient: ReturnType<typeof createAdminClient>
+): Promise<Map<string, string>> {
+    const map = new Map<string, string>()
+    try {
+        const perPage = 1000
+        const maxPages = 10
+        for (let page = 1; page <= maxPages; page++) {
+            const { data, error } = await adminClient.auth.admin.listUsers({
+                page,
+                perPage,
+            })
+            if (error || !data?.users) {
+                if (error) {
+                    console.warn('[coach-onboarding] auth.admin.listUsers warning:', error)
+                }
+                break
+            }
+            for (const u of data.users) {
+                if (u.id && typeof u.created_at === 'string') {
+                    map.set(u.id, u.created_at)
+                }
+            }
+            if (data.users.length < perPage) {
+                break
+            }
+        }
+    } catch (err) {
+        console.warn('[coach-onboarding] fetchAuthCreatedAtMap exception:', err)
+    }
+    return map
+}
+
+async function fetchAuthCreatedAtForUser(
+    adminClient: ReturnType<typeof createAdminClient>,
+    userId: string
+): Promise<string | null> {
+    try {
+        const { data, error } = await adminClient.auth.admin.getUserById(userId)
+        if (error) {
+            console.warn('[coach-onboarding] auth.admin.getUserById warning:', error)
+            return null
+        }
+        return toNullableString(data?.user?.created_at)
+    } catch (err) {
+        console.warn('[coach-onboarding] fetchAuthCreatedAtForUser exception:', err)
+        return null
+    }
+}
 
 async function readProgressRecord(
     adminClient: ReturnType<typeof createAdminClient>,
@@ -43,7 +114,10 @@ async function writeProgressRecord(
         .upsert(
             {
                 key: `${ONBOARDING_CONFIG_PREFIX}${coachId}`,
-                value: JSON.stringify(record),
+                value: JSON.stringify({
+                    ...record,
+                    schema_version: 2,
+                }),
                 description: `Onboarding progress & activation links for coach ${coachId}`,
                 updated_at: new Date().toISOString(),
             },
@@ -57,6 +131,131 @@ async function writeProgressRecord(
     return {}
 }
 
+/**
+ * 本部Google ChatスペースのWebhook URLを既存の運用設定から解決する。
+ * 優先順位:
+ * 1. app_configs (`coach_onboarding_hq_gchat_webhook`)
+ * 2. 環境変数 `GOOGLE_CHAT_ONBOARDING_WEBHOOK_URL`
+ * 3. `email_triggers` (`line_schedule_detected`) の Google Chat Webhook
+ * 4. `google_chat_webhooks` のアクティブな本部スペース（「本部」優先→「公式ライン」/「日程調整」）
+ * 5. 環境変数 `GOOGLE_CHAT_WEBHOOK_URL`
+ */
+async function resolveHqOnboardingWebhookUrl(
+    adminClient: ReturnType<typeof createAdminClient>
+): Promise<string | null> {
+    // 1. 専用 app_configs キー（DBスキーマ変更なし・テストスペース切替にも利用可）
+    try {
+        const { data: dedicatedCfg } = await adminClient
+            .from('app_configs')
+            .select('value')
+            .eq('key', ONBOARDING_HQ_WEBHOOK_CONFIG_KEY)
+            .maybeSingle()
+
+        const dedicatedUrl = sanitizeHttpUrl(dedicatedCfg?.value)
+        if (dedicatedUrl) return dedicatedUrl
+    } catch (err) {
+        console.warn('[coach-onboarding] app_configs webhook lookup error:', err)
+    }
+
+    // 2. オンボーディング専用環境変数
+    const envDedicated = sanitizeHttpUrl(process.env.GOOGLE_CHAT_ONBOARDING_WEBHOOK_URL)
+    if (envDedicated) return envDedicated
+
+    // 3. 既存の本部通知トリガー設定（email_triggers: line_schedule_detected）
+    try {
+        const { data: adminTrigger } = await adminClient
+            .from('email_triggers')
+            .select('google_chat_webhook_url, google_chat_enabled')
+            .eq('id', 'line_schedule_detected')
+            .maybeSingle()
+
+        if (adminTrigger && adminTrigger.google_chat_enabled !== false) {
+            const triggerUrl = sanitizeHttpUrl(adminTrigger.google_chat_webhook_url)
+            if (triggerUrl) return triggerUrl
+        }
+    } catch (err) {
+        console.warn('[coach-onboarding] email_triggers webhook lookup error:', err)
+    }
+
+    // 4. google_chat_webhooks マスタから本部スペースを検索
+    try {
+        const { data: webhooks } = await adminClient
+            .from('google_chat_webhooks')
+            .select('space_name, webhook_url')
+            .eq('active', true)
+
+        const validWebhooks = (webhooks ?? []).filter((wh) => {
+            const name = wh.space_name || ''
+            if (!name || name.startsWith('SP_') || name.includes('SP-Tracker') || name.includes('テスト')) {
+                return false
+            }
+            return Boolean(sanitizeHttpUrl(wh.webhook_url))
+        })
+
+        const hqSpace = validWebhooks.find((wh) => (wh.space_name || '').includes('本部'))
+        if (hqSpace) {
+            return sanitizeHttpUrl(hqSpace.webhook_url)
+        }
+
+        const lineOrScheduleSpace = validWebhooks.find((wh) => {
+            const name = wh.space_name || ''
+            return name.includes('公式ライン') || name.includes('日程調整')
+        })
+        if (lineOrScheduleSpace) {
+            return sanitizeHttpUrl(lineOrScheduleSpace.webhook_url)
+        }
+    } catch (err) {
+        console.warn('[coach-onboarding] google_chat_webhooks lookup error:', err)
+    }
+
+    // 5. 既存の環境変数フォールバック
+    return sanitizeHttpUrl(process.env.GOOGLE_CHAT_WEBHOOK_URL)
+}
+
+/**
+ * ステップ3完了→ステップ4到達時に本部Google Chatへ通知する（状態遷移時のみ・二重送信防止）
+ */
+async function notifyStep4ArrivalIfNeeded(
+    adminClient: ReturnType<typeof createAdminClient>,
+    params: {
+        coachId: string
+        coachName: string
+        coachEmail?: string | null
+        googleChatEmail?: string | null
+        previousProgress: CoachOnboardingProgressRecord | null
+        nextProgress: CoachOnboardingProgressRecord
+        justCompletedStep: OnboardingStepNumber
+        isOverallCompleted?: boolean
+        chatProvisionStatus?: 'created' | 'already_exists' | 'skipped' | 'failed'
+        globalChatStatus?: 'invited' | 'pending_approval' | 'not_needed' | null
+        chatSpaceUrl?: string | null
+    }
+) {
+    return dispatchStep4ArrivalNotification({
+        coachId: params.coachId,
+        coachName: params.coachName,
+        coachEmail: params.coachEmail,
+        googleChatEmail: params.googleChatEmail,
+        previousProgress: params.previousProgress,
+        nextProgress: params.nextProgress,
+        justCompletedStep: params.justCompletedStep,
+        isOverallCompleted: params.isOverallCompleted,
+        chatProvisionStatus: params.chatProvisionStatus,
+        globalChatStatus: params.globalChatStatus,
+        chatSpaceUrl: params.chatSpaceUrl,
+        siteUrl: process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || null,
+        resolveWebhookUrl: () => resolveHqOnboardingWebhookUrl(adminClient),
+        sendMessage: (webhookUrl, messageText) => sendGoogleChatMessage(webhookUrl, messageText),
+        onNotified: async (notifiedAtIso) => {
+            const latest = (await readProgressRecord(adminClient, params.coachId)) ?? params.nextProgress
+            await writeProgressRecord(adminClient, params.coachId, {
+                ...latest,
+                step4_notified_at: notifiedAtIso,
+            })
+        },
+    })
+}
+
 function mergeStepCompletion(
     existing: CoachOnboardingProgressRecord | null,
     completedStep: OnboardingStepNumber,
@@ -65,7 +264,12 @@ function mergeStepCompletion(
 ): CoachOnboardingProgressRecord {
     const nowIso = new Date().toISOString()
     const base = existing ?? createEmptyOnboardingProgress(nowIso)
-    const completedSet = new Set<OnboardingStepNumber>(base.completed_steps)
+    const isV2 = base.schema_version === 2
+    const initialSteps = (base.completed_steps || []).filter((s) => (isV2 ? true : s <= 3))
+    const completedSet = new Set<OnboardingStepNumber>(initialSteps)
+    if (base.availability_confirmed_at) completedSet.add(4)
+    if (base.google_chat_joined_at) completedSet.add(5)
+    if (base.line_admin_confirmed_at) completedSet.add(6)
     completedSet.add(completedStep)
 
     const sortedCompleted = Array.from(completedSet).sort((a, b) => a - b) as OnboardingStepNumber[]
@@ -76,6 +280,7 @@ function mergeStepCompletion(
     return {
         ...base,
         ...extra,
+        schema_version: 2,
         updated_at: nowIso,
         current_step: derivedNext,
         completed_steps: sortedCompleted,
@@ -136,7 +341,7 @@ export async function getCoachOnboardingData(
                 .eq('id', user.id)
                 .single()
 
-            if (requester?.role !== 'admin') {
+            if (!isAdminOnboardingRole(requester?.role)) {
                 return { success: false, error: '権限がありません。' }
             }
             coachId = targetCoachId
@@ -144,9 +349,10 @@ export async function getCoachOnboardingData(
 
         const [
             { data: profile, error: profileError },
-            { data: configs },
-            { data: contracts },
-            { data: availabilities },
+            { data: configs, error: configsError },
+            { data: contracts, error: contractsError },
+            { data: availabilities, error: availabilitiesError },
+            authCreatedAt,
         ] = await Promise.all([
             adminClient.from('profiles').select('*').eq('id', coachId).single(),
             adminClient
@@ -166,90 +372,87 @@ export async function getCoachOnboardingData(
                 .select('id, day_of_week, time_of_day, area, notes')
                 .eq('coach_id', coachId)
                 .order('created_at', { ascending: true }),
+            coachId === user.id
+                ? Promise.resolve(toNullableString(user.created_at))
+                : fetchAuthCreatedAtForUser(adminClient, coachId),
         ])
 
         if (profileError || !profile) {
+            console.error('[coach-onboarding] getCoachOnboardingData profile error:', profileError)
             return { success: false, error: 'プロフィール情報が見つかりません。' }
         }
 
-        const configMap = new Map<string, string>()
+        if (configsError) {
+            console.warn('[coach-onboarding] getCoachOnboardingData app_configs warning:', configsError)
+        }
+        if (contractsError) {
+            console.warn('[coach-onboarding] getCoachOnboardingData coach_contracts warning:', contractsError)
+        }
+        if (availabilitiesError) {
+            console.warn('[coach-onboarding] getCoachOnboardingData coach_availabilities warning:', availabilitiesError)
+        }
+
+        const configMap = new Map<string, unknown>()
         for (const c of configs ?? []) {
-            if (c.key && typeof c.value === 'string') {
+            if (typeof c?.key === 'string') {
                 configMap.set(c.key, c.value)
             }
         }
 
         const progress = parseOnboardingProgress(configMap.get(`${ONBOARDING_CONFIG_PREFIX}${coachId}`))
 
-        let bankInfo: CoachBankInfoData = {
-            bank_name: '',
-            branch_name: '',
-            account_type: '普通',
-            account_number: '',
-            account_holder_name: profile.full_name_kana || '',
-        }
-        const rawBank = configMap.get(`coach_bank:${coachId}`)
-        if (rawBank) {
-            try {
-                const parsedBank = JSON.parse(rawBank)
-                bankInfo = {
-                    bank_name: parsedBank.bank_name || '',
-                    branch_name: parsedBank.branch_name || '',
-                    account_type: parsedBank.account_type || '普通',
-                    account_number: parsedBank.account_number || '',
-                    account_holder_name: parsedBank.account_holder_name || profile.full_name_kana || '',
-                }
-            } catch {
-                // ignore malformed json
-            }
-        }
+        const fullName = toNullableString(profile.full_name)
+        const fullNameKana = toNullableString(profile.full_name_kana)
+        const email = toSafeString(profile.email) || toSafeString(user.email)
+        const phoneNumber = toNullableString(profile.phone_number)
+        const address = toNullableString(profile.address)
+        const avatarUrl = toNullableString(profile.avatar_url)
+        const baseArea = toNullableString(profile.base_area)
+        const lineAdminInviteUrl = toNullableString(profile.line_admin_invite_url)
+        const googleChatEmail = toNullableString(profile.google_chat_email)
+        const onboardingCompletedAt = toNullableString(profile.onboarding_completed_at)
+        const createdAt =
+            toNullableString(profile.created_at) ??
+            authCreatedAt ??
+            toNullableString(profile.updated_at) ??
+            null
+        const role = toNullableString(profile.role)
 
-        let taxInfo: CoachTaxInfoData = {
-            enabled: true,
-            rate: 10.21,
-            entity_type: 'individual',
-            invoice_number: '',
-        }
-        const rawTax = configMap.get(`coach_tax:${coachId}`)
-        if (rawTax) {
-            try {
-                const parsedTax = JSON.parse(rawTax)
-                const enabled = parsedTax.enabled !== false
-                taxInfo = {
-                    enabled,
-                    rate: typeof parsedTax.rate === 'number' ? parsedTax.rate : 10.21,
-                    entity_type:
-                        parsedTax.entity_type === 'corporation' || !enabled
-                            ? 'corporation'
-                            : 'individual',
-                    invoice_number: typeof parsedTax.invoice_number === 'string' ? parsedTax.invoice_number : '',
-                }
-            } catch {
-                // ignore malformed json
-            }
-        }
+        const bankInfo = parseCoachBankInfo(configMap.get(`coach_bank:${coachId}`), {
+            bank_name: profile.bank_name,
+            branch_name: profile.branch_name,
+            account_type: profile.account_type,
+            account_number: profile.account_number,
+            account_holder_name: profile.account_holder_name ?? fullNameKana,
+        })
 
-        const contractTypes = (contracts ?? []).map((c) => c.contract_type).filter(Boolean)
-        const hasBankInfo = Boolean(bankInfo.bank_name.trim() && bankInfo.account_number.trim())
-        const availabilityList: CoachAvailabilityItem[] = (availabilities ?? []).map((a) => ({
-            id: a.id,
-            day_of_week: a.day_of_week,
-            time_of_day: a.time_of_day,
-            area: a.area,
-            notes: a.notes,
-        }))
+        const taxInfo = parseCoachTaxInfo(configMap.get(`coach_tax:${coachId}`))
+
+        const contractTypes = (contracts ?? [])
+            .map((c) => toSafeString(c?.contract_type))
+            .filter((t) => t.length > 0)
+        const hasBankInfo = hasCompleteBankInfo(bankInfo)
+        const availabilityList: CoachAvailabilityItem[] = (availabilities ?? [])
+            .filter((a) => Boolean(a && typeof a.id === 'string'))
+            .map((a) => ({
+                id: a.id,
+                day_of_week: toSafeString(a.day_of_week),
+                time_of_day: toSafeString(a.time_of_day),
+                area: toSafeString(a.area),
+                notes: toNullableString(a.notes),
+            }))
 
         const summary = computeOnboardingSummary({
             progress,
             profile: {
-                full_name: profile.full_name,
-                full_name_kana: profile.full_name_kana,
-                phone_number: profile.phone_number,
-                base_area: profile.base_area,
-                line_admin_invite_url: profile.line_admin_invite_url,
-                google_chat_email: profile.google_chat_email,
-                onboarding_completed_at: profile.onboarding_completed_at,
-                created_at: profile.created_at,
+                full_name: fullName,
+                full_name_kana: fullNameKana,
+                phone_number: phoneNumber,
+                base_area: baseArea,
+                line_admin_invite_url: lineAdminInviteUrl,
+                google_chat_email: googleChatEmail,
+                onboarding_completed_at: onboardingCompletedAt,
+                created_at: createdAt,
             },
             contractTypes,
             hasBankInfo,
@@ -261,18 +464,18 @@ export async function getCoachOnboardingData(
             data: {
                 profile: {
                     id: profile.id,
-                    full_name: profile.full_name,
-                    full_name_kana: profile.full_name_kana,
-                    email: profile.email || user.email || '',
-                    phone_number: profile.phone_number,
-                    address: profile.address,
-                    avatar_url: profile.avatar_url,
-                    base_area: profile.base_area,
-                    line_admin_invite_url: profile.line_admin_invite_url,
-                    google_chat_email: profile.google_chat_email,
-                    onboarding_completed_at: profile.onboarding_completed_at,
-                    created_at: profile.created_at,
-                    role: profile.role,
+                    full_name: fullName,
+                    full_name_kana: fullNameKana,
+                    email,
+                    phone_number: phoneNumber,
+                    address,
+                    avatar_url: avatarUrl,
+                    base_area: baseArea,
+                    line_admin_invite_url: lineAdminInviteUrl,
+                    google_chat_email: googleChatEmail,
+                    onboarding_completed_at: onboardingCompletedAt,
+                    created_at: createdAt,
+                    role,
                 },
                 bankInfo,
                 taxInfo,
@@ -288,7 +491,7 @@ export async function getCoachOnboardingData(
 }
 
 /**
- * ステップ1: プロフィール登録を保存し、サーバー側進捗を更新する
+ * ステップ1: プロフィール＆Google Chat用Gmail登録を保存し、サーバー側進捗を更新する
  */
 export async function saveOnboardingProfileStep(input: {
     full_name: string
@@ -296,6 +499,7 @@ export async function saveOnboardingProfileStep(input: {
     phone_number?: string
     avatar_url?: string
     base_area?: string
+    google_chat_email?: string
 }) {
     try {
         const supabase = await createClient()
@@ -313,16 +517,30 @@ export async function saveOnboardingProfileStep(input: {
             return { success: false, error: 'お名前（漢字）を入力してください。' }
         }
 
+        let sanitizedGoogleChatEmail: string | undefined
+        if (typeof input.google_chat_email === 'string' && input.google_chat_email.trim()) {
+            const cleaned = sanitizeEmail(input.google_chat_email).toLowerCase()
+            if (!isValidEmailFormat(cleaned)) {
+                return { success: false, error: '有効なGoogleアカウント（Gmail）を入力してください。' }
+            }
+            sanitizedGoogleChatEmail = cleaned
+        }
+
         const adminClient = createAdminClient()
+        const updatePayload: Record<string, unknown> = {
+            full_name: fullName,
+            full_name_kana: input.full_name_kana?.trim() || null,
+            phone_number: input.phone_number?.trim() || null,
+            avatar_url: input.avatar_url?.trim() || null,
+            base_area: input.base_area?.trim() || null,
+        }
+        if (sanitizedGoogleChatEmail) {
+            updatePayload.google_chat_email = sanitizedGoogleChatEmail
+        }
+
         const { error: updateError } = await adminClient
             .from('profiles')
-            .update({
-                full_name: fullName,
-                full_name_kana: input.full_name_kana?.trim() || null,
-                phone_number: input.phone_number?.trim() || null,
-                avatar_url: input.avatar_url?.trim() || null,
-                base_area: input.base_area?.trim() || null,
-            })
+            .update(updatePayload)
             .eq('id', user.id)
 
         if (updateError) {
@@ -337,7 +555,20 @@ export async function saveOnboardingProfileStep(input: {
             return { success: false, error: '進捗の保存に失敗しました。' }
         }
 
+        // STEP 2〜4が既に完了していて最後にSTEP 1を保存した場合の補完自動作成＆通知＋全体完了確認
+        await finalizeCoachInitialOnboardingIfReady({
+            coachId: user.id,
+            justCompletedStep: 1,
+            previousProgress: existing,
+            nextProgress: nextRecord,
+            googleChatEmailOverride: sanitizedGoogleChatEmail || null,
+        })
+        const latestAfter = (await readProgressRecord(adminClient, user.id)) ?? nextRecord
+        await tryFinalizeOverallOnboardingIfMet(user.id, latestAfter)
+
+        revalidatePath('/coach')
         revalidatePath('/coach/onboarding')
+        revalidatePath('/admin/coaches')
         revalidatePath('/admin/coaches/onboarding')
         return { success: true }
     } catch (err: any) {
@@ -429,7 +660,7 @@ export async function saveOnboardingBankAndTaxStep(input: {
             return { success: false, error: '源泉徴収設定の保存に失敗しました。' }
         }
 
-        // 3. 進捗更新
+        // 3. 進捗更新 & STEP1〜4揃い時の補完発火
         const existing = await readProgressRecord(adminClient, user.id)
         const nextRecord = mergeStepCompletion(existing, 3)
         const writeRes = await writeProgressRecord(adminClient, user.id, nextRecord)
@@ -437,9 +668,24 @@ export async function saveOnboardingBankAndTaxStep(input: {
             return { success: false, error: '進捗の保存に失敗しました。' }
         }
 
+        const initRes = await finalizeCoachInitialOnboardingIfReady({
+            coachId: user.id,
+            justCompletedStep: 3,
+            previousProgress: existing,
+            nextProgress: nextRecord,
+        })
+        const latestAfter = (await readProgressRecord(adminClient, user.id)) ?? nextRecord
+        await tryFinalizeOverallOnboardingIfMet(user.id, latestAfter)
+
+        revalidatePath('/coach')
         revalidatePath('/coach/onboarding')
+        revalidatePath('/admin/coaches')
         revalidatePath('/admin/coaches/onboarding')
-        return { success: true }
+        return {
+            success: true,
+            step4Notified: initRes.step4Notified,
+            step4NotifiedAt: initRes.step4NotifiedAt,
+        }
     } catch (err: any) {
         console.error('[coach-onboarding] saveOnboardingBankAndTaxStep error:', err)
         return { success: false, error: err?.message || '口座・税務情報の保存に失敗しました。' }
@@ -447,10 +693,93 @@ export async function saveOnboardingBankAndTaxStep(input: {
 }
 
 /**
- * ステップ4: 公式LINE管理者承認の完了をサーバーに記録する
+ * ステップ4（稼働可能日時の登録完了）:
+ * 稼働枠を確定し、条件を満たしていれば Google Chat 2スペースを自動作成・招待＆本部へ一括通知する
+ */
+export async function saveOnboardingAvailabilityStep4(): Promise<{
+    success: boolean
+    error?: string
+    chatProvisioned?: boolean
+    chatSpaceUrl?: string | null
+    globalChatInviteStatus?: 'invited' | 'pending_approval' | 'not_needed' | null
+    step4Notified?: boolean
+    step4NotifiedAt?: string | null
+}> {
+    try {
+        const supabase = await createClient()
+        const {
+            data: { user },
+            error: authError,
+        } = await supabase.auth.getUser()
+
+        if (authError || !user) {
+            return { success: false, error: '認証情報が見つかりません。再度ログインしてください。' }
+        }
+
+        const adminClient = createAdminClient()
+
+        const { count: availabilityCount } = await adminClient
+            .from('coach_availabilities')
+            .select('id', { count: 'exact', head: true })
+            .eq('coach_id', user.id)
+
+        if (!availabilityCount || availabilityCount < 1) {
+            return {
+                success: false,
+                error: '稼働可能日時を1件以上登録してから次へ進んでください。',
+            }
+        }
+
+        const existing = await readProgressRecord(adminClient, user.id)
+
+        const nowIso = new Date().toISOString()
+        const nextRecord = mergeStepCompletion(existing, 4, 5, {
+            availability_confirmed_at: nowIso,
+        })
+        const writeRes = await writeProgressRecord(adminClient, user.id, nextRecord)
+        if (writeRes.error) {
+            return { success: false, error: '進捗の保存に失敗しました。' }
+        }
+
+        // STEP 1〜4が揃った時点で Google Chat 2スペース自動作成＆本部通知を実行（順不同の途中保存時はスキップしてエラーにしない）
+        const initRes = await finalizeCoachInitialOnboardingIfReady({
+            coachId: user.id,
+            justCompletedStep: 4,
+            previousProgress: existing,
+            nextProgress: nextRecord,
+        })
+        const latestProgress = (await readProgressRecord(adminClient, user.id)) ?? nextRecord
+        await tryFinalizeOverallOnboardingIfMet(user.id, latestProgress)
+
+        revalidatePath('/coach')
+        revalidatePath('/coach/onboarding')
+        revalidatePath('/admin/coaches')
+        revalidatePath('/admin/coaches/onboarding')
+        revalidatePath(`/admin/coaches/${user.id}`)
+
+        return {
+            success: true,
+            chatProvisioned: initRes.chatProvisioned,
+            chatSpaceUrl: initRes.chatSpaceUrl,
+            globalChatInviteStatus: initRes.globalChatStatus,
+            step4Notified: initRes.step4Notified,
+            step4NotifiedAt: initRes.step4NotifiedAt,
+        }
+    } catch (err: any) {
+        console.error('[coach-onboarding] saveOnboardingAvailabilityStep4 error:', err)
+        return { success: false, error: err?.message || '稼働枠の保存に失敗しました。' }
+    }
+}
+
+/**
+ * ステップ6（最終ステップ）: 公式LINE管理者承認の完了を記録し、全条件が揃っていればオンボーディングを完了する
  * 本部が有効な招待URLを登録済みの場合のみ完了可能
  */
-export async function confirmOnboardingLineAdminStep() {
+export async function confirmOnboardingLineAdminStep(): Promise<{
+    success: boolean
+    completedAll?: boolean
+    error?: string
+}> {
     try {
         const supabase = await createClient()
         const {
@@ -464,16 +793,12 @@ export async function confirmOnboardingLineAdminStep() {
 
         const adminClient = createAdminClient()
         const [{ data: profile }, existing] = await Promise.all([
-            adminClient
-                .from('profiles')
-                .select('line_admin_invite_url')
-                .eq('id', user.id)
-                .single(),
+            adminClient.from('profiles').select('line_admin_invite_url').eq('id', user.id).single(),
             readProgressRecord(adminClient, user.id),
         ])
 
         const effectiveUrl = sanitizeHttpUrl(
-            existing?.line_admin_invite_url ?? profile?.line_admin_invite_url ?? null
+            existing?.line_admin_invite_url ?? toNullableString(profile?.line_admin_invite_url) ?? null
         )
 
         if (!effectiveUrl) {
@@ -484,7 +809,7 @@ export async function confirmOnboardingLineAdminStep() {
         }
 
         const nowIso = new Date().toISOString()
-        const nextRecord = mergeStepCompletion(existing, 4, undefined, {
+        const nextRecord = mergeStepCompletion(existing, 6, undefined, {
             line_admin_confirmed_at: nowIso,
         })
         const writeRes = await writeProgressRecord(adminClient, user.id, nextRecord)
@@ -492,9 +817,14 @@ export async function confirmOnboardingLineAdminStep() {
             return { success: false, error: '進捗の保存に失敗しました。' }
         }
 
+        // 全6ステップ完了要件（STEP1〜6・契約3通(NDA含む)・振込口座・稼働枠）を共通関数で検証
+        const completedAll = await tryFinalizeOverallOnboardingIfMet(user.id, nextRecord)
+
+        revalidatePath('/coach')
         revalidatePath('/coach/onboarding')
+        revalidatePath('/admin/coaches')
         revalidatePath('/admin/coaches/onboarding')
-        return { success: true }
+        return { success: true, completedAll }
     } catch (err: any) {
         console.error('[coach-onboarding] confirmOnboardingLineAdminStep error:', err)
         return { success: false, error: err?.message || '更新に失敗しました。' }
@@ -502,12 +832,18 @@ export async function confirmOnboardingLineAdminStep() {
 }
 
 /**
- * ステップ5: Google Chatスペース参加（Gmail保存＆参加完了記録）
+ * ステップ5: Google Chatスペース参加（Gmail保存・未作成時またはGmail変更時の自動作成/再招待＆参加完了記録）
  */
 export async function saveOnboardingGoogleChatStep(input: {
     googleChatEmail: string
     confirmJoined: boolean
-}) {
+}): Promise<{
+    success: boolean
+    completedAll?: boolean
+    chatSpaceUrl?: string | null
+    globalChatInviteStatus?: 'invited' | 'pending_approval' | 'not_needed' | null
+    error?: string
+}> {
     try {
         const supabase = await createClient()
         const {
@@ -519,12 +855,40 @@ export async function saveOnboardingGoogleChatStep(input: {
             return { success: false, error: '認証情報が見つかりません。再度ログインしてください。' }
         }
 
-        const sanitized = sanitizeEmail(input.googleChatEmail)
-        if (!sanitized || !sanitized.includes('@')) {
+        const sanitized = sanitizeEmail(input.googleChatEmail).toLowerCase()
+        if (!sanitized || !isValidEmailFormat(sanitized)) {
             return { success: false, error: '有効なGoogleアカウント（Gmail）を入力してください。' }
         }
 
         const adminClient = createAdminClient()
+        const [{ data: beforeProfile }, existingBefore] = await Promise.all([
+            adminClient.from('profiles').select('google_chat_email').eq('id', user.id).maybeSingle(),
+            readProgressRecord(adminClient, user.id),
+        ])
+
+        const prevGmail = sanitizeEmail(beforeProfile?.google_chat_email || '').toLowerCase()
+        let existing = existingBefore
+        let spaceUrl = sanitizeHttpUrl(existing?.google_chat_space_url ?? null)
+        let globalChatInviteStatus = existing?.global_chat_invite_status ?? null
+
+        // スペース未作成、または別のGmailへ変更された場合は専用スペース作成/新Gmail再招待を実行
+        if (!spaceUrl || prevGmail !== sanitized) {
+            try {
+                const provRes = await provisionCoachGoogleChatSpaces({
+                    coachId: user.id,
+                    actorType: 'system_onboarding',
+                    googleChatEmailOverride: sanitized,
+                })
+                existing = (await readProgressRecord(adminClient, user.id)) ?? existing
+                spaceUrl = sanitizeHttpUrl(provRes.spaceUrl ?? existing?.google_chat_space_url ?? null) ?? spaceUrl
+                globalChatInviteStatus =
+                    provRes.globalInviteStatus ?? existing?.global_chat_invite_status ?? globalChatInviteStatus
+            } catch {
+                // 自動作成未準備時は既存フローへフォールバック
+            }
+        }
+
+        // Gmailアドレス本体は自動作成結果に関わらず確実に profiles へ保存する
         const { error: profileError } = await adminClient
             .from('profiles')
             .update({ google_chat_email: sanitized })
@@ -535,9 +899,6 @@ export async function saveOnboardingGoogleChatStep(input: {
             return { success: false, error: 'Gmailアドレスの保存に失敗しました。' }
         }
 
-        const existing = await readProgressRecord(adminClient, user.id)
-        const spaceUrl = sanitizeHttpUrl(existing?.google_chat_space_url ?? null)
-
         if (input.confirmJoined) {
             if (!spaceUrl) {
                 return {
@@ -546,12 +907,30 @@ export async function saveOnboardingGoogleChatStep(input: {
                 }
             }
             const nowIso = new Date().toISOString()
-            const nextRecord = mergeStepCompletion(existing, 5, undefined, {
-                google_chat_joined_at: nowIso,
+            const nextRecord = applyGoogleChatJoinCheckResult(existing, {
+                joined: true,
+                source: 'coach_self_report',
+                checkedBy: user.id,
+                checkedAtIso: nowIso,
             })
             const writeRes = await writeProgressRecord(adminClient, user.id, nextRecord)
             if (writeRes.error) {
                 return { success: false, error: '進捗の保存に失敗しました。' }
+            }
+
+            // 全6ステップ完了要件を満たしている場合は全体完了を確定
+            const completedAll = await tryFinalizeOverallOnboardingIfMet(user.id, nextRecord)
+
+            revalidatePath('/coach')
+            revalidatePath('/coach/onboarding')
+            revalidatePath('/admin/coaches/onboarding')
+            revalidatePath('/admin/coaches')
+            revalidatePath(`/admin/coaches/${user.id}`)
+            return {
+                success: true,
+                completedAll,
+                chatSpaceUrl: spaceUrl,
+                globalChatInviteStatus,
             }
         } else {
             // Gmail保存のみの場合でも最終更新日時を更新しておく
@@ -559,6 +938,7 @@ export async function saveOnboardingGoogleChatStep(input: {
             const base = existing ?? createEmptyOnboardingProgress(nowIso)
             await writeProgressRecord(adminClient, user.id, {
                 ...base,
+                schema_version: 2,
                 updated_at: nowIso,
             })
         }
@@ -566,7 +946,11 @@ export async function saveOnboardingGoogleChatStep(input: {
         revalidatePath('/coach/onboarding')
         revalidatePath('/admin/coaches/onboarding')
         revalidatePath('/admin/coaches')
-        return { success: true }
+        return {
+            success: true,
+            chatSpaceUrl: spaceUrl,
+            globalChatInviteStatus,
+        }
     } catch (err: any) {
         console.error('[coach-onboarding] saveOnboardingGoogleChatStep error:', err)
         return { success: false, error: err?.message || '保存に失敗しました。' }
@@ -574,7 +958,7 @@ export async function saveOnboardingGoogleChatStep(input: {
 }
 
 /**
- * ステップ6: 稼働可能日時の登録完了＆オンボーディング全体の完了を確定する
+ * オンボーディング全体の完了確定（旧Step6互換アクション：新必須6要件をすべて満たす場合のみ完了許可）
  */
 export async function completeOnboardingGuideStep6() {
     try {
@@ -589,58 +973,15 @@ export async function completeOnboardingGuideStep6() {
         }
 
         const adminClient = createAdminClient()
-
-        // 1. 契約同意ログ（基本契約・覚書）の存在を検証
-        const { data: agreements, error: verifyError } = await adminClient
-            .from('coach_contracts')
-            .select('contract_type')
-            .eq('coach_id', user.id)
-
-        if (verifyError || !agreements) {
-            return { success: false, error: '契約同意情報の確認に失敗しました。' }
-        }
-
-        const hasBasic = agreements.some((a) => a.contract_type === 'basic_agreement')
-        const hasMemo = agreements.some((a) => a.contract_type === 'compensation_memorandum')
-        if (!hasBasic || !hasMemo) {
-            return {
-                success: false,
-                error: 'ステップ2の契約書・覚書への同意が完了していません。',
-            }
-        }
-
-        // 2. 稼働可能枠が1件以上登録されているか確認
-        const { count: availabilityCount } = await adminClient
-            .from('coach_availabilities')
-            .select('id', { count: 'exact', head: true })
-            .eq('coach_id', user.id)
-
-        if (!availabilityCount || availabilityCount < 1) {
-            return {
-                success: false,
-                error: '稼働可能日時を1件以上登録してから完了してください。',
-            }
-        }
-
-        const nowIso = new Date().toISOString()
         const existing = await readProgressRecord(adminClient, user.id)
-        const nextRecord = mergeStepCompletion(existing, 6, 6, {
-            availability_confirmed_at: nowIso,
-        })
+        const currentProgress = existing ?? createEmptyOnboardingProgress()
 
-        const writeRes = await writeProgressRecord(adminClient, user.id, nextRecord)
-        if (writeRes.error) {
-            return { success: false, error: '進捗の保存に失敗しました。' }
-        }
-
-        const { error: profileUpdateError } = await adminClient
-            .from('profiles')
-            .update({ onboarding_completed_at: nowIso })
-            .eq('id', user.id)
-
-        if (profileUpdateError) {
-            console.error('[coach-onboarding] onboarding_completed_at update error:', profileUpdateError)
-            return { success: false, error: '完了ステータスの更新に失敗しました。' }
+        const completedAll = await tryFinalizeOverallOnboardingIfMet(user.id, currentProgress)
+        if (!completedAll) {
+            return {
+                success: false,
+                error: 'すべてのオンボーディングステップ（プロフィール・契約3通・口座・稼働枠・Google Chat・公式LINE）が完了していません。',
+            }
         }
 
         revalidatePath('/coach')
@@ -679,26 +1020,27 @@ export async function getAdminCoachesOnboardingList(): Promise<{
             .eq('id', user.id)
             .single()
 
-        if (adminProfile?.role !== 'admin') {
+        if (!isAdminOnboardingRole(adminProfile?.role)) {
             return { success: false, error: '管理者権限が必要です。' }
         }
 
         const adminClient = createAdminClient()
 
+        // profiles テーブルには created_at カラムが存在しないため、select('*') + full_name 順で取得し
+        // 作成日時は auth.users.created_at（および profiles.updated_at）から安全に補完する
         const [
             { data: coaches, error: coachesError },
-            { data: onboardingConfigs },
-            { data: bankConfigs },
-            { data: allContracts },
-            { data: allAvailabilities },
+            { data: onboardingConfigs, error: onboardingConfigsError },
+            { data: bankConfigs, error: bankConfigsError },
+            { data: allContracts, error: contractsError },
+            { data: allAvailabilities, error: availabilitiesError },
+            authCreatedAtMap,
         ] = await Promise.all([
             adminClient
                 .from('profiles')
-                .select(
-                    'id, full_name, full_name_kana, email, avatar_url, status, role, created_at, onboarding_completed_at, phone_number, base_area, line_admin_invite_url, google_chat_email'
-                )
+                .select('*')
                 .eq('role', 'coach')
-                .order('created_at', { ascending: false }),
+                .order('full_name', { ascending: true }),
             adminClient
                 .from('app_configs')
                 .select('key, value')
@@ -709,6 +1051,7 @@ export async function getAdminCoachesOnboardingList(): Promise<{
                 .like('key', 'coach_bank:%'),
             adminClient.from('coach_contracts').select('coach_id, contract_type'),
             adminClient.from('coach_availabilities').select('coach_id'),
+            fetchAuthCreatedAtMap(adminClient),
         ])
 
         if (coachesError) {
@@ -716,82 +1059,27 @@ export async function getAdminCoachesOnboardingList(): Promise<{
             return { success: false, error: 'コーチ一覧の取得に失敗しました。' }
         }
 
-        const progressMap = new Map<string, CoachOnboardingProgressRecord>()
-        for (const cfg of onboardingConfigs ?? []) {
-            const coachId = cfg.key.replace(ONBOARDING_CONFIG_PREFIX, '')
-            const parsed = parseOnboardingProgress(cfg.value)
-            if (parsed) progressMap.set(coachId, parsed)
+        if (onboardingConfigsError) {
+            console.warn('[coach-onboarding] onboardingConfigs warning:', onboardingConfigsError)
+        }
+        if (bankConfigsError) {
+            console.warn('[coach-onboarding] bankConfigs warning:', bankConfigsError)
+        }
+        if (contractsError) {
+            console.warn('[coach-onboarding] coach_contracts warning:', contractsError)
+        }
+        if (availabilitiesError) {
+            console.warn('[coach-onboarding] coach_availabilities warning:', availabilitiesError)
         }
 
-        const bankSet = new Set<string>()
-        for (const cfg of bankConfigs ?? []) {
-            const coachId = cfg.key.replace('coach_bank:', '')
-            try {
-                const parsed = JSON.parse(cfg.value)
-                if (parsed?.bank_name && parsed?.account_number) {
-                    bankSet.add(coachId)
-                }
-            } catch {
-                // ignore
-            }
-        }
-
-        const contractsMap = new Map<string, string[]>()
-        for (const c of allContracts ?? []) {
-            const list = contractsMap.get(c.coach_id) ?? []
-            list.push(c.contract_type)
-            contractsMap.set(c.coach_id, list)
-        }
-
-        const availabilityCountMap = new Map<string, number>()
-        for (const a of allAvailabilities ?? []) {
-            availabilityCountMap.set(a.coach_id, (availabilityCountMap.get(a.coach_id) ?? 0) + 1)
-        }
-
-        const now = new Date()
-        const rows: AdminCoachOnboardingRow[] = (coaches ?? []).map((coach) => {
-            const summary = computeOnboardingSummary({
-                progress: progressMap.get(coach.id) ?? null,
-                profile: {
-                    full_name: coach.full_name,
-                    full_name_kana: coach.full_name_kana,
-                    phone_number: coach.phone_number,
-                    base_area: coach.base_area,
-                    line_admin_invite_url: coach.line_admin_invite_url,
-                    google_chat_email: coach.google_chat_email,
-                    onboarding_completed_at: coach.onboarding_completed_at,
-                    created_at: coach.created_at,
-                },
-                contractTypes: contractsMap.get(coach.id) ?? [],
-                hasBankInfo: bankSet.has(coach.id),
-                availabilityCount: availabilityCountMap.get(coach.id) ?? 0,
-                now,
-            })
-
-            return {
-                coachId: coach.id,
-                fullName: coach.full_name || '名称未設定',
-                email: coach.email || '',
-                avatarUrl: coach.avatar_url || null,
-                status: coach.status || null,
-                createdAt: coach.created_at || null,
-                onboardingCompletedAt: coach.onboarding_completed_at || null,
-                googleChatEmail: coach.google_chat_email || null,
-                summary,
-            }
-        })
-
-        // 未完了＆本部対応待ち＆滞留日数が長い順に優先表示
-        rows.sort((a, b) => {
-            if (a.summary.isCompleted !== b.summary.isCompleted) {
-                return a.summary.isCompleted ? 1 : -1
-            }
-            const aWaiting = a.summary.waitingAdminStep ? 1 : 0
-            const bWaiting = b.summary.waitingAdminStep ? 1 : 0
-            if (aWaiting !== bWaiting) {
-                return bWaiting - aWaiting
-            }
-            return b.summary.stagnantDays - a.summary.stagnantDays
+        const rows = buildAdminCoachOnboardingRows({
+            coaches: (coaches ?? []) as RawCoachProfileRow[],
+            onboardingConfigs,
+            bankConfigs,
+            contracts: allContracts,
+            availabilities: allAvailabilities,
+            authCreatedAtByCoachId: authCreatedAtMap,
+            now: new Date(),
         })
 
         return { success: true, rows }
@@ -828,26 +1116,26 @@ export async function updateCoachOnboardingLinksByAdmin(
             .eq('id', user.id)
             .single()
 
-        if (adminProfile?.role !== 'admin') {
+        if (!isAdminOnboardingRole(adminProfile?.role)) {
             return { success: false, error: 'この操作には管理者権限が必要です。' }
         }
 
         const rawLine = input.lineAdminInviteUrl?.trim() ?? ''
         const rawChat = input.googleChatSpaceUrl?.trim() ?? ''
 
-        const sanitizedLine = rawLine ? sanitizeHttpUrl(rawLine) : null
-        const sanitizedChat = rawChat ? sanitizeHttpUrl(rawChat) : null
+        const sanitizedLine = rawLine ? sanitizeLineAdminInviteUrl(rawLine) : null
+        const sanitizedChat = rawChat ? sanitizeGoogleChatSpaceUrl(rawChat) : null
 
         if (rawLine && !sanitizedLine) {
             return {
                 success: false,
-                error: '公式LINE管理者招待URLは https:// から始まる有効なURLを入力してください。',
+                error: '公式LINE管理者招待URLは https://manager.line.biz/invitation/... から始まる有効なURLを入力してください。',
             }
         }
         if (rawChat && !sanitizedChat) {
             return {
                 success: false,
-                error: 'Google Chatスペースリンクは https:// から始まる有効なURLを入力してください。',
+                error: 'Google Chatスペースリンクは https://chat.google.com/... から始まる有効なURLを入力してください。',
             }
         }
 
@@ -858,6 +1146,12 @@ export async function updateCoachOnboardingLinksByAdmin(
 
         const lineChanged = sanitizedLine !== (base.line_admin_invite_url ?? null)
         const chatChanged = sanitizedChat !== (base.google_chat_space_url ?? null)
+
+        const nextInvitedAt = sanitizedChat
+            ? base.google_chat_invited_at ?? base.google_chat_space_updated_at ?? nowIso
+            : base.google_chat_joined_at
+              ? base.google_chat_invited_at ?? null
+              : null
 
         const nextRecord: CoachOnboardingProgressRecord = {
             ...base,
@@ -873,6 +1167,7 @@ export async function updateCoachOnboardingLinksByAdmin(
                     ? nowIso
                     : base.google_chat_space_updated_at
                 : null,
+            google_chat_invited_at: nextInvitedAt,
         }
 
         const writeRes = await writeProgressRecord(adminClient, coachId, nextRecord)
@@ -893,10 +1188,208 @@ export async function updateCoachOnboardingLinksByAdmin(
         revalidatePath('/admin/coaches')
         revalidatePath('/admin/coaches/onboarding')
         revalidatePath(`/admin/coaches/${coachId}`)
+        revalidatePath('/coach')
         revalidatePath('/coach/onboarding')
         return { success: true }
     } catch (err: any) {
         console.error('[coach-onboarding] updateCoachOnboardingLinksByAdmin error:', err)
         return { success: false, error: err?.message || '招待リンクの保存に失敗しました。' }
+    }
+}
+
+/**
+ * 【管理者専用】Google Chat招待済み日時・参加済みステータスを手動更新する
+ * （将来のGoogle Chat API自動判定と共通の applyGoogleChatJoinCheckResult を経由する）
+ */
+export async function updateCoachGoogleChatJoinStatusByAdmin(
+    coachId: string,
+    input: {
+        joined?: boolean
+        markInvited?: boolean
+        note?: string | null
+    }
+): Promise<{ success: boolean; completedAll?: boolean; error?: string }> {
+    try {
+        const supabase = await createClient()
+        const {
+            data: { user },
+            error: authError,
+        } = await supabase.auth.getUser()
+
+        if (authError || !user) {
+            return { success: false, error: '認証エラーが発生しました。' }
+        }
+
+        const { data: adminProfile } = await supabase
+            .from('profiles')
+            .select('role')
+            .eq('id', user.id)
+            .single()
+
+        if (!isAdminOnboardingRole(adminProfile?.role)) {
+            return { success: false, error: 'この操作には管理者権限が必要です。' }
+        }
+
+        const adminClient = createAdminClient()
+        const existing = await readProgressRecord(adminClient, coachId)
+        const nowIso = new Date().toISOString()
+
+        let nextRecord: CoachOnboardingProgressRecord
+        if (typeof input.joined === 'boolean') {
+            nextRecord = applyGoogleChatJoinCheckResult(existing, {
+                joined: input.joined,
+                source: 'admin_manual',
+                checkedBy: user.id,
+                checkedAtIso: nowIso,
+                note: input.note,
+                invitedAtIso: input.markInvited ? nowIso : undefined,
+            })
+        } else if (input.markInvited) {
+            const base = existing ?? createEmptyOnboardingProgress(nowIso)
+            nextRecord = {
+                ...base,
+                schema_version: 2,
+                updated_at: nowIso,
+                google_chat_invited_at: nowIso,
+            }
+        } else {
+            return { success: false, error: '更新内容が指定されていません。' }
+        }
+
+        const writeRes = await writeProgressRecord(adminClient, coachId, nextRecord)
+        if (writeRes.error) {
+            return { success: false, error: 'Google Chat招待ステータスの更新に失敗しました。' }
+        }
+
+        let completedAll = false
+        if (input.joined === true) {
+            completedAll = await tryFinalizeOverallOnboardingIfMet(coachId, nextRecord)
+        }
+
+        revalidatePath('/admin/coaches')
+        revalidatePath('/admin/coaches/onboarding')
+        revalidatePath(`/admin/coaches/${coachId}`)
+        revalidatePath('/coach')
+        revalidatePath('/coach/onboarding')
+        return { success: true, completedAll }
+    } catch (err: any) {
+        console.error('[coach-onboarding] updateCoachGoogleChatJoinStatusByAdmin error:', err)
+        return { success: false, error: err?.message || 'ステータスの更新に失敗しました。' }
+    }
+}
+
+/**
+ * 【管理者専用】指定コーチのGoogle Chat 2スペースを自動作成・招待（または【全体】スペース招待を承認実行）する
+ */
+export async function triggerCoachGoogleChatProvisionByAdmin(
+    coachId: string,
+    options?: {
+        googleChatEmail?: string | null
+        approveGlobalInvite?: boolean
+    }
+) {
+    try {
+        const supabase = await createClient()
+        const {
+            data: { user },
+            error: authError,
+        } = await supabase.auth.getUser()
+
+        if (authError || !user) {
+            return { success: false, error: '認証エラーが発生しました。' }
+        }
+
+        const { data: adminProfile } = await supabase
+            .from('profiles')
+            .select('role')
+            .eq('id', user.id)
+            .single()
+
+        if (!isAdminOnboardingRole(adminProfile?.role)) {
+            return { success: false, error: 'この操作には管理者権限が必要です。' }
+        }
+
+        const res = await provisionCoachGoogleChatSpaces({
+            coachId,
+            actorType: 'admin',
+            actorId: user.id,
+            googleChatEmailOverride: options?.googleChatEmail,
+            approveGlobalInvite: options?.approveGlobalInvite,
+        })
+
+        if (res.success) {
+            revalidatePath('/admin/coaches')
+            revalidatePath('/admin/coaches/onboarding')
+            revalidatePath(`/admin/coaches/${coachId}`)
+            revalidatePath('/coach/onboarding')
+            revalidatePath('/admin/webhooks')
+        }
+
+        return res
+    } catch (err: any) {
+        console.error('[coach-onboarding] triggerCoachGoogleChatProvisionByAdmin error:', err)
+        return { success: false, error: err?.message || 'Google Chat自動作成に失敗しました。' }
+    }
+}
+
+/**
+ * 【管理者専用】LINE 3項目（＋任意Channel Secret）を一括登録し、Bot情報取得・Webhook設定＆検証・Chat紐付け・コーチ自動通知まで実行する
+ */
+export async function quickSetupCoachLineByAdmin(
+    coachId: string,
+    input: {
+        channelId?: string | null
+        channelSecret?: string | null
+        channelAccessToken?: string | null
+        lineFriendUrl: string
+        lineAdminInviteUrl: string
+        sendCoachNotification?: boolean
+    }
+) {
+    try {
+        const supabase = await createClient()
+        const {
+            data: { user },
+            error: authError,
+        } = await supabase.auth.getUser()
+
+        if (authError || !user) {
+            return { success: false, error: '認証エラーが発生しました。' }
+        }
+
+        const { data: adminProfile } = await supabase
+            .from('profiles')
+            .select('role')
+            .eq('id', user.id)
+            .single()
+
+        if (!isAdminOnboardingRole(adminProfile?.role)) {
+            return { success: false, error: 'この操作には管理者権限が必要です。' }
+        }
+
+        const res = await provisionCoachLineAccount({
+            coachId,
+            channelId: input.channelId,
+            channelSecret: input.channelSecret,
+            channelAccessToken: input.channelAccessToken,
+            lineFriendUrl: input.lineFriendUrl,
+            lineAdminInviteUrl: input.lineAdminInviteUrl,
+            actorType: 'admin',
+            actorId: user.id,
+            sendCoachNotification: input.sendCoachNotification,
+        })
+
+        if (res.success) {
+            revalidatePath('/admin/coaches')
+            revalidatePath('/admin/coaches/onboarding')
+            revalidatePath(`/admin/coaches/${coachId}`)
+            revalidatePath('/coach/onboarding')
+            revalidatePath('/admin/line-monitoring')
+        }
+
+        return res
+    } catch (err: any) {
+        console.error('[coach-onboarding] quickSetupCoachLineByAdmin error:', err)
+        return { success: false, error: err?.message || 'LINE一括セットアップに失敗しました。' }
     }
 }

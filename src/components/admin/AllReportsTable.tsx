@@ -1,13 +1,20 @@
 import { createClient } from '@/lib/supabase/server'
+import { getCachedProfile } from '@/lib/auth-cache'
+import { getCachedLessonMasters } from '@/lib/master-cache'
 import { AllReportsTableClient } from './AllReportsTableClient'
 
 export async function AllReportsTable() {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    const { data: profile } = await supabase.from('profiles').select('role').eq('id', user?.id).single()
+    // リクエスト内キャッシュから認証ユーザーとプロフィールを取得し、Supabaseクライアント生成と並列化
+    const [{ user, profile }, supabase] = await Promise.all([
+        getCachedProfile(),
+        createClient(),
+    ])
     const isCoach = profile?.role === 'coach'
 
-    // If coach, get assigned student IDs to show their reports too
+    // レッスンマスタはサーバーキャッシュから並列取得を開始
+    const lessonMastersPromise = getCachedLessonMasters()
+
+    // コーチの場合は担当生徒IDも取得して対象報告を表示
     let assignedStudentIds: string[] = []
     if (isCoach && user) {
         const { data: assigned } = await supabase
@@ -43,7 +50,9 @@ export async function AllReportsTable() {
                 apply_pair_pricing,
                 membership_types!students_membership_type_id_fkey (
                     id,
-                    fee
+                    name,
+                    fee,
+                    is_package
                 )
             )
         `)
@@ -56,21 +65,27 @@ export async function AllReportsTable() {
         }
     }
 
-    const { data: reports } = await query
-        .order('lesson_date', { ascending: false })
-        .limit(200) // Increase limit slightly as we now have filtering
+    // レッスン報告一覧とレッスンマスタ（サーバーキャッシュ）を並列取得
+    const [
+        { data: reports },
+        cachedLessonMasters,
+    ] = await Promise.all([
+        query
+            .order('lesson_date', { ascending: false })
+            .limit(200),
+        lessonMastersPromise,
+    ])
 
-    const { data: lessonMasters } = await supabase
-        .from('lesson_masters')
-        .select('*')
-        .order('name')
+    const lessonMasters = cachedLessonMasters
+        .slice()
+        .sort((a, b) => a.name.localeCompare(b.name, 'ja'))
 
     if (!reports) return <div>データがありません</div>
 
     return (
         <AllReportsTableClient 
             initialReports={reports} 
-            lessonMasters={lessonMasters || []} 
+            lessonMasters={lessonMasters} 
         />
     )
 }

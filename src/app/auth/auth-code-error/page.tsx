@@ -34,6 +34,17 @@ export default function AuthCodeErrorPage() {
                             </Link>
                         </Button>
                     </div>
+                    <div className="pt-4 border-t border-slate-200/80 space-y-2 text-center">
+                        <p className="text-xs text-slate-500">コーチ・管理者の方はこちら</p>
+                        <div className="grid grid-cols-1 sm:flex sm:justify-center gap-2">
+                            <Button asChild variant="outline" size="sm" className="text-xs whitespace-nowrap">
+                                <Link href="/forgot-password">コーチ用パスワード再設定</Link>
+                            </Button>
+                            <Button asChild variant="ghost" size="sm" className="text-xs whitespace-nowrap">
+                                <Link href="/login">コーチログインへ</Link>
+                            </Button>
+                        </div>
+                    </div>
                 </CardContent>
             </Card>
         </div>

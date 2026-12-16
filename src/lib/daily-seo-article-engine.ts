@@ -12,7 +12,6 @@ import { StudioCmsArticle } from './studio-cms-types';
 import { buildStudioOptimizedBody, buildStudioJsonLd, syncArticleToStudioCms } from './studio-cms-service';
 import { syncArticleToNotionDatabase, NotionSyncResult } from './notion-service';
 import { getGeneratedArticles, saveGeneratedArticle, GeneratedArticle } from './generated-articles-storage';
-import { AREA_SEO_AUDIT_DATA, AreaPublicFacility } from './area-seo-audit';
 import { generateArticleWithGeminiFlash, enrichArticleWithCompetitorIntelligence } from './gemini-article-service';
 import { generateSeoAioArticle } from './article-generator-engine';
 import { getSeedKeywordIntelligence, buildComparisonMarkdownTable } from './competitor-benchmark-data';
@@ -62,7 +61,7 @@ const STRATEGIC_CANDIDATE_POOL: Omit<KeywordCandidate, 'priorityScore'>[] = [
         targetAudience: '小学生の保護者',
         reasonForSelection: '集団スクール（1対15）への不満が高まっているため、スポット個別指導の需要が極めて高い。',
         competitorWeakness: '大手スクール側は自社の退会防止の言い訳に終始し、具体的なテスト合格基準や癖の直し方に踏み込まない。',
-        ourWinningAngle: '動画分析によるフォームの癖特定と、1〜2回の個別指導で合格した実績を提示。',
+        ourWinningAngle: '生体力学に基づくフォームの癖特定と、1〜2回の個別指導で合格した実績を提示。',
     },
     {
         keyword: '水泳 個人レッスン 費用 相場',
@@ -86,7 +85,7 @@ const STRATEGIC_CANDIDATE_POOL: Omit<KeywordCandidate, 'priorityScore'>[] = [
         estimatedCvrScore: 4.7,
         searchIntent: 'クロールで息継ぎした瞬間に下半身が沈んで足が着いてしまう。',
         targetAudience: '25m完泳を目指す初心者・マスターズ',
-        reasonForSelection: '沈む原因が骨盤の角度や目線にあるため、プロの客観的視線と動画撮影が即効解決になる。',
+        reasonForSelection: '沈む原因が骨盤の角度や目線にあるため、プロの客観的視線と生体力学的フィードバックが即効解決になる。',
         competitorWeakness: 'バタ足を強く打てと書いてあるが、かえって体力を消耗し沈み込みを悪化させている。',
         ourWinningAngle: '重心移動と体幹のフラットキープ、息を吸おうとしない脱力呼吸メカニズムを解説。',
     },
@@ -157,32 +156,9 @@ export async function analyzeDailyKeywordOpportunities(): Promise<KeywordCandida
         existingArticles.map((a) => a.target_path.split('/').pop()?.toLowerCase().trim())
     );
 
-    // 2. 商圏エリアデータから未作成エリアを候補に追加
-    const areaCandidates: Omit<KeywordCandidate, 'priorityScore'>[] = [];
-    for (const area of AREA_SEO_AUDIT_DATA) {
-        const kw = `水泳 個人レッスン ${area.areaName.replace(/エリア.*$/, '').trim()}`;
-        const slug = `personal-swim-${area.areaKey}`;
-        const normalizedKw = kw.toLowerCase().replace(/\s+/g, '');
-
-        if (!existingKeywords.has(normalizedKw) && !existingSlugs.has(slug)) {
-            areaCandidates.push({
-                keyword: kw,
-                slug,
-                category: 'area',
-                categoryLabel: `${area.prefecture === 'tokyo' ? '東京' : area.prefecture === 'kanagawa' ? '神奈川' : area.prefecture === 'chiba' ? '千葉' : '埼玉'}商圏`,
-                monthlySearchVolume: area.monthlySearchVolume || 600,
-                estimatedCvrScore: 4.6,
-                searchIntent: `${area.areaName}で通いやすい公営プールやマンツーマン水泳個別指導を探している。`,
-                targetAudience: `${area.areaName}近隣のファミリー・大人`,
-                reasonForSelection: `${area.areaName}の地域SEOで未開拓の直接受け皿記事を作成し、地域1位を獲得するため。`,
-                competitorWeakness: `大手集団スクールの情報が多く、${area.majorFacilities.map((f: AreaPublicFacility) => f.name).join('・')}での出張マンツーマン情報がない。`,
-                ourWinningAngle: `${area.majorFacilities[0]?.name || '近隣公営プール'}対応を明記し、入会金無料の明朗会計を訴求。`,
-            });
-        }
-    }
-
-    // 3. 全候補プールを統合し、未作成のものだけにフィルタ
-    const allPool = [...STRATEGIC_CANDIDATE_POOL, ...areaCandidates];
+    // 2. 商圏LP（/personal_swim/[area]）とのキーワードカニバリゼーションを防ぐため、
+    //    /articles/personal-swim-* の自動生成は行わず、テーマ別・課題解決型の記事候補プールのみを使用する
+    const allPool = [...STRATEGIC_CANDIDATE_POOL];
     const availablePool = allPool.filter((c) => {
         const norm = c.keyword.toLowerCase().replace(/\s+/g, '');
         return !existingKeywords.has(norm) && !existingSlugs.has(c.slug.toLowerCase());
@@ -249,18 +225,21 @@ export async function executeDailySeoArticlePipeline(): Promise<{
 
         const apiKey = process.env.GEMINI_API_KEY;
         let baseArticle: GeneratedArticle;
+        let usedFallback = false;
 
         if (apiKey && apiKey.trim()) {
             try {
                 baseArticle = await generateArticleWithGeminiFlash(generateParams, apiKey.trim());
             } catch (aiErr) {
                 console.warn('Gemini article generation failed, falling back to local engine:', aiErr);
+                usedFallback = true;
                 baseArticle = generateSeoAioArticle(generateParams);
                 if (competitorIntel) {
                     baseArticle = enrichArticleWithCompetitorIntelligence(baseArticle, competitorIntel);
                 }
             }
         } else {
+            usedFallback = true;
             baseArticle = generateSeoAioArticle(generateParams);
             if (competitorIntel) {
                 baseArticle = enrichArticleWithCompetitorIntelligence(baseArticle, competitorIntel);
@@ -318,7 +297,8 @@ export async function executeDailySeoArticlePipeline(): Promise<{
             searchIntent: selectedCandidate.searchIntent,
             targetPath: `/articles/${selectedCandidate.slug}`,
             thumbnailUrl: generatedThumbnailUrl,
-            status: 'published',
+            // ローカルフォールバック時は定型テンプレート記事の自動公開を防ぐため下書きとして保存
+            status: usedFallback ? 'draft' : 'published',
             createdAt: new Date().toISOString(),
             publishedAt: new Date().toISOString(),
             analysisSummary: {
@@ -339,7 +319,7 @@ export async function executeDailySeoArticlePipeline(): Promise<{
             json_ld: studioArticle.jsonLd,
             thumbnail_url: studioArticle.thumbnailUrl,
             target_path: studioArticle.targetPath,
-            status: 'published',
+            status: usedFallback ? 'draft' : 'published',
         };
         await saveGeneratedArticle(updatedGeneratedArticle);
 

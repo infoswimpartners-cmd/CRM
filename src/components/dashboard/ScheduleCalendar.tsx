@@ -35,7 +35,7 @@ import {
     SelectValue,
 } from "@/components/ui/select"
 
-interface Schedule {
+export interface Schedule {
     id: string
     title: string
     start_time: string
@@ -58,8 +58,20 @@ interface Schedule {
     lesson_master?: { id: string, name: string, is_trial: boolean } | null
 }
 
+export interface InitialScheduleProfile {
+    id: string
+    full_name?: string | null
+    avatar_url?: string | null
+    role?: string | null
+    is_google_linked?: boolean
+    google_refresh_token?: string | null
+}
+
 interface ScheduleCalendarProps {
     adminView?: boolean
+    initialProfile?: InitialScheduleProfile | null
+    initialSchedules?: Schedule[]
+    initialMonthKey?: string
 }
 
 const getStatusColor = (schedule: Schedule) => {
@@ -121,17 +133,27 @@ function buildGoogleCalendarUrl(schedule: Schedule) {
     return `https://calendar.google.com/calendar/render?${params.toString()}`
 }
 
-export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
-    const [currentMonth, setCurrentMonth] = React.useState(new Date())
-    const [selectedDate, setSelectedDate] = React.useState<Date>(new Date())
-    const [schedules, setSchedules] = React.useState<Schedule[]>([])
+export function ScheduleCalendar({
+    adminView = false,
+    initialProfile,
+    initialSchedules,
+    initialMonthKey,
+}: ScheduleCalendarProps) {
+    const [currentMonth, setCurrentMonth] = React.useState(() => new Date())
+    const initialMonthRef = React.useRef(currentMonth)
+    const [refreshKey, setRefreshKey] = React.useState(0)
+    const [selectedDate, setSelectedDate] = React.useState<Date>(() => new Date())
+    const [schedules, setSchedules] = React.useState<Schedule[]>(() => initialSchedules ?? [])
     const [loading, setLoading] = React.useState(false)
 
     // Admin Filter State
     const [selectedCoachFilter, setSelectedCoachFilter] = React.useState<string>('all')
     const [coaches, setCoaches] = React.useState<{ id: string, full_name: string, role?: string }[]>([])
-    const [isGoogleLinked, setIsGoogleLinked] = React.useState(false)
-    const [currentUserProfile, setCurrentUserProfile] = React.useState<any>(null)
+    const [isGoogleLinked, setIsGoogleLinked] = React.useState(
+        Boolean(initialProfile?.is_google_linked ?? initialProfile?.google_refresh_token)
+    )
+    const [currentUserProfile, setCurrentUserProfile] = React.useState<any>(initialProfile ?? null)
+    const userIdRef = React.useRef<string | undefined>(initialProfile?.id)
 
     // View Mode State
     const [viewMode, setViewMode] = React.useState<'calendar' | 'list'>('calendar')
@@ -148,6 +170,9 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
 
     // Fetch Current User Profile & Link Status
     React.useEffect(() => {
+        // サーバー側から初期プロフィールが渡されている場合は初回クライアントフェッチをスキップ
+        if (initialProfile) return
+
         const fetchProfile = async () => {
             const supabase = createClient()
             const { data: { user } } = await supabase.auth.getUser()
@@ -159,13 +184,14 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
                     .single()
                 
                 if (profile) {
+                    userIdRef.current = profile.id
                     setCurrentUserProfile(profile)
                     setIsGoogleLinked(!!profile.google_refresh_token)
                 }
             }
         }
         fetchProfile()
-    }, [])
+    }, [initialProfile])
 
     // Fetch Coaches (Admin Only)
     React.useEffect(() => {
@@ -186,12 +212,29 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
     React.useEffect(() => {
         if (viewMode !== 'calendar') return
 
+        // サーバー側から当月の初期スケジュールが渡されている場合、初回マウント時のフェッチをスキップ
+        const isInitialMountWithServerData =
+            initialSchedules !== undefined &&
+            refreshKey === 0 &&
+            selectedCoachFilter === 'all' &&
+            currentMonth === initialMonthRef.current &&
+            (!initialMonthKey || format(currentMonth, 'yyyy-MM') === initialMonthKey)
+
+        if (isInitialMountWithServerData) return
+
         const fetchSchedules = async () => {
             setLoading(true)
             const supabase = createClient()
-            const { data: { user } } = await supabase.auth.getUser()
-
-            if (!user) return
+            let userId = userIdRef.current
+            if (!userId) {
+                const { data: { user } } = await supabase.auth.getUser()
+                if (!user) {
+                    setLoading(false)
+                    return
+                }
+                userId = user.id
+                userIdRef.current = user.id
+            }
 
             const start = startOfWeek(startOfMonth(currentMonth)).toISOString()
             const end = endOfWeek(endOfMonth(currentMonth)).toISOString()
@@ -230,7 +273,7 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
                 }
             } else {
                 // Coach Mode (Restrict to self)
-                query = query.eq('coach_id', user.id)
+                query = query.eq('coach_id', userId)
             }
 
             const { data } = await query
@@ -241,7 +284,7 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
             setLoading(false)
         }
         fetchSchedules()
-    }, [currentMonth, viewMode, adminView, selectedCoachFilter])
+    }, [currentMonth, viewMode, adminView, selectedCoachFilter, refreshKey, initialSchedules, initialMonthKey])
 
     // Fetch ALL upcoming schedules (List Mode)
     React.useEffect(() => {
@@ -250,9 +293,16 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
         const fetchListSchedules = async () => {
             setLoading(true)
             const supabase = createClient()
-            const { data: { user } } = await supabase.auth.getUser()
-
-            if (!user) return
+            let userId = userIdRef.current
+            if (!userId) {
+                const { data: { user } } = await supabase.auth.getUser()
+                if (!user) {
+                    setLoading(false)
+                    return
+                }
+                userId = user.id
+                userIdRef.current = user.id
+            }
 
             const now = new Date().toISOString()
 
@@ -291,7 +341,7 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
                 }
             } else {
                 // Coach Mode (Restrict to self)
-                query = query.eq('coach_id', user.id)
+                query = query.eq('coach_id', userId)
             }
 
             const { data } = await query
@@ -302,7 +352,7 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
             setLoading(false)
         }
         fetchListSchedules()
-    }, [viewMode, adminView, selectedCoachFilter])
+    }, [viewMode, adminView, selectedCoachFilter, refreshKey])
 
     const nextMonth = () => setCurrentMonth(addMonths(currentMonth, 1))
     const prevMonth = () => setCurrentMonth(subMonths(currentMonth, 1))
@@ -333,92 +383,90 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
         setIsAddOpen(true)
     }
 
-    // Success handler for Add Dialog (refresh data)
+    // Success handler for Add / Edit Dialog (refresh data)
     const handleSuccess = () => {
         setIsAddOpen(false)
-        if (viewMode === 'calendar') {
-            // Force refresh by toggling something or just re-running effect?
-            // Simplest is to just re-set current Month date object to trigger effect
-            setCurrentMonth(new Date(currentMonth))
-        } else {
-            setViewMode('calendar')
-            setTimeout(() => setViewMode('list'), 10)
-        }
+        // 追加・更新・削除後は初期SSRデータであっても必ず最新スケジュールを再取得する
+        setRefreshKey(prev => prev + 1)
     }
 
     const ScheduleCard = ({ schedule }: { schedule: Schedule }) => (
         <Card
             key={schedule.id}
             className={cn(
-                "cursor-pointer hover:shadow-md transition-shadow",
+                "cursor-pointer hover:shadow-md transition-shadow overflow-hidden rounded-xl",
                 getStatusBorder(schedule)
             )}
             onClick={() => handleScheduleClick(schedule)}
         >
-            <CardContent className="p-4 flex gap-4">
-                <div className="flex flex-col items-center justify-center min-w-[60px] border-r pr-4">
-                    <span className="text-sm font-bold text-gray-900">
+            <CardContent className="p-3 sm:p-4 flex items-start gap-3 sm:gap-4 min-w-0">
+                {/* 日時カラム（幅固定・等幅数字で縦揃え） */}
+                <div className="flex flex-col items-center justify-center min-w-[54px] sm:min-w-[64px] shrink-0 border-r border-slate-200/80 pr-3 sm:pr-4 tabular-nums">
+                    <div className="flex flex-col items-center leading-tight">
                         {viewMode === 'list' ? (
                             <>
-                                <span className="text-xs text-gray-500">{format(new Date(schedule.start_time), 'M/d')}</span>
-                                <span className="text-lg text-blue-600">{format(new Date(schedule.start_time), 'E', { locale: ja })}</span>
+                                <span className="text-[11px] sm:text-xs font-semibold text-slate-500">{format(new Date(schedule.start_time), 'M/d')}</span>
+                                <span className="text-base sm:text-lg font-bold text-sky-600">{format(new Date(schedule.start_time), 'E', { locale: ja })}</span>
                             </>
                         ) : (
                             <>
-                                <span className="text-sm font-bold text-gray-900">{format(new Date(schedule.start_time), 'HH:mm')}</span>
-                                <span className="text-xs text-gray-500">{format(new Date(schedule.end_time), 'HH:mm')}</span>
+                                <span className="text-xs sm:text-sm font-bold text-slate-900">{format(new Date(schedule.start_time), 'HH:mm')}</span>
+                                <span className="text-[11px] sm:text-xs text-slate-500 mt-0.5">{format(new Date(schedule.end_time), 'HH:mm')}</span>
                             </>
                         )}
-                    </span>
+                    </div>
                     {viewMode === 'list' && (
-                        <span className="text-xs text-gray-500 mt-1">
+                        <span className="text-[11px] sm:text-xs text-slate-500 mt-1">
                             {format(new Date(schedule.start_time), 'HH:mm')}
                         </span>
                     )}
                 </div>
+                {/* イベント本文（min-w-0 flex-1 ではみ出し防止） */}
                 <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between mb-1">
-                        <h4 className="font-bold truncate">{schedule.title}</h4>
+                    <div className="flex items-center justify-between gap-2 mb-1 min-w-0">
+                        <h4 className="font-bold text-sm sm:text-base text-slate-900 truncate">{schedule.title}</h4>
                     </div>
-                    <div className="space-y-1.5 text-sm text-gray-600">
+                    <div className="space-y-1.5 text-xs sm:text-sm text-slate-600 min-w-0">
                         {schedule.location && (
-                            <div className="flex items-center gap-1.5">
-                                <MapPin className="w-3.5 h-3.5" />
-                                {schedule.location}
+                            <div className="flex items-center gap-1.5 min-w-0">
+                                <MapPin className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+                                <span className="truncate">{schedule.location}</span>
                             </div>
                         )}
                         {(schedule as any).students?.full_name && (
-                            <div className="flex items-center gap-1.5 text-blue-600">
-                                <div className="w-1.5 h-1.5 rounded-full bg-blue-600" />
-                                {formatStudentNames((schedule as any).students)}
+                            <div className="flex items-center gap-1.5 text-sky-700 font-medium min-w-0">
+                                <div className="w-1.5 h-1.5 rounded-full bg-sky-600 shrink-0" />
+                                <span className="truncate">{formatStudentNames((schedule as any).students)}</span>
                             </div>
                         )}
                         {/* 遠方オプションバッジ */}
                         {(schedule as any).students?.is_default_distant_option && (
-                            <div className="flex items-center gap-1 text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md w-fit">
-                                <MapPin className="w-3 h-3 text-amber-600" />
-                                <span>遠方オプション適用 ({((schedule as any).students?.default_transport_option_fee ? `+¥${(schedule as any).students.default_transport_option_fee.toLocaleString()}` : '+¥3,000')})</span>
+                            <div className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md max-w-full">
+                                <MapPin className="w-3 h-3 text-amber-600 shrink-0" />
+                                <span className="truncate tabular-nums">遠方オプション適用 ({((schedule as any).students?.default_transport_option_fee ? `+¥${(schedule as any).students.default_transport_option_fee.toLocaleString()}` : '+¥3,000')})</span>
                             </div>
                         )}
                         {/* Admin View: Show Coach Name */}
                         {adminView && (schedule as any).profiles?.full_name && (
-                            <div className="flex items-center gap-1.5 text-xs text-orange-600 bg-orange-50 px-1.5 py-0.5 rounded w-fit mt-1">
-                                <span className="font-bold">担当:</span> {(schedule as any).profiles.full_name}
+                            <div className="inline-flex items-center gap-1.5 text-xs text-orange-700 bg-orange-50 border border-orange-200/70 px-2 py-0.5 rounded-md max-w-full mt-1">
+                                <span className="font-bold shrink-0">担当:</span>
+                                <span className="truncate">{(schedule as any).profiles.full_name}</span>
                             </div>
                         )}
                     </div>
                 </div>
                 {/* カレンダーアプリに追加ボタン（Google / Apple・Outlook等） */}
-                <div className="flex flex-col sm:flex-row items-center gap-1">
+                <div className="flex flex-col sm:flex-row items-center gap-1 shrink-0">
                     <a
                         href={buildGoogleCalendarUrl(schedule)}
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={(e) => e.stopPropagation()}
                         title="Googleカレンダーに追加"
-                        className="p-1.5 rounded-md text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"
+                        aria-label="Googleカレンダーに追加"
+                        className="p-2 rounded-lg text-slate-400 hover:text-sky-600 hover:bg-sky-50 transition-colors"
                     >
-                        <CalendarPlus className="w-4 h-4" />
+                        <CalendarPlus className="w-4 h-4 shrink-0" />
                     </a>
                     <button
                         type="button"
@@ -439,9 +487,10 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
                             })
                         }}
                         title="Appleカレンダー・Outlook等に追加 (.ics)"
-                        className="p-1.5 rounded-md text-gray-400 hover:text-sky-700 hover:bg-sky-50 transition-colors"
+                        aria-label="Appleカレンダー・Outlook等に追加"
+                        className="p-2 rounded-lg text-slate-400 hover:text-sky-700 hover:bg-sky-50 transition-colors"
                     >
-                        <Download className="w-4 h-4" />
+                        <Download className="w-4 h-4 shrink-0" />
                     </button>
                 </div>
             </CardContent>
@@ -449,55 +498,59 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
     )
 
     return (
-        <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 md:gap-4">
-                {/* View Toggle */}
-                <div className="flex bg-gray-100 p-1 rounded-xl w-full sm:w-auto">
+        <div className="space-y-5 sm:space-y-6 min-w-0">
+            {/* ツールバー（360px幅でも衝突・はみ出ししないレスポンシブ構成） */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 min-w-0">
+                {/* 表示切替 */}
+                <div className="grid grid-cols-2 sm:inline-flex bg-slate-100 p-1 rounded-xl w-full sm:w-auto shrink-0">
                     <button
+                        type="button"
                         onClick={() => setViewMode('calendar')}
                         className={cn(
-                            "flex-1 sm:flex-none px-4 py-1.5 text-xs md:text-sm font-bold rounded-lg transition-all",
-                            viewMode === 'calendar' ? "bg-white shadow-sm text-blue-600" : "text-gray-500 hover:text-gray-900"
+                            "px-3 sm:px-4 py-2 sm:py-1.5 text-xs sm:text-sm font-bold rounded-lg transition-all whitespace-nowrap text-center",
+                            viewMode === 'calendar' ? "bg-white shadow-xs text-sky-600" : "text-slate-500 hover:text-slate-900"
                         )}
                     >
                         カレンダー
                     </button>
                     <button
+                        type="button"
                         onClick={() => setViewMode('list')}
                         className={cn(
-                            "flex-1 sm:flex-none px-4 py-1.5 text-xs md:text-sm font-bold rounded-lg transition-all",
-                            viewMode === 'list' ? "bg-white shadow-sm text-blue-600" : "text-gray-500 hover:text-gray-900"
+                            "px-3 sm:px-4 py-2 sm:py-1.5 text-xs sm:text-sm font-bold rounded-lg transition-all whitespace-nowrap text-center",
+                            viewMode === 'list' ? "bg-white shadow-xs text-sky-600" : "text-slate-500 hover:text-slate-900"
                         )}
                     >
                         リスト (今後)
                     </button>
                 </div>
 
-                {/* カレンダーアプリ連携ボタン（コーチ向け：Apple / Google / Outlook対応） */}
-                {!adminView && (
-                    <div className="flex flex-wrap items-center gap-2">
-                        <CalendarSyncDialog isGoogleLinked={isGoogleLinked} />
-                        {!isGoogleLinked && (
-                            <Button
-                                variant="outline"
-                                className="h-10 sm:h-11 rounded-xl bg-gradient-to-r from-amber-50 to-orange-50 border-amber-200 text-amber-700 font-bold hover:from-amber-100 hover:to-orange-100 shadow-sm text-xs sm:text-sm"
-                                asChild
-                            >
-                                <a href={`/api/google/auth?state=${encodeURIComponent('/coach/schedule')}`}>
-                                    <CalendarPlus className="mr-1.5 h-4 w-4 shrink-0" />
-                                    Google自動同期を有効にする
-                                </a>
-                            </Button>
-                        )}
-                    </div>
-                )}
+                {/* 右側アクション群（カレンダー連携・コーチ絞り込み・予定追加） */}
+                <div className="grid grid-cols-1 sm:flex sm:flex-wrap sm:items-center gap-2 w-full lg:w-auto min-w-0">
+                    {/* カレンダーアプリ連携ボタン（コーチ向け：Apple / Google / Outlook対応） */}
+                    {!adminView && (
+                        <>
+                            <CalendarSyncDialog isGoogleLinked={isGoogleLinked} />
+                            {!isGoogleLinked && (
+                                <Button
+                                    variant="outline"
+                                    className="w-full sm:w-auto h-10 sm:h-11 px-3.5 sm:px-4 rounded-xl bg-gradient-to-r from-amber-50 to-orange-50 border-amber-200 text-amber-700 font-bold hover:from-amber-100 hover:to-orange-100 shadow-sm text-xs sm:text-sm whitespace-nowrap inline-flex items-center justify-center gap-1.5"
+                                    asChild
+                                >
+                                    <a href={`/api/google/auth?state=${encodeURIComponent('/coach/schedule')}`}>
+                                        <CalendarPlus className="h-4 w-4 shrink-0" />
+                                        <span>Google自動同期を有効にする</span>
+                                    </a>
+                                </Button>
+                            )}
+                        </>
+                    )}
 
-                <div className="flex items-center gap-2 w-full sm:w-auto">
-                    {/* Admin: Coach Filter */}
+                    {/* 管理者向けコーチ絞り込み */}
                     {adminView && (
-                        <div className="flex-1 sm:w-[180px]">
+                        <div className="w-full sm:w-[200px] min-w-0">
                             <Select value={selectedCoachFilter} onValueChange={setSelectedCoachFilter}>
-                                <SelectTrigger className="h-10 rounded-xl">
+                                <SelectTrigger className="w-full h-10 rounded-xl bg-white">
                                     <SelectValue placeholder="コーチ絞り込み" />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -511,62 +564,72 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
                             </Select>
                         </div>
                     )}
+
+                    {/* 予定追加ボタン（スマホでもタップ1回で予定追加を開ける導線） */}
+                    <Button
+                        type="button"
+                        onClick={() => handleDateDoubleClick(selectedDate)}
+                        className="w-full sm:w-auto h-10 sm:h-11 px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs sm:text-sm whitespace-nowrap inline-flex items-center justify-center gap-1.5 shadow-xs"
+                    >
+                        <Plus className="h-4 w-4 shrink-0" />
+                        <span>予定を追加</span>
+                    </Button>
                 </div>
             </div>
 
             {viewMode === 'calendar' ? (
                 <>
-                    <div className="flex flex-col space-y-4">
-                        {/* Header */}
-                        <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-3">
-                                <h2 className="text-xl font-bold">
+                    <div className="flex flex-col space-y-3.5 sm:space-y-4 min-w-0">
+                        {/* カレンダー年月ヘッダー */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
+                                <h2 className="text-lg sm:text-xl font-bold text-slate-900 tabular-nums whitespace-nowrap">
                                     {format(currentMonth, 'yyyy年 M月', { locale: ja })}
                                 </h2>
-                                <Badge variant="outline" className="bg-sky-50 text-sky-700 border-sky-200/80 font-bold px-3 py-1 rounded-full text-sm shadow-2xs">
+                                <Badge variant="outline" className="bg-sky-50 text-sky-700 border-sky-200/80 font-bold px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full text-xs sm:text-sm shadow-2xs tabular-nums whitespace-nowrap shrink-0">
                                     月間登録: {monthLessonsCount}本
                                 </Badge>
                             </div>
-                            {/* ... */}
-                            <div className="flex items-center gap-1">
-                                <Button variant="outline" size="icon" onClick={prevMonth}>
-                                    <ChevronLeft className="h-4 w-4" />
+                            <div className="flex items-center gap-1.5 shrink-0">
+                                <Button variant="outline" size="icon" className="h-9 w-9 rounded-xl" onClick={prevMonth} aria-label="前の月">
+                                    <ChevronLeft className="h-4 w-4 shrink-0" />
                                 </Button>
-                                <Button variant="outline" size="icon" onClick={nextMonth}>
-                                    <ChevronRight className="h-4 w-4" />
+                                <Button variant="outline" size="icon" className="h-9 w-9 rounded-xl" onClick={nextMonth} aria-label="次の月">
+                                    <ChevronRight className="h-4 w-4 shrink-0" />
                                 </Button>
                             </div>
                         </div>
 
-                        {/* Calendar Grid */}
-                        <div className="grid grid-cols-7 gap-px bg-gray-200 rounded-lg overflow-hidden border">
+                        {/* カレンダーグリッド */}
+                        <div className="grid grid-cols-7 gap-px bg-slate-200 rounded-xl overflow-hidden border border-slate-200">
                             {['日', '月', '火', '水', '木', '金', '土'].map((day, i) => (
                                 <div key={day} className={cn(
-                                    "bg-gray-50 p-2 text-center text-xs font-semibold text-gray-500",
-                                    i === 0 && "text-red-500",
-                                    i === 6 && "text-blue-500"
+                                    "bg-slate-50 py-2 px-1 text-center text-xs font-semibold text-slate-500",
+                                    i === 0 && "text-rose-500",
+                                    i === 6 && "text-sky-600"
                                 )}>
 
                                     {day}
                                 </div>
                             ))}
-                            {days.map((day, dayIdx) => {
+                            {days.map((day) => {
                                 const isSelected = isSameDay(day, selectedDate)
                                 const isCurrentMonth = isSameMonth(day, currentMonth)
 
                                 return (
                                     <button
                                         key={day.toString()}
+                                        type="button"
                                         onClick={() => setSelectedDate(day)}
                                         onDoubleClick={() => handleDateDoubleClick(day)}
                                         className={cn(
-                                            "relative bg-white min-h-[50px] md:min-h-[60px] p-0.5 md:p-1 flex flex-col items-center justify-start hover:bg-gray-50 transition-colors",
-                                            !isCurrentMonth && "bg-gray-50/50 text-gray-400",
+                                            "relative bg-white min-h-[52px] md:min-h-[60px] p-0.5 md:p-1 flex flex-col items-center justify-start hover:bg-slate-50 transition-colors",
+                                            !isCurrentMonth && "bg-slate-50/50 text-slate-400",
                                             isSelected && "ring-2 ring-inset ring-sky-500 z-10"
                                         )}
                                     >
                                         <span className={cn(
-                                            "text-xs md:text-sm w-6 h-6 md:w-7 md:h-7 flex items-center justify-center rounded-full",
+                                            "text-xs md:text-sm w-6 h-6 md:w-7 md:h-7 flex items-center justify-center rounded-full tabular-nums",
                                             isSameDay(day, new Date()) && "bg-sky-600 text-white font-bold",
                                             !isSameDay(day, new Date()) && isSelected && "bg-sky-100 text-sky-700 font-bold"
                                         )}>
@@ -575,10 +638,10 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
 
 
                                         <div className="mt-0.5 md:mt-1 flex flex-wrap gap-0.5 justify-center">
-                                            {/* Dots for events */}
-                                            {schedules.filter(s => isSameDay(new Date(s.start_time), day)).map((s, i) => (
+                                            {/* 予定ドット表示 */}
+                                            {schedules.filter(s => isSameDay(new Date(s.start_time), day)).map((s) => (
                                                 <div key={s.id} className={cn(
-                                                    "w-1 h-1 md:w-1.5 md:h-1.5 rounded-full",
+                                                    "w-1.5 h-1.5 rounded-full",
                                                     getStatusColor(s)
                                                 )} />
                                             ))}
@@ -590,12 +653,14 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
                     </div>
 
 
-                    {/* Selected Date Details */}
-                    <div className="space-y-4">
-                        <h3 className="font-bold flex items-center gap-2 border-b pb-2">
-                            {format(selectedDate, 'M月d日 (E)', { locale: ja })} の予定
-                            <Badge variant="secondary">{selectedDaySchedules.length}件</Badge>
-                        </h3>
+                    {/* 選択日の予定一覧 */}
+                    <div className="space-y-3.5 sm:space-y-4 min-w-0">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-2.5">
+                            <h3 className="text-sm sm:text-base font-bold text-slate-900 flex flex-wrap items-center gap-2 min-w-0">
+                                <span className="tabular-nums">{format(selectedDate, 'M月d日 (E)', { locale: ja })} の予定</span>
+                                <Badge variant="secondary" className="tabular-nums whitespace-nowrap shrink-0">{selectedDaySchedules.length}件</Badge>
+                            </h3>
+                        </div>
 
                         <div className="space-y-3">
                             {selectedDaySchedules.length > 0 ? (
@@ -603,7 +668,7 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
                                     <ScheduleCard key={schedule.id} schedule={schedule} />
                                 ))
                             ) : (
-                                <div className="text-center py-8 text-gray-500 bg-gray-50 rounded-lg border border-dashed">
+                                <div className="text-center py-8 text-sm text-slate-500 bg-slate-50/70 rounded-xl border border-dashed border-slate-200">
                                     予定はありません
                                 </div>
                             )}
@@ -611,12 +676,14 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
                     </div>
                 </>
             ) : (
-                /* List View */
-                <div className="space-y-4">
-                    <h3 className="font-bold flex items-center gap-2 border-b pb-2">
-                        今後の予定 (直近順)
-                        <Badge variant="secondary">{listSchedules.length}件</Badge>
-                    </h3>
+                /* リスト表示 */
+                <div className="space-y-3.5 sm:space-y-4 min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-2.5">
+                        <h3 className="text-sm sm:text-base font-bold text-slate-900 flex flex-wrap items-center gap-2 min-w-0">
+                            <span>今後の予定 (直近順)</span>
+                            <Badge variant="secondary" className="tabular-nums whitespace-nowrap shrink-0">{listSchedules.length}件</Badge>
+                        </h3>
+                    </div>
 
                     <div className="space-y-3">
                         {listSchedules.length > 0 ? (
@@ -624,7 +691,7 @@ export function ScheduleCalendar({ adminView = false }: ScheduleCalendarProps) {
                                 <ScheduleCard key={schedule.id} schedule={schedule} />
                             ))
                         ) : (
-                            <div className="text-center py-12 text-gray-500 bg-gray-50 rounded-lg border border-dashed">
+                            <div className="text-center py-12 text-sm text-slate-500 bg-slate-50/70 rounded-xl border border-dashed border-slate-200">
                                 今後の予定はありません
                             </div>
                         )}

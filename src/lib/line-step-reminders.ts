@@ -1,9 +1,9 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { sendGoogleChatMessage } from '@/lib/google-chat'
+import { getOfficialLineAccessTokenSync } from '@/lib/line-official-token'
 
 const OFFICIAL_BOT_USER_ID = 'U97d99b9c221da2a8232e81e79f1b1bd9'
 const OFFICIAL_BOT_BASIC_ID = '@607ekntf'
-const LINE_CHANNEL_ACCESS_TOKEN = process.env.LINE_CHANNEL_ACCESS_TOKEN || ''
 
 export interface StepLeadState {
     line_user_id: string
@@ -197,14 +197,15 @@ export async function saveStepMessageTemplates(templates: StepTemplatesConfig): 
  * 事務局公式LINE宛てのメッセージをプッシュ送信するヘルパー
  */
 async function pushOfficialLineMessage(toUserId: string, text: string): Promise<boolean> {
-    if (!LINE_CHANNEL_ACCESS_TOKEN || !toUserId) return false
+    const accessToken = getOfficialLineAccessTokenSync()
+    if (!accessToken || !toUserId) return false
 
     try {
         const response = await fetch('https://api.line.me/v2/bot/message/push', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'Authorization': `Bearer ${LINE_CHANNEL_ACCESS_TOKEN}`
+                'Authorization': `Bearer ${accessToken}`
             },
             body: JSON.stringify({
                 to: toUserId,
@@ -404,6 +405,18 @@ export async function handleOfficialLineUnfollow(lineUserId: string): Promise<vo
         state.next_send_at = null
         await saveStepLeadState(state)
     }
+
+    // 体験後ステップ配信が進行中であれば停止する
+    try {
+        const { stopTrialStepProgressForUser } = await import('@/lib/line-marketing-service')
+        await stopTrialStepProgressForUser({
+            lineUserId,
+            reason: 'stopped_by_unfollow',
+        })
+    } catch (trialStopErr) {
+        console.error('[Official LINE Step] Failed to stop trial step progress on unfollow:', trialStopErr)
+    }
+
     console.log(`[Official LINE Step] Official bot unfollowed/blocked by ${lineUserId}. Step stopped.`)
 }
 
@@ -427,6 +440,7 @@ export async function handleOfficialLineMessage(lineUserId: string, messageText:
             senderLabel: displayName || state?.display_name || '公式LINEユーザー',
             isRead: false,
             status: 'received',
+            metadata: { is_official_bot: true },
         })
     } catch (chatErr) {
         console.error('[Official LINE Step] Failed to record inbound chat message:', chatErr)
@@ -446,6 +460,17 @@ export async function handleOfficialLineMessage(lineUserId: string, messageText:
             .eq('line_user_id', lineUserId)
 
         console.log(`[Official LINE Step] User message received from ${displayName || lineUserId}. Status changed to inquired & step reminder stopped!`)
+    }
+
+    // 体験後ステップ配信が進行中であれば即座に停止（やり取り開始後の誤送信防止）
+    try {
+        const { stopTrialStepProgressForUser } = await import('@/lib/line-marketing-service')
+        await stopTrialStepProgressForUser({
+            lineUserId,
+            reason: 'stopped_by_user_reply',
+        })
+    } catch (trialStopErr) {
+        console.error('[Official LINE Step] Failed to stop trial step progress on user message:', trialStopErr)
     }
 
     // 管理者専用「公式ラインチャットグループ」へ相談検知通知
@@ -564,6 +589,32 @@ export async function processLineStepReminders(options: { dryRun?: boolean } = {
             state.next_send_at = null
             await saveStepLeadState(state)
             continue
+        }
+
+        // 直前ガード: 公式LINEで既に手動やり取り（顧客返信または管理者個別返信）がある場合は停止
+        try {
+            const { data: chatCfg } = await supabase
+                .from('app_configs')
+                .select('value')
+                .eq('key', `line_chat_history:${state.line_user_id}`)
+                .maybeSingle()
+
+            if (chatCfg?.value) {
+                const history = JSON.parse(chatCfg.value)
+                if (Array.isArray(history) && history.length > 0) {
+                    const { isOfficialManualInteractionMessage } = await import('@/lib/line-marketing-service')
+                    if (history.some((m) => isOfficialManualInteractionMessage(m))) {
+                        if (!dryRun) {
+                            state.step_stage = -1
+                            state.next_send_at = null
+                            await saveStepLeadState(state)
+                        }
+                        continue
+                    }
+                }
+            }
+        } catch (chatGuardErr) {
+            console.warn('[Official LINE Step] Chat history guard warning:', chatGuardErr)
         }
 
         const name = state.display_name || 'お客様'

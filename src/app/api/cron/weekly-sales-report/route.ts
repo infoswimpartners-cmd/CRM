@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic'
  * Validates the Authorization header against process.env.CRON_SECRET.
  * Rejects execution if CRON_SECRET is unset or the Bearer token does not match.
  */
-export function isAuthorizedCronRequest(request: Request): boolean {
+function isAuthorizedCronRequest(request: Request): boolean {
     const cronSecret = process.env.CRON_SECRET
     if (!cronSecret || cronSecret.trim().length === 0) {
         return false

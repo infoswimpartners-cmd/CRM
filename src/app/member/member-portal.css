@@ -1,0 +1,169 @@
+/* 会員マイページ専用デザイン基盤スタイル（水色コンセプトカラー・角丸余白・スマホUX最適化） */
+
+.member-portal-root {
+  --member-bg-base: #f3fafe;
+  --member-bg-surface: #ffffff;
+  --member-bg-aqua: #e8f6fd;
+  --member-bg-aqua-active: #d9f0fc;
+  --member-text-primary: #0f2940;
+  --member-text-secondary: #4a657c;
+  --member-accent-primary: #0277b6;
+  --member-accent-hover: #036096;
+  --member-accent-text: #0369a1;
+  --member-accent-soft: #7dd3fc;
+  --member-accent-line: #06c755;
+  --member-border: #cfe7f5;
+  --member-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  font-family: var(--font-plus-jakarta), var(--font-zen-kaku), "Hiragino Kaku Gothic ProN", "Hiragino Sans", Meiryo, sans-serif;
+  background-color: var(--member-bg-base);
+  color: var(--member-text-primary);
+  font-size: 15px;
+  line-height: 1.85;
+  letter-spacing: 0.02em;
+  overflow-x: clip;
+  -webkit-tap-highlight-color: rgba(2, 119, 182, 0.12);
+}
+
+@media (min-width: 640px) {
+  .member-portal-root {
+    font-size: 16px;
+  }
+}
+
+/* 見出し用タイポグラフィ */
+.member-portal-root .member-heading {
+  font-feature-settings: "palt";
+  letter-spacing: -0.02em;
+  line-height: 1.38;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* 数値（回数・料金・日付）用等幅数字 */
+.member-portal-root .member-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 角丸ボックス用の美しい内側アクセントバー（角丸の欠けを防止＋十分な余白を確保） */
+.member-portal-root .member-accent-box {
+  position: relative;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  padding: 1rem 1.25rem 1rem 1.5rem;
+}
+
+@media (min-width: 640px) {
+  .member-portal-root .member-accent-box {
+    padding: 1.25rem 1.5rem 1.25rem 1.75rem;
+  }
+}
+
+.member-portal-root .member-accent-box::before {
+  content: "";
+  position: absolute;
+  top: 0.875rem;
+  bottom: 0.875rem;
+  left: 0.625rem;
+  width: 3px;
+  border-radius: 9999px;
+  background-color: var(--member-accent-primary);
+}
+
+/* スマホ横スクロール用スクロールバー非表示 */
+.member-portal-root .member-no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.member-portal-root .member-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* キーボードフォーカス視認性 */
+.member-portal-root a:focus-visible,
+.member-portal-root button:focus-visible,
+.member-portal-root input:focus-visible,
+.member-portal-root select:focus-visible {
+  outline: 2px solid var(--member-accent-primary);
+  outline-offset: 2px;
+}
+
+/* PC向けカードホバー（スマホタップ時の不要な浮き上がりを防止） */
+.member-portal-root .member-card-hover {
+  transition: border-color 0.35s var(--member-ease), transform 0.35s var(--member-ease), background-color 0.25s var(--member-ease);
+}
+
+@media (hover: hover) {
+  .member-portal-root .member-card-hover:hover {
+    border-color: var(--member-accent-primary);
+    transform: translateY(-2px);
+  }
+}
+
+.member-portal-root .member-card-hover:active {
+  background-color: var(--member-bg-aqua);
+}
+
+/* ボタン・リンク内の矢印スライド（4px） */
+.member-portal-root .member-arrow-shift {
+  transition: transform 0.35s var(--member-ease);
+}
+
+@media (hover: hover) {
+  .member-portal-root .group:hover .member-arrow-shift {
+    transform: translateX(4px);
+  }
+}
+
+/* アコーディオン開閉トランジション（CSS grid-rows方式） */
+.member-portal-root .member-accordion-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.45s var(--member-ease);
+}
+
+.member-portal-root .member-accordion-panel[data-open="true"] {
+  grid-template-rows: 1fr;
+}
+
+.member-portal-root .member-accordion-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.member-portal-root .member-accordion-icon {
+  transition: transform 0.4s var(--member-ease);
+}
+
+.member-portal-root .member-accordion-icon[data-open="true"] {
+  transform: rotate(45deg);
+}
+
+/* タブ・ナビゲーションのスライドインジケーター */
+.member-portal-root .member-tab-indicator {
+  transition: transform 0.4s var(--member-ease), width 0.4s var(--member-ease);
+}
+
+/* 縦型進捗ラインの伸長アニメーション */
+.member-portal-root .member-step-line-fill {
+  transition: height 0.55s var(--member-ease);
+}
+
+/* 認証画面などボトムナビ非表示時は下余白を最小化 */
+.member-portal-root:not(:has([data-member-bottom-nav])) .member-portal-main {
+  padding-bottom: 1.5rem;
+}
+
+/* モーション低減設定時はアニメーション・トランジションを無効化 */
+@media (prefers-reduced-motion: reduce) {
+  .member-portal-root *,
+  .member-portal-root *::before,
+  .member-portal-root *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -6,6 +6,7 @@ import { randomUUID } from 'crypto'
 import { addDays } from 'date-fns'
 import { revalidatePath } from 'next/cache'
 import { sanitizeEmail, isValidEmailFormat } from '@/lib/utils/emailValidation'
+import { sendCoachRegistrationWelcomeEmail } from '@/lib/auth/coach-welcome-email'
 
 /**
  * Generates a generic invitation token for self-registration.
@@ -171,6 +172,12 @@ export async function registerCoachWithToken(prevState: any, formData: FormData)
             .from('coach_invitations')
             .update({ is_used: true })
             .eq('token', token)
+
+        // 4-2. 登録完了案内メールを送信（非ブロッキング：失敗しても登録完了扱い）
+        await sendCoachRegistrationWelcomeEmail({
+            email: sanitizedEmail,
+            fullName,
+        })
 
         // 5. Auto Login
         try {

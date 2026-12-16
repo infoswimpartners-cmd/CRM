@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
+import { MASTER_CACHE_TAGS, revalidateMasterCache } from '@/lib/master-cache'
 import { stripe } from '@/lib/stripe'
 import { inferMembershipLimits } from '@/lib/membership-utils'
 
@@ -18,6 +19,7 @@ export async function updateLessonMasterOrder(items: { id: string, display_order
             if (error) throw error
         }
         revalidatePath('/admin/masters', 'layout')
+        revalidateMasterCache(MASTER_CACHE_TAGS.LESSON_MASTERS)
         return { success: true }
     } catch (error) {
         console.error('Failed to update lesson master order:', error)
@@ -39,6 +41,7 @@ export async function updateMembershipTypeOrder(items: { id: string, display_ord
         }
         revalidatePath('/admin/masters', 'layout')
         revalidatePath('/admin/masters/membership-types')
+        revalidateMasterCache(MASTER_CACHE_TAGS.MEMBERSHIP_TYPES)
         return { success: true }
     } catch (error) {
         console.error('Failed to update membership type order:', error)
@@ -146,6 +149,7 @@ export async function createMembershipTypeAction(data: {
 
         revalidatePath('/admin/masters', 'layout')
         revalidatePath('/admin/masters/membership-types')
+        revalidateMasterCache(MASTER_CACHE_TAGS.MEMBERSHIP_TYPES)
         return { success: true }
     } catch (error: any) {
         console.error('Create Membership Type Error:', error)
@@ -217,6 +221,7 @@ export async function createLessonMasterAction(data: {
         if (error) throw error
 
         revalidatePath('/admin/masters', 'layout')
+        revalidateMasterCache(MASTER_CACHE_TAGS.LESSON_MASTERS)
         return { success: true }
     } catch (error: any) {
         console.error('Create Lesson Master Error:', error)
@@ -437,6 +442,7 @@ export async function updateMembershipTypeAction(data: {
 
         revalidatePath('/admin/masters', 'layout')
         revalidatePath('/admin/masters/membership-types')
+        revalidateMasterCache(MASTER_CACHE_TAGS.MEMBERSHIP_TYPES)
         return { success: true }
     } catch (error: any) {
         console.error('Update Membership Type Action Error:', error)
@@ -532,6 +538,7 @@ export async function createPackageTypeAction(data: {
 
         revalidatePath('/admin/masters', 'layout')
         revalidatePath('/admin/masters/membership-types')
+        revalidateMasterCache(MASTER_CACHE_TAGS.MEMBERSHIP_TYPES)
         return { success: true }
     } catch (error: any) {
         console.error('Create Package Type Action Error:', error)
@@ -658,6 +665,7 @@ export async function updatePackageTypeAction(data: {
 
         revalidatePath('/admin/masters', 'layout')
         revalidatePath('/admin/masters/membership-types')
+        revalidateMasterCache(MASTER_CACHE_TAGS.MEMBERSHIP_TYPES)
         return { success: true }
     } catch (error: any) {
         console.error('Update Package Type Action Error:', error)
@@ -787,6 +795,7 @@ export async function updateLessonMasterAction(data: {
         if (error) throw error
 
         revalidatePath('/admin/masters', 'layout')
+        revalidateMasterCache(MASTER_CACHE_TAGS.LESSON_MASTERS)
         return { success: true }
     } catch (error: any) {
         console.error('Update Lesson Master Error:', error)

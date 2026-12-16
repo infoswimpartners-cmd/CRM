@@ -502,9 +502,12 @@ export async function createStripeInvoiceItemOnly(scheduleId: string) {
                 student:students (
                     id,
                     stripe_customer_id,
+                    stripe_subscription_id,
+                    is_bank_transfer,
                     email:contact_email,
                     membership:membership_types!students_membership_type_id_fkey (
-                        name
+                        name,
+                        fee
                     )
                 )
             `)
@@ -515,6 +518,27 @@ export async function createStripeInvoiceItemOnly(scheduleId: string) {
         // @ts-ignore
         if (!schedule.student?.stripe_customer_id) throw new Error('No Stripe Customer ID')
         if (!schedule.price) throw new Error('Price not set')
+
+        // 新しい単発会員（年額サブスクが有効な会員）の場合は Stripe に保留中アイテムを事前作成せず、
+        // 報告済み実績（lessons）をもとに毎月5日のまとめ請求バッチで一括請求する（年会費更新への混入防止）
+        const { isAnnualSingleSubscriptionStudent } = await import('@/lib/single-monthly-billing')
+        // @ts-ignore
+        const isAnnualSingle = await isAnnualSingleSubscriptionStudent(schedule.student)
+
+        if (isAnnualSingle) {
+            await supabase
+                .from('lesson_schedules')
+                .update({
+                    billing_status: 'ready_to_invoice',
+                })
+                .eq('id', scheduleId)
+
+            return {
+                success: true,
+                invoiceItemId: null as string | null,
+                deferredToMonthlyBatch: true,
+            }
+        }
 
         // 2. Create Invoice Item (Pending, will be picked up by the next invoice/subscription)
         // @ts-ignore
@@ -539,12 +563,10 @@ export async function createStripeInvoiceItemOnly(scheduleId: string) {
 
         let itemDescription = ''
         if (isSinglePlan) {
-            // 単発会員の場合: 「レッスン種別 [受講日: 〇〇]」
             // @ts-ignore
             const lessonTypeName = schedule.lesson_master?.name || 'レッスン'
             itemDescription = `${lessonTypeName} [受講日: ${dateStr}]`
         } else {
-            // 通常会員の追加レッスンの場合
             itemDescription = `追加レッスン料 [受講日: ${dateStr}]`
         }
 
@@ -570,7 +592,8 @@ export async function createStripeInvoiceItemOnly(scheduleId: string) {
 
         return {
             success: true,
-            invoiceItemId: invoiceItem.id
+            invoiceItemId: invoiceItem.id as string | null,
+            deferredToMonthlyBatch: false,
         }
 
     } catch (error: any) {

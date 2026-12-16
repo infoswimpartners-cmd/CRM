@@ -75,7 +75,9 @@ export function EditReportDialog({ report, lessonMasters, open, onOpenChange, on
     const isTwoPersonLesson = !!student?.second_student_name || !!student?.is_two_person_lesson
     const membershipRaw = student?.membership_types
     const membership = Array.isArray(membershipRaw) ? membershipRaw[0] : membershipRaw
-    const isMonthlyMember = membership && membership.fee > 0
+    // 単発（年額システム管理料あり）やパッケージは月謝会員ではないため除外する
+    const isSingleOrPackage = Boolean(membership?.is_package) || Boolean(membership?.name?.includes('単発'))
+    const isMonthlyMember = Boolean(membership && membership.fee > 0 && !isSingleOrPackage)
 
     const [isFacilityFeeApplied, setIsFacilityFeeApplied] = useState(false)
 

@@ -42,6 +42,7 @@ import {
     MessageSquare,
     Info,
     CheckCircle2,
+    Edit3,
 } from 'lucide-react';
 import { FilterPreviewStudent } from '@/types/line-marketing';
 import { renderClientPreviewMessage } from './PhonePreviewModal';
@@ -214,29 +215,30 @@ export const SegmentMessageEditor: React.FC<SegmentMessageEditorProps> = ({
                 {/* モバイル表示時のタブ切り替えスイッチ（画面幅1024px未満で表示） */}
                 <div className="pt-2 lg:hidden">
                     <Tabs value={mobileTab} onValueChange={v => setMobileTab(v as 'editor' | 'preview')} className="w-full">
-                        <TabsList className="grid grid-cols-2 w-full h-10 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
-                            <TabsTrigger value="editor" className="text-xs font-semibold py-1.5">
-                                ✏️ メッセージ作成
+                        <TabsList className="grid grid-cols-2 w-full h-auto bg-slate-100 dark:bg-slate-800 p-1 rounded-xl gap-1">
+                            <TabsTrigger value="editor" className="min-h-[40px] text-xs font-semibold py-1.5 flex items-center justify-center gap-1.5">
+                                <Edit3 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                メッセージ作成
                             </TabsTrigger>
-                            <TabsTrigger value="preview" className="text-xs font-semibold py-1.5 flex items-center justify-center gap-1.5">
-                                <Smartphone className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                                📱 リアルタイムプレビュー
+                            <TabsTrigger value="preview" className="min-h-[40px] text-xs font-semibold py-1.5 flex items-center justify-center gap-1.5">
+                                <Smartphone className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                                プレビュー確認
                             </TabsTrigger>
                         </TabsList>
                     </Tabs>
                 </div>
             </CardHeader>
 
-            <CardContent className="p-4 sm:p-6">
+            <CardContent className="p-3.5 sm:p-6">
                 {/* 2カラム・スプリットビュー（デスクトップ: >=1024px / モバイル: タブ制御） */}
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
                     {/* ======================================================== */}
                     {/* 左ペイン: メッセージエディタ & 設定 (lg:col-span-7)       */}
                     {/* ======================================================== */}
                     <div className={`space-y-5 lg:col-span-7 ${mobileTab === 'preview' ? 'hidden lg:block' : 'block'}`}>
                         {/* 1. キャンペーンタイトル */}
                         <div className="space-y-1.5">
-                            <div className="flex items-center justify-between">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-0.5">
                                 <Label htmlFor="campaign-title" className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1">
                                     キャンペーン管理タイトル <span className="text-rose-500">*</span>
                                 </Label>
@@ -247,7 +249,7 @@ export const SegmentMessageEditor: React.FC<SegmentMessageEditorProps> = ({
                                 placeholder="例: 【重要案内】10月度ステップアップ受講キャンペーン"
                                 value={campaignTitle}
                                 onChange={e => onChangeCampaignTitle(e.target.value)}
-                                className="h-10 text-xs sm:text-sm bg-slate-50/50 dark:bg-slate-900 border-slate-300 dark:border-slate-700 focus-visible:ring-emerald-500 rounded-lg"
+                                className="h-11 sm:h-10 text-base sm:text-sm bg-slate-50/50 dark:bg-slate-900 border-slate-300 dark:border-slate-700 focus-visible:ring-emerald-500 rounded-lg"
                             />
                         </div>
 
@@ -303,7 +305,7 @@ export const SegmentMessageEditor: React.FC<SegmentMessageEditorProps> = ({
 
                         {/* 3. 本文入力テキストエリア */}
                         <div className="space-y-1.5">
-                            <div className="flex items-center justify-between">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-0.5">
                                 <Label htmlFor="message-body" className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1">
                                     メッセージ配信本文 <span className="text-rose-500">*</span>
                                 </Label>
@@ -316,50 +318,58 @@ export const SegmentMessageEditor: React.FC<SegmentMessageEditorProps> = ({
                                 onChange={e => onChangeMessageTemplate(e.target.value)}
                                 placeholder="LINEメッセージ本文を入力..."
                                 rows={10}
-                                className="text-xs sm:text-sm font-sans leading-relaxed resize-y border-slate-300 dark:border-slate-700 focus-visible:ring-emerald-500 rounded-lg p-3"
+                                className="text-base sm:text-sm font-sans leading-relaxed resize-y border-slate-300 dark:border-slate-700 focus-visible:ring-emerald-500 rounded-lg p-3"
                             />
                         </div>
 
                         {/* 4. 送信タイミングセレクター（即時 vs 日時指定予約） */}
-                        <div className="p-4 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700 space-y-3">
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                <div className="flex items-center gap-2">
-                                    <Clock className="w-4 h-4 text-slate-600 dark:text-slate-400" />
-                                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200">送信タイミングの選択:</span>
-                                </div>
+                        <div className="p-3.5 sm:p-4 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700 space-y-3">
+                            <div className="flex items-center gap-2">
+                                <Clock className="w-4 h-4 text-slate-600 dark:text-slate-400 shrink-0" aria-hidden="true" />
+                                <span className="text-xs font-bold text-slate-800 dark:text-slate-200">送信タイミングの選択:</span>
+                            </div>
 
-                                <div className="flex items-center gap-4">
-                                    <label className="flex items-center gap-2 text-xs font-medium cursor-pointer select-none">
-                                        <input
-                                            type="radio"
-                                            name="deliveryModeSelector"
-                                            checked={deliveryMode === 'instant'}
-                                            onChange={() => onChangeDeliveryMode('instant')}
-                                            className="w-4 h-4 text-emerald-600 focus:ring-emerald-500"
-                                        />
-                                        <span className={deliveryMode === 'instant' ? 'font-bold text-emerald-700 dark:text-emerald-400' : 'text-slate-600 dark:text-slate-400'}>
-                                            🚀 今すぐ送信（即時一括配信）
-                                        </span>
-                                    </label>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <label
+                                    className={`flex items-center gap-2.5 min-h-[44px] p-2.5 rounded-lg border text-xs font-medium cursor-pointer select-none transition-all ${
+                                        deliveryMode === 'instant'
+                                            ? 'bg-emerald-50/80 border-emerald-400 text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-700 dark:text-emerald-300 font-bold'
+                                            : 'bg-white border-slate-200 text-slate-600 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-400'
+                                    }`}
+                                >
+                                    <input
+                                        type="radio"
+                                        name="deliveryModeSelector"
+                                        checked={deliveryMode === 'instant'}
+                                        onChange={() => onChangeDeliveryMode('instant')}
+                                        className="w-4 h-4 text-emerald-600 focus:ring-emerald-500 shrink-0"
+                                    />
+                                    <Send className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                    <span>今すぐ送信（即時一括配信）</span>
+                                </label>
 
-                                    <label className="flex items-center gap-2 text-xs font-medium cursor-pointer select-none">
-                                        <input
-                                            type="radio"
-                                            name="deliveryModeSelector"
-                                            checked={deliveryMode === 'scheduled'}
-                                            onChange={() => onChangeDeliveryMode('scheduled')}
-                                            className="w-4 h-4 text-blue-600 focus:ring-blue-500"
-                                        />
-                                        <span className={deliveryMode === 'scheduled' ? 'font-bold text-blue-700 dark:text-blue-400' : 'text-slate-600 dark:text-slate-400'}>
-                                            📅 日時指定予約
-                                        </span>
-                                    </label>
-                                </div>
+                                <label
+                                    className={`flex items-center gap-2.5 min-h-[44px] p-2.5 rounded-lg border text-xs font-medium cursor-pointer select-none transition-all ${
+                                        deliveryMode === 'scheduled'
+                                            ? 'bg-blue-50/80 border-blue-400 text-blue-800 dark:bg-blue-950/40 dark:border-blue-700 dark:text-blue-300 font-bold'
+                                            : 'bg-white border-slate-200 text-slate-600 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-400'
+                                    }`}
+                                >
+                                    <input
+                                        type="radio"
+                                        name="deliveryModeSelector"
+                                        checked={deliveryMode === 'scheduled'}
+                                        onChange={() => onChangeDeliveryMode('scheduled')}
+                                        className="w-4 h-4 text-blue-600 focus:ring-blue-500 shrink-0"
+                                    />
+                                    <CalendarIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                    <span>日時指定予約</span>
+                                </label>
                             </div>
 
                             {deliveryMode === 'scheduled' && (
                                 <div className="pt-3 border-t border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in duration-200">
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
                                         <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300 shrink-0">
                                             配信予定日時:
                                         </Label>
@@ -367,7 +377,7 @@ export const SegmentMessageEditor: React.FC<SegmentMessageEditorProps> = ({
                                             type="datetime-local"
                                             value={scheduledDateTime}
                                             onChange={e => onChangeScheduledDateTime(e.target.value)}
-                                            className="h-9 text-xs w-56 bg-white dark:bg-slate-900 border-slate-300"
+                                            className="h-11 sm:h-9 text-base sm:text-xs w-full sm:w-56 bg-white dark:bg-slate-900 border-slate-300"
                                         />
                                     </div>
 
@@ -377,7 +387,7 @@ export const SegmentMessageEditor: React.FC<SegmentMessageEditorProps> = ({
                                             variant="link"
                                             size="sm"
                                             onClick={onOpenScheduledCampaigns}
-                                            className="text-xs text-blue-600 dark:text-blue-400 p-0 hover:underline h-auto self-start sm:self-auto"
+                                            className="text-xs text-blue-600 dark:text-blue-400 p-0 hover:underline h-auto min-h-[36px] self-start sm:self-auto"
                                         >
                                             登録済みの予約一覧・編集はこちら →
                                         </Button>
@@ -388,10 +398,10 @@ export const SegmentMessageEditor: React.FC<SegmentMessageEditorProps> = ({
 
                         {/* 5. 会員番号0035（テスト太郎 様）専用テスト送信UI */}
                         <div className="p-3.5 bg-emerald-50/60 dark:bg-emerald-950/20 rounded-xl border border-emerald-200 dark:border-emerald-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                            <div className="space-y-1">
-                                <div className="flex items-center gap-1.5">
+                            <div className="space-y-1 min-w-0">
+                                <div className="flex items-center flex-wrap gap-1.5">
                                     <Badge className="bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] px-2 py-0.5 font-bold">
-                                        <ShieldCheck className="w-3 h-3 mr-1" />
+                                        <ShieldCheck className="w-3 h-3 mr-1 shrink-0" aria-hidden="true" />
                                         会員番号0035 専用テスト送信
                                     </Badge>
                                     <span className="text-xs font-bold text-emerald-900 dark:text-emerald-300">
@@ -408,17 +418,17 @@ export const SegmentMessageEditor: React.FC<SegmentMessageEditorProps> = ({
                                 variant="outline"
                                 onClick={onSendTestMessage}
                                 disabled={isSendingTest}
-                                className="min-h-[44px] px-4 text-xs font-bold bg-white dark:bg-slate-900 hover:bg-emerald-100/70 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700 shrink-0 shadow-2xs"
+                                className="w-full sm:w-auto min-h-[44px] px-4 text-xs font-bold whitespace-nowrap bg-white dark:bg-slate-900 hover:bg-emerald-100/70 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700 shrink-0 shadow-2xs"
                                 title="会員番号0035（テスト太郎 様）宛てにテスト送信します"
                             >
                                 {isSendingTest ? (
                                     <>
-                                        <Loader2 className="w-4 h-4 mr-2 animate-spin text-emerald-600" />
+                                        <Loader2 className="w-4 h-4 mr-2 animate-spin text-emerald-600 shrink-0" aria-hidden="true" />
                                         テスト送信中...
                                     </>
                                 ) : (
                                     <>
-                                        <Send className="w-3.5 h-3.5 mr-2 text-emerald-600" />
+                                        <Send className="w-3.5 h-3.5 mr-2 text-emerald-600 shrink-0" aria-hidden="true" />
                                         テスト太郎（0035）にテスト送信
                                     </>
                                 )}
@@ -427,13 +437,13 @@ export const SegmentMessageEditor: React.FC<SegmentMessageEditorProps> = ({
 
                         {/* 6. 送信アクションバー */}
                         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
-                            <div className="flex items-center gap-2">
-                                <Badge variant="outline" className="text-xs px-2.5 py-1 text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-700">
+                            <div className="flex items-center flex-wrap gap-2">
+                                <Badge variant="outline" className="text-xs px-2.5 py-1 text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-700 tabular-nums">
                                     配信対象: <span className="font-bold text-slate-900 dark:text-white mx-1">{targetCount}</span> 名
                                 </Badge>
                                 {targetCount === 0 && (
                                     <span className="text-[11px] text-amber-600 dark:text-amber-400 flex items-center gap-1 font-medium">
-                                        <Info className="w-3.5 h-3.5" />
+                                        <Info className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                                         対象者が0名です
                                     </span>
                                 )}
@@ -443,13 +453,13 @@ export const SegmentMessageEditor: React.FC<SegmentMessageEditorProps> = ({
                                 type="button"
                                 onClick={onOpenSafetyDialog}
                                 disabled={targetCount === 0 || isOverLimit}
-                                className={`min-h-[44px] px-6 font-bold text-xs sm:text-sm shadow-md transition-all ${
+                                className={`w-full sm:w-auto min-h-[48px] sm:min-h-[44px] px-5 sm:px-6 font-bold text-xs sm:text-sm whitespace-nowrap shadow-md transition-all ${
                                     deliveryMode === 'instant'
                                         ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                                         : 'bg-blue-600 hover:bg-blue-700 text-white'
                                 }`}
                             >
-                                <Send className="w-4 h-4 mr-2" />
+                                <Send className="w-4 h-4 mr-2 shrink-0" aria-hidden="true" />
                                 {deliveryMode === 'instant'
                                     ? `配信内容を確認する（対象: ${targetCount}名）`
                                     : `予約内容を確認する（対象: ${targetCount}名）`}
@@ -461,21 +471,21 @@ export const SegmentMessageEditor: React.FC<SegmentMessageEditorProps> = ({
                     {/* 右ペイン: リアルタイムスマホプレビュー (lg:col-span-5)      */}
                     {/* ======================================================== */}
                     <div className={`lg:col-span-5 ${mobileTab === 'editor' ? 'hidden lg:block' : 'block'}`}>
-                        <div className="bg-slate-900 rounded-3xl p-3 sm:p-4 shadow-xl border border-slate-800 sticky top-4">
+                        <div className="bg-slate-900 rounded-3xl p-2.5 sm:p-4 shadow-xl border border-slate-800 sticky top-4">
                             {/* プレビュー上部ヘッダー（生徒セレクター） */}
-                            <div className="bg-slate-800/90 rounded-t-2xl p-2.5 px-3 border-b border-slate-700 flex items-center justify-between">
+                            <div className="bg-slate-800/90 rounded-t-2xl p-2.5 px-3 border-b border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                                 <div className="flex items-center gap-2">
-                                    <Smartphone className="w-4 h-4 text-emerald-400" />
+                                    <Smartphone className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
                                     <span className="text-xs font-bold text-slate-200">リアルタイムLINEプレビュー</span>
                                 </div>
 
                                 {targetStudents.length > 0 ? (
-                                    <div className="w-[160px]">
+                                    <div className="w-full sm:w-[160px]">
                                         <Select
                                             value={previewStudentId || (targetStudents[0]?.id ?? '')}
                                             onValueChange={setPreviewStudentId}
                                         >
-                                            <SelectTrigger className="h-7 text-[11px] bg-slate-900 border-slate-700 text-slate-200">
+                                            <SelectTrigger className="h-9 sm:h-7 text-xs sm:text-[11px] bg-slate-900 border-slate-700 text-slate-200">
                                                 <SelectValue placeholder="生徒を選択" />
                                             </SelectTrigger>
                                             <SelectContent className="max-h-[220px]">
@@ -488,14 +498,14 @@ export const SegmentMessageEditor: React.FC<SegmentMessageEditorProps> = ({
                                         </Select>
                                     </div>
                                 ) : (
-                                    <Badge variant="outline" className="text-[10px] text-slate-400 border-slate-700">
+                                    <Badge variant="outline" className="text-[10px] text-slate-400 border-slate-700 w-fit">
                                         サンプル: テスト太郎 (0035)
                                     </Badge>
                                 )}
                             </div>
 
                             {/* スマートフォン筐体風ラッパー */}
-                            <div className="w-full bg-[#849ebf] rounded-b-2xl overflow-hidden border-4 border-slate-950 shadow-inner flex flex-col h-[520px]">
+                            <div className="w-full bg-[#849ebf] rounded-b-2xl overflow-hidden border-4 border-slate-950 shadow-inner flex flex-col h-[440px] sm:h-[520px]">
                                 {/* 1. スマホステータスバー */}
                                 <div className="px-4 pt-2.5 pb-1 flex justify-between items-center text-[10px] font-semibold text-slate-800 select-none">
                                     <span>9:41</span>

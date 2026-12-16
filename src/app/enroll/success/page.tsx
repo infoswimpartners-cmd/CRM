@@ -1,11 +1,23 @@
 "use client";
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import liff from '@line/liff';
+import { pushDataLayer } from '@/lib/gtm';
 
 export default function EnrollSuccessPage() {
   const [isLiffReady, setIsLiffReady] = useState(false);
   const [isInLiff, setIsInLiff] = useState(false);
+  const hasTrackedCompletionRef = useRef(false);
+
+  useEffect(() => {
+    if (!hasTrackedCompletionRef.current) {
+      hasTrackedCompletionRef.current = true;
+      pushDataLayer({
+        event: 'enrollment_complete',
+        form_type: 'enroll',
+      });
+    }
+  }, []);
 
   useEffect(() => {
     const initLiff = async () => {

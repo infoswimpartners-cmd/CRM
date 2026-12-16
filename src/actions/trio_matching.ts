@@ -3,7 +3,7 @@
 import { createClient } from '@/lib/supabase/server';
 import { TrioSlot } from '@/types/trio';
 import { revalidatePath } from 'next/cache';
-import { getAppConfig } from '@/actions/app_configs';
+import { getCachedAppConfig } from '@/lib/master-cache';
 
 // 有効期限切れの未払いエントリーをクリーンアップする内部関数
 export async function cleanupExpiredEntries() {
@@ -175,10 +175,10 @@ export async function confirmTrioSlot(slotId: string, studentId: string, customC
       .single();
 
     if (currentStudent?.line_user_id) {
-      // LINE設定の取得
-      const isEnabled = await getAppConfig('trio_line_notify_enabled');
+      // LINE設定の取得（サーバー内部キャッシュ経由）
+      const isEnabled = await getCachedAppConfig('trio_line_notify_enabled');
       if (isEnabled !== 'false') {
-        const template = await getAppConfig('trio_line_entry_template');
+        const template = await getCachedAppConfig('trio_line_entry_template');
         const formattedDate = new Date(slot.start_at).toLocaleString('ja-JP', { month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' });
         const location = slot.location || 'THE TRIO 専用施設';
         
@@ -218,9 +218,9 @@ export async function confirmTrioSlot(slotId: string, studentId: string, customC
             const formattedDate = new Date(slot.start_at).toLocaleString('ja-JP', { month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' });
             const location = slot.location || 'THE TRIO 専用施設';
 
-            // LINE設定の取得
-            const isEnabled = await getAppConfig('trio_line_notify_enabled');
-            const template = await getAppConfig('trio_line_matching_template');
+            // LINE設定の取得（サーバー内部キャッシュ経由）
+            const isEnabled = await getCachedAppConfig('trio_line_notify_enabled');
+            const template = await getCachedAppConfig('trio_line_matching_template');
 
             for (const p of participants) {
               // LINE通知の送信

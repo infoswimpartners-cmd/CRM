@@ -20,7 +20,11 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
-import { updateAnnouncementAction } from "@/actions/announcement";
+import {
+    updateAnnouncementAction,
+    type AnnouncementAudience,
+    type AnnouncementCategory,
+} from "@/actions/announcement";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 
@@ -30,6 +34,8 @@ interface EditAnnouncementFormProps {
         title: string
         content: string
         priority: 'normal' | 'high'
+        audience?: AnnouncementAudience | null
+        category?: AnnouncementCategory | null
     }
 }
 
@@ -37,6 +43,12 @@ export default function EditAnnouncementForm({ announcement }: EditAnnouncementF
     const router = useRouter();
     const [isLoading, setIsLoading] = useState(false);
     const [priority, setPriority] = useState<'normal' | 'high'>(announcement.priority);
+    const [audience, setAudience] = useState<AnnouncementAudience>(
+        announcement.audience || 'coach'
+    );
+    const [category, setCategory] = useState<AnnouncementCategory>(
+        announcement.category || 'notice'
+    );
 
     const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
@@ -52,6 +64,8 @@ export default function EditAnnouncementForm({ announcement }: EditAnnouncementF
                 title,
                 content,
                 priority,
+                audience,
+                category,
             });
 
             if (result.success) {
@@ -95,17 +109,56 @@ export default function EditAnnouncementForm({ announcement }: EditAnnouncementF
                             />
                         </div>
 
-                        <div className="space-y-2">
-                            <Label htmlFor="priority" className="font-semibold text-slate-700">優先度</Label>
-                            <Select name="priority" value={priority} onValueChange={(val: 'normal' | 'high') => setPriority(val)}>
-                                <SelectTrigger className="border-slate-200 bg-white">
-                                    <SelectValue placeholder="優先度を選択" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="normal">通常</SelectItem>
-                                    <SelectItem value="high">重要（赤字表示）</SelectItem>
-                                </SelectContent>
-                            </Select>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            <div className="space-y-2">
+                                <Label htmlFor="audience" className="font-semibold text-slate-700">公開対象</Label>
+                                <Select
+                                    name="audience"
+                                    value={audience}
+                                    onValueChange={(val: AnnouncementAudience) => setAudience(val)}
+                                >
+                                    <SelectTrigger id="audience" className="border-slate-200 bg-white">
+                                        <SelectValue placeholder="公開対象を選択" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="coach">コーチ向け（社内）</SelectItem>
+                                        <SelectItem value="member">会員マイページ向け</SelectItem>
+                                        <SelectItem value="all">コーチ・会員の両方</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+
+                            <div className="space-y-2">
+                                <Label htmlFor="category" className="font-semibold text-slate-700">カテゴリ</Label>
+                                <Select
+                                    name="category"
+                                    value={category}
+                                    onValueChange={(val: AnnouncementCategory) => setCategory(val)}
+                                >
+                                    <SelectTrigger id="category" className="border-slate-200 bg-white">
+                                        <SelectValue placeholder="カテゴリを選択" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="notice">お知らせ</SelectItem>
+                                        <SelectItem value="campaign">キャンペーン</SelectItem>
+                                        <SelectItem value="schedule">スケジュール</SelectItem>
+                                        <SelectItem value="important">重要なお知らせ</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+
+                            <div className="space-y-2">
+                                <Label htmlFor="priority" className="font-semibold text-slate-700">優先度</Label>
+                                <Select name="priority" value={priority} onValueChange={(val: 'normal' | 'high') => setPriority(val)}>
+                                    <SelectTrigger className="border-slate-200 bg-white">
+                                        <SelectValue placeholder="優先度を選択" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="normal">通常</SelectItem>
+                                        <SelectItem value="high">重要（赤字表示）</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
                         </div>
 
                         <div className="space-y-2">

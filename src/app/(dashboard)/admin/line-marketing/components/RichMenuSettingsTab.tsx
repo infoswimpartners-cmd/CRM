@@ -5,6 +5,16 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { toast } from 'sonner'
 import {
     CreditCard,
@@ -49,6 +59,7 @@ export function RichMenuSettingsTab() {
     const [isSaving, setIsSaving] = useState(false)
     const [isSyncing, setIsSyncing] = useState(false)
     const [isUnlinking, setIsUnlinking] = useState(false)
+    const [isUnlinkConfirmOpen, setIsUnlinkConfirmOpen] = useState(false)
 
     const portalUrl = typeof window !== 'undefined'
         ? `${window.location.origin}/member/billing/stripe-portal`
@@ -136,11 +147,12 @@ export function RichMenuSettingsTab() {
         }
     }
 
-    const handleUnlinkAll = async () => {
-        if (!confirm('全ユーザーの個別リッチメニュー設定を解除し、初期（デフォルト）リッチメニューに戻しますか？')) {
-            return
-        }
+    const handleUnlinkAll = () => {
+        setIsUnlinkConfirmOpen(true)
+    }
 
+    const handleConfirmUnlinkAll = async () => {
+        setIsUnlinkConfirmOpen(false)
         setIsUnlinking(true)
         try {
             const res = await unlinkAllUserRichMenusAction()
@@ -162,28 +174,28 @@ export function RichMenuSettingsTab() {
     }
 
     return (
-        <div className="space-y-6">
+        <div className="space-y-5 sm:space-y-6">
             {/* 1. リッチメニューID設定 & 自動切り替え */}
             <Card className="border-slate-200 shadow-sm">
-                <CardHeader>
-                    <div className="flex items-center gap-2">
-                        <div className="p-2 bg-blue-50 text-blue-600 rounded-lg">
-                            <Menu className="h-5 w-5" />
+                <CardHeader className="p-4 sm:p-6">
+                    <div className="flex items-start sm:items-center gap-2.5">
+                        <div className="p-2 bg-blue-50 text-blue-600 rounded-lg shrink-0">
+                            <Menu className="h-5 w-5" aria-hidden="true" />
                         </div>
-                        <div>
-                            <CardTitle className="text-lg font-bold text-slate-800">
+                        <div className="min-w-0">
+                            <CardTitle className="text-base sm:text-lg font-bold text-slate-800">
                                 会員用リッチメニュー自動切り替え設定
                             </CardTitle>
-                            <CardDescription>
+                            <CardDescription className="text-xs sm:text-sm mt-0.5">
                                 顧客が入会（ステータスが「受講中・有効会員」）した際に、LINE公式アカウントのリッチメニューを自動で会員専用メニューへ切り替えます。
                             </CardDescription>
                         </div>
                     </div>
                 </CardHeader>
-                <CardContent className="space-y-6">
-                    <div className="bg-blue-50/60 border border-blue-200/80 rounded-xl p-4 text-xs text-blue-900 leading-relaxed space-y-2">
+                <CardContent className="p-4 sm:p-6 pt-0 space-y-5 sm:space-y-6">
+                    <div className="bg-blue-50/60 border border-blue-200/80 rounded-xl p-3.5 sm:p-4 text-xs text-blue-900 leading-relaxed space-y-2">
                         <div className="flex items-center gap-1.5 font-bold text-sm text-blue-950">
-                            <Sparkles className="h-4 w-4 text-blue-600" />
+                            <Sparkles className="h-4 w-4 text-blue-600 shrink-0" aria-hidden="true" />
                             <span>自動切り替えの仕組み</span>
                         </div>
                         <ul className="list-disc list-inside space-y-1 text-slate-700 pl-1">
@@ -194,7 +206,7 @@ export function RichMenuSettingsTab() {
                     </div>
 
                     <div className="space-y-3 max-w-xl">
-                        <div className="flex items-center justify-between">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                             <Label htmlFor="memberRichMenuId" className="text-sm font-bold text-slate-700">
                                 会員用リッチメニューID <span className="text-rose-500">*</span>
                             </Label>
@@ -203,9 +215,9 @@ export function RichMenuSettingsTab() {
                                 size="sm"
                                 onClick={loadAvailableMenus}
                                 disabled={isLoadingMenus}
-                                className="h-7 text-xs text-blue-600 hover:text-blue-800 gap-1"
+                                className="min-h-[36px] sm:h-7 text-xs text-blue-600 hover:text-blue-800 gap-1 whitespace-nowrap"
                             >
-                                <RefreshCw className={`h-3 w-3 ${isLoadingMenus ? 'animate-spin' : ''}`} />
+                                <RefreshCw className={`h-3 w-3 shrink-0 ${isLoadingMenus ? 'animate-spin' : ''}`} aria-hidden="true" />
                                 公式メニューを再取得
                             </Button>
                         </div>
@@ -214,10 +226,10 @@ export function RichMenuSettingsTab() {
                         {availableRichMenus.length > 0 && (
                             <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
                                 <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                                    <Menu className="h-3.5 w-3.5 text-blue-600" />
+                                    <Menu className="h-3.5 w-3.5 text-blue-600 shrink-0" aria-hidden="true" />
                                     公式LINEのリッチメニューからワンクリック選択:
                                 </span>
-                                <div className="grid grid-cols-1 gap-1.5 max-h-40 overflow-y-auto">
+                                <div className="grid grid-cols-1 gap-1.5 max-h-48 overflow-y-auto">
                                     {availableRichMenus.map((rm) => {
                                         const isSelected = memberRichMenuId.trim() === rm.richMenuId;
                                         return (
@@ -228,17 +240,17 @@ export function RichMenuSettingsTab() {
                                                     setMemberRichMenuId(rm.richMenuId);
                                                     toast.info(`「${rm.name}」を選択しました。「設定を保存」を押して確定してください。`);
                                                 }}
-                                                className={`text-left p-2 rounded-lg border text-xs flex items-center justify-between transition-all cursor-pointer ${
+                                                className={`text-left min-h-[44px] p-2.5 rounded-lg border text-xs flex items-center justify-between transition-all cursor-pointer ${
                                                     isSelected
                                                         ? 'bg-blue-50 border-blue-500 text-blue-900 font-bold'
                                                         : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                                                 }`}
                                             >
-                                                <div className="truncate">
-                                                    <span className="font-semibold">{rm.name}</span>
-                                                    <span className="text-[10px] text-slate-400 block font-mono">{rm.richMenuId}</span>
+                                                <div className="min-w-0 flex-1">
+                                                    <span className="font-semibold block truncate">{rm.name}</span>
+                                                    <span className="text-[10px] text-slate-400 block font-mono truncate">{rm.richMenuId}</span>
                                                 </div>
-                                                {isSelected && <Check className="h-4 w-4 text-blue-600 shrink-0 ml-2" />}
+                                                {isSelected && <Check className="h-4 w-4 text-blue-600 shrink-0 ml-2" aria-hidden="true" />}
                                             </button>
                                         );
                                     })}
@@ -246,46 +258,46 @@ export function RichMenuSettingsTab() {
                             </div>
                         )}
 
-                        <div className="flex gap-2">
+                        <div className="flex flex-col sm:flex-row gap-2">
                             <Input
                                 id="memberRichMenuId"
                                 placeholder="richmenu-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
                                 value={memberRichMenuId}
                                 onChange={(e) => setMemberRichMenuId(e.target.value)}
                                 disabled={isLoading || isSaving}
-                                className="font-mono text-sm"
+                                className="font-mono text-base sm:text-sm h-11 sm:h-10"
                             />
                             <Button
                                 onClick={handleSave}
                                 disabled={isSaving || isLoading}
-                                className="bg-slate-900 hover:bg-slate-800 text-white shrink-0"
+                                className="w-full sm:w-auto min-h-[44px] sm:h-10 px-5 bg-slate-900 hover:bg-slate-800 text-white shrink-0 whitespace-nowrap"
                             >
                                 {isSaving ? '保存中...' : '設定を保存'}
                             </Button>
                         </div>
-                        <p className="text-[11px] text-slate-500">
+                        <p className="text-[11px] text-slate-500 leading-relaxed">
                             ※ LINE Official Account Manager（LINE公式管理画面）の「リッチメニュー」で作成した会員用メニューのIDを入力してください。
                         </p>
                     </div>
 
-                    <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center gap-3">
+                    <div className="pt-4 border-t border-slate-100 grid grid-cols-1 sm:flex sm:flex-wrap items-stretch sm:items-center gap-2.5">
                         <Button
                             onClick={handleSyncAllMembers}
                             disabled={isSyncing || !memberRichMenuId.trim()}
-                            className="bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs h-10 gap-2 shadow-xs"
+                            className="w-full sm:w-auto min-h-[44px] h-auto py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs sm:text-sm gap-2 shadow-xs"
                         >
-                            <Users className="h-4 w-4" />
-                            {isSyncing ? '一括適用中...' : '既存会員全員に会員用リッチメニューを一括適用'}
+                            <Users className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span>{isSyncing ? '一括適用中...' : '既存会員全員に一括適用'}</span>
                         </Button>
 
                         <Button
                             onClick={handleUnlinkAll}
                             disabled={isUnlinking}
                             variant="outline"
-                            className="text-slate-600 hover:text-rose-600 hover:border-rose-300 text-xs h-10 gap-2"
+                            className="w-full sm:w-auto min-h-[44px] h-auto py-2.5 px-4 text-slate-600 hover:text-rose-600 hover:border-rose-300 text-xs sm:text-sm gap-2"
                         >
-                            <Unlink className="h-4 w-4" />
-                            {isUnlinking ? '解除中...' : '全ユーザーのリッチメニュー個別設定を解除（デフォルトに戻す）'}
+                            <Unlink className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span>{isUnlinking ? '解除中...' : '全ユーザーの個別設定を解除'}</span>
                         </Button>
                     </div>
                 </CardContent>
@@ -293,37 +305,37 @@ export function RichMenuSettingsTab() {
 
             {/* 2. リッチメニューに設定するリンク（支払い・カード変更URL） */}
             <Card className="border-slate-200 shadow-sm">
-                <CardHeader>
-                    <div className="flex items-center gap-2">
-                        <div className="p-2 bg-indigo-50 text-indigo-600 rounded-lg">
-                            <CreditCard className="h-5 w-5" />
+                <CardHeader className="p-4 sm:p-6">
+                    <div className="flex items-start sm:items-center gap-2.5">
+                        <div className="p-2 bg-indigo-50 text-indigo-600 rounded-lg shrink-0">
+                            <CreditCard className="h-5 w-5" aria-hidden="true" />
                         </div>
-                        <div>
-                            <CardTitle className="text-lg font-bold text-slate-800">
+                        <div className="min-w-0">
+                            <CardTitle className="text-base sm:text-lg font-bold text-slate-800">
                                 リッチメニュー設定用 Stripe支払い変更リンク
                             </CardTitle>
-                            <CardDescription>
+                            <CardDescription className="text-xs sm:text-sm mt-0.5">
                                 会員用リッチメニューの「お支払い・カード変更」ボタンのアクションURLとしてご設定ください。
                             </CardDescription>
                         </div>
                     </div>
                 </CardHeader>
-                <CardContent className="space-y-4">
+                <CardContent className="p-4 sm:p-6 pt-0 space-y-4">
                     <div className="space-y-4">
                         {/* URL 1: LIFFダイレクト遷移URL */}
-                        <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
-                            <div className="flex items-center justify-between">
-                                <span className="font-bold text-sm text-slate-800 flex items-center gap-1.5">
-                                    <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                                    推奨: LINE内ダイレクト遷移URL（リッチメニューのボタンURLに指定）
+                        <div className="p-3.5 sm:p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                <span className="font-bold text-xs sm:text-sm text-slate-800 flex items-center gap-1.5 min-w-0">
+                                    <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+                                    <span>推奨: LINE内ダイレクト遷移URL（ボタンURL指定）</span>
                                 </span>
                                 <Button
                                     variant="ghost"
                                     size="sm"
                                     onClick={() => copyToClipboard(portalUrl, 'ダイレクト遷移URL')}
-                                    className="h-7 text-xs gap-1 text-slate-600 hover:text-slate-900"
+                                    className="self-end sm:self-auto shrink-0 min-h-[40px] sm:h-8 px-3 text-xs gap-1.5 text-slate-700 bg-white border border-slate-200 sm:bg-transparent sm:border-transparent hover:text-slate-900 whitespace-nowrap"
                                 >
-                                    <Copy className="h-3.5 w-3.5" /> コピー
+                                    <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> コピー
                                 </Button>
                             </div>
                             <div className="bg-white p-2.5 rounded-lg border border-slate-200 font-mono text-xs text-slate-700 break-all select-all">
@@ -335,19 +347,19 @@ export function RichMenuSettingsTab() {
                         </div>
 
                         {/* URL 2: 会員マイページURL */}
-                        <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
-                            <div className="flex items-center justify-between">
-                                <span className="font-bold text-sm text-slate-800 flex items-center gap-1.5">
-                                    <span className="w-2 h-2 rounded-full bg-blue-500"></span>
-                                    通常案内用: 会員マイページ（ご契約・お支払い画面）URL
+                        <div className="p-3.5 sm:p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                <span className="font-bold text-xs sm:text-sm text-slate-800 flex items-center gap-1.5 min-w-0">
+                                    <span className="w-2 h-2 rounded-full bg-blue-500 shrink-0"></span>
+                                    <span>通常案内用: 会員マイページ（お支払い画面）URL</span>
                                 </span>
                                 <Button
                                     variant="ghost"
                                     size="sm"
                                     onClick={() => copyToClipboard(mypageBillingUrl, 'マイページURL')}
-                                    className="h-7 text-xs gap-1 text-slate-600 hover:text-slate-900"
+                                    className="self-end sm:self-auto shrink-0 min-h-[40px] sm:h-8 px-3 text-xs gap-1.5 text-slate-700 bg-white border border-slate-200 sm:bg-transparent sm:border-transparent hover:text-slate-900 whitespace-nowrap"
                                 >
-                                    <Copy className="h-3.5 w-3.5" /> コピー
+                                    <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> コピー
                                 </Button>
                             </div>
                             <div className="bg-white p-2.5 rounded-lg border border-slate-200 font-mono text-xs text-slate-700 break-all select-all">
@@ -360,6 +372,31 @@ export function RichMenuSettingsTab() {
                     </div>
                 </CardContent>
             </Card>
+
+            {/* 個別設定解除確認ダイアログ */}
+            <AlertDialog open={isUnlinkConfirmOpen} onOpenChange={setIsUnlinkConfirmOpen}>
+                <AlertDialogContent className="max-w-md p-5 sm:p-6">
+                    <AlertDialogHeader>
+                        <AlertDialogTitle className="text-base font-bold text-slate-900">
+                            全ユーザーの個別リッチメニュー設定を解除しますか？
+                        </AlertDialogTitle>
+                        <AlertDialogDescription className="text-xs text-slate-600 leading-relaxed">
+                            全ユーザーの個別リッチメニュー設定を解除し、初期（デフォルト）リッチメニューに戻します。必要に応じて後から「既存会員全員に一括適用」で再適用できます。
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter className="flex-col-reverse sm:flex-row gap-2 pt-2">
+                        <AlertDialogCancel className="w-full sm:w-auto min-h-[44px] sm:h-9 text-xs">
+                            キャンセル
+                        </AlertDialogCancel>
+                        <AlertDialogAction
+                            onClick={handleConfirmUnlinkAll}
+                            className="w-full sm:w-auto min-h-[44px] sm:h-9 text-xs bg-rose-600 hover:bg-rose-700 text-white"
+                        >
+                            個別設定を解除する
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         </div>
     )
 }

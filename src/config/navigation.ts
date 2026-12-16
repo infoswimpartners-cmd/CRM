@@ -15,9 +15,10 @@ import {
     History,
     PlusCircle,
     Receipt,
-    Sparkles,
     Database,
     Share2,
+    UserCog,
+    FileText,
     type LucideIcon,
 } from 'lucide-react'
 
@@ -27,6 +28,7 @@ export interface NavItem {
     icon: LucideIcon
     badge?: string
     exact?: boolean
+    external?: boolean
     description?: string
 }
 
@@ -65,13 +67,6 @@ export const navigationConfig: NavigationConfig = {
                         icon: LayoutDashboard,
                         exact: true,
                         description: '全体KPI・アラート・最新状況',
-                    },
-                    {
-                        title: 'SwimPartners Quest',
-                        href: '/admin/quest',
-                        icon: Sparkles,
-                        badge: 'ERP・RPG',
-                        description: '総合経営P/L・投資計算機・ギルド評価',
                     },
                 ],
             },
@@ -141,11 +136,24 @@ export const navigationConfig: NavigationConfig = {
                 title: 'マーケティング・SEO',
                 items: [
                     {
+                        title: '記事CMS・ブログ管理',
+                        href: '/admin/cms',
+                        icon: FileText,
+                        badge: 'CMS',
+                        description: '記事の作成・編集・公開・SEO設定',
+                    },
+                    {
                         title: 'SNS一括配信 (swimmers device)',
                         href: '/admin/swimmers-device',
                         icon: Share2,
                         badge: 'New',
                         description: 'Instagram/TikTok/YouTube/X 一括同時投稿・予約',
+                    },
+                    {
+                        title: 'AIO指導事例管理',
+                        href: '/admin/aio-cases',
+                        icon: FileCheck,
+                        description: '一次情報AIO指導事例のドラフト確認・公開',
                     },
                     {
                         title: 'LINEマーケティング',
@@ -158,6 +166,12 @@ export const navigationConfig: NavigationConfig = {
                         href: '/admin/line-monitoring',
                         icon: MessageCircle,
                         description: 'LINEチャット履歴・日程調整検知',
+                    },
+                    {
+                        title: 'LINE表示名変更リスト',
+                        href: '/admin/line-display-names',
+                        icon: UserCog,
+                        description: '本部公式LINE(@607ekntf)の友だち表示名変更タスク管理',
                     },
                 ],
             },
@@ -257,6 +271,14 @@ export const navigationConfig: NavigationConfig = {
                 title: 'コーチマニュアル',
                 href: '/coach/manual',
                 icon: BookOpen,
+            },
+            {
+                title: '手続きマニュアル',
+                href: '/manuals/coach-onboarding-manual.pdf',
+                icon: FileText,
+                badge: 'PDF',
+                external: true,
+                description: '新規コーチ手続きマニュアル（PDF）',
             },
         ],
     },

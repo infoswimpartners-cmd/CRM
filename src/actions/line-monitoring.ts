@@ -2,6 +2,18 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
+import {
+    buildLineBotConfigUpdatePayload,
+    sanitizeLineBotConfigForClient,
+    type SanitizedLineBotConfig,
+} from '@/lib/line-bot-config-sanitizer'
+import {
+    fetchLineBotInfoWithToken,
+    getCoachLineAccessTokenByBotConfigId,
+    getCoachLineCredentialsSummaryMap,
+    issueStatelessLineToken,
+    saveCoachLineCredentials,
+} from '@/lib/line-token-service'
 
 export type LineMonitoringLog = {
     id: string
@@ -15,17 +27,7 @@ export type LineMonitoringLog = {
     coach_name?: string | null
 }
 
-export type LineBotConfig = {
-    id: string
-    coach_id: string
-    bot_id: string
-    bot_name: string
-    gchat_webhook_id?: string | null
-    space_name?: string | null
-    channel_access_token?: string | null
-    created_at: string
-    coach_name?: string | null
-}
+export type LineBotConfig = SanitizedLineBotConfig
 
 /**
  * 管理者権限を検証する内部ヘルパー
@@ -165,25 +167,40 @@ export async function getLineBotConfigsAction() {
         const { data, error } = await supabase
             .from('line_bot_configs')
             .select(`
-                *,
+                id,
+                coach_id,
+                bot_id,
+                bot_name,
+                gchat_webhook_id,
+                channel_access_token,
+                auth_mode,
+                secret_updated_at,
+                created_at,
                 profiles:coach_id (full_name)
             `)
             .order('created_at', { ascending: false })
 
         if (error) throw error
 
-        // 手動でスペース名を取得・マッピング (リレーションシップ未定義エラーを防止)
-        const { data: webhooks } = await supabase
-            .from('google_chat_webhooks')
-            .select('id, space_name')
+        // 手動でスペース名と認証メタ情報（channel_id / has_secret）を取得・マッピング
+        const botIds = (data || []).map((c: any) => c.id).filter(Boolean)
+        const [{ data: webhooks }, credSummaryMap] = await Promise.all([
+            supabase.from('google_chat_webhooks').select('id, space_name'),
+            getCoachLineCredentialsSummaryMap(botIds),
+        ])
 
         const webhookMap = new Map((webhooks || []).map(w => [w.id, w.space_name]))
 
-        const formattedData = (data || []).map((config: any) => ({
-            ...config,
-            coach_name: config.profiles?.full_name || '不明なコーチ',
-            space_name: config.gchat_webhook_id ? (webhookMap.get(config.gchat_webhook_id) || null) : null
-        }))
+        // トークン・チャネルシークレット文字列は返却せず、メタ情報とフラグのみを返す
+        const formattedData = (data || []).map((config: any) => {
+            const cred = credSummaryMap.get(config.id)
+            return sanitizeLineBotConfigForClient(config, {
+                coach_name: config.profiles?.full_name || '不明なコーチ',
+                space_name: config.gchat_webhook_id ? (webhookMap.get(config.gchat_webhook_id) || null) : null,
+                channel_id: cred?.channel_id ?? null,
+                has_secret: cred?.has_secret ?? false,
+            })
+        })
 
         return { success: true, data: formattedData }
     } catch (error: any) {
@@ -203,23 +220,55 @@ export async function saveLineBotConfigAction(data: {
     gchat_webhook_id?: string | null
     custom_webhook_url?: string | null
     custom_space_name?: string | null
+    channel_id?: string | null
+    channel_secret?: string | null
     channel_access_token?: string | null
+    clear_channel_access_token?: boolean
 }) {
-    const { isAuthorized } = await verifyAdminRole()
+    const { isAuthorized, user: adminUser } = await verifyAdminRole()
     if (!isAuthorized) {
         return { success: false, error: 'Unauthorized' }
     }
 
     const supabase = await createClient()
     let cleanBotId = data.bot_id.trim()
-    const cleanBotName = data.bot_name.trim()
+    let cleanBotName = data.bot_name.trim()
     let gchatWebhookId = data.gchat_webhook_id || null
+    const cleanChannelId = data.channel_id?.trim() || null
+    const cleanChannelSecret = data.channel_secret?.trim() || null
     const channelAccessToken = data.channel_access_token?.trim() || null
     const customWebhookUrl = data.custom_webhook_url?.trim() || null
     const customSpaceName = data.custom_space_name?.trim() || null
 
-    // 0-1. アクセストークンが存在する場合、LINE APIから正規のボット固有ID (destination: U...) を自動解決
-    if (channelAccessToken) {
+    if (cleanChannelSecret && !cleanChannelId) {
+        return {
+            success: false,
+            error: 'チャネルシークレットを登録・更新する場合はチャネルIDもあわせて入力してください。',
+        }
+    }
+
+    // 0-1a. チャネルID + チャネルシークレット入力時は 15分ステートレストークン発行＆bot/info検証
+    if (cleanChannelId && cleanChannelSecret) {
+        try {
+            const issued = await issueStatelessLineToken(cleanChannelId, cleanChannelSecret)
+            const botInfoResult = await fetchLineBotInfoWithToken(issued.accessToken)
+            if (!botInfoResult.success) {
+                return { success: false, error: botInfoResult.error }
+            }
+            if (botInfoResult.botInfo.userId) {
+                cleanBotId = botInfoResult.botInfo.userId
+            }
+            if (!cleanBotName && botInfoResult.botInfo.displayName) {
+                cleanBotName = botInfoResult.botInfo.displayName
+            }
+        } catch (e: any) {
+            return {
+                success: false,
+                error: e?.message || 'チャネルID・チャネルシークレットの検証に失敗しました',
+            }
+        }
+    } else if (channelAccessToken) {
+        // 0-1b. 移行期間互換：長期トークンが渡された場合のみ従来どおり /v2/bot/info から解決
         try {
             const botInfoRes = await fetch('https://api.line.me/v2/bot/info', {
                 headers: { Authorization: `Bearer ${channelAccessToken}` },
@@ -303,46 +352,73 @@ export async function saveLineBotConfigAction(data: {
         }
     }
 
+    let savedBotConfigId = data.id || ''
     if (data.id) {
-        // 更新
+        // 更新（Write-Only: 空入力時は既存の channel_access_token を維持する）
+        const updatePayload = buildLineBotConfigUpdatePayload({
+            coach_id: data.coach_id,
+            bot_id: cleanBotId,
+            bot_name: cleanBotName,
+            gchat_webhook_id: gchatWebhookId,
+            channel_access_token: data.channel_access_token,
+            clear_channel_access_token: data.clear_channel_access_token,
+        })
         const { error } = await supabase
             .from('line_bot_configs')
-            .update({
-                coach_id: data.coach_id,
-                bot_id: cleanBotId,
-                bot_name: cleanBotName,
-                gchat_webhook_id: gchatWebhookId,
-                channel_access_token: channelAccessToken
-            })
+            .update(updatePayload)
             .eq('id', data.id)
 
         if (error) {
             console.error('saveLineBotConfigAction Update Error:', error)
             return { success: false, error: '設定の更新に失敗しました: ' + error.message }
         }
+        savedBotConfigId = data.id
     } else {
         // 新規作成
-        const { error } = await supabase
+        const { data: insertedRow, error } = await supabase
             .from('line_bot_configs')
             .insert({
                 coach_id: data.coach_id,
                 bot_id: cleanBotId,
                 bot_name: cleanBotName,
                 gchat_webhook_id: gchatWebhookId,
-                channel_access_token: channelAccessToken
+                channel_access_token: cleanChannelId && cleanChannelSecret ? null : channelAccessToken,
             })
+            .select('id')
+            .single()
 
-        if (error) {
+        if (error || !insertedRow) {
             console.error('saveLineBotConfigAction Insert Error:', error)
-            if (error.code === '23505') {
+            if (error?.code === '23505') {
                 return { success: false, error: 'このボットIDは既に登録されています。既存の設定を編集してください。' }
             }
-            return { success: false, error: '設定の保存に失敗しました: ' + error.message }
+            return { success: false, error: '設定の保存に失敗しました: ' + (error?.message || '') }
+        }
+        savedBotConfigId = insertedRow.id
+    }
+
+    // 2. チャネルID + チャネルシークレットが入力された場合は AES-256-GCM 暗号化保存＆長期トークン廃止
+    if (cleanChannelId && cleanChannelSecret && savedBotConfigId) {
+        try {
+            await saveCoachLineCredentials({
+                botConfigId: savedBotConfigId,
+                channelId: cleanChannelId,
+                channelSecret: cleanChannelSecret,
+                updatedBy: adminUser?.id ?? null,
+                clearLegacyToken: true,
+            })
+        } catch (credErr: any) {
+            console.error('saveLineBotConfigAction saveCoachLineCredentials Error:', credErr)
+            return {
+                success: false,
+                error: credErr?.message || '暗号化シークレットの保存に失敗しました',
+            }
         }
     }
 
     revalidatePath('/admin/line-monitoring')
     revalidatePath('/admin/coaches')
+    revalidatePath(`/admin/coaches/${data.coach_id}`)
     return { success: true }
 }
 
@@ -593,11 +669,93 @@ export async function testScheduleMonitoringWebhookAction(webhookUrl: string) {
     }
 }
 
+type VerifyCoachLineTokenResult =
+    | {
+          success: true
+          botInfo: {
+              userId: any
+              basicId: any
+              displayName: any
+              pictureUrl?: any
+              chatMode?: any
+              markAsReadMode?: any
+          }
+      }
+    | {
+          success: false
+          error: string
+      }
+
 /**
- * LINE チャネルアクセストークンの有効性をAPI検証します（ボット情報取得）
+ * トークンを用いて LINE Bot 情報を取得する内部共通ヘルパー
+ */
+async function fetchLineBotInfoByToken(cleanToken: string): Promise<VerifyCoachLineTokenResult> {
+    const res = await fetch('https://api.line.me/v2/bot/info', {
+        headers: {
+            Authorization: `Bearer ${cleanToken}`
+        },
+        cache: 'no-store'
+    })
+
+    if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}))
+        const errMsg = errJson?.message || `認証エラー (ステータス: ${res.status})`
+        return {
+            success: false as const,
+            error: `LINEアクセストークンの認証に失敗しました: ${errMsg}。トークンが正しくコピーされているかご確認ください。`
+        }
+    }
+
+    const botInfo = await res.json()
+    return {
+        success: true as const,
+        botInfo: {
+            userId: botInfo.userId,
+            basicId: botInfo.basicId,
+            displayName: botInfo.displayName,
+            pictureUrl: botInfo.pictureUrl,
+            chatMode: botInfo.chatMode,
+            markAsReadMode: botInfo.markAsReadMode
+        }
+    }
+}
+
+/**
+ * チャネルID + チャネルシークレットで 15分ステートレストークン発行＆LINEボット接続検証を行います（管理者のみ）
+ * ※シークレットおよび発行したトークン文字列はレスポンスに絶対に含めません。
+ */
+export async function verifyCoachLineCredentialsAction(
+    channelId: string,
+    channelSecret: string
+): Promise<VerifyCoachLineTokenResult> {
+    try {
+        const { isAuthorized } = await verifyAdminRole()
+        if (!isAuthorized) {
+            return { success: false, error: 'Unauthorized' }
+        }
+
+        const cleanId = channelId?.trim()
+        const cleanSecret = channelSecret?.trim()
+        if (!cleanId || !cleanSecret) {
+            return { success: false, error: 'チャネルIDとチャネルシークレットの両方を入力してください' }
+        }
+
+        const issued = await issueStatelessLineToken(cleanId, cleanSecret)
+        return await fetchLineBotInfoWithToken(issued.accessToken)
+    } catch (e: any) {
+        console.error('verifyCoachLineCredentialsAction Error:', e)
+        return {
+            success: false,
+            error: e?.message || 'LINE認証情報の検証中にエラーが発生しました',
+        }
+    }
+}
+
+/**
+ * LINE チャネルアクセストークンの有効性をAPI検証します（移行互換用）
  * ※生徒へのメッセージ送信は一切行わず、LINEサーバーに対するボット情報の読み取り確認のみを行います。
  */
-export async function verifyCoachLineTokenAction(token: string) {
+export async function verifyCoachLineTokenAction(token: string): Promise<VerifyCoachLineTokenResult> {
     try {
         const { isAuthorized } = await verifyAdminRole()
         if (!isAuthorized) {
@@ -609,36 +767,39 @@ export async function verifyCoachLineTokenAction(token: string) {
             return { success: false, error: 'チャネルアクセストークンが入力されていません' }
         }
 
-        const res = await fetch('https://api.line.me/v2/bot/info', {
-            headers: {
-                Authorization: `Bearer ${cleanToken}`
-            },
-            cache: 'no-store'
-        })
-
-        if (!res.ok) {
-            const errJson = await res.json().catch(() => ({}))
-            const errMsg = errJson?.message || `認証エラー (ステータス: ${res.status})`
-            return {
-                success: false,
-                error: `LINEアクセストークンの認証に失敗しました: ${errMsg}。トークンが正しくコピーされているかご確認ください。`
-            }
-        }
-
-        const botInfo = await res.json()
-        return {
-            success: true,
-            botInfo: {
-                userId: botInfo.userId,
-                basicId: botInfo.basicId,
-                displayName: botInfo.displayName,
-                pictureUrl: botInfo.pictureUrl,
-                chatMode: botInfo.chatMode,
-                markAsReadMode: botInfo.markAsReadMode
-            }
-        }
+        return await fetchLineBotInfoByToken(cleanToken)
     } catch (e: any) {
         console.error('verifyCoachLineTokenAction Error:', e)
+        return { success: false, error: 'LINEサーバーとの通信中にエラーが発生しました: ' + (e?.message || '') }
+    }
+}
+
+/**
+ * DBに保存済みのコーチLINE認証情報（15分自動発行シークレット優先・旧トークンフォールバック）を
+ * サーバー側でのみ参照して接続確認を行います（トークン/シークレット文字列は返却しない）
+ */
+export async function verifySavedCoachLineTokenAction(botConfigId: string): Promise<VerifyCoachLineTokenResult> {
+    try {
+        const { isAuthorized } = await verifyAdminRole()
+        if (!isAuthorized) {
+            return { success: false, error: 'Unauthorized' }
+        }
+
+        if (!botConfigId?.trim()) {
+            return { success: false, error: '設定IDが指定されていません' }
+        }
+
+        const resolved = await getCoachLineAccessTokenByBotConfigId(botConfigId.trim())
+        if (!resolved?.accessToken) {
+            return {
+                success: false,
+                error: '保存済みのLINE認証情報（チャネルシークレットまたはトークン）がありません',
+            }
+        }
+
+        return await fetchLineBotInfoWithToken(resolved.accessToken)
+    } catch (e: any) {
+        console.error('verifySavedCoachLineTokenAction Error:', e)
         return { success: false, error: 'LINEサーバーとの通信中にエラーが発生しました: ' + (e?.message || '') }
     }
 }
@@ -780,10 +941,36 @@ export async function updateStepLeadStatusAction(lineUserId: string, newStatus: 
 
         // students テーブルも更新
         const supabase = await createClient()
+        const { data: prevStudents } = await supabase
+            .from('students')
+            .select('id, full_name, status, coach_id, line_user_id')
+            .eq('line_user_id', lineUserId)
+
         await supabase
             .from('students')
             .update({ status: newStatus })
             .eq('line_user_id', lineUserId)
+
+        if (prevStudents && prevStudents.length > 0) {
+            const { syncLineDisplayNameForStudent } = await import('@/lib/line-display-name-service')
+            for (const prevStd of prevStudents) {
+                await syncLineDisplayNameForStudent({
+                    studentId: prevStd.id,
+                    prev: {
+                        name: prevStd.full_name,
+                        lineUserId: prevStd.line_user_id,
+                        status: prevStd.status,
+                        coachId: prevStd.coach_id || null,
+                    },
+                    next: {
+                        name: prevStd.full_name,
+                        lineUserId: prevStd.line_user_id,
+                        status: newStatus,
+                        coachId: prevStd.coach_id || null,
+                    },
+                })
+            }
+        }
 
         revalidatePath('/admin/line-monitoring')
         revalidatePath('/customers')

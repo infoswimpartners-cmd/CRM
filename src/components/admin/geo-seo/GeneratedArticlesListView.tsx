@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import {
     FileText,
     Sparkles,
@@ -15,6 +16,7 @@ import {
     Bot,
     ExternalLink,
     Filter,
+    Edit3,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { GeneratedArticle, ArticleType, ArticleStatus } from '@/lib/generated-articles-storage';
@@ -114,7 +116,7 @@ export function GeneratedArticlesListView() {
                         </h2>
                     </div>
                     <p className="text-xs text-zinc-500">
-                        CMOジョンが生成したSEO・AIO記事の草稿保管・公開ステータス管理・STUDIOへの貼り付け
+                        CMOジョンが生成したSEO・AIO記事の草稿保管・公開ステータス管理・自社CMS編集
                     </p>
                 </div>
 
@@ -262,7 +264,7 @@ export function GeneratedArticlesListView() {
                                             ) : (
                                                 <Clock className="w-3 h-3 text-zinc-400" />
                                             )}
-                                            {isPublished ? 'STUDIO公開中' : '下書き（未公開）'}
+                                            {isPublished ? '公開サイト掲載中' : '下書き（未公開）'}
                                         </span>
 
                                         <span className="text-[11px] text-zinc-400 font-mono">
@@ -285,10 +287,18 @@ export function GeneratedArticlesListView() {
 
                                 <div className="flex flex-wrap md:flex-col items-center md:items-end justify-end gap-2 border-t md:border-t-0 pt-3 md:pt-0 border-zinc-100">
                                     <div className="flex items-center gap-1.5">
+                                        <Link
+                                            href={`/admin/cms/${encodeURIComponent(art.id)}`}
+                                            className="px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-bold flex items-center gap-1 transition-colors"
+                                        >
+                                            <Edit3 className="w-3.5 h-3.5" />
+                                            CMSで編集
+                                        </Link>
+
                                         <button
                                             onClick={() => handleCopyHtml(art.id, art.content_html)}
                                             className="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold flex items-center gap-1 transition-colors"
-                                            title="STUDIOに貼り付けるHTMLコードをコピー"
+                                            title="HTMLコードをコピー"
                                         >
                                             {copiedId === art.id ? (
                                                 <Check className="w-3.5 h-3.5 text-emerald-600" />

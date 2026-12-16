@@ -2,8 +2,37 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { getCachedMemberData } from '@/lib/member-data'
 import { assignMembership } from '../stripe'
 import { revalidatePath } from 'next/cache'
+
+/**
+ * 管理者・オーナー権限をサーバー側で検証する
+ */
+async function requireAdminOrOwner(): Promise<{ ok: true } | { ok: false; error: string }> {
+    const supabase = await createClient()
+    const {
+        data: { user },
+        error: authError,
+    } = await supabase.auth.getUser()
+
+    if (authError || !user) {
+        return { ok: false, error: '認証が必要です。' }
+    }
+
+    const supabaseAdmin = createAdminClient()
+    const { data: profile, error: profileError } = await supabaseAdmin
+        .from('profiles')
+        .select('role')
+        .eq('id', user.id)
+        .maybeSingle()
+
+    if (profileError || (profile?.role !== 'admin' && profile?.role !== 'owner')) {
+        return { ok: false, error: '管理者権限が必要です。' }
+    }
+
+    return { ok: true }
+}
 
 /**
  * 生徒自身によるプラン変更申請の送信
@@ -15,14 +44,24 @@ export async function submitMembershipChangeRequest(data: {
     requestedIsTrio?: boolean | null
     note?: string
 }) {
-    const supabase = await createClient()
-
     try {
+        // 0. 認証済み会員セッションと本人一致（IDOR防止）を検証
+        const { user, student: sessionStudent } = await getCachedMemberData()
+        if (!user || !sessionStudent?.id) {
+            return { success: false, error: 'ログインが必要です。' }
+        }
+        if (data.studentId && data.studentId !== sessionStudent.id) {
+            return { success: false, error: '権限がありません。' }
+        }
+
+        const verifiedStudentId = sessionStudent.id
+        const supabaseAdmin = createAdminClient()
+
         // 1. 生徒情報と現在のロック状態を確認
-        const { data: student, error: studentError } = await supabase
+        const { data: student, error: studentError } = await supabaseAdmin
             .from('students')
             .select('id, membership_type_id, membership_lock_until, is_trio')
-            .eq('id', data.studentId)
+            .eq('id', verifiedStudentId)
             .single()
 
         if (studentError || !student) {
@@ -30,10 +69,10 @@ export async function submitMembershipChangeRequest(data: {
         }
 
         // すでに保留中の申請があるかチェック
-        const { data: existingRequest } = await supabase
+        const { data: existingRequest } = await supabaseAdmin
             .from('membership_change_requests')
             .select('id')
-            .eq('student_id', data.studentId)
+            .eq('student_id', verifiedStudentId)
             .eq('status', 'pending')
             .limit(1)
 
@@ -42,10 +81,10 @@ export async function submitMembershipChangeRequest(data: {
         }
 
         // 2. 申請レコードの作成
-        const { error: insertError } = await supabase
+        const { error: insertError } = await supabaseAdmin
             .from('membership_change_requests')
             .insert({
-                student_id: data.studentId,
+                student_id: verifiedStudentId,
                 current_membership_type_id: student.membership_type_id,
                 requested_membership_type_id: data.requestedMembershipTypeId || null,
                 request_type: data.requestType || 'change_plan',
@@ -69,6 +108,11 @@ export async function submitMembershipChangeRequest(data: {
  * 管理者によるプラン変更申請の承認
  */
 export async function approveMembershipChangeRequest(requestId: string) {
+    const auth = await requireAdminOrOwner()
+    if (!auth.ok) {
+        return { success: false, error: auth.error }
+    }
+
     const supabaseAdmin = createAdminClient()
 
     try {
@@ -178,6 +222,11 @@ export async function approveMembershipChangeRequest(requestId: string) {
  * 管理者によるプラン変更申請の却下
  */
 export async function rejectMembershipChangeRequest(requestId: string, note?: string) {
+    const auth = await requireAdminOrOwner()
+    if (!auth.ok) {
+        return { success: false, error: auth.error }
+    }
+
     const supabaseAdmin = createAdminClient()
 
     try {

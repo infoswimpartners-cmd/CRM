@@ -38,21 +38,31 @@ import {
     MessageSquare,
     Search,
     Smartphone,
+    Sparkles,
     User,
     Users,
 } from 'lucide-react'
+import { Checkbox } from '@/components/ui/checkbox'
 import { toast } from 'sonner'
 import {
     COACH_ONBOARDING_STEPS,
+    formatOnboardingDateTime,
+    getGoogleChatJoinSourceLabel,
     type AdminCoachOnboardingRow,
 } from '@/lib/coach-onboarding'
-import { updateCoachOnboardingLinksByAdmin } from '@/actions/coach-onboarding'
+import {
+    quickSetupCoachLineByAdmin,
+    triggerCoachGoogleChatProvisionByAdmin,
+    updateCoachGoogleChatJoinStatusByAdmin,
+    updateCoachOnboardingLinksByAdmin,
+} from '@/actions/coach-onboarding'
+import { buildCoachLineOnlyInviteMessage } from '@/lib/coach-line-guide'
 
 interface CoachOnboardingAdminTableProps {
     rows: AdminCoachOnboardingRow[]
 }
 
-type FilterMode = 'all' | 'in_progress' | 'waiting_admin' | 'completed'
+type FilterMode = 'all' | 'in_progress' | 'waiting_admin' | 'chat_unjoined' | 'completed'
 
 export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTableProps) {
     const router = useRouter()
@@ -64,24 +74,53 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
     const [lineUrlInput, setLineUrlInput] = useState('')
     const [chatUrlInput, setChatUrlInput] = useState('')
     const [saving, setSaving] = useState(false)
+    const [provisioningChat, setProvisioningChat] = useState(false)
+    const [approvingGlobalChat, setApprovingGlobalChat] = useState(false)
+    const [updatingChatJoin, setUpdatingChatJoin] = useState(false)
     const [copiedGmail, setCopiedGmail] = useState(false)
+    const [copiedLineTemplate, setCopiedLineTemplate] = useState(false)
+    // LINE クイック登録用（Channel ID + Channel Secret / 旧長期トークン互換）
+    const [lineChannelIdInput, setLineChannelIdInput] = useState('')
+    const [lineTokenInput, setLineTokenInput] = useState('')
+    const [lineFriendUrlInput, setLineFriendUrlInput] = useState('')
+    const [lineSecretInput, setLineSecretInput] = useState('')
+    const [sendLineAutoNotice, setSendLineAutoNotice] = useState(true)
+    const [quickSettingLine, setQuickSettingLine] = useState(false)
 
-    // KPI集計
+    // KPI集計（URL未登録だけでなく、別Gmail承認待ち pending_approval も本部対応待ちに含める）
     const inProgressRows = rows.filter((r) => !r.summary.isCompleted)
-    const waitingAdminRows = rows.filter((r) => r.summary.waitingAdminStep !== null)
+    const waitingAdminRows = rows.filter(
+        (r) =>
+            !r.summary.isCompleted &&
+            (r.summary.waitingAdminStep !== null ||
+                r.summary.globalChatInviteStatus === 'pending_approval')
+    )
+    const chatUnjoinedRows = rows.filter(
+        (r) => r.summary.googleChatInvite.isUnjoinedAfterInvite
+    )
     const stagnantRows = inProgressRows.filter((r) => r.summary.stagnantDays >= 3)
     const completedRows = rows.filter((r) => r.summary.isCompleted)
 
     // フィルタリング
     const filteredRows = rows.filter((row) => {
         if (filter === 'in_progress' && row.summary.isCompleted) return false
-        if (filter === 'waiting_admin' && row.summary.waitingAdminStep === null) return false
+        if (
+            filter === 'waiting_admin' &&
+            (row.summary.isCompleted ||
+                (row.summary.waitingAdminStep === null &&
+                    row.summary.globalChatInviteStatus !== 'pending_approval'))
+        ) {
+            return false
+        }
+        if (filter === 'chat_unjoined' && !row.summary.googleChatInvite.isUnjoinedAfterInvite) {
+            return false
+        }
         if (filter === 'completed' && !row.summary.isCompleted) return false
 
         if (query.trim()) {
             const q = query.toLowerCase()
-            const matchName = row.fullName.toLowerCase().includes(q)
-            const matchEmail = row.email.toLowerCase().includes(q)
+            const matchName = (row.fullName || '').toLowerCase().includes(q)
+            const matchEmail = (row.email || '').toLowerCase().includes(q)
             if (!matchName && !matchEmail) return false
         }
         return true
@@ -91,7 +130,13 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
         setEditingRow(row)
         setLineUrlInput(row.summary.effectiveLineAdminUrl || '')
         setChatUrlInput(row.summary.effectiveGoogleChatSpaceUrl || '')
+        setLineChannelIdInput('')
+        setLineTokenInput('')
+        setLineFriendUrlInput('')
+        setLineSecretInput('')
+        setSendLineAutoNotice(true)
         setCopiedGmail(false)
+        setCopiedLineTemplate(false)
     }
 
     const handleSaveLinks = async () => {
@@ -127,19 +172,164 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
         }
     }
 
-    const formatDateTime = (iso?: string | null) => {
-        if (!iso) return null
+    const handleCopyLineTemplate = async () => {
+        if (!editingRow || !lineUrlInput.trim()) return
         try {
-            return new Date(iso).toLocaleString('ja-JP', {
-                month: '2-digit',
-                day: '2-digit',
-                hour: '2-digit',
-                minute: '2-digit',
+            const message = buildCoachLineOnlyInviteMessage({
+                coachName: editingRow.fullName,
+                lineInviteUrl: lineUrlInput.trim(),
             })
+            await navigator.clipboard.writeText(message)
+            setCopiedLineTemplate(true)
+            toast.success(`${editingRow.fullName} コーチへのLINE招待案内文をコピーしました`)
+            setTimeout(() => setCopiedLineTemplate(false), 2500)
         } catch {
-            return null
+            toast.error('案内文のコピーに失敗しました')
         }
     }
+
+    const handleAutoProvisionGoogleChat = async (approveGlobalInvite: boolean = false) => {
+        if (!editingRow) return
+        if (approveGlobalInvite) setApprovingGlobalChat(true)
+        else setProvisioningChat(true)
+
+        try {
+            const res = await triggerCoachGoogleChatProvisionByAdmin(editingRow.coachId, {
+                approveGlobalInvite,
+            })
+            if (!res.success) {
+                toast.error(res.error || 'Google Chat自動作成に失敗しました')
+                return
+            }
+            if ('spaceUrl' in res && res.spaceUrl) {
+                setChatUrlInput(res.spaceUrl)
+            }
+            setEditingRow((prev) =>
+                prev
+                    ? {
+                          ...prev,
+                          summary: {
+                              ...prev.summary,
+                              effectiveGoogleChatSpaceUrl:
+                                  ('spaceUrl' in res && res.spaceUrl) ||
+                                  prev.summary.effectiveGoogleChatSpaceUrl,
+                              globalChatInviteStatus:
+                                  ('globalInviteStatus' in res && res.globalInviteStatus) ||
+                                  prev.summary.globalChatInviteStatus,
+                          },
+                      }
+                    : null
+            )
+            if ('globalInviteStatus' in res && res.globalInviteStatus === 'pending_approval') {
+                toast.success('専用スペースを作成しました（別Gmailのため【全体】スペース招待は承認待ちです）')
+            } else {
+                toast.success('専用スペース作成と【全体】スペース招待が完了しました！')
+            }
+            router.refresh()
+        } catch (err: any) {
+            toast.error('エラーが発生しました: ' + err.message)
+        } finally {
+            setProvisioningChat(false)
+            setApprovingGlobalChat(false)
+        }
+    }
+
+    const handleQuickSetupLine = async () => {
+        if (!editingRow) return
+        const hasSecretPair = Boolean(lineChannelIdInput.trim() && lineSecretInput.trim())
+        const hasLegacyToken = Boolean(lineTokenInput.trim())
+        if ((!hasSecretPair && !hasLegacyToken) || !lineFriendUrlInput.trim() || !lineUrlInput.trim()) {
+            toast.error('Channel ID・Channel Secret（またはアクセストークン）・友だち追加URL・管理者招待URLを入力してください')
+            return
+        }
+        setQuickSettingLine(true)
+        try {
+            const res = await quickSetupCoachLineByAdmin(editingRow.coachId, {
+                channelId: lineChannelIdInput.trim() || null,
+                channelSecret: lineSecretInput.trim() || null,
+                channelAccessToken: lineTokenInput.trim() || null,
+                lineFriendUrl: lineFriendUrlInput.trim(),
+                lineAdminInviteUrl: lineUrlInput.trim(),
+                sendCoachNotification: sendLineAutoNotice,
+            })
+            if (!res.success) {
+                toast.error(res.error || 'LINE一括セットアップに失敗しました')
+                return
+            }
+            if ('webhookTestWarning' in res && res.webhookTestWarning) {
+                toast.warning(
+                    `LINE設定を保存しましたが、Webhook疎通に注意があります: ${res.webhookTestWarning}`
+                )
+            } else {
+                const resolvedBotName = 'botName' in res ? res.botName : undefined
+                toast.success(
+                    `${resolvedBotName || editingRow.fullName} のLINE設定・Webhook検証${sendLineAutoNotice ? '・コーチ自動案内' : ''}が完了しました！`
+                )
+            }
+            setLineChannelIdInput('')
+            setLineTokenInput('')
+            setLineSecretInput('')
+            router.refresh()
+        } catch (err: any) {
+            toast.error('エラーが発生しました: ' + err.message)
+        } finally {
+            setQuickSettingLine(false)
+        }
+    }
+
+    const handleToggleChatJoin = async (coachId: string, joined: boolean) => {
+        setUpdatingChatJoin(true)
+        try {
+            const res = await updateCoachGoogleChatJoinStatusByAdmin(coachId, { joined })
+            if (!res.success) {
+                toast.error(res.error || 'Chat参加ステータスの更新に失敗しました')
+                return
+            }
+            toast.success(
+                joined
+                    ? res.completedAll
+                        ? 'Google Chat参加済みを記録し、全オンボーディングを完了確定しました'
+                        : 'Google Chat参加済み（管理者手動確認）を記録しました'
+                    : 'Google Chat参加ステータスを未参加に戻しました'
+            )
+            setEditingRow((prev) => {
+                if (!prev || prev.coachId !== coachId) return prev
+                const nowIso = new Date().toISOString()
+                return {
+                    ...prev,
+                    summary: {
+                        ...prev.summary,
+                        googleChatInvite: {
+                            ...prev.summary.googleChatInvite,
+                            status: joined
+                                ? 'joined'
+                                : prev.summary.googleChatInvite.invitedAt ||
+                                    prev.summary.googleChatInvite.spaceUrl
+                                  ? 'invited_pending'
+                                  : 'not_invited',
+                            isJoined: joined,
+                            isUnjoinedAfterInvite:
+                                !joined &&
+                                Boolean(
+                                    prev.summary.googleChatInvite.invitedAt ||
+                                        prev.summary.googleChatInvite.spaceUrl
+                                ),
+                            joinedAt: joined ? nowIso : null,
+                            joinSource: joined ? 'admin_manual' : null,
+                            unjoinedDays: joined ? null : 0,
+                        },
+                    },
+                }
+            })
+            router.refresh()
+        } catch (err: any) {
+            toast.error('エラーが発生しました: ' + err.message)
+        } finally {
+            setUpdatingChatJoin(false)
+        }
+    }
+
+    const formatDateTime = (iso?: string | null) => formatOnboardingDateTime(iso)
 
     return (
         <div className="space-y-6">
@@ -163,7 +353,7 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
                 <Card className="border-amber-200 bg-amber-50/30">
                     <CardContent className="p-4 flex items-center justify-between">
                         <div>
-                            <p className="text-xs font-medium text-amber-800">④⑤URL登録待ち</p>
+                            <p className="text-xs font-medium text-amber-800">⑤⑥準備・承認待ち</p>
                             <p className="text-2xl font-extrabold text-amber-600 mt-0.5">
                                 {waitingAdminRows.length}
                                 <span className="text-xs font-normal text-amber-700 ml-1">名</span>
@@ -213,7 +403,8 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
                         [
                             { id: 'all', label: `すべて (${rows.length})` },
                             { id: 'in_progress', label: `進行中 (${inProgressRows.length})` },
-                            { id: 'waiting_admin', label: `URL登録待ち (${waitingAdminRows.length})` },
+                            { id: 'waiting_admin', label: `準備・承認待ち (${waitingAdminRows.length})` },
+                            { id: 'chat_unjoined', label: `Chat未参加 (${chatUnjoinedRows.length})` },
                             { id: 'completed', label: `完了済 (${completedRows.length})` },
                         ] as const
                     ).map((tab) => (
@@ -223,7 +414,11 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
                             size="sm"
                             variant={filter === tab.id ? 'default' : 'outline'}
                             onClick={() => setFilter(tab.id)}
-                            className="h-8 text-xs font-semibold rounded-lg"
+                            className={`h-8 text-xs font-semibold rounded-lg ${
+                                tab.id === 'chat_unjoined' && filter !== 'chat_unjoined' && chatUnjoinedRows.length > 0
+                                    ? 'border-amber-300 text-amber-800 bg-amber-50/60 hover:bg-amber-100'
+                                    : ''
+                            }`}
                         >
                             {tab.label}
                         </Button>
@@ -249,8 +444,8 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
                             <TableHead className="min-w-[180px]">コーチ</TableHead>
                             <TableHead className="min-w-[210px]">現在ステップ・進捗</TableHead>
                             <TableHead className="w-[100px]">滞留日数</TableHead>
-                            <TableHead className="min-w-[130px]">④ LINE招待URL</TableHead>
-                            <TableHead className="min-w-[130px]">⑤ Google Chat</TableHead>
+                            <TableHead className="min-w-[155px]">⑤ Google Chat招待</TableHead>
+                            <TableHead className="min-w-[130px]">⑥ LINE招待URL</TableHead>
                             <TableHead className="text-right min-w-[180px]">操作</TableHead>
                         </TableRow>
                     </TableHeader>
@@ -292,7 +487,9 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
                                             <div className="flex items-center gap-1.5 flex-wrap">
                                                 {summary.isCompleted ? (
                                                     <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 border-0 text-[11px]">
-                                                        全6ステップ完了
+                                                        {summary.isManualOverride && !summary.googleChatInvite.isJoined
+                                                            ? '手動完了（Chat未確認）'
+                                                            : '全6ステップ完了'}
                                                     </Badge>
                                                 ) : (
                                                     <>
@@ -353,7 +550,60 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
                                         )}
                                     </TableCell>
 
-                                    {/* ④ LINE招待URL */}
+                                    {/* ⑤ Google Chat招待ステータス */}
+                                    <TableCell>
+                                        {summary.googleChatInvite.status === 'joined' ? (
+                                            <div className="space-y-0.5">
+                                                <Badge
+                                                    className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 border-0 text-[10px] gap-1"
+                                                    title={getGoogleChatJoinSourceLabel(summary.googleChatInvite.joinSource)}
+                                                >
+                                                    <CheckCircle2 className="h-3 w-3" />
+                                                    参加済
+                                                </Badge>
+                                                {summary.googleChatInvite.joinedAt && (
+                                                    <div className="text-[10px] text-slate-400">
+                                                        {formatDateTime(summary.googleChatInvite.joinedAt)}
+                                                    </div>
+                                                )}
+                                                <div className="text-[10px] text-slate-400">
+                                                    {getGoogleChatJoinSourceLabel(summary.googleChatInvite.joinSource)}
+                                                </div>
+                                            </div>
+                                        ) : summary.googleChatInvite.status === 'invited_pending' ? (
+                                            <div className="space-y-0.5">
+                                                <Badge
+                                                    className={`border-0 text-[10px] gap-1 ${
+                                                        (summary.googleChatInvite.unjoinedDays ?? 0) >= 3
+                                                            ? 'bg-red-100 text-red-700 hover:bg-red-100 font-bold'
+                                                            : 'bg-amber-100 text-amber-800 hover:bg-amber-100 font-semibold'
+                                                    }`}
+                                                >
+                                                    <AlertCircle className="h-3 w-3" />
+                                                    未参加
+                                                    {summary.googleChatInvite.unjoinedDays !== null
+                                                        ? `（${summary.googleChatInvite.unjoinedDays}日）`
+                                                        : ''}
+                                                </Badge>
+                                                {summary.globalChatInviteStatus === 'pending_approval' && (
+                                                    <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100 border-0 text-[10px] block w-fit">
+                                                        全体招待承認待
+                                                    </Badge>
+                                                )}
+                                                {summary.googleChatInvite.invitedAt && (
+                                                    <div className="text-[10px] text-slate-500">
+                                                        招待: {formatDateTime(summary.googleChatInvite.invitedAt)}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        ) : (
+                                            <Badge variant="outline" className="text-slate-500 border-slate-200 text-[10px]">
+                                                未招待
+                                            </Badge>
+                                        )}
+                                    </TableCell>
+
+                                    {/* ⑥ LINE招待URL */}
                                     <TableCell>
                                         {summary.effectiveLineAdminUrl ? (
                                             <div className="space-y-0.5">
@@ -369,26 +619,6 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
                                                 {summary.lineUrlUpdatedAt && (
                                                     <div className="text-[10px] text-slate-400">
                                                         {formatDateTime(summary.lineUrlUpdatedAt)}
-                                                    </div>
-                                                )}
-                                            </div>
-                                        ) : (
-                                            <Badge variant="outline" className="text-slate-500 border-slate-200 text-[10px]">
-                                                未登録
-                                            </Badge>
-                                        )}
-                                    </TableCell>
-
-                                    {/* ⑤ Google Chatリンク */}
-                                    <TableCell>
-                                        {summary.effectiveGoogleChatSpaceUrl ? (
-                                            <div className="space-y-0.5">
-                                                <Badge className="bg-blue-100 text-blue-700 hover:bg-blue-100 border-0 text-[10px]">
-                                                    有効化済
-                                                </Badge>
-                                                {summary.googleChatUrlUpdatedAt && (
-                                                    <div className="text-[10px] text-slate-400">
-                                                        {formatDateTime(summary.googleChatUrlUpdatedAt)}
                                                     </div>
                                                 )}
                                             </div>
@@ -438,51 +668,42 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
                 </Table>
             </div>
 
-            {/* ④ LINE招待URL & ⑤ Google Chatリンク登録ダイアログ */}
+            {/* ⑤ Google Chatリンク & ⑥ LINE招待・一括セットアップダイアログ */}
             <Dialog open={!!editingRow} onOpenChange={(open) => !open && setEditingRow(null)}>
-                <DialogContent className="sm:max-w-lg">
+                <DialogContent className="sm:max-w-xl max-h-[90vh] overflow-y-auto">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2 text-base sm:text-lg">
                             <Link2 className="h-5 w-5 text-blue-600" />
-                            招待URL・Chatリンク設定
+                            Chat自動作成・LINE 3項目クイック設定
                         </DialogTitle>
                         <DialogDescription className="text-xs sm:text-sm">
-                            {editingRow?.fullName} コーチのオンボーディング画面（STEP 4・STEP 5）のボタンを有効化します。
+                            {editingRow?.fullName} コーチのSTEP 5（Google Chat）およびSTEP 6（公式LINE）を設定・自動実行します。
                         </DialogDescription>
                     </DialogHeader>
 
                     {editingRow && (
                         <div className="space-y-4 py-2">
-                            {/* ④ 公式LINE管理者招待URL */}
-                            <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/40 space-y-2">
-                                <Label
-                                    htmlFor="admin_line_invite_url"
-                                    className="text-xs font-bold text-emerald-950 flex items-center gap-1.5"
-                                >
-                                    <Smartphone className="h-4 w-4 text-emerald-600" />
-                                    STEP 4: 公式LINE 管理者招待URL
-                                </Label>
-                                <Input
-                                    id="admin_line_invite_url"
-                                    value={lineUrlInput}
-                                    onChange={(e) => setLineUrlInput(e.target.value)}
-                                    placeholder="https://manager.line.biz/invitation/..."
-                                    className="bg-white font-mono text-xs h-10"
-                                />
-                                <p className="text-[11px] text-emerald-800 leading-relaxed">
-                                    ※LINE Official Account Manager の「権限管理 &gt; メンバーを追加」で発行したURLを貼り付けてください（有効期限24時間）。登録するとコーチ画面のSTEP 4ボタンが即座に有効になります。
-                                </p>
-                            </div>
-
-                            {/* ⑤ Google Chatスペースリンク */}
+                            {/* ⑤ Google Chatスペースリンク & 自動作成 */}
                             <div className="p-3.5 rounded-xl border border-blue-200 bg-blue-50/40 space-y-2.5">
-                                <Label
-                                    htmlFor="admin_gchat_space_url"
-                                    className="text-xs font-bold text-blue-950 flex items-center gap-1.5"
-                                >
-                                    <MessageSquare className="h-4 w-4 text-blue-600" />
-                                    STEP 5: Google Chat スペース参加リンク
-                                </Label>
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <Label
+                                        htmlFor="admin_gchat_space_url"
+                                        className="text-xs font-bold text-blue-950 flex items-center gap-1.5"
+                                    >
+                                        <MessageSquare className="h-4 w-4 text-blue-600" />
+                                        STEP 5: Google Chat スペース設定
+                                    </Label>
+                                    {editingRow.summary.globalChatInviteStatus === 'invited' && (
+                                        <Badge className="bg-blue-600 text-white border-0 text-[10px]">
+                                            2スペース招待済
+                                        </Badge>
+                                    )}
+                                    {editingRow.summary.globalChatInviteStatus === 'pending_approval' && (
+                                        <Badge className="bg-amber-500 text-white border-0 text-[10px]">
+                                            【全体】招待承認待ち
+                                        </Badge>
+                                    )}
+                                </div>
 
                                 <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white border border-blue-100 text-xs">
                                     <div className="min-w-0">
@@ -516,6 +737,40 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
                                     </Button>
                                 </div>
 
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        onClick={() => handleAutoProvisionGoogleChat(false)}
+                                        disabled={provisioningChat || approvingGlobalChat}
+                                        className="h-9 text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold gap-1.5"
+                                    >
+                                        {provisioningChat ? (
+                                            <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                                        ) : (
+                                            <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                                        )}
+                                        <span>Google Chatスペースを自動作成＆招待</span>
+                                    </Button>
+
+                                    {editingRow.summary.globalChatInviteStatus === 'pending_approval' && (
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            onClick={() => handleAutoProvisionGoogleChat(true)}
+                                            disabled={provisioningChat || approvingGlobalChat}
+                                            className="h-9 text-xs bg-amber-600 hover:bg-amber-700 text-white font-semibold gap-1.5"
+                                        >
+                                            {approvingGlobalChat ? (
+                                                <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                                            ) : (
+                                                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                                            )}
+                                            <span>【全体】スペース招待を承認して実行</span>
+                                        </Button>
+                                    )}
+                                </div>
+
                                 <Input
                                     id="admin_gchat_space_url"
                                     value={chatUrlInput}
@@ -523,8 +778,62 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
                                     placeholder="https://chat.google.com/room/..."
                                     className="bg-white font-mono text-xs h-10"
                                 />
+                                <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-white border border-blue-100 text-xs">
+                                    <div className="space-y-0.5">
+                                        <div className="font-semibold text-slate-800 flex items-center gap-1.5">
+                                            <span>参加ステータス:</span>
+                                            {editingRow.summary.googleChatInvite.isJoined ? (
+                                                <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 border-0 text-[10px]">
+                                                    参加済（{getGoogleChatJoinSourceLabel(editingRow.summary.googleChatInvite.joinSource)}）
+                                                </Badge>
+                                            ) : editingRow.summary.googleChatInvite.isUnjoinedAfterInvite ? (
+                                                <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100 border-0 text-[10px]">
+                                                    招待済・未参加
+                                                    {editingRow.summary.googleChatInvite.unjoinedDays !== null
+                                                        ? `（${editingRow.summary.googleChatInvite.unjoinedDays}日経過）`
+                                                        : ''}
+                                                </Badge>
+                                            ) : (
+                                                <Badge variant="outline" className="text-[10px] text-slate-500">
+                                                    未招待
+                                                </Badge>
+                                            )}
+                                        </div>
+                                        {editingRow.summary.googleChatInvite.invitedAt && (
+                                            <div className="text-[11px] text-slate-500">
+                                                招待日時: {formatDateTime(editingRow.summary.googleChatInvite.invitedAt)}
+                                            </div>
+                                        )}
+                                    </div>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant={editingRow.summary.googleChatInvite.isJoined ? 'outline' : 'default'}
+                                        disabled={updatingChatJoin}
+                                        onClick={() =>
+                                            handleToggleChatJoin(
+                                                editingRow.coachId,
+                                                !editingRow.summary.googleChatInvite.isJoined
+                                            )
+                                        }
+                                        className={`h-8 text-xs font-semibold gap-1 ${
+                                            editingRow.summary.googleChatInvite.isJoined
+                                                ? 'border-slate-300 text-slate-600'
+                                                : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                        }`}
+                                    >
+                                        {updatingChatJoin ? (
+                                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                        ) : (
+                                            <CheckCircle2 className="h-3.5 w-3.5" />
+                                        )}
+                                        {editingRow.summary.googleChatInvite.isJoined
+                                            ? '未参加に戻す'
+                                            : '参加済みにする（手動確認）'}
+                                    </Button>
+                                </div>
                                 <div className="flex items-center justify-between text-[11px] text-blue-800">
-                                    <span>登録するとコーチ画面のSTEP 5参加ボタンが有効になります。</span>
+                                    <span>自動作成またはURL登録でSTEP 5が即有効になります。</span>
                                     <a
                                         href="https://mail.google.com/chat/u/0/"
                                         target="_blank"
@@ -536,6 +845,143 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
                                     </a>
                                 </div>
                             </div>
+
+                            {/* ⑥ 公式LINE 3項目クイック登録＆自動セットアップ */}
+                            <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/40 space-y-2.5">
+                                <Label
+                                    htmlFor="admin_line_invite_url"
+                                    className="text-xs font-bold text-emerald-950 flex items-center gap-1.5"
+                                >
+                                    <Smartphone className="h-4 w-4 text-emerald-600" />
+                                    STEP 6: 公式LINE クイック登録（Bot取得・Webhook自動設定・案内送信）
+                                </Label>
+
+                                <div className="space-y-2">
+                                    <div>
+                                        <Label htmlFor="admin_line_channel_id" className="text-[11px] font-semibold text-slate-700">
+                                            1. Messaging API Channel ID（15分自動発行用）
+                                        </Label>
+                                        <Input
+                                            id="admin_line_channel_id"
+                                            value={lineChannelIdInput}
+                                            onChange={(e) => setLineChannelIdInput(e.target.value)}
+                                            placeholder="数字の Channel ID（例: 2001234567）"
+                                            className="bg-white font-mono text-xs h-9 mt-1"
+                                        />
+                                    </div>
+                                    <div>
+                                        <Label htmlFor="admin_line_secret" className="text-[11px] font-semibold text-slate-700">
+                                            2. Channel Secret（AES-256-GCM暗号化保存・署名検証用）
+                                        </Label>
+                                        <Input
+                                            id="admin_line_secret"
+                                            type="password"
+                                            autoComplete="new-password"
+                                            value={lineSecretInput}
+                                            onChange={(e) => setLineSecretInput(e.target.value)}
+                                            placeholder="ボット固有の Channel Secret"
+                                            className="bg-white font-mono text-xs h-9 mt-1"
+                                        />
+                                    </div>
+                                    <div>
+                                        <Label htmlFor="admin_line_friend_url" className="text-[11px] font-semibold text-slate-700">
+                                            3. 友だち追加URL（お客様向け）
+                                        </Label>
+                                        <Input
+                                            id="admin_line_friend_url"
+                                            value={lineFriendUrlInput}
+                                            onChange={(e) => setLineFriendUrlInput(e.target.value)}
+                                            placeholder="https://lin.ee/..."
+                                            className="bg-white font-mono text-xs h-9 mt-1"
+                                        />
+                                    </div>
+                                    <div>
+                                        <Label htmlFor="admin_line_invite_url" className="text-[11px] font-semibold text-slate-700">
+                                            4. 公式LINE 管理者招待URL（24時間有効）
+                                        </Label>
+                                        <Input
+                                            id="admin_line_invite_url"
+                                            value={lineUrlInput}
+                                            onChange={(e) => setLineUrlInput(e.target.value)}
+                                            placeholder="https://manager.line.biz/invitation/..."
+                                            className="bg-white font-mono text-xs h-9 mt-1"
+                                        />
+                                    </div>
+                                    <div>
+                                        <Label htmlFor="admin_line_token" className="text-[11px] font-semibold text-slate-500">
+                                            （旧互換・任意）チャネルアクセストークン（長期）
+                                        </Label>
+                                        <Input
+                                            id="admin_line_token"
+                                            type="password"
+                                            autoComplete="new-password"
+                                            value={lineTokenInput}
+                                            onChange={(e) => setLineTokenInput(e.target.value)}
+                                            placeholder="Channel ID + Secret を使用するため通常は空欄"
+                                            className="bg-white font-mono text-xs h-9 mt-1"
+                                        />
+                                    </div>
+                                </div>
+
+                                <div className="flex items-start gap-2 pt-1">
+                                    <Checkbox
+                                        id="send_line_auto_notice"
+                                        checked={sendLineAutoNotice}
+                                        onCheckedChange={(c) => setSendLineAutoNotice(c === true)}
+                                        className="mt-0.5 shrink-0"
+                                    />
+                                    <Label htmlFor="send_line_auto_notice" className="text-[11px] text-emerald-950 leading-relaxed cursor-pointer">
+                                        保存と同時に、専用Google Chat・メールへ「管理者招待URL＋登録手順」を自動送信する
+                                    </Label>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        onClick={handleQuickSetupLine}
+                                        disabled={
+                                            quickSettingLine ||
+                                            (!(lineChannelIdInput.trim() && lineSecretInput.trim()) && !lineTokenInput.trim()) ||
+                                            !lineFriendUrlInput.trim() ||
+                                            !lineUrlInput.trim()
+                                        }
+                                        className="h-9 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold gap-1.5"
+                                    >
+                                        {quickSettingLine ? (
+                                            <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                                        ) : (
+                                            <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                                        )}
+                                        <span>3項目を一括登録＆自動設定</span>
+                                    </Button>
+
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={handleCopyLineTemplate}
+                                        disabled={!lineUrlInput.trim()}
+                                        className="h-9 text-xs bg-white border-emerald-300 text-emerald-900 hover:bg-emerald-50 font-semibold gap-1.5"
+                                    >
+                                        {copiedLineTemplate ? (
+                                            <>
+                                                <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                                                <span>案内文をコピー済</span>
+                                            </>
+                                        ) : (
+                                            <>
+                                                <Copy className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                                                <span>案内文を手動コピー</span>
+                                            </>
+                                        )}
+                                    </Button>
+                                </div>
+
+                                <p className="text-[11px] text-emerald-800 leading-relaxed">
+                                    ※一括登録を実行すると、Bot名・Bot IDの自動取得、Webhook URL設定＆疎通確認、専用Google Chat紐付けまで自動で完了します（招待URLだけ更新したい場合は下の「URLリンクのみ保存」をご利用ください。※「URLリンクのみ保存」ではコーチへの自動送信は行われません）。
+                                </p>
+                            </div>
                         </div>
                     )}
 
@@ -544,18 +990,18 @@ export function CoachOnboardingAdminTable({ rows }: CoachOnboardingAdminTablePro
                             type="button"
                             variant="outline"
                             onClick={() => setEditingRow(null)}
-                            disabled={saving}
+                            disabled={saving || quickSettingLine || provisioningChat}
                         >
                             キャンセル
                         </Button>
                         <Button
                             type="button"
                             onClick={handleSaveLinks}
-                            disabled={saving}
+                            disabled={saving || quickSettingLine || provisioningChat}
                             className="bg-blue-600 hover:bg-blue-700 text-white font-bold"
                         >
                             {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                            保存してボタンを有効化
+                            URLリンクのみ保存
                         </Button>
                     </DialogFooter>
                 </DialogContent>

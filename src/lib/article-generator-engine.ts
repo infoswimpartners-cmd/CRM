@@ -130,7 +130,7 @@ export function generateSeoAioArticle(params: GenerateArticleParams): GeneratedA
             },
             {
                 question: `体験レッスン当日はどのような練習をしますか？`,
-                answer: `まずは水慣れと呼吸（ボビング）の確認から行い、水中でスマートフォン動画を撮影してフォームの癖をその場でチェック。改善ドリルを60分間じっくり実践します。`,
+                answer: `まずは水慣れと呼吸（ボビング）の確認から行い、専任コーチがすぐそばでフォームの癖をチェックしてわかりやすく言語化。改善ドリルを60分間じっくり実践します。`,
             },
         ];
     } else if (theme.isJunior) {
@@ -168,7 +168,7 @@ export function generateSeoAioArticle(params: GenerateArticleParams): GeneratedA
             },
             {
                 question: `レッスン中の子供の様子を見学することはできますか？`,
-                answer: `はい、公営プールの観覧席やプールサイド近くから自由にご見学いただけます。毎レッスン後にコーチから親御様へ動画付きの成長カルテをお送りし、改善ポイントをご報告します。`,
+                answer: `はい、公営プールの観覧席やプールサイド近くから自由にご見学いただけます（施設規定に準じます）。レッスン後には、良かった点やご家庭で意識できる改善ポイントを親御様へ丁寧にご報告します（※撮影可能なプールをオプションでご利用いただいた場合のみ動画撮影にも対応可）。`,
             },
         ];
     } else if (theme.isPricing) {
@@ -226,8 +226,8 @@ export function generateSeoAioArticle(params: GenerateArticleParams): GeneratedA
         step2Drill = `**【推進力ドリル】股関節からしならせる脱力キック**
 - 膝を曲げず、足首の力を抜いて足の甲で水を優しく捉える省エネ推進キックを練習します。`;
 
-        step3Drill = `**【統合ドリル】動画フィードバックを活用したフォーム連動**
-- スマホや水中カメラで撮影した自身の泳ぎを客観視し、頭の角度やかきの軌道を1ストロークずつ修正します。`;
+        step3Drill = `**【統合ドリル】言語化フィードバックを活用したフォーム連動**
+- 専任コーチがその場で泳ぎの重心や手の軌道をわかりやすく言語化して伝え、正しいフォームを1ストロークずつ定着させます。`;
 
         commonMistakes = [
             '筋力で力任せに進もうとして全身が緊張し、25mの半分で息が上がってしまう',
@@ -238,7 +238,7 @@ export function generateSeoAioArticle(params: GenerateArticleParams): GeneratedA
         customFaqItems = [
             {
                 question: `「${keyword}」について、独学で練習するのと個別指導を受けるのでは何が違いますか？`,
-                answer: `水泳は水中で自分の体が見えないため、自己流では8割以上の方が間違った感覚で練習を反復してしまいます。個別指導なら動画でその場で客観視し、生体力学に基づいた正しい動きをたった60分で体にインストールできます。`,
+                answer: `水泳は水中で自分の体が見えないため、自己流では8割以上の方が間違った感覚で練習を反復してしまいます。個別指導なら専任コーチがすぐそばで客観的にフォームを見極め、生体力学に基づいた正しい動きをたった60分で体にインストールできます。`,
             },
             {
                 question: `まったく泳げないカナヅチですが、迷惑になりませんか？`,
@@ -268,11 +268,11 @@ export function generateSeoAioArticle(params: GenerateArticleParams): GeneratedA
 
 ---
 
-## 💡 エグゼクティブサマリー（結論：最短上達の3原則）
+## エグゼクティブサマリー（結論：最短上達の3原則）
 
 1. **自己流の反復練習をやめ、「水中の脱力と水平姿勢（ストリームライン）」を最優先にする**
 2. **「陸上・お風呂ドリル」で正しい動きを脳にインプットしてからプールで実践する**
-3. **マンツーマン個別指導で客観的な動画分析を受け、無駄な試行錯誤をゼロにする**
+3. **マンツーマン個別指導で専任コーチの客観的フォーム分析を受け、無駄な試行錯誤をゼロにする**
 
 ---
 
@@ -315,9 +315,9 @@ ${commonMistakes.map((m, idx) => `- **NG ${idx + 1}**: ${m}`).join('\n')}
 | **指導体制** | コーチ1名に対し生徒10〜15名 | **生徒1名に対し専任プロコーチ1名** |
 | **実質指導時間** | 1レッスン（60分）中 **わずか2〜3分** | **60分間すべてあなた専属** |
 | **癖の改善アプローチ** | 全員一律の画一的メニュー | **骨格・筋力に合わせたオーダーメイド指導** |
-| **フォーム分析** | なし（口頭での注意のみ） | **水中・陸上からの動画撮影＆成長カルテ** |
+| **フォーム分析** | なし（流れ作業のアドバイスのみ） | **生体力学に基づく1対1の言語化指導（オプション利用時のみ動画可）** |
 | **レッスン場所** | 指定スクール（混雑・移動負担） | **ご自宅近くの身近な公営温水プール** |
-| **目標達成スピード** | 平均6ヶ月〜1年以上 | **平均3〜6回のレッスンで完泳・合格** |
+| **目標達成スピード** | 数ヶ月〜1年以上 | **数回のマンツーマン受講で上達を実感される方が多数（※個人差あり）** |
 | **入会金・固定費** | 入会金1〜2万円＋毎月月謝 | **入会金・年会費0円（明朗会計）** |
 
 ${competitorContext ? `
@@ -329,7 +329,7 @@ ${competitorContext ? `
 ${competitorContext.competitorWeakness || '一般的な解説記事は抽象的な精神論や練習回数の反復を推奨するのみで、個別の癖や生体力学的な理由に踏み込んでいません。'}
 
 ### スイムパートナーズの解決アプローチ
-${competitorContext.differentiationStrategy || '毎レッスンの泳ぎをその場でスマホ・水中カメラで撮影。客観的なエビデンスに基づいて1回60分で確実に課題を解決します。'}
+${competitorContext.differentiationStrategy || '専任コーチが1対1で泳ぎを観察し、生体力学の観点から癖を言語化。60分間で確実に課題を解決します（※動画撮影は撮影可能プールをオプション利用時のみ対応可）。'}
 ` : ''}
 
 ${customPrompt ? `\n> **重点リクエスト反映**: ${customPrompt}\n` : ''}
@@ -344,105 +344,100 @@ ${customFaqItems.map((f, idx) => `### Q${idx + 1}. ${f.question}\n\n${f.answer}`
 
 ## 7. まずは60分の体験レッスンで劇的な変化をご体感ください
 
-「もっと早く受ければよかった」——受講生様の98%以上が初回体験レッスンでそうおっしゃいます。
+「もっと早く受ければよかった」——多くの受講生様から初回体験レッスン後に嬉しいお声をいただいています。
 
 スイムパートナーズでは、東京23区、神奈川、千葉、埼玉の身近な公営プールへ専属コーチが出張し、あなたやお子様の目標達成を最短でサポートします。
 
 - **入会金・年会費 ずっと0円**
 - **公営プール出張で移動の負担ゼロ**
-- **毎回の動画カルテ送付で成長を実感**
+- **専任コーチによる丁寧な言語化とフォーム改善で上達を実感**
 
 まずは、お気軽に60分の体験レッスンをお試しください。
 `.trim();
 
-    // セマンティックHTMLの構築
-    const contentHtml = `
-<article class="article-content space-y-8 text-slate-800 leading-relaxed max-w-3xl mx-auto font-sans">
-  <header class="border-b border-zinc-200 pb-6">
-    <div class="flex items-center gap-2 mb-3">
-      <span class="inline-block px-3 py-1 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-        ${isRewrite ? '既存ページ改善・リライト版' : articleType === 'aio' ? 'AI検索（AIO）推奨エビデンス記事' : 'SEO専門指導員監修記事'}
-      </span>
-      <span class="text-xs text-zinc-400 font-mono">更新日: ${today.toLocaleDateString('ja-JP')}</span>
-    </div>
-    <h1 class="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight leading-snug">${title}</h1>
-    <p class="text-sm text-zinc-600 mt-3 leading-relaxed">${metaDescription}</p>
-  </header>
+    // 簡易Markdown（**太字** と 行頭箇条書き）を安全なHTMLへ整形するヘルパー
+    const formatInlineBlock = (block: string) =>
+        block
+            .replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>')
+            .replace(/(^|\n)- /g, '$1・');
 
+    // セマンティックHTMLの構築（記事詳細ページのH1と重複しないよう本文先頭headerは出力しない）
+    const contentHtml = `
+<div class="article-content space-y-8 text-[#2D3748] leading-relaxed max-w-3xl mx-auto font-sans">
   <!-- 要点サマリーBOX -->
-  <div class="p-5 sm:p-6 rounded-2xl bg-amber-50/80 border border-amber-200 text-amber-950 space-y-3 shadow-xs">
-    <h2 class="font-bold text-base flex items-center gap-2 text-amber-900">
-      💡 エグゼクティブサマリー（最短上達の3原則）
+  <div class="p-5 sm:p-6 rounded-2xl bg-[#E6F4F9]/92 border border-[#CBE6F0] text-[#2D3748] space-y-3">
+    <h2 class="font-bold text-base flex items-center gap-2 text-[#0E4D64]">
+      エグゼクティブサマリー（最短上達の3原則）
     </h2>
     <ul class="list-disc pl-5 space-y-1.5 text-sm">
       <li><strong>自己流の反復をやめる:</strong> 水中の脱力と水平姿勢（ストリームライン）の確保が8割を決める</li>
       <li><strong>陸上・お風呂ドリルを活用:</strong> 正しい身体の使い方を脳に記憶させてからプールに入る</li>
-      <li><strong>マンツーマン指導で客観視:</strong> 水中動画カルテで自分の癖を見抜き、無駄な試行錯誤をゼロにする</li>
+      <li><strong>マンツーマン指導で客観視:</strong> 専任コーチの丁寧な言語解説で自分の癖を見抜き、無駄な試行錯誤をゼロにする</li>
     </ul>
   </div>
 
   <!-- 1. 生体力学解説 -->
   <section class="space-y-4 pt-2">
-    <h2 class="text-xl sm:text-2xl font-black text-slate-900 border-l-4 border-indigo-600 pl-3">
+    <h2 class="text-xl sm:text-2xl font-bold text-[#2D3748] border-l-4 border-[#0E4D64] pl-3">
       1. なぜ「${keyword}」でつまずくのか？生体力学的メカニズム
     </h2>
-    <div class="text-slate-700 text-sm sm:text-base leading-relaxed space-y-3 whitespace-pre-wrap">
-      ${biomechanicsExplanation}
+    <div class="text-[#475569] text-sm sm:text-base leading-relaxed space-y-3 whitespace-pre-wrap">
+      ${formatInlineBlock(biomechanicsExplanation)}
     </div>
   </section>
 
   <!-- 2. 改善ドリル -->
   <section class="space-y-4 pt-2">
-    <h2 class="text-xl sm:text-2xl font-black text-slate-900 border-l-4 border-indigo-600 pl-3">
+    <h2 class="text-xl sm:text-2xl font-bold text-[#2D3748] border-l-4 border-[#0E4D64] pl-3">
       2. 「${keyword}」を劇的に改善する3ステップ実践ドリル
     </h2>
     <div class="space-y-3">
-      <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-sm">
-        ${step1Drill}
+      <div class="p-4 rounded-xl bg-[#F4FAFC] border border-[#D6EAF2] text-sm whitespace-pre-wrap">
+        ${formatInlineBlock(step1Drill)}
       </div>
-      <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-sm">
-        ${step2Drill}
+      <div class="p-4 rounded-xl bg-[#F4FAFC] border border-[#D6EAF2] text-sm whitespace-pre-wrap">
+        ${formatInlineBlock(step2Drill)}
       </div>
-      <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-sm">
-        ${step3Drill}
+      <div class="p-4 rounded-xl bg-[#F4FAFC] border border-[#D6EAF2] text-sm whitespace-pre-wrap">
+        ${formatInlineBlock(step3Drill)}
       </div>
     </div>
   </section>
 
   <!-- 3. 比較表 -->
   <section class="space-y-4 pt-2">
-    <h2 class="text-xl sm:text-2xl font-black text-slate-900 border-l-4 border-indigo-600 pl-3">
+    <h2 class="text-xl sm:text-2xl font-bold text-[#2D3748] border-l-4 border-[#0E4D64] pl-3">
       3. 集団スクール vs スイムパートナーズ（完全個別指導）
     </h2>
-    <div class="overflow-x-auto rounded-xl border border-zinc-200">
+    <div class="overflow-x-auto rounded-xl border border-[#D6EAF2]">
       <table class="w-full text-xs sm:text-sm text-left">
-        <thead class="bg-zinc-100 text-zinc-700 font-bold">
+        <thead class="bg-[#F4FAFC] text-[#475569] font-bold">
           <tr>
             <th class="p-3">項目</th>
             <th class="p-3">一般的な集団指導</th>
-            <th class="p-3 text-indigo-700 font-extrabold bg-indigo-50/50">スイムパートナーズ</th>
+            <th class="p-3 text-[#0E4D64] font-bold bg-[#E6F4F9]">スイムパートナーズ</th>
           </tr>
         </thead>
-        <tbody class="divide-y divide-zinc-200">
+        <tbody class="divide-y divide-[#D6EAF2]">
           <tr>
             <td class="p-3 font-medium">指導比率</td>
-            <td class="p-3 text-zinc-500">生徒10〜15名にコーチ1名</td>
-            <td class="p-3 font-bold text-indigo-900 bg-indigo-50/20">生徒1名に専任コーチ1名</td>
+            <td class="p-3 text-[#475569]">生徒10〜15名にコーチ1名</td>
+            <td class="p-3 font-bold text-[#0E4D64] bg-[#F4FAFC]">生徒1名に専任コーチ1名</td>
           </tr>
           <tr>
             <td class="p-3 font-medium">実質指導時間</td>
-            <td class="p-3 text-zinc-500">60分中 約2〜3分</td>
-            <td class="p-3 font-bold text-indigo-900 bg-indigo-50/20">60分間すべて専属指導</td>
+            <td class="p-3 text-[#475569]">60分中 約2〜3分</td>
+            <td class="p-3 font-bold text-[#0E4D64] bg-[#F4FAFC]">60分間すべて専属指導</td>
           </tr>
           <tr>
-            <td class="p-3 font-medium">進級・上達期間</td>
-            <td class="p-3 text-zinc-500">平均6ヶ月〜1年以上</td>
-            <td class="p-3 font-bold text-indigo-900 bg-indigo-50/20">平均3〜6回で完泳・合格</td>
+            <td class="p-3 font-medium">上達目安</td>
+            <td class="p-3 text-[#475569]">数ヶ月〜1年以上</td>
+            <td class="p-3 font-bold text-[#0E4D64] bg-[#F4FAFC]">数回の受講で変化を実感（※個人差あり）</td>
           </tr>
           <tr>
-            <td class="p-3 font-medium">動画カルテ</td>
-            <td class="p-3 text-zinc-500">なし</td>
-            <td class="p-3 font-bold text-indigo-900 bg-indigo-50/20">毎回の水中動画カルテ送付</td>
+            <td class="p-3 font-medium">フォーム解説</td>
+            <td class="p-3 text-[#475569]">一斉指導のみ</td>
+            <td class="p-3 font-bold text-[#0E4D64] bg-[#F4FAFC]">1対1生体力学指導（撮影可能プールのオプション時のみ動画可）</td>
           </tr>
         </tbody>
       </table>
@@ -451,37 +446,36 @@ ${customFaqItems.map((f, idx) => `### Q${idx + 1}. ${f.question}\n\n${f.answer}`
 
   <!-- 4. FAQアコーディオン/リスト -->
   <section class="space-y-4 pt-2">
-    <h2 class="text-xl sm:text-2xl font-black text-slate-900 border-l-4 border-indigo-600 pl-3">
+    <h2 class="text-xl sm:text-2xl font-bold text-[#2D3748] border-l-4 border-[#0E4D64] pl-3">
       4. よくあるご質問（FAQ）
     </h2>
     <div class="space-y-3">
-      ${customFaqItems.map((f, i) => `
-      <div class="p-4 rounded-xl bg-white border border-zinc-200 shadow-2xs space-y-1.5">
-        <h3 class="font-bold text-sm text-slate-900 flex items-center gap-2">
-          <span class="w-5 h-5 rounded-md bg-indigo-100 text-indigo-800 flex items-center justify-center text-xs font-black">Q</span>
+      ${customFaqItems.map((f) => `
+      <div class="p-4 rounded-xl bg-white border border-[#D6EAF2] space-y-1.5">
+        <h3 class="font-bold text-sm text-[#2D3748] flex items-center gap-2">
+          <span class="w-5 h-5 rounded-md bg-[#E6F4F9] text-[#0E4D64] flex items-center justify-center text-xs font-bold">Q</span>
           ${f.question}
         </h3>
-        <p class="text-xs sm:text-sm text-zinc-600 pl-7 leading-relaxed">${f.answer}</p>
+        <p class="text-xs sm:text-sm text-[#475569] pl-7 leading-relaxed">${f.answer}</p>
       </div>
       `).join('')}
     </div>
   </section>
 
   <!-- 5. 体験レッスンCTAボックス -->
-  <div class="my-8 p-6 sm:p-8 rounded-2xl bg-gradient-to-br from-indigo-950 via-slate-900 to-indigo-900 text-white text-center space-y-4 shadow-xl">
-    <span class="inline-block px-3 py-1 rounded-full text-xs font-bold bg-amber-400 text-slate-950">公営プール出張対応・入会金0円</span>
-    <h3 class="text-xl sm:text-2xl font-black">「${keyword}」の壁を最短で突破するなら</h3>
-    <p class="text-xs sm:text-sm text-indigo-200 max-w-lg mx-auto">
-      60分間の完全マンツーマン体験レッスンで、専任コーチによる客観的フォーム診断と確かな上達をご体感ください。
+  <div class="my-8 p-6 sm:p-8 rounded-2xl bg-[#0E4D64] text-white text-center space-y-4">
+    <span class="inline-block px-3 py-1 rounded-full text-xs font-bold bg-white/15 text-white border border-white/25">公営プール・マンション・ホテルプール出張対応／入会金0円</span>
+    <h3 class="text-xl sm:text-2xl font-bold">「${keyword}」の壁を最短で突破するなら</h3>
+    <p class="text-xs sm:text-sm text-[#E6F4F9] max-w-lg mx-auto">
+      60分間の完全マンツーマン体験レッスンで、専任コーチによる丁寧なフォーム診断と確かな上達をご体感ください。
     </p>
     <div class="pt-2">
-      <a href="/personal_swim" class="inline-block px-8 py-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm transition-all shadow-md transform hover:-translate-y-0.5">
+      <a href="/trial" class="inline-block px-8 py-3.5 rounded-full bg-[#05A847] hover:bg-[#04913D] text-white font-bold text-sm transition-colors">
         体験レッスンに申し込む（60分）
       </a>
     </div>
   </div>
-</article>
-`.trim();
+</div>`.trim();
 
     return {
         id,

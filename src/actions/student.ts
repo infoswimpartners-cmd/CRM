@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache'
 import { stripe } from '@/lib/stripe'
 import { emailService } from '@/lib/email'
 import { formatStudentNames } from '@/lib/utils'
+import { syncLineDisplayNameForStudent } from '@/lib/line-display-name-service'
 
 export async function updateStudent(id: string, formData: any) {
     const supabase = await createClient()
@@ -287,6 +288,33 @@ export async function updateStudent(id: string, formData: any) {
             }
         }
 
+        // 6. 公式LINE表示名変更リスト同期（非ブロッキング）
+        if (finalLineUserId) {
+            const resolvedCoachId = formData.coach_ids && Array.isArray(formData.coach_ids)
+                ? (updates.coach_id || formData.coach_ids[0] || null)
+                : updates.coach_id
+            const nameChanged = Boolean(
+                updates.full_name &&
+                updates.full_name.trim() !== (currentStudent.full_name || '').trim()
+            )
+            await syncLineDisplayNameForStudent({
+                studentId: id,
+                prev: {
+                    name: currentStudent.full_name,
+                    lineUserId: currentStudent.line_user_id,
+                    status: currentStudent.status,
+                    coachId: currentStudent.coach_id || null,
+                },
+                next: {
+                    name: updates.full_name,
+                    lineUserId: finalLineUserId,
+                    status: updates.status,
+                    coachId: resolvedCoachId || null,
+                },
+                explicitNameConfirmed: nameChanged,
+            })
+        }
+
         revalidatePath(`/customers/${id}`)
         revalidatePath('/customers')
         revalidatePath('/students')
@@ -316,7 +344,7 @@ export async function updateStudentStatus(studentId: string, newStatus: string) 
         // 2. Fetch current student data (need stripe_sub_id, line_user_id)
         const { data: student, error: fetchError } = await supabase
             .from('students')
-            .select('stripe_subscription_id, line_user_id')
+            .select('full_name, status, coach_id, stripe_subscription_id, line_user_id')
             .eq('id', studentId)
             .single()
 
@@ -373,6 +401,25 @@ export async function updateStudentStatus(studentId: string, newStatus: string) 
 
         if (updateError) throw updateError
 
+        // 公式LINE表示名変更リスト同期（非ブロッキング）
+        if (student.line_user_id) {
+            await syncLineDisplayNameForStudent({
+                studentId,
+                prev: {
+                    name: student.full_name,
+                    lineUserId: student.line_user_id,
+                    status: student.status,
+                    coachId: student.coach_id || null,
+                },
+                next: {
+                    name: student.full_name,
+                    lineUserId: student.line_user_id,
+                    status: newStatus,
+                    coachId: student.coach_id || null,
+                },
+            })
+        }
+
         // 体験受講済（trial_done）に変更された場合、体験後ステップ配信へ自動同期
         if (newStatus === 'trial_done') {
             try {
@@ -425,6 +472,9 @@ export async function createStudent(formData: any) {
             birth_date: toNull(formData.birth_date),
             second_student_birth_date: toNull(formData.second_student_birth_date)
         }
+        if (toNull(formData.line_user_id)) {
+            studentData.line_user_id = toNull(formData.line_user_id)
+        }
 
         console.log('[createStudent] Attempting to insert:', studentData)
 
@@ -459,6 +509,24 @@ export async function createStudent(formData: any) {
             if (records.length > 0) {
                 await supabase.from('student_coaches').upsert(records, { onConflict: 'student_id,coach_id' })
             }
+        }
+
+        // 公式LINE表示名変更リスト同期（非ブロッキング）
+        if (data?.line_user_id) {
+            const resolvedCoachId = Array.isArray(coachIds) && coachIds.length > 0
+                ? (studentData.coach_id || coachIds[0])
+                : studentData.coach_id
+            await syncLineDisplayNameForStudent({
+                studentId: data.id,
+                prev: null,
+                next: {
+                    name: data.full_name,
+                    lineUserId: data.line_user_id,
+                    status: data.status,
+                    coachId: resolvedCoachId || null,
+                },
+                explicitNameConfirmed: true,
+            })
         }
 
         revalidatePath('/customers')
@@ -516,6 +584,12 @@ export async function updateStudentCoachAction(studentId: string, coachId: strin
     }
 
     try {
+        const { data: prevStudent } = await supabase
+            .from('students')
+            .select('full_name, status, coach_id, line_user_id')
+            .eq('id', studentId)
+            .maybeSingle()
+
         // 1. students テーブルの coach_id を更新
         const { error: studentUpdateError } = await supabase
             .from('students')
@@ -551,6 +625,25 @@ export async function updateStudentCoachAction(studentId: string, coachId: strin
                 .eq('role', 'main')
         }
 
+        // 公式LINE表示名変更リスト同期（非ブロッキング）
+        if (prevStudent?.line_user_id) {
+            await syncLineDisplayNameForStudent({
+                studentId,
+                prev: {
+                    name: prevStudent.full_name,
+                    lineUserId: prevStudent.line_user_id,
+                    status: prevStudent.status,
+                    coachId: prevStudent.coach_id || null,
+                },
+                next: {
+                    name: prevStudent.full_name,
+                    lineUserId: prevStudent.line_user_id,
+                    status: prevStudent.status,
+                    coachId: coachId || null,
+                },
+            })
+        }
+
         revalidatePath(`/customers/${studentId}`)
         revalidatePath('/customers')
         return { success: true }
@@ -567,6 +660,12 @@ export async function saveStudentCoachesWithFeesAction(
     const supabase = await createClient()
 
     try {
+        const { data: prevStudent } = await supabase
+            .from('students')
+            .select('full_name, status, coach_id, line_user_id')
+            .eq('id', studentId)
+            .maybeSingle()
+
         const primaryCoachId = assignedCoaches.length > 0 ? assignedCoaches[0].coach_id : null
 
         // 1. Update students table
@@ -592,6 +691,25 @@ export async function saveStudentCoachesWithFeesAction(
 
             const { error: insertError } = await supabase.from('student_coaches').insert(records)
             if (insertError) throw insertError
+        }
+
+        // 公式LINE表示名変更リスト同期（非ブロッキング）
+        if (prevStudent?.line_user_id) {
+            await syncLineDisplayNameForStudent({
+                studentId,
+                prev: {
+                    name: prevStudent.full_name,
+                    lineUserId: prevStudent.line_user_id,
+                    status: prevStudent.status,
+                    coachId: prevStudent.coach_id || null,
+                },
+                next: {
+                    name: prevStudent.full_name,
+                    lineUserId: prevStudent.line_user_id,
+                    status: prevStudent.status,
+                    coachId: primaryCoachId || null,
+                },
+            })
         }
 
         revalidatePath(`/customers/${studentId}`)

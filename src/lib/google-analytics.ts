@@ -1,5 +1,6 @@
 import { google } from 'googleapis';
 
+import { AREA_SEO_AUDIT_DATA } from './area-seo-audit';
 import { getGoogleCredentials } from './google-credentials';
 
 /**
@@ -260,42 +261,113 @@ const REGION_JA_MAP: Record<string, string> = {
     'Hyogo': '兵庫県',
     'Kyoto': '京都府',
     'Shizuoka': '静岡県',
+    'Nara': '奈良県',
+    'Shiga': '滋賀県',
+    'Miyagi': '宮城県',
+    'Hiroshima': '広島県',
 };
 
 const CITY_JA_MAP: Record<string, string> = {
-    'Shinjuku City': '新宿区',
-    'Yokohama': '横浜市',
-    'Funabashi': '船橋市',
-    'Shibuya': '渋谷区',
-    'Setagaya City': '世田谷区',
-    'Chiba': '千葉市',
-    'Minato City': '港区',
-    'Adachi City': '足立区',
+    // 東京都23区
     'Chiyoda City': '千代田区',
-    'Edogawa City': '江戸川区',
+    'Chuo City': '中央区',
+    'Minato City': '港区',
+    'Shinjuku City': '新宿区',
+    'Bunkyo City': '文京区',
+    'Taito City': '台東区',
+    'Sumida City': '墨田区',
     'Koto City': '江東区',
-    'Suginami City': '杉並区',
-    'Meguro City': '目黒区',
     'Shinagawa City': '品川区',
+    'Meguro City': '目黒区',
     'Ota City': '大田区',
+    'Setagaya City': '世田谷区',
+    'Shibuya': '渋谷区',
+    'Shibuya City': '渋谷区',
     'Nakano City': '中野区',
+    'Suginami City': '杉並区',
     'Toshima City': '豊島区',
     'Kita City': '北区',
     'Arakawa City': '荒川区',
     'Itabashi City': '板橋区',
     'Nerima City': '練馬区',
+    'Adachi City': '足立区',
     'Katsushika City': '葛飾区',
+    'Edogawa City': '江戸川区',
+    // 東京多摩・市部
     'Hachioji': '八王子市',
+    'Tachikawa': '立川市',
+    'Musashino': '武蔵野市',
+    'Mitaka': '三鷹市',
+    'Ome': '青梅市',
+    'Fuchu': '府中市',
+    'Chofu': '調布市',
     'Machida': '町田市',
+    'Koganei': '小金井市',
+    'Kodaira': '小平市',
+    'Hino': '日野市',
+    'Kokubunji': '国分寺市',
+    'Tama': '多摩市',
+    'Hamura': '羽村市',
+    'Nishitokyo': '西東京市',
+    // 神奈川県
+    'Yokohama': '横浜市',
     'Kawasaki': '川崎市',
     'Sagamihara': '相模原市',
-    'Matsudo': '松戸市',
+    'Yokosuka': '横須賀市',
+    'Fujisawa': '藤沢市',
+    'Kamakura': '鎌倉市',
+    'Chigasaki': '茅ヶ崎市',
+    'Yamato': '大和市',
+    'Atsugi': '厚木市',
+    // 千葉県
+    'Chiba': '千葉市',
     'Ichikawa': '市川市',
+    'Funabashi': '船橋市',
+    'Matsudo': '松戸市',
+    'Narashino': '習志野市',
     'Kashiwa': '柏市',
+    'Urayasu': '浦安市',
+    'Yachiyo': '八千代市',
+    'Nagareyama': '流山市',
+    'Abiko': '我孫子市',
+    // 埼玉県
     'Saitama': 'さいたま市',
     'Kawaguchi': '川口市',
+    'Tokorozawa': '所沢市',
+    'Koshigaya': '越谷市',
+    'Soka': '草加市',
+    'Kasukabe': '春日部市',
+    'Toda': '戸田市',
+    'Wako': '和光市',
+    'Asaka': '朝霞市',
+    // 大阪府・関西
+    'Osaka': '大阪市',
+    'Sakai': '堺市',
+    'Suita': '吹田市',
+    'Toyonaka': '豊中市',
+    'Takatsuki': '高槻市',
+    'Ikeda': '池田市',
+    'Settsu': '摂津市',
+    'Ibaraki': '茨木市',
+    'Hirakata': '枚方市',
+    'Higashiosaka': '東大阪市',
+    'Minoh': '箕面市',
+    'Moriguchi': '守口市',
+    'Neyagawa': '寝屋川市',
+    'Kobe': '神戸市',
+    'Nishinomiya': '西宮市',
+    'Ashiya': '芦屋市',
+    'Amagasaki': '尼崎市',
+    'Kyoto': '京都市',
+    // その他主要都市
+    'Nagoya': '名古屋市',
+    'Fukuoka': '福岡市',
     '(not set)': 'エリア未特定',
 };
+
+const AREA_SLUG_LABEL_MAP = new Map(
+    AREA_SEO_AUDIT_DATA.map((item) => [item.slug, item.areaName.split('（')[0]])
+);
 
 export function getRegionNameJa(region: string): string {
     return REGION_JA_MAP[region] || region;
@@ -306,16 +378,33 @@ export function getCityNameJa(city: string): string {
 }
 
 export function getPageNameJa(path: string): string {
-    if (!path || path === '/') return 'トップページ（公式LP）';
-    if (path.startsWith('/personal_swim/chiba')) return '千葉エリア個別指導LP';
-    if (path.startsWith('/personal_swim/meguro')) return '目黒エリア個別指導LP';
-    if (path.startsWith('/personal_swim')) return '個人レッスン総合LP';
-    if (path.startsWith('/zUHb45xV/swimming_tips_up')) return '進級の早い子ノウハウ記事';
-    if (path.startsWith('/zUHb45xV/adult-private-swimming')) return '大人向け水泳ノウハウ記事';
-    if (path.startsWith('/trial')) return '体験レッスン予約ページ';
-    if (path.startsWith('/trio')) return 'トリオグループレッスン';
-    if (path.startsWith('/enroll')) return '入会手続きフォーム';
-    return path;
+    const cleanPath = (path || '/').split('?')[0].trim() || '/';
+    const normalized = cleanPath.length > 1 && cleanPath.endsWith('/') ? cleanPath.slice(0, -1) : cleanPath;
+
+    if (normalized === '/' || normalized === '/site') return 'トップページ（公式LP）';
+    if (normalized.startsWith('/personal_swim/')) {
+        const slug = normalized.replace('/personal_swim/', '').split('/')[0];
+        const areaLabel = AREA_SLUG_LABEL_MAP.get(slug);
+        if (areaLabel) return `${areaLabel} 個別指導LP`;
+        return `地域別LP（${slug}）`;
+    }
+    if (normalized === '/personal_swim') return '個人レッスン総合LP';
+    if (normalized.startsWith('/course-price')) return '料金・コース案内';
+    if (normalized.startsWith('/swimmingcoach')) return 'コーチ紹介ページ';
+    if (normalized.startsWith('/faq')) return 'よくある質問（FAQ）';
+    if (normalized === '/articles' || normalized === '/site/articles') return 'コラム・お役立ち記事一覧';
+    if (normalized.startsWith('/articles/')) return `記事：${normalized.replace('/articles/', '')}`;
+    if (normalized.startsWith('/voices')) return 'お客様の声・実績';
+    if (normalized.startsWith('/corporate')) return '法人・福利厚生案内';
+    if (normalized.startsWith('/hiring')) return 'コーチ採用ページ';
+    if (normalized.startsWith('/adult/')) return '大人向け専門LP';
+    if (normalized.startsWith('/zUHb45xV/swimming_tips_up')) return '進級の早い子ノウハウ記事';
+    if (normalized.startsWith('/zUHb45xV/adult-private-swimming')) return '大人向け水泳ノウハウ記事';
+    if (normalized.startsWith('/trial')) return '体験レッスン予約フォーム';
+    if (normalized.startsWith('/swim-step')) return 'スイムステップ申込フォーム';
+    if (normalized.startsWith('/trio')) return 'トリオグループレッスン';
+    if (normalized.startsWith('/enroll')) return '入会手続きフォーム';
+    return normalized;
 }
 
 /**
@@ -692,6 +781,145 @@ export async function fetchGA4GoogleAdsAnalytics(): Promise<GoogleAdsAnalytics |
         };
     } catch (err) {
         console.error('Error fetching GA4 Google Ads analytics:', err);
+        return null;
+    }
+}
+
+export interface GA4PagePerformanceRow {
+    hostName: string;
+    pagePath: string;
+    sessions: number;
+    pageviews: number;
+    engagedSessions: number;
+    averageSessionDuration: number;
+    keyEvents: number;
+}
+
+/**
+ * GA4から過去N日間のホスト名・ページパス別のセッション・エンゲージメント・キーイベントを取得する
+ */
+export async function fetchGA4PageConversionAnalytics(
+    days = 30
+): Promise<GA4PagePerformanceRow[] | null> {
+    const creds = await getGoogleCredentials();
+    const propertyId = creds.ga4Id || process.env.GA4_PROPERTY_ID;
+    if (!propertyId) return null;
+
+    const auth = await getGoogleAuthClientAsync(['https://www.googleapis.com/auth/analytics.readonly']);
+    if (!auth) return null;
+
+    const safeDays = Math.min(Math.max(Math.round(days), 1), 365);
+
+    try {
+        const analyticsData = google.analyticsdata({
+            version: 'v1beta',
+            auth,
+        });
+
+        const response = await analyticsData.properties.runReport({
+            property: `properties/${propertyId}`,
+            requestBody: {
+                dateRanges: [{ startDate: `${safeDays}daysAgo`, endDate: 'today' }],
+                dimensions: [
+                    { name: 'hostName' },
+                    { name: 'pagePath' },
+                ],
+                metrics: [
+                    { name: 'sessions' },
+                    { name: 'screenPageViews' },
+                    { name: 'engagedSessions' },
+                    { name: 'averageSessionDuration' },
+                    { name: 'keyEvents' },
+                ],
+                orderBys: [{ metric: { metricName: 'sessions' }, desc: true }],
+                limit: '250',
+            },
+        });
+
+        const rows = response.data.rows || [];
+        return rows.map((row) => ({
+            hostName: row.dimensionValues?.[0]?.value || '',
+            pagePath: row.dimensionValues?.[1]?.value || '/',
+            sessions: parseInt(row.metricValues?.[0]?.value || '0', 10),
+            pageviews: parseInt(row.metricValues?.[1]?.value || '0', 10),
+            engagedSessions: parseInt(row.metricValues?.[2]?.value || '0', 10),
+            averageSessionDuration: parseFloat(row.metricValues?.[3]?.value || '0'),
+            keyEvents: parseInt(row.metricValues?.[4]?.value || '0', 10),
+        }));
+    } catch (err) {
+        console.error('Error fetching GA4 page conversion analytics:', err);
+        return null;
+    }
+}
+
+export interface GA4CityAnalyticsRow {
+    region: string;
+    regionJa: string;
+    city: string;
+    cityJa: string;
+    sessions: number;
+    engagedSessions: number;
+    pageviews: number;
+    keyEvents: number;
+}
+
+/**
+ * GA4から過去N日間の都道府県・市区町村別の詳細セッション・キーイベント（最大250件）を取得する
+ */
+export async function fetchGA4DetailedCityAnalytics(
+    days = 30
+): Promise<GA4CityAnalyticsRow[] | null> {
+    const creds = await getGoogleCredentials();
+    const propertyId = creds.ga4Id || process.env.GA4_PROPERTY_ID;
+    if (!propertyId) return null;
+
+    const auth = await getGoogleAuthClientAsync(['https://www.googleapis.com/auth/analytics.readonly']);
+    if (!auth) return null;
+
+    const safeDays = Math.min(Math.max(Math.round(days), 1), 365);
+
+    try {
+        const analyticsData = google.analyticsdata({
+            version: 'v1beta',
+            auth,
+        });
+
+        const response = await analyticsData.properties.runReport({
+            property: `properties/${propertyId}`,
+            requestBody: {
+                dateRanges: [{ startDate: `${safeDays}daysAgo`, endDate: 'today' }],
+                dimensions: [
+                    { name: 'region' },
+                    { name: 'city' },
+                ],
+                metrics: [
+                    { name: 'sessions' },
+                    { name: 'engagedSessions' },
+                    { name: 'screenPageViews' },
+                    { name: 'keyEvents' },
+                ],
+                orderBys: [{ metric: { metricName: 'sessions' }, desc: true }],
+                limit: '250',
+            },
+        });
+
+        const rows = response.data.rows || [];
+        return rows.map((row) => {
+            const rawRegion = row.dimensionValues?.[0]?.value || '(not set)';
+            const rawCity = row.dimensionValues?.[1]?.value || '(not set)';
+            return {
+                region: rawRegion,
+                regionJa: getRegionNameJa(rawRegion),
+                city: rawCity,
+                cityJa: getCityNameJa(rawCity),
+                sessions: parseInt(row.metricValues?.[0]?.value || '0', 10),
+                engagedSessions: parseInt(row.metricValues?.[1]?.value || '0', 10),
+                pageviews: parseInt(row.metricValues?.[2]?.value || '0', 10),
+                keyEvents: parseInt(row.metricValues?.[3]?.value || '0', 10),
+            };
+        });
+    } catch (err) {
+        console.error('Error fetching GA4 detailed city analytics:', err);
         return null;
     }
 }

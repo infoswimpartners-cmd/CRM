@@ -185,6 +185,27 @@ export async function confirmTrialAndBill(studentId: string, lessonDate: Date, c
 
         console.log('[Trial Confirm] Status updated to trial_billed')
 
+        // 8.5 公式LINE表示名変更リスト同期（非ブロッキング）
+        if (student.line_user_id) {
+            const { syncLineDisplayNameForStudent } = await import('@/lib/line-display-name-service')
+            await syncLineDisplayNameForStudent({
+                studentId,
+                prev: {
+                    name: student.full_name,
+                    lineUserId: student.line_user_id,
+                    status: student.status,
+                    coachId: student.coach_id || null,
+                },
+                next: {
+                    name: student.full_name,
+                    lineUserId: student.line_user_id,
+                    status: 'trial_billed',
+                    coachId: coachId || student.coach_id || null,
+                    coachName: coachId ? coachName : undefined,
+                },
+            })
+        }
+
         revalidatePath(`/customers/${studentId}`)
         revalidatePath('/customers')
         return { success: true }
