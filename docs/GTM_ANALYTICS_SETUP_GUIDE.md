@@ -34,7 +34,7 @@ Swim Partners（公開サイト・商圏LP・申込フォーム・会員マイ�
 | `src/app/(dashboard)/*`（`/admin/*`, `/coach/*`, `/customers/*`, `/students/*`, `/finance/*`, `/settings/*`） | **なし（除外）** | ― |
 | `src/app/(auth)/*`, `/login`, `/auth/*`, `manager.swim-partners.com/` | **なし（除外）** | ― |
 
-> **SPA・レイアウト跨ぎ遷移への対応**: `GoogleTagManagerClient.tsx` ではモジュールスコープで直前 URL を保持しており、例えば `/personal_swim/shinagawa`（`personal_swim/layout.tsx`）から `/trial`（`trial/layout.tsx`）へ遷移した場合も、GTM の再注入を抑止しつつ `sp_page_view`（`page_group: 'form_trial'`）を確実に 1 回送信します。
+> **SPA・レイアウト跨ぎ遷移への対応**: `buildGtmInitScript` 内で記録した `window.__spLastGtmUrl` を `GoogleTagManagerClient.tsx` で参照しており、例えば `/personal_swim/shinagawa`（`personal_swim/layout.tsx`）から `/trial`（`trial/layout.tsx`）へ遷移した場合も、GTM の再注入を抑止しつつ `sp_page_view`（`page_group: 'form_trial'`）を確実に 1 回送信します。
 
 ---
 
@@ -44,8 +44,8 @@ PII（氏名・電話番号・メールアドレス・LINE ユーザーID 等）
 
 | タイミング / イベント名 | 内容・主なパラメータ |
 |---|---|
-| 初回ロード時（`gtm.js` 直前） | `page_group`, `page_path` を同期プッシュ（GTM 標準の `Initialization` / `All Pages` トリガーと重複しないよう `event` は付与しない） |
-| `sp_page_view`（2ページ目以降・レイアウト跨ぎ遷移時） | `page_path`, `page_location`, `page_title`, `page_group` |
+| 初回ロード時（`gtm.js` 直前） | `page_group`, `page_path` を同期プッシュし、直後の `gtm.js` 初期化時に属性を参照可能にする |
+| `sp_page_view`（初回ロード時 `gtm.js` 直後、および SPA・レイアウト跨ぎ遷移時） | `page_path`, `page_location`, `page_title`, `page_group`（直接アクセス初回ロード時も自動送出され、`window.__spLastGtmUrl` により重複送信を防止） |
 | `sp_form_event`（フォーム入力・確認・離脱） | `form_type`, `form_step`, `is_liff` |
 | `trial_booking_complete`（`/trial` 送信完了） | `form_type: 'trial'`, `is_liff`, `lesson_area` |
 | `swim_step_complete`（`/swim-step/success` 表示） | `form_type: 'swim_step'` |
