@@ -2,16 +2,17 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
 import { notFound } from 'next/navigation';
-import { ArrowLeft, ArrowRight, Calendar, User } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Calendar, MapPin, User } from 'lucide-react';
 import {
     getAllArticleSlugs,
     getArticleBySlug,
     getPublishedArticles,
     getTagLabel,
 } from '@/lib/site/cms';
-import { SITE_CONFIG } from '@/lib/site/site-data';
+import { PRICING_DATA, SITE_CONFIG, buildLineCtaHref } from '@/lib/site/site-data';
 import { FaqAccordion } from '@/components/site/FaqAccordion';
 import { CtaSection } from '@/components/site/CtaSection';
+import { LineIcon } from '@/components/site/SiteMotion';
 
 export const revalidate = 300;
 
@@ -67,6 +68,22 @@ export default async function ArticleDetailPage({ params }: PageProps) {
         ['english-swim', 'elementary', 'junior', 'beginner', 'water-phobia'].includes(t)
     );
     const isEnglishSwimDedicatedArticle = article.tags.includes('english-swim');
+    const isAdultRelatedArticle = article.tags.includes('adult');
+    const articleInlineLineHref = buildLineCtaHref({
+        type: 'inquiry',
+        pos: 'article_inline',
+        page: `/articles/${article.slug}`,
+    });
+    const quickAreaLinks = [
+        { label: '東京都内全域', href: '/personal_swim/tokyo' },
+        { label: '目黒', href: '/personal_swim/meguro' },
+        { label: '品川', href: '/personal_swim/shinagawa' },
+        { label: '世田谷', href: '/personal_swim/setagaya' },
+        { label: '千葉', href: '/personal_swim/chiba' },
+        { label: '横浜', href: '/personal_swim/yokohama' },
+        { label: '川崎', href: '/personal_swim/kawasaki' },
+        { label: '大阪', href: '/personal_swim/osaka' },
+    ];
 
     const articleJsonLd: Record<string, any> = {
         '@context': 'https://schema.org',
@@ -227,6 +244,71 @@ export default async function ArticleDetailPage({ params }: PageProps) {
                                 dangerouslySetInnerHTML={{ __html: article.contentHtml }}
                             />
                         </div>
+
+                        {/* 記事読了後のエリア別マンツーマン体験・LINE相談導線カード */}
+                        <section className="rounded-2xl border border-[#CBE6F0] bg-[#F4FAFC]/95 p-5 sm:p-7 space-y-4">
+                            <div className="space-y-1.5">
+                                <p className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#0E4D64] tracking-wider uppercase">
+                                    <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                    <span>エリア別 マンツーマン体験レッスン</span>
+                                </p>
+                                <h2 className="text-lg sm:text-xl font-bold text-[#2D3748]">
+                                    お近くのプールで1対1の体験レッスン
+                                </h2>
+                                <p className="text-xs sm:text-sm text-[#475569] leading-relaxed">
+                                    東京・神奈川・千葉・埼玉・大阪の公営・共用プールに出張対応しています。入会金0円・初回体験60分
+                                    <span className="sp-num font-bold text-[#0E4D64] mx-1">
+                                        ¥{PRICING_DATA.trial.price.toLocaleString()}
+                                    </span>
+                                    で、現在の課題をプロコーチが診断します。
+                                </p>
+                            </div>
+
+                            <div className="flex flex-wrap gap-1.5">
+                                {quickAreaLinks.map((area) => (
+                                    <Link
+                                        key={area.href}
+                                        href={area.href}
+                                        className="inline-flex items-center px-3 py-1.5 rounded-full bg-white border border-[#D6EAF2] hover:border-[#0E4D64] hover:text-[#0E4D64] text-xs font-medium text-[#2D3748] transition-colors whitespace-nowrap"
+                                    >
+                                        {area.label}
+                                    </Link>
+                                ))}
+                            </div>
+
+                            {isAdultRelatedArticle && (
+                                <Link
+                                    href="/adult/tokyo-minato-shibuya-shinagawa-meguro"
+                                    className="group flex items-center justify-between gap-3 rounded-xl border border-[#CBE6F0] bg-white px-4 py-3 hover:border-[#0E4D64] transition-colors"
+                                >
+                                    <span className="text-xs sm:text-sm font-bold text-[#0E4D64] group-hover:text-[#2D3748] transition-colors">
+                                        大人向けマンツーマン水泳の詳細を見る
+                                    </span>
+                                    <ArrowRight className="w-4 h-4 shrink-0 text-[#0E4D64] group-hover:translate-x-0.5 transition-transform" aria-hidden="true" />
+                                </Link>
+                            )}
+
+                            <div className="grid grid-cols-1 sm:flex sm:flex-row items-stretch sm:items-center gap-2.5 pt-1 w-full sm:w-auto">
+                                <Link
+                                    href={`/trial?pos=article_inline&from=${encodeURIComponent(article.slug)}`}
+                                    className="w-full sm:w-auto px-5 py-3 rounded-full bg-[#0E4D64] hover:bg-[#093647] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                                >
+                                    <span className="sp-num">
+                                        体験レッスンを予約する（¥{PRICING_DATA.trial.price.toLocaleString()}）
+                                    </span>
+                                    <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                </Link>
+                                <a
+                                    href={articleInlineLineHref}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="w-full sm:w-auto px-5 py-3 rounded-full bg-[#06C755] hover:bg-[#05b34c] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                                >
+                                    <LineIcon className="w-4 h-4 shrink-0" />
+                                    <span>LINEで無料相談する</span>
+                                </a>
+                            </div>
+                        </section>
 
                         {isEnglishSwimRelatedArticle && (
                             <Link

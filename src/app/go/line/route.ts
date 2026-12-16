@@ -15,7 +15,10 @@ import {
   type GA4AttributionData,
 } from '@/lib/ga4-attribution';
 import { recordAccessLog } from '@/lib/line-tracking-service';
-import { isPrefetchOrBotRequest } from '@/lib/bot-detection';
+import {
+  isLikelyStealthBotNavigationRequest,
+  isPrefetchOrBotRequest,
+} from '@/lib/bot-detection';
 
 export const dynamic = 'force-dynamic';
 
@@ -111,6 +114,19 @@ export async function GET(request: NextRequest) {
     resolvedAttribution = mergeAttribution(fromQuery, fromCookies, fromReferer);
     resolvedAttribution.capturedAt = new Date().toISOString();
 
+    // UA偽装ステルスボット／リンクチェッカーの場合は GA4・DB・Cookie 記録を行わずリダイレクトのみ返却
+    if (
+      isLikelyStealthBotNavigationRequest(request.headers, {
+        hasGaClientId: Boolean(resolvedAttribution.gaClientId),
+        hasAttributionCookie: Boolean(cookieMap.get(SP_ATTRIBUTION_COOKIE_NAME)),
+      })
+    ) {
+      return NextResponse.redirect(targetUrl, {
+        status: 302,
+        headers: REDIRECT_RESPONSE_HEADERS,
+      });
+    }
+
     const safePagePath = extractLandingPagePath(page || resolvedAttribution.landingPage) || '';
 
     // サーバーログへの記録（個人特定情報は含めない）
@@ -120,27 +136,33 @@ export async function GET(request: NextRequest) {
       }", utm_source="${resolvedAttribution.utmSource || ''}" -> ${targetUrl}`
     );
 
-    // 処理1（計測）：GA4 Measurement Protocol で cta_line_click を送信（client_id・session_id・UTM連携）
-    try {
-      const attributionParams = buildGA4AttributionEventParams(resolvedAttribution, {
-        fallbackPath: safePagePath || '/',
-      });
-      await sendGA4ConversionEvent({
-        eventName: 'cta_line_click',
-        clientId: resolvedAttribution.gaClientId,
-        sessionId: resolvedAttribution.gaSessionId,
-        debugMode,
-        params: {
-          cta_type: type,
-          cta_position: pos,
-          page_path: safePagePath,
-          ...attributionParams,
-        },
-      });
-    } catch (ga4Error) {
-      console.warn(
-        '[LINE Redirect] GA4 Measurement Protocol failed (non-blocking):',
-        ga4Error
+    // 処理1（計測）：実ブラウザ由来の client_id がある場合のみ GA4 Measurement Protocol へ送信（ランダム mp.xxx 捏造による汚染を防止）
+    if (resolvedAttribution.gaClientId || debugMode) {
+      try {
+        const attributionParams = buildGA4AttributionEventParams(resolvedAttribution, {
+          fallbackPath: safePagePath || '/',
+        });
+        await sendGA4ConversionEvent({
+          eventName: 'cta_line_click',
+          clientId: resolvedAttribution.gaClientId,
+          sessionId: resolvedAttribution.gaSessionId,
+          debugMode,
+          params: {
+            cta_type: type,
+            cta_position: pos,
+            page_path: safePagePath,
+            ...attributionParams,
+          },
+        });
+      } catch (ga4Error) {
+        console.warn(
+          '[LINE Redirect] GA4 Measurement Protocol failed (non-blocking):',
+          ga4Error
+        );
+      }
+    } else {
+      console.log(
+        `[LINE Redirect] GA4 MP スキップ: client_id 未取得のため cta_line_click 送信を抑止 (page="${safePagePath}")`
       );
     }
 
@@ -153,6 +175,14 @@ export async function GET(request: NextRequest) {
         utmSource: resolvedAttribution.utmSource || null,
         utmMedium: resolvedAttribution.utmMedium || null,
         utmCampaign: resolvedAttribution.utmCampaign || null,
+        gaClientId: resolvedAttribution.gaClientId || null,
+        gaSessionId: resolvedAttribution.gaSessionId || null,
+        gclid: resolvedAttribution.gclid || null,
+        wbraid: resolvedAttribution.wbraid || null,
+        gbraid: resolvedAttribution.gbraid || null,
+        utmTerm: resolvedAttribution.utmTerm || null,
+        utmContent: resolvedAttribution.utmContent || null,
+        landingPage: resolvedAttribution.landingPage || null,
         userAgent: request.headers.get('user-agent') || null,
         metadata: {
           cta_type: type || null,

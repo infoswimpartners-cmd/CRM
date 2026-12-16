@@ -211,6 +211,14 @@ async function runTests() {
       assert.ok(goLineSource.includes('clientId: resolvedAttribution.gaClientId'), '/go/line で clientId を連携');
       assert.ok(goLineSource.includes('sessionId: resolvedAttribution.gaSessionId'), '/go/line で sessionId を連携');
       assert.ok(goLineSource.includes('SP_ATTRIBUTION_COOKIE_NAME'), '/go/line で attribution Cookie を保持');
+      assert.ok(
+        goLineSource.includes('isLikelyStealthBotNavigationRequest'),
+        '/go/line でステルスボット判定を行うこと'
+      );
+      assert.ok(
+        goLineSource.includes('resolvedAttribution.gaClientId || debugMode'),
+        '/go/line で client_id 未取得時の GA4 MP ランダム送信をガードすること'
+      );
 
       const trialBookingSource = fs.readFileSync(
         path.resolve(__dirname, '../../src/app/api/trial-booking/route.ts'),
