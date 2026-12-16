@@ -129,6 +129,8 @@ export function resolveLegacyStudioRedirect(pathname: string): string | null {
             return '/legal/tokushoho';
         case '/rule':
             return '/terms';
+        case '/personal_swim':
+            return '/';
         case '/personal_swim/hachiouji':
             return '/personal_swim/hachioji';
         case '/aboutus':

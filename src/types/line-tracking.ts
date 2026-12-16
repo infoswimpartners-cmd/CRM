@@ -18,6 +18,14 @@ export interface LineAccessLog {
     is_converted: boolean;        // 申込完了したか
     converted_at?: string | null; // 申込完了日時
     student_id?: string | null;   // 申込後の生徒ID
+    ga_client_id?: string | null;
+    ga_session_id?: string | null;
+    gclid?: string | null;
+    wbraid?: string | null;
+    gbraid?: string | null;
+    utm_term?: string | null;
+    utm_content?: string | null;
+    landing_page?: string | null;
     metadata?: Record<string, any>;
 }
 
@@ -58,6 +66,14 @@ export interface RecordAccessParams {
     utmSource?: string | null;
     utmMedium?: string | null;
     utmCampaign?: string | null;
+    gaClientId?: string | null;
+    gaSessionId?: string | null;
+    gclid?: string | null;
+    wbraid?: string | null;
+    gbraid?: string | null;
+    utmTerm?: string | null;
+    utmContent?: string | null;
+    landingPage?: string | null;
     userAgent?: string | null;
     metadata?: Record<string, any>;
 }

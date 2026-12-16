@@ -15,6 +15,11 @@ export const metadata: Metadata = {
 };
 
 export default function CoursePricePage() {
+    const lineHeroInquiryHref = buildLineCtaHref({
+        type: 'inquiry',
+        pos: 'hero',
+        page: '/course-price',
+    });
     const lineApplyHref = buildLineCtaHref({
         type: 'apply',
         pos: 'body',
@@ -133,6 +138,35 @@ export default function CoursePricePage() {
                     <p className="sp-body text-[#475569] max-w-2xl">
                         表示価格はすべて税込です。入会金・年会費は0円（単発会員のみシステム管理費 年<span className="sp-num">3,300</span>円）。コーチ交通費も込みのシンプルで分かりやすい料金体系です。
                     </p>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <span className="sp-num inline-flex items-center px-3 py-1 rounded-full bg-[#E6F4F9] border border-[#CBE6F0] text-xs font-bold text-[#0E4D64] whitespace-nowrap">
+                            初回体験60分 ¥{PRICING_DATA.trial.price.toLocaleString()}（税込）
+                        </span>
+                        <span className="inline-flex items-center px-3 py-1 rounded-full bg-white/94 border border-[#D6EAF2] text-xs font-medium text-[#2D3748] whitespace-nowrap">
+                            入会金・年会費 0円
+                        </span>
+                        <span className="inline-flex items-center px-3 py-1 rounded-full bg-white/94 border border-[#D6EAF2] text-xs font-medium text-[#475569] whitespace-nowrap">
+                            東京・神奈川・千葉・埼玉・大阪の近隣プール出張
+                        </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:flex sm:flex-row items-stretch sm:items-center gap-2.5 pt-2 w-full sm:w-auto">
+                        <Link
+                            href="/trial?pos=price_hero"
+                            className="w-full sm:w-auto px-5 sm:px-7 py-3.5 rounded-full bg-[#0E4D64] hover:bg-[#093647] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                        >
+                            <span>体験レッスンを予約する</span>
+                            <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        </Link>
+                        <a
+                            href={lineHeroInquiryHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-full sm:w-auto px-5 sm:px-7 py-3.5 rounded-full bg-[#06C755] hover:bg-[#05b34c] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                        >
+                            <LineIcon className="w-4 h-4 shrink-0" />
+                            <span>LINEで空き枠・料金を相談</span>
+                        </a>
+                    </div>
                 </div>
             </section>
 
