@@ -359,29 +359,47 @@ export async function sendTestEmail(key: string, subject: string, body: string, 
     // 3-b. メール送信またはLINE優先送信のシミュレート
     let isLineSent = false
     const isReminderLineKey = key === 'lesson_reminder_line' || key === 'lesson_reminder'
+    const isTrialPaymentCompletedKey = key === 'trial_payment_completed'
+
+    const buildLineCardMessagesForKey = async (): Promise<Record<string, any>[] | null> => {
+        if (isReminderLineKey) {
+            const { buildLessonReminderLineMessages } = await import('@/lib/line-lesson-reminder-card')
+            const linePayload = buildLessonReminderLineMessages({
+                studentName: variables.student_name || variables.name,
+                coachName: variables.coach_name || '鈴木 コーチ',
+                dateStr: variables.date || '12月6日(日)',
+                timeStr: variables.time || '10:00〜11:00',
+                location: variables.location || '東京体育館プール',
+                notes: '開始10分前に正面入口へお越しください',
+            })
+            return linePayload.messages
+        }
+        if (isTrialPaymentCompletedKey) {
+            const { buildTrialPaymentCompletedLineMessages } = await import('@/lib/line-trial-payment-completed-card')
+            const linePayload = buildTrialPaymentCompletedLineMessages({
+                customerName: variables.full_name || variables.name || 'テスト太郎',
+                lessonDate: variables.lesson_date,
+                location: variables.location,
+                coachName: variables.coach_name,
+                amountStr: variables.amount,
+                planTitle: variables.title,
+                guideUrl: variables.guide_url,
+            })
+            return linePayload.messages
+        }
+        return null
+    }
+
     if (sendToTestTaroLine) {
         try {
             // テスト太郎のLINE IDへ直接送信
             const testTaroLineUserId = 'U0e5a7654874369ca5e38deb47fd783aa'
             const { lineService } = await import('@/lib/line')
 
-            let success = false
-            if (isReminderLineKey) {
-                const { buildLessonReminderLineMessages } = await import('@/lib/line-lesson-reminder-card')
-                const linePayload = buildLessonReminderLineMessages({
-                    studentName: variables.student_name || variables.name,
-                    coachName: variables.coach_name || '鈴木 コーチ',
-                    dateStr: variables.date || '12月6日(日)',
-                    timeStr: variables.time || '10:00〜11:00',
-                    location: variables.location || '東京体育館プール',
-                    notes: '開始10分前に正面入口へお越しください',
-                })
-                success = await lineService.pushMessages(testTaroLineUserId, linePayload.messages)
-            } else {
-                // ユーザー設定のメッセージ本文そのものを送信（余計な絵文字やヘッダーを追加しない）
-                const lineMessage = testBody
-                success = await lineService.pushMessage(testTaroLineUserId, lineMessage)
-            }
+            const cardMessages = await buildLineCardMessagesForKey()
+            const success = cardMessages
+                ? await lineService.pushMessages(testTaroLineUserId, cardMessages)
+                : await lineService.pushMessage(testTaroLineUserId, testBody)
 
             if (success) {
                 results.push('LINE')
@@ -415,23 +433,10 @@ export async function sendTestEmail(key: string, subject: string, body: string, 
 
             if (student?.line_user_id && isLineTargetTemplate) {
                 const { lineService } = await import('@/lib/line')
-                let success = false
-                if (isReminderLineKey) {
-                    const { buildLessonReminderLineMessages } = await import('@/lib/line-lesson-reminder-card')
-                    const linePayload = buildLessonReminderLineMessages({
-                        studentName: variables.student_name || variables.name,
-                        coachName: variables.coach_name || '鈴木 コーチ',
-                        dateStr: variables.date || '12月6日(日)',
-                        timeStr: variables.time || '10:00〜11:00',
-                        location: variables.location || '東京体育館プール',
-                        notes: '開始10分前に正面入口へお越しください',
-                    })
-                    success = await lineService.pushMessages(student.line_user_id, linePayload.messages)
-                } else {
-                    // ユーザー設定のメッセージ本文そのものを送信
-                    const lineMessage = testBody
-                    success = await lineService.pushMessage(student.line_user_id, lineMessage)
-                }
+                const cardMessages = await buildLineCardMessagesForKey()
+                const success = cardMessages
+                    ? await lineService.pushMessages(student.line_user_id, cardMessages)
+                    : await lineService.pushMessage(student.line_user_id, testBody)
 
                 if (success) {
                     results.push('LINE')
