@@ -31,6 +31,7 @@ import { SiteSummaryBox } from '@/components/site/SiteSummaryBox';
 import { SiteVoicesSection } from '@/components/site/SiteVoicesSection';
 import { SitePricingSection } from '@/components/site/SitePricingSection';
 import { SiteFaqSection } from '@/components/site/SiteFaqSection';
+import { EnrollmentStepsSection } from '@/components/site/SiteMotion';
 import { ShinagawaCampaignBand } from '@/components/personal-swim/ShinagawaCampaignSections';
 import { SHINAGAWA_CAMPAIGN_ID } from '@/lib/campaigns/shinagawa-campaign';
 
@@ -793,6 +794,8 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
                     </div>
                 </section>
             )}
+
+            <EnrollmentStepsSection variant="white" />
 
             {/* 10. 最終CTAセクション（トップページ共通） */}
             <CtaSection

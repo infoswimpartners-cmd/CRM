@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useRef, useState, type ReactNode } from 'react';
 import {
     motion,
     useReducedMotion,
@@ -131,11 +131,18 @@ export function StaggerItem({
     );
 }
 
-const HOW_TO_START_STEPS = [
+const HOW_TO_START_STEPS: {
+    stepLabel: string;
+    title: string;
+    badge?: string;
+    desc: string;
+    renderIllustration: () => ReactNode;
+}[] = [
     {
         stepLabel: 'STEP. 1',
-        title: 'LINEまたはWebフォームから申込',
-        desc: '公式LINEまたはWebフォームから「ご希望のエリア・最寄駅」と「希望日時」をお送りください。24時間Web受付（通常1〜3日以内に確定連絡）で承っております。',
+        title: 'LINE友だち追加・Webから体験申込',
+        badge: '24時間Web受付（通常1〜3日以内に確定連絡）',
+        desc: '公式LINEまたはWeb申込フォームから「ご希望のエリア・プール（未定も可）」と「大まかな希望日時」をお送りください。',
         renderIllustration: () => <StepLineIllustration className="w-16 h-16 shrink-0" />,
     },
     {
@@ -225,6 +232,11 @@ export function EnrollmentStepsFlow() {
                                 <h3 className="text-base sm:text-lg font-bold text-[#2D3748] leading-snug">
                                     {step.title}
                                 </h3>
+                                {step.badge && (
+                                    <p className="inline-flex items-center px-2.5 py-1 rounded-md bg-[#F4FAFC] border border-[#CBE6F0] text-[11px] font-bold text-[#0E4D64] leading-snug">
+                                        {step.badge}
+                                    </p>
+                                )}
                                 <p className="text-sm text-[#475569] leading-[1.85]">
                                     {step.desc}
                                 </p>
@@ -234,6 +246,47 @@ export function EnrollmentStepsFlow() {
                 ))}
             </div>
         </div>
+    );
+}
+
+interface EnrollmentStepsSectionProps {
+    id?: string;
+    variant?: 'transparent' | 'white';
+}
+
+/**
+ * 公開サイト全ページ共通の受講の流れ（FLOW）セクション
+ */
+export function EnrollmentStepsSection({
+    id,
+    variant = 'white',
+}: EnrollmentStepsSectionProps) {
+    const bgClass =
+        variant === 'transparent'
+            ? 'bg-transparent border-b border-[#CBE6F0]/80'
+            : 'bg-white/50 border-t border-b border-[#E2EFF4]';
+
+    return (
+        <section
+            id={id}
+            className={`relative overflow-hidden py-14 sm:py-20 lg:py-24 ${bgClass} ${id ? 'scroll-mt-20' : ''}`}
+        >
+            <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10 sm:space-y-12">
+                <ScrollReveal className="text-center max-w-2xl mx-auto space-y-3">
+                    <p className="text-xs font-bold tracking-widest uppercase text-[#0E4D64]">
+                        How to start
+                    </p>
+                    <h2 className="text-2xl sm:text-3xl font-bold text-[#2D3748]">
+                        カンタン3ステップで始められます
+                    </h2>
+                    <p className="sp-body text-[#475569]">
+                        難しい手続きや事前の入会契約は不要。LINEやWebフォームから体験当日の待ち合わせまでスムーズにご案内します。
+                    </p>
+                </ScrollReveal>
+
+                <EnrollmentStepsFlow />
+            </div>
+        </section>
     );
 }
 

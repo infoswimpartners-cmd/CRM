@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { FAQ_CATEGORIES, SITE_CONFIG } from '@/lib/site/site-data';
 import { FaqAccordion } from '@/components/site/FaqAccordion';
 import { CtaSection } from '@/components/site/CtaSection';
+import { EnrollmentStepsSection } from '@/components/site/SiteMotion';
 
 export const metadata: Metadata = {
     title: 'よくあるご質問（Q&A）',
@@ -75,6 +76,8 @@ export default function FaqPage() {
                     ))}
                 </div>
             </div>
+
+            <EnrollmentStepsSection variant="white" />
 
             <CtaSection pagePath="/faq" />
         </>

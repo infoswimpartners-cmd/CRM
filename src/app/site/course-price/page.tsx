@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { ArrowRight, Check } from 'lucide-react';
 import { PRICING_DATA, SITE_CONFIG, buildLineCtaHref } from '@/lib/site/site-data';
 import { CtaSection } from '@/components/site/CtaSection';
-import { LineIcon, ScrollReveal } from '@/components/site/SiteMotion';
+import { EnrollmentStepsSection, LineIcon, ScrollReveal } from '@/components/site/SiteMotion';
 
 export const metadata: Metadata = {
     title: '料金プラン・システム',
@@ -749,6 +749,8 @@ export default function CoursePricePage() {
                     </div>
                 </div>
             </section>
+
+            <EnrollmentStepsSection variant="white" />
 
             <CtaSection pagePath="/course-price" />
         </>

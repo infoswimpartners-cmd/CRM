@@ -3,6 +3,7 @@ import { getCategoryLabel, getPublishedArticles } from '@/lib/site/cms';
 import { ARTICLE_CATEGORIES, SITE_CONFIG } from '@/lib/site/site-data';
 import { ArticleListView } from '@/components/site/ArticleListView';
 import { CtaSection } from '@/components/site/CtaSection';
+import { EnrollmentStepsSection } from '@/components/site/SiteMotion';
 
 export const revalidate = 300;
 
@@ -39,6 +40,7 @@ export default async function ArticlesByCategoryPage({ params }: PageProps) {
                 subheading={`「${label}」カテゴリーの水泳個人指導コラム・事例をまとめています。`}
                 activeCategory={slug}
             />
+            <EnrollmentStepsSection variant="white" />
             <CtaSection pagePath={`/articles/category/${slug}`} />
         </>
     );

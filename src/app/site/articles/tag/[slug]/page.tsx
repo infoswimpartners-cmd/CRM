@@ -3,6 +3,7 @@ import { getPublishedArticles, getTagLabel } from '@/lib/site/cms';
 import { ARTICLE_TAGS, SITE_CONFIG } from '@/lib/site/site-data';
 import { ArticleListView } from '@/components/site/ArticleListView';
 import { CtaSection } from '@/components/site/CtaSection';
+import { EnrollmentStepsSection } from '@/components/site/SiteMotion';
 
 export const revalidate = 300;
 
@@ -39,6 +40,7 @@ export default async function ArticlesByTagPage({ params }: PageProps) {
                 subheading={`「#${label}」に関連するマンツーマン指導のコツ・事例を掲載しています。`}
                 activeTag={slug}
             />
+            <EnrollmentStepsSection variant="white" />
             <CtaSection pagePath={`/articles/tag/${slug}`} />
         </>
     );

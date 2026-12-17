@@ -12,7 +12,7 @@ import {
 import { PRICING_DATA, SITE_CONFIG, buildLineCtaHref } from '@/lib/site/site-data';
 import { FaqAccordion } from '@/components/site/FaqAccordion';
 import { CtaSection } from '@/components/site/CtaSection';
-import { LineIcon } from '@/components/site/SiteMotion';
+import { EnrollmentStepsSection, LineIcon } from '@/components/site/SiteMotion';
 
 export const revalidate = 300;
 
@@ -403,6 +403,8 @@ export default async function ArticleDetailPage({ params }: PageProps) {
                     </div>
                 </section>
             )}
+
+            <EnrollmentStepsSection variant="white" />
 
             <CtaSection
                 pagePath={`/articles/${article.slug}`}

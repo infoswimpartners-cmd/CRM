@@ -671,7 +671,7 @@ export default async function PublicTopPage() {
                             カンタン3ステップで始められます
                         </h2>
                         <p className="sp-body text-[#475569]">
-                            難しい手続きや事前の入会契約は不要。{SITE_CONFIG.bookingReceptionLabel}で、体験当日の待ち合わせまでスムーズにご案内します。
+                            難しい手続きや事前の入会契約は不要。LINEやWebフォームから体験当日の待ち合わせまでスムーズにご案内します。
                         </p>
                     </ScrollReveal>
 
