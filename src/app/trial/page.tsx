@@ -34,6 +34,10 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { sanitizeErrorMessage } from "@/lib/error-formatter";
 import { getAreaBySlugOrId } from "@/lib/area-seo-audit";
 import { TRIAL_REFERRAL_PRICE, TRIAL_REGULAR_PRICE } from "@/lib/constants/pricing";
+import {
+  SHINAGAWA_AREA_STRENGTHS,
+  SHINAGAWA_QUICK_STATION_OPTIONS,
+} from "@/lib/campaigns/shinagawa-campaign";
 import { sendFormTrackingEvent } from "@/lib/form-tracking-client";
 import { pushDataLayer, pushFormStepEvent } from "@/lib/gtm";
 import { captureAndPersistClientAttribution } from "@/lib/ga4-attribution";
@@ -1339,6 +1343,11 @@ export default function BookingForm() {
                 <span className="text-[11px] text-[#0E4D64] block mt-0.5">
                   ご希望エリア欄に自動で引き継がれています（変更も可能です）。
                 </span>
+                {lpContext.slug === "shinagawa" && (
+                  <span className="text-[11px] text-emerald-700 font-semibold block mt-1">
+                    品川エリア対応コーチ{SHINAGAWA_AREA_STRENGTHS.activeCoachCount}名が在籍・交通費0円・お近くの屋内温水プールをご案内します。
+                  </span>
+                )}
               </div>
             </div>
             {lpContext.suggestedStation && formData.station.trim() !== lpContext.suggestedStation && (
@@ -1977,6 +1986,42 @@ export default function BookingForm() {
                     placeholder="例：恵比寿駅、目黒駅、品川区周辺、横浜駅など"
                     className="h-11 text-base sm:text-sm rounded-xl border-[#CBE6F0] focus-visible:ring-[#0E4D64]"
                   />
+                  {(lpContext?.slug === "shinagawa" ||
+                    formData.station.includes("品川") ||
+                    formData.station.includes("大崎") ||
+                    formData.station.includes("大井町") ||
+                    formData.station.includes("五反田") ||
+                    formData.station.includes("武蔵小山")) && (
+                    <div className="rounded-xl bg-[#F4FAFC] border border-[#CBE6F0] p-3 space-y-2">
+                      <p className="text-[11px] font-bold text-[#0E4D64]">
+                        品川エリアの希望最寄駅エリアをワンタップで選択できます
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {SHINAGAWA_QUICK_STATION_OPTIONS.map((option) => {
+                          const isSelected = formData.station.trim() === option.stationValue;
+                          return (
+                            <button
+                              key={option.label}
+                              type="button"
+                              onClick={() =>
+                                setFormData((prev) => ({
+                                  ...prev,
+                                  station: option.stationValue,
+                                }))
+                              }
+                              className={`text-left text-[11px] px-3 py-1.5 rounded-full border transition-colors ${
+                                isSelected
+                                  ? "bg-[#0E4D64] text-white border-[#0E4D64] font-bold"
+                                  : "bg-white text-[#2D3748] border-[#CBE6F0] hover:border-[#0E4D64] hover:text-[#0E4D64]"
+                              }`}
+                            >
+                              {option.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                   <div className="rounded-xl bg-emerald-50 border border-emerald-200/80 p-2.5 text-[11px] text-emerald-800 leading-relaxed">
                     💡 具体的なプール施設が決まっていなくても大丈夫です。ご自宅の最寄り駅を教えていただければ、利用可能な近隣公営温水プールを事務局よりご提案します。
                   </div>

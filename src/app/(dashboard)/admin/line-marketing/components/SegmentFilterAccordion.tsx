@@ -10,6 +10,7 @@
  */
 
 import React, { useState } from 'react';
+import { SHINAGAWA_LINE_BROADCAST_PRESET } from '@/lib/campaigns/shinagawa-campaign';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -122,8 +123,8 @@ export const FILTER_AREA_PRESETS: Record<string, { title: string; body: string }
         body: '{{name}} 様\n\nスイムパートナーズです。\n\n埼玉エリア（さいたま市・川口市など）の温水プールにて、プロコーチによる個別レッスンのご案内です。\n\n初心者の方からタイム向上を目指す方まで、マンツーマンで着実にステップアップできます。\n\n▼ 詳細・お申し込みはこちら\n{{trial_url}}'
     },
     '港区・品川区': {
-        title: '【港区・品川区エリア】近隣温水プールでの個別レッスンのご案内',
-        body: '{{name}} 様\n\nスイムパートナーズです。\n\n港区・品川区エリア周辺のプールにて、個別水泳レッスンを実施しております。\n\n施設選定や日時もお気軽にご相談いただけます。\n\n▼ 詳細・お申し込みはこちら\n{{trial_url}}'
+        title: SHINAGAWA_LINE_BROADCAST_PRESET.title,
+        body: SHINAGAWA_LINE_BROADCAST_PRESET.body,
     },
     '渋谷・目黒': {
         title: '【渋谷・目黒エリア】近隣温水プールでの個別レッスンのご案内',

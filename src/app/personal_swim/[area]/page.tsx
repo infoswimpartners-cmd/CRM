@@ -31,6 +31,8 @@ import { SiteSummaryBox } from '@/components/site/SiteSummaryBox';
 import { SiteVoicesSection } from '@/components/site/SiteVoicesSection';
 import { SitePricingSection } from '@/components/site/SitePricingSection';
 import { SiteFaqSection } from '@/components/site/SiteFaqSection';
+import { ShinagawaCampaignBand } from '@/components/personal-swim/ShinagawaCampaignSections';
+import { SHINAGAWA_CAMPAIGN_ID } from '@/lib/campaigns/shinagawa-campaign';
 
 export const revalidate = 3600;
 
@@ -145,9 +147,10 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
         const q = new URLSearchParams({
             area: areaData.slug,
             ...(stationLabel ? { station: stationLabel } : {}),
+            ...(areaData.slug === 'shinagawa' ? { campaign: SHINAGAWA_CAMPAIGN_ID } : {}),
             utm_source: 'site',
             utm_medium: 'area_lp',
-            utm_campaign: areaData.slug,
+            utm_campaign: areaData.slug === 'shinagawa' ? SHINAGAWA_CAMPAIGN_ID : areaData.slug,
         });
         return `/trial?${q.toString()}`;
     };
@@ -446,6 +449,8 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
                     </div>
                 </div>
             </section>
+
+            {areaData.slug === 'shinagawa' && <ShinagawaCampaignBand />}
 
             {/* 3. 実データに基づく「このエリアでよくあるご相談」セクション (bg-transparent) */}
             <section className="py-14 sm:py-20 bg-transparent border-b border-[#CBE6F0]/80">
