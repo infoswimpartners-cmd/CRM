@@ -304,3 +304,22 @@ export function calculateHistoricalMonthlyRewards(
 
     return history
 }
+
+/**
+ * 所得税法（204条・205条）に準拠した源泉徴収税額を計算する（1円未満切捨て）。
+ * 立替経費（源泉対象外）は taxableBase に含めないこと。
+ * - 100万円以下: 10.21%
+ * - 100万円超: 100万円部分 10.21% + 超過部分 20.42%
+ */
+export function calculateWithholdingTax(
+    taxableBase: number,
+    taxEnabled: boolean = true
+): number {
+    if (!taxEnabled || taxableBase <= 0) {
+        return 0
+    }
+    if (taxableBase <= 1_000_000) {
+        return Math.floor(taxableBase * 0.1021)
+    }
+    return Math.floor(1_000_000 * 0.1021 + (taxableBase - 1_000_000) * 0.2042)
+}

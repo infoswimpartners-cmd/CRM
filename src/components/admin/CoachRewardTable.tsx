@@ -16,6 +16,7 @@ import { Search, User } from 'lucide-react'
 import { startOfMonth, endOfMonth, subMonths, isWithinInterval } from 'date-fns'
 import { CoachRewardDetailDialog } from './CoachRewardDetailDialog'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { calculateWithholdingTax } from '@/lib/reward-system'
 
 interface Lesson {
     id: string
@@ -38,6 +39,7 @@ interface Lesson {
     }
     base_reward?: number
     final_reward_amount?: number
+    expense_reimbursement?: number
 }
 
 interface Coach {
@@ -110,6 +112,7 @@ export function CoachRewardTable({ coaches, lessons, targetDate }: CoachRewardTa
 
         let totalSales = 0
         let totalReward = 0
+        let totalExpense = 0
         let normalCount = 0
         let trialCount = 0
         let normalAmount = 0
@@ -117,6 +120,7 @@ export function CoachRewardTable({ coaches, lessons, targetDate }: CoachRewardTa
 
         currentLessons.forEach(l => {
             totalSales += l.price
+            totalExpense += l.expense_reimbursement || 0
 
             const master = l.lesson_masters
             const membershipRewardMaster = l.students?.membership_types?.reward_master
@@ -149,9 +153,9 @@ export function CoachRewardTable({ coaches, lessons, targetDate }: CoachRewardTa
         })
 
         const grossReward = Math.floor(totalReward)
-        // Admin has NO tax deduction
-        const taxAmount = coach.role === 'admin' ? 0 : Math.floor(grossReward * 0.1021)
-        const netReward = grossReward - taxAmount
+        // Admin has NO tax deduction; 100万円超は20.42%の段階計算（立替経費は源泉対象外）
+        const taxAmount = coach.role === 'admin' ? 0 : calculateWithholdingTax(grossReward, true)
+        const netReward = grossReward - taxAmount + totalExpense
         const profit = totalSales - grossReward
 
         return {

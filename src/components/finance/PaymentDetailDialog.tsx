@@ -4,6 +4,7 @@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Download, Printer } from "lucide-react"
+import type { ExpenseReimbursementDetail } from "@/lib/expense-constants"
 
 // Import type (assuming it is exported or defining compatible interface)
 export interface MonthlyRewardStats {
@@ -13,6 +14,8 @@ export interface MonthlyRewardStats {
     withholdingTax: number
     systemFee: number
     transferFee: number
+    expenseReimbursement?: number
+    expenseDetails?: ExpenseReimbursementDetail[]
     finalAmount: number
     paymentDate: string
     isInvoiceRegistered?: boolean // Optional in API but used here
@@ -56,6 +59,9 @@ export function PaymentDetailDialog({ open, onOpenChange, payment, coachName, co
     // Use values from payment object
     const isInvoice = payment.invoiceRegistered ?? payment.isInvoiceRegistered ?? false
     const isPaid = payment.status === 'paid'
+    const expenseReimbursement = payment.expenseReimbursement || 0
+    const expenseDetails = payment.expenseDetails || []
+    const includedConsumptionTax = Math.floor((payment.baseAmount || 0) * 10 / 110)
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
@@ -172,6 +178,46 @@ export function PaymentDetailDialog({ open, onOpenChange, payment, coachName, co
                         </div>
 
                         {/* Summary & Tax Breakdown */}
+                        {expenseDetails.length > 0 && (
+                            <div className="mt-6">
+                                <p className="font-semibold text-emerald-800 mb-2">【立替経費精算明細（非課税・源泉対象外）】</p>
+                                <div className="hidden md:block">
+                                    <table className="w-full text-sm border-collapse tabular-nums">
+                                        <thead>
+                                            <tr className="border-b border-emerald-200 bg-emerald-50/60 text-left text-xs text-emerald-800">
+                                                <th className="py-2 px-2 font-medium whitespace-nowrap">利用日</th>
+                                                <th className="py-2 px-2 font-medium whitespace-nowrap">区分</th>
+                                                <th className="py-2 px-2 font-medium">支払先・内容</th>
+                                                <th className="py-2 px-2 text-right font-medium whitespace-nowrap">精算額</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {expenseDetails.map((exp, i) => (
+                                                <tr key={exp.id || i} className="border-b border-slate-100 last:border-0">
+                                                    <td className="py-2 px-2 text-slate-600 whitespace-nowrap">{String(exp.date).slice(0, 10)}</td>
+                                                    <td className="py-2 px-2 text-slate-700 whitespace-nowrap">{exp.categoryLabel}</td>
+                                                    <td className="py-2 px-2 text-slate-900">{exp.title}</td>
+                                                    <td className="py-2 px-2 text-right font-medium text-emerald-700 whitespace-nowrap">+¥{exp.amount.toLocaleString()}</td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <div className="md:hidden space-y-2">
+                                    {expenseDetails.map((exp, i) => (
+                                        <div key={exp.id || i} className="bg-white p-3 rounded-lg border border-emerald-200 text-sm shadow-sm">
+                                            <div className="flex justify-between items-start gap-2 mb-1">
+                                                <span className="font-bold text-slate-700">{String(exp.date).slice(0, 10)}</span>
+                                                <span className="font-bold text-emerald-700 whitespace-nowrap">+¥{exp.amount.toLocaleString()}</span>
+                                            </div>
+                                            <div className="text-xs font-medium text-emerald-700 mb-0.5">{exp.categoryLabel}</div>
+                                            <div className="text-xs text-slate-600">{exp.title}</div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
                         <div className="mt-8 grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-8">
                             <div className="bg-white md:bg-transparent p-4 md:p-0 rounded-lg border md:border-none border-slate-200">
                                 <h4 className="font-semibold text-slate-700 mb-2">税率別内訳</h4>
@@ -180,15 +226,22 @@ export function PaymentDetailDialog({ open, onOpenChange, payment, coachName, co
                                         <tr>
                                             <th className="border border-slate-200 px-2 py-1 whitespace-nowrap">区分</th>
                                             <th className="border border-slate-200 px-2 py-1 text-right whitespace-nowrap">対象額</th>
-                                            <th className="border border-slate-200 px-2 py-1 text-right whitespace-nowrap">税額</th>
+                                            <th className="border border-slate-200 px-2 py-1 text-right whitespace-nowrap">内消費税</th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         <tr>
-                                            <td className="border border-slate-200 px-2 py-1 whitespace-nowrap">10%対象</td>
+                                            <td className="border border-slate-200 px-2 py-1 whitespace-nowrap">10%対象(税込)</td>
                                             <td className="border border-slate-200 px-2 py-1 text-right">¥{payment.baseAmount?.toLocaleString()}</td>
-                                            <td className="border border-slate-200 px-2 py-1 text-right">¥{payment.consumptionTax.toLocaleString()}</td>
+                                            <td className="border border-slate-200 px-2 py-1 text-right">¥{includedConsumptionTax.toLocaleString()}</td>
                                         </tr>
+                                        {expenseReimbursement > 0 && (
+                                            <tr className="bg-emerald-50/40">
+                                                <td className="border border-slate-200 px-2 py-1 whitespace-nowrap text-emerald-800">対象外(立替経費)</td>
+                                                <td className="border border-slate-200 px-2 py-1 text-right text-emerald-800">¥{expenseReimbursement.toLocaleString()}</td>
+                                                <td className="border border-slate-200 px-2 py-1 text-right text-emerald-800">¥0</td>
+                                            </tr>
+                                        )}
                                     </tbody>
                                 </table>
                             </div>
@@ -197,13 +250,19 @@ export function PaymentDetailDialog({ open, onOpenChange, payment, coachName, co
                                 <table className="w-full text-sm border-collapse tabular-nums">
                                     <tbody>
                                         <tr className="border-b border-slate-200">
-                                            <td className="py-2 text-slate-600">小計</td>
+                                            <td className="py-2 text-slate-600">報酬小計(税込)</td>
                                             <td className="py-2 text-right font-medium">¥{(payment.baseAmount + payment.consumptionTax).toLocaleString()}</td>
                                         </tr>
                                         <tr className="border-b border-slate-200">
                                             <td className="py-2 text-slate-600">源泉所得税</td>
                                             <td className="py-2 text-right text-red-600 font-medium">▲¥{payment.withholdingTax.toLocaleString()}</td>
                                         </tr>
+                                        {expenseReimbursement > 0 && (
+                                            <tr className="border-b border-slate-200 bg-emerald-50/40">
+                                                <td className="py-2 text-emerald-700 font-medium">立替経費精算（源泉対象外）</td>
+                                                <td className="py-2 text-right text-emerald-700 font-medium">+¥{expenseReimbursement.toLocaleString()}</td>
+                                            </tr>
+                                        )}
                                         <tr className="border-t-2 border-slate-800">
                                             <td className="py-2 font-bold text-slate-900">合計</td>
                                             <td className="py-2 text-right font-bold text-lg">¥{payment.finalAmount.toLocaleString()}</td>
@@ -215,7 +274,7 @@ export function PaymentDetailDialog({ open, onOpenChange, payment, coachName, co
 
                         {/* Check Logic Formula Display for transparency */}
                         <div className="mt-4 text-xs text-slate-400 text-right">
-                            合計 = 小計 - 源泉徴収
+                            合計 = 報酬小計 - 源泉所得税{expenseReimbursement > 0 ? ' + 立替経費精算' : ''}
                         </div>
                     </div>
 

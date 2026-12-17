@@ -13,6 +13,7 @@ type MonthlyReport = {
     monthKey: string // YYYY-MM
     sales: number
     reward: number
+    expenseReimbursement?: number
     count: number
     rate: number
     details: {
@@ -60,6 +61,11 @@ export function MonthlyFinancialsWidget({ reports }: { reports: MonthlyReport[] 
                                 <div className="text-lg font-bold text-indigo-600">
                                     ¥{report.reward.toLocaleString()}
                                 </div>
+                                {(report.expenseReimbursement || 0) > 0 && (
+                                    <Badge variant="outline" className="mt-1 bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px]">
+                                        立替経費 +¥{(report.expenseReimbursement || 0).toLocaleString()} 込
+                                    </Badge>
+                                )}
                             </div>
                         </div>
 

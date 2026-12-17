@@ -18,6 +18,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { PayoutModal } from '@/components/finance/PayoutModal'
 import { PaymentSlipModal } from '@/components/finance/PaymentSlipModal'
 import { PaymentHistoryModal } from '@/components/finance/PaymentHistoryModal'
+import type { ExpenseReimbursementDetail } from '@/lib/expense-constants'
 
 type PayoutStatus = {
     coach_id: string
@@ -39,6 +40,7 @@ type PayoutStatus = {
     systemFee: number
     transferFee: number
     expenseReimbursement?: number
+    expenseDetails?: ExpenseReimbursementDetail[]
     finalAmount: number
 }
 
@@ -77,12 +79,15 @@ export function PayoutDashboard({ data, targetMonth, companyInfo }: PayoutDashbo
 
     // CSV Export
     const handleDownloadCSV = () => {
-        const headers = ['対象月', 'コーチ名', '適用レート', '売上合計', '報酬確定額', '支払済額', '処理中金額', '未払い残高', 'ステータス']
+        const headers = ['対象月', 'コーチ名', '適用レート', '売上合計', '課税報酬(税込)', '源泉徴収額', '立替経費精算(非課税)', '振込確定額', '支払済額', '処理中金額', '未払い残高', 'ステータス']
         const rows = filteredData.map(item => [
             item.target_month,
             item.full_name,
             `${(item.rate * 100).toFixed(0)}%`,
             item.total_sales,
+            item.baseAmount,
+            item.withholdingTax,
+            item.expenseReimbursement || 0,
             item.total_reward,
             item.paid_amount,
             item.pending_amount,
@@ -223,7 +228,12 @@ export function PayoutDashboard({ data, targetMonth, companyInfo }: PayoutDashbo
                                         ¥{item.total_sales.toLocaleString()}
                                     </td>
                                     <td className="px-6 py-4 text-right font-bold text-slate-900">
-                                        ¥{item.total_reward.toLocaleString()}
+                                        <div>¥{item.total_reward.toLocaleString()}</div>
+                                        {(item.expenseReimbursement || 0) > 0 && (
+                                            <div className="text-[11px] font-medium text-emerald-600 mt-0.5 whitespace-nowrap">
+                                                うち立替経費 +¥{(item.expenseReimbursement || 0).toLocaleString()}
+                                            </div>
+                                        )}
                                     </td>
                                     <td className="px-6 py-4 text-right">
                                         <PaymentHistoryModal
@@ -276,6 +286,7 @@ export function PayoutDashboard({ data, targetMonth, companyInfo }: PayoutDashbo
                                             systemFee={item.systemFee}
                                             transferFee={item.transferFee}
                                             expenseReimbursement={item.expenseReimbursement}
+                                            expenseDetails={item.expenseDetails}
                                             finalAmount={item.finalAmount}
                                             companyInfo={companyInfo}
                                         />

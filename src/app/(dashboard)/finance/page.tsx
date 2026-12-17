@@ -1,11 +1,13 @@
 import { EarningsSummary } from "@/components/finance/EarningsSummary"
 import { PaymentHistory } from "@/components/finance/PaymentHistory"
-import { DollarSign } from "lucide-react"
+import { DollarSign, Receipt } from "lucide-react"
+import Link from 'next/link'
+import { Button } from '@/components/ui/button'
 import { createClient } from '@/lib/supabase/server'
 import { getCachedProfile } from '@/lib/auth-cache'
 import { redirect } from 'next/navigation'
 import { startOfMonth, subMonths, endOfMonth, format } from 'date-fns'
-import { calculateCoachRate, calculateMonthlyStats } from '@/lib/reward-system'
+import { calculateCoachRate, calculateMonthlyStats, calculateWithholdingTax } from '@/lib/reward-system'
 import { MonthlyFinancialsWidget } from '@/components/coach/MonthlyFinancialsWidget'
 
 export default async function FinancePage() {
@@ -24,7 +26,8 @@ export default async function FinancePage() {
     const [
         { data: allLessons },
         { data: payouts },
-        { data: taxConfig }
+        { data: taxConfig },
+        { data: expData, error: expError }
     ] = await Promise.all([
         supabase
             .from('lessons')
@@ -54,8 +57,17 @@ export default async function FinancePage() {
             .from('app_configs')
             .select('value')
             .eq('key', `coach_tax:${user.id}`)
-            .maybeSingle()
+            .maybeSingle(),
+        supabase
+            .from('coach_expenses')
+            .select('target_month, amount')
+            .eq('coach_id', user.id)
+            .eq('status', 'approved')
+            .gte('target_month', format(nineMonthsAgo, 'yyyy-MM'))
     ])
+
+    const approvedClaimExpenses: { target_month: string; amount: number }[] =
+        !expError && expData ? expData : []
 
     let taxEnabled = true
     if (taxConfig) {
@@ -87,15 +99,21 @@ export default async function FinancePage() {
 
         const stats = calculateMonthlyStats(user.id, monthLessons as any[], monthRate)
 
-        // Sync with admin dashboard (Net Reward calculation)
-        const withholdingTax = taxEnabled ? Math.floor(stats.totalReward * 0.1021) : 0
-        const netReward = stats.totalReward - withholdingTax
+        // Sync with admin dashboard (Net Reward + Expense Reimbursement calculation)
+        const monthKey = format(d, 'yyyy-MM')
+        const withholdingTax = calculateWithholdingTax(stats.totalReward, taxEnabled)
+        const approvedClaimSum = approvedClaimExpenses
+            .filter(e => e.target_month === monthKey)
+            .reduce((sum, e) => sum + (e.amount || 0), 0)
+        const monthExpense = stats.expenseReimbursement + approvedClaimSum
+        const netReward = stats.totalReward - withholdingTax + monthExpense
 
         monthlyReports.push({
-            monthKey: format(d, 'yyyy-MM'),
+            monthKey,
             sales: stats.totalSales,
-            reward: netReward, // Show Net Reward to match admin/payments
+            reward: netReward, // Show Net Reward + Expense to match admin/payments
             grossReward: stats.totalReward,
+            expenseReimbursement: monthExpense,
             count: stats.lessonCount,
             rate: monthRate,
             details: stats.details
@@ -109,15 +127,23 @@ export default async function FinancePage() {
     )
 
     return (
-        <div className="p-8 space-y-8 animate-fade-in-up">
-            <div className="flex items-center gap-4 mb-4">
-                <div className="bg-gradient-to-br from-cyan-400 to-blue-600 p-3 rounded-xl shadow-lg shadow-cyan-500/20 text-white">
-                    <DollarSign className="h-6 w-6" />
+        <div className="p-4 md:p-8 space-y-8 animate-fade-in-up">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
+                <div className="flex items-center gap-4">
+                    <div className="bg-gradient-to-br from-cyan-400 to-blue-600 p-3 rounded-xl shadow-lg shadow-cyan-500/20 text-white shrink-0">
+                        <DollarSign className="h-6 w-6" />
+                    </div>
+                    <div>
+                        <h1 className="text-xl md:text-2xl font-bold text-slate-900">支払い通知書一覧</h1>
+                        <p className="text-slate-500 text-sm">報酬額や立替経費の支払い状況を確認できます</p>
+                    </div>
                 </div>
-                <div>
-                    <h1 className="text-2xl font-bold text-slate-900">支払い通知書一覧</h1>
-                    <p className="text-slate-500 text-sm">報酬額や支払い状況を確認できます</p>
-                </div>
+                <Button asChild className="bg-emerald-600 hover:bg-emerald-700 text-white gap-2 w-full sm:w-auto whitespace-nowrap">
+                    <Link href="/coach/expenses">
+                        <Receipt className="h-4 w-4 shrink-0" />
+                        <span>立替経費を申請する</span>
+                    </Link>
+                </Button>
             </div>
 
             {/* Earnings Summary */}

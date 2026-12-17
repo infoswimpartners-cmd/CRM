@@ -1,4 +1,4 @@
-import { Bell, CreditCard, UserPlus, ClipboardList, Megaphone, ChevronRight, Briefcase } from 'lucide-react'
+import { Bell, CreditCard, Receipt, UserPlus, ClipboardList, Megaphone, ChevronRight, Briefcase } from 'lucide-react'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getCachedProfile } from '@/lib/auth-cache'
 import { getCoachLeadsData } from '@/lib/coach-leads'
@@ -53,7 +53,14 @@ export async function NotificationBell({ isAdmin, userId, role }: NotificationBe
             .select('*', { count: 'exact', head: true })
             .eq('status', 'pending')
 
-        const totalCount = planCount || 0
+        // 2. 承認待ちのコーチ立替経費申請
+        const { count: rawExpenseCount, error: expenseErr } = await supabase
+            .from('coach_expenses')
+            .select('*', { count: 'exact', head: true })
+            .eq('status', 'pending')
+
+        const expenseCount = expenseErr ? 0 : (rawExpenseCount || 0)
+        const totalCount = (planCount || 0) + expenseCount
         const hasNotifications = totalCount > 0
 
         return (
@@ -88,21 +95,37 @@ export async function NotificationBell({ isAdmin, userId, role }: NotificationBe
                                 新しい通知はありません
                             </div>
                         ) : (
-                            <div className="flex justify-between items-center text-sm">
-                                <div className="flex items-center gap-2 text-slate-600">
-                                    <CreditCard className="h-4 w-4" />
-                                    <span>プラン変更申請</span>
+                            <>
+                                <div className="flex justify-between items-center text-sm">
+                                    <div className="flex items-center gap-2 text-slate-600">
+                                        <CreditCard className="h-4 w-4" />
+                                        <span>プラン変更申請</span>
+                                    </div>
+                                    <span className={`font-bold ${planCount && planCount > 0 ? 'text-red-600' : 'text-slate-400'}`}>
+                                        {planCount || 0}件
+                                    </span>
                                 </div>
-                                <span className={`font-bold ${planCount && planCount > 0 ? 'text-red-600' : 'text-slate-400'}`}>
-                                    {planCount || 0}件
-                                </span>
-                            </div>
+                                <div className="flex justify-between items-center text-sm">
+                                    <div className="flex items-center gap-2 text-slate-600">
+                                        <Receipt className="h-4 w-4" />
+                                        <span>立替経費申請</span>
+                                    </div>
+                                    <span className={`font-bold ${expenseCount > 0 ? 'text-amber-600' : 'text-slate-400'}`}>
+                                        {expenseCount}件
+                                    </span>
+                                </div>
+                            </>
                         )}
                     </div>
-                    <div className="p-3 bg-slate-50 border-t">
+                    <div className="p-3 bg-slate-50 border-t space-y-2">
                         <Button asChild className="w-full text-xs" size="sm" variant="outline">
-                            <Link href="/admin/approvals?tab=plans">ページへ移動</Link>
+                            <Link href="/admin/approvals?tab=plans">プラン変更申請を確認</Link>
                         </Button>
+                        {expenseCount > 0 && (
+                            <Button asChild className="w-full text-xs bg-emerald-600 hover:bg-emerald-700 text-white" size="sm">
+                                <Link href="/admin/finance/expenses">立替経費申請を承認する</Link>
+                            </Button>
+                        )}
                     </div>
                 </PopoverContent>
             </Popover>

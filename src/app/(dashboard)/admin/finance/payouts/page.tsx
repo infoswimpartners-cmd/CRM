@@ -3,8 +3,10 @@ import { startOfMonth, subMonths, format } from 'date-fns'
 import { Button } from '@/components/ui/button'
 import Link from 'next/link'
 import { ArrowLeft } from 'lucide-react'
-import { calculateHistoricalMonthlyRewards } from '@/lib/reward-system'
+import { calculateHistoricalMonthlyRewards, calculateWithholdingTax } from '@/lib/reward-system'
+import { ExpenseReimbursementDetail, getExpenseCategoryMeta } from '@/lib/expense-constants'
 import { PayoutDashboard } from '@/components/finance/PayoutDashboard'
+import { Receipt } from 'lucide-react'
 
 export const dynamic = 'force-dynamic'
 
@@ -28,6 +30,7 @@ type PayoutStatus = {
     systemFee: number
     transferFee: number
     expenseReimbursement: number
+    expenseDetails: ExpenseReimbursementDetail[]
     finalAmount: number
 }
 
@@ -79,6 +82,25 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
         .from('payouts')
         .select('*')
         .eq('target_month', targetMonthStr)
+
+    // 3.2 Fetch Approved Coach Expenses for this target month & pending count
+    let approvedClaimExpenses: any[] = []
+    let pendingExpensesCount = 0
+    const { data: expData, error: expError } = await supabase
+        .from('coach_expenses')
+        .select('id, coach_id, expense_date, target_month, category, amount, vendor_name, description')
+        .eq('target_month', targetMonthStr)
+        .eq('status', 'approved')
+        .order('expense_date', { ascending: true })
+
+    if (!expError && expData) {
+        approvedClaimExpenses = expData
+        const { count: pendingCount } = await supabase
+            .from('coach_expenses')
+            .select('*', { count: 'exact', head: true })
+            .eq('status', 'pending')
+        pendingExpensesCount = pendingCount || 0
+    }
 
     // 4. Calculate Status for Each Coach
     const payoutStatuses: PayoutStatus[] = []
@@ -135,10 +157,41 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
             const targetData = history.find(h => h.month === targetMonthStr)
 
             const totalReward = targetData?.totalReward || 0
-            const expenseReimbursement = targetData?.expenseReimbursement || 0
+            const lessonExpenseReimbursement = targetData?.expenseReimbursement || 0
             const totalSales = targetData?.totalSales || 0
             const rate = targetData?.rate || 0
             const details = targetData?.details || []
+
+            const coachClaimExpenses = approvedClaimExpenses.filter(e => e.coach_id === coach.id)
+            const claimExpenseTotal = coachClaimExpenses.reduce((sum, e) => sum + (e.amount || 0), 0)
+            const expenseReimbursement = lessonExpenseReimbursement + claimExpenseTotal
+
+            const expenseDetails: ExpenseReimbursementDetail[] = []
+            details.forEach((d: any, idx: number) => {
+                if (d.expenseReimbursement && d.expenseReimbursement > 0) {
+                    expenseDetails.push({
+                        id: `lesson-${coach.id}-${idx}`,
+                        date: d.date,
+                        categoryLabel: '施設利用料（レッスン連動）',
+                        title: `${d.studentName || '生徒'}様レッスン施設立替`,
+                        amount: d.expenseReimbursement,
+                        source: 'lesson_facility',
+                    })
+                }
+            })
+            coachClaimExpenses.forEach((exp: any) => {
+                const meta = getExpenseCategoryMeta(exp.category)
+                expenseDetails.push({
+                    id: exp.id,
+                    date: exp.expense_date,
+                    categoryLabel: meta.label,
+                    title: exp.description ? `${exp.vendor_name}（${exp.description}）` : exp.vendor_name,
+                    vendorName: exp.vendor_name,
+                    amount: exp.amount || 0,
+                    source: 'expense_claim',
+                })
+            })
+            expenseDetails.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
 
             // Calculate Final Amount with Tax/Withholding
             const taxEnabled = taxMap.has(coach.id) ? taxMap.get(coach.id) : true // Default true
@@ -158,12 +211,11 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
 
 
 
-            const RATE_WITHHOLDING = 0.1021
             const SYSTEM_FEE_RATE = 0
             const TRANSFER_FEE = 0
 
-            // 3. Withholding Tax (On Taxable Base)
-            const withholdingTax = taxEnabled ? Math.floor(taxableBase * RATE_WITHHOLDING) : 0
+            // 3. Withholding Tax (On Taxable Base - 100万円超は20.42%段階計算)
+            const withholdingTax = calculateWithholdingTax(taxableBase, taxEnabled)
 
             const systemFee = Math.floor(totalTaxIncluded * SYSTEM_FEE_RATE)
             const transferFee = totalTaxIncluded > 0 ? TRANSFER_FEE : 0
@@ -227,6 +279,7 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
                 systemFee,
                 transferFee,
                 expenseReimbursement,
+                expenseDetails,
                 finalAmount
             })
         }
@@ -239,17 +292,30 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
     })
 
     return (
-        <div className="space-y-8 pb-8 p-8 animate-fade-in-up">
-            <div className="flex items-center gap-4">
-                <Button variant="outline" size="icon" asChild>
-                    <Link href="/admin">
-                        <ArrowLeft className="h-4 w-4" />
+        <div className="space-y-8 pb-8 p-4 md:p-8 animate-fade-in-up">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-center gap-4">
+                    <Button variant="outline" size="icon" asChild className="shrink-0">
+                        <Link href="/admin">
+                            <ArrowLeft className="h-4 w-4" />
+                        </Link>
+                    </Button>
+                    <div>
+                        <h1 className="text-2xl md:text-3xl font-bold tracking-tight">報酬支払管理</h1>
+                        <p className="text-gray-500 text-sm">{targetMonthStr}の報酬・立替経費精算状況</p>
+                    </div>
+                </div>
+                <Button variant="outline" asChild className="gap-2 w-full sm:w-auto justify-center whitespace-nowrap">
+                    <Link href="/admin/finance/expenses">
+                        <Receipt className="h-4 w-4 shrink-0 text-emerald-600" />
+                        <span>立替経費精算管理</span>
+                        {pendingExpensesCount > 0 && (
+                            <span className="ml-1 px-1.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-700">
+                                承認待ち {pendingExpensesCount}件
+                            </span>
+                        )}
                     </Link>
                 </Button>
-                <div>
-                    <h1 className="text-3xl font-bold tracking-tight">報酬支払管理</h1>
-                    <p className="text-gray-500">{targetMonthStr}の報酬状況</p>
-                </div>
             </div>
 
             <div className="flex gap-4 items-center">
