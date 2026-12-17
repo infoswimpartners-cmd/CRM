@@ -129,6 +129,12 @@ export const navigationConfig: NavigationConfig = {
                         icon: CreditCard,
                         description: '支払通知書・振込管理・売上分析',
                     },
+                    {
+                        title: '立替経費精算',
+                        href: '/admin/finance/expenses',
+                        icon: Receipt,
+                        description: 'コーチ立替経費の承認・代理登録・CSV出力',
+                    },
                 ],
             },
             {
@@ -257,6 +263,11 @@ export const navigationConfig: NavigationConfig = {
                         title: '支払通知書一覧',
                         href: '/finance',
                         icon: DollarSign,
+                    },
+                    {
+                        title: '経費精算申請',
+                        href: '/coach/expenses',
+                        icon: Receipt,
                     },
                 ],
             },

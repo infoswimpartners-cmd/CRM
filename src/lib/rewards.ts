@@ -1,7 +1,8 @@
 
 import { SupabaseClient } from '@supabase/supabase-js'
 import { startOfMonth, subMonths, format, endOfMonth } from 'date-fns'
-import { calculateCoachRate, calculateLessonReward, LessonData } from './reward-system'
+import { calculateCoachRate, calculateLessonReward, calculateWithholdingTax, LessonData } from './reward-system'
+import { ExpenseReimbursementDetail, getExpenseCategoryMeta } from './expense-constants'
 
 // Types for calculation
 export interface MonthlyRewardStats {
@@ -14,6 +15,7 @@ export interface MonthlyRewardStats {
     systemFee: number // システム手数料
     transferFee: number // 振込手数料
     expenseReimbursement?: number // 立替経費精算（源泉対象外）
+    expenseDetails?: ExpenseReimbursementDetail[] // 立替経費精算明細
     finalAmount: number // 手取り
     rate: number // 適用レート
     lessonCount: number
@@ -142,6 +144,20 @@ export async function calculateHistoricalPayments(
         .select('target_month, status')
         .eq('coach_id', coachId)
 
+    // 承認済みの立替経費申請を取得（未マイグレーション環境でもエラーにしない）
+    let approvedExpenses: any[] = []
+    const { data: expenseRows, error: expenseErr } = await supabase
+        .from('coach_expenses')
+        .select('id, expense_date, target_month, category, amount, vendor_name, description')
+        .eq('coach_id', coachId)
+        .eq('status', 'approved')
+        .gte('target_month', format(startDate, 'yyyy-MM'))
+        .order('expense_date', { ascending: true })
+
+    if (!expenseErr && expenseRows) {
+        approvedExpenses = expenseRows
+    }
+
     const history: MonthlyRewardStats[] = []
     const today = new Date()
 
@@ -160,19 +176,22 @@ export async function calculateHistoricalPayments(
         // 1. Calculate Rate (Using reward-system.ts logic)
         const rate = calculateCoachRate(coachId, (allLessons as any) as LessonData[] || [], d, overrideRate, rewardSettings)
 
-        // 2. Filter lessons for this month
+        // 2. Filter lessons & approved expenses for this month
         const monthLessons = (allLessons || []).filter(l => {
             const ld = new Date(l.lesson_date)
             return ld >= monthStart && ld <= monthEnd
         })
 
-        if (monthLessons.length === 0 && i > 0) continue
+        const monthExpenses = approvedExpenses.filter(e => e.target_month === monthKey)
+
+        if (monthLessons.length === 0 && monthExpenses.length === 0 && i > 0) continue
 
         // 3. Calculate Stats using correct lesson reward logic
         let totalSales = 0
         let totalReward = 0
         let totalExpenseReimbursement = 0
         const details: LessonRewardDetail[] = []
+        const expenseDetails: ExpenseReimbursementDetail[] = []
 
         monthLessons.forEach((rawL: any) => {
             // Fix Supabase array-like join result to single objects
@@ -213,7 +232,35 @@ export async function calculateHistoricalPayments(
                 reward: reward,
                 expenseReimbursement: expense
             })
+
+            if (expense > 0) {
+                expenseDetails.push({
+                    id: `lesson-${l.id}`,
+                    date: l.lesson_date,
+                    categoryLabel: '施設利用料（レッスン連動）',
+                    title: `${l.students?.full_name || '生徒'}様レッスン施設立替`,
+                    amount: expense,
+                    source: 'lesson_facility',
+                })
+            }
         })
+
+        monthExpenses.forEach((exp: any) => {
+            const meta = getExpenseCategoryMeta(exp.category)
+            const amount = exp.amount || 0
+            totalExpenseReimbursement += amount
+            expenseDetails.push({
+                id: exp.id,
+                date: exp.expense_date,
+                categoryLabel: meta.label,
+                title: exp.description ? `${exp.vendor_name}（${exp.description}）` : exp.vendor_name,
+                vendorName: exp.vendor_name,
+                amount,
+                source: 'expense_claim',
+            })
+        })
+
+        expenseDetails.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
 
         // 4. Tax Calculation (Synced with Admin View)
         const totalTaxIncluded = totalReward
@@ -224,7 +271,7 @@ export async function calculateHistoricalPayments(
         const taxableBase = taxableAmountIncluded
         const consumptionTax = 0 // Admin view separates this as 0 when using gross as base
 
-        const withholdingTax = taxEnabled ? Math.floor(taxableBase * RATE_WITHHOLDING) : 0
+        const withholdingTax = calculateWithholdingTax(taxableBase, taxEnabled)
         const systemFee = Math.floor(totalTaxIncluded * SYSTEM_FEE_RATE)
         const transferFee = totalTaxIncluded > 0 ? TRANSFER_FEE : 0
 
@@ -249,6 +296,7 @@ export async function calculateHistoricalPayments(
             systemFee,
             transferFee,
             expenseReimbursement: totalExpenseReimbursement,
+            expenseDetails,
             finalAmount,
             rate,
             lessonCount: monthLessons.length,

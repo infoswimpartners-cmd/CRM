@@ -22,7 +22,7 @@ import { AdminActivityWidget } from '@/components/admin/AdminActivityWidget'
 import { getMonthlyRevenue } from '@/actions/analytics'
 import { CoachRankingTable } from '@/components/admin/analytics/CoachRankingTable'
 import { CustomerRankingTable } from '@/components/admin/analytics/CustomerRankingTable'
-import { calculateCoachRate, calculateMonthlyStats, calculateLessonReward } from '@/lib/reward-system'
+import { calculateCoachRate, calculateMonthlyStats, calculateLessonReward, calculateWithholdingTax } from '@/lib/reward-system'
 import { getTrioOnboardingStatus } from '@/actions/trio_onboarding'
 import { getBroadcastCampaigns } from '@/actions/line-marketing'
 import { AdminScheduledBroadcastWidget } from '@/components/admin/AdminScheduledBroadcastWidget'
@@ -454,10 +454,9 @@ async function AdminDashboardContent({ monthParam }: { monthParam: string }) {
             })
         }
 
-        // Calculate Net Reward (Withholding Tax Deduction) - User Request: Gross * 10.21%
         const taxEnabled = taxMap.has(coachId) ? taxMap.get(coachId) : true
-        // 報酬額から直接引く（課税標準 = 総報酬）
-        const withholdingTax = taxEnabled ? Math.floor(totalGrossReward * 0.1021) : 0
+        // 報酬額から直接引く（課税標準 = 総報酬・100万円超は20.42%段階計算）
+        const withholdingTax = calculateWithholdingTax(totalGrossReward, taxEnabled)
         const netReward = totalGrossReward - withholdingTax
 
         coachRanking.push({

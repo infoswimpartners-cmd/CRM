@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/dialog'
 import { FileText, Printer } from 'lucide-react'
 import { format } from 'date-fns'
+import type { ExpenseReimbursementDetail } from '@/lib/expense-constants'
 
 interface PaymentSlipModalProps {
     coachName: string
@@ -25,6 +26,7 @@ interface PaymentSlipModalProps {
     systemFee: number
     transferFee: number
     expenseReimbursement?: number
+    expenseDetails?: ExpenseReimbursementDetail[]
     finalAmount: number
     companyInfo: any // Record<string, string>
     templateConfig?: {
@@ -46,6 +48,7 @@ export function PaymentSlipModal({
     systemFee,
     transferFee,
     expenseReimbursement = 0,
+    expenseDetails = [],
     finalAmount,
     companyInfo,
     templateConfig
@@ -146,6 +149,38 @@ export function PaymentSlipModal({
                             </tfoot>
                         </table>
                     </div>
+
+                    {expenseDetails.length > 0 && (
+                        <div className="mb-8 overflow-x-auto">
+                            <h4 className="text-sm font-bold text-emerald-800 mb-2">
+                                【立替経費精算明細（非課税・源泉徴収対象外）】
+                            </h4>
+                            <table className="w-full text-sm text-left border-collapse">
+                                <thead>
+                                    <tr className="border-b border-emerald-200 bg-emerald-50/60">
+                                        <th className="py-2 px-2 font-medium text-emerald-800 whitespace-nowrap">利用日</th>
+                                        <th className="py-2 px-2 font-medium text-emerald-800 whitespace-nowrap">区分</th>
+                                        <th className="py-2 px-2 font-medium text-emerald-800">支払先・内容</th>
+                                        <th className="py-2 px-2 font-medium text-emerald-800 text-right whitespace-nowrap">精算額</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {expenseDetails.map((exp, idx) => (
+                                        <tr key={exp.id || idx} className="border-b border-slate-100">
+                                            <td className="py-2 px-2 text-slate-700 whitespace-nowrap">
+                                                {format(new Date(exp.date), 'MM/dd')}
+                                            </td>
+                                            <td className="py-2 px-2 text-slate-700 whitespace-nowrap">{exp.categoryLabel}</td>
+                                            <td className="py-2 px-2 text-slate-700">{exp.title}</td>
+                                            <td className="py-2 px-2 text-right font-medium text-emerald-700 whitespace-nowrap">
+                                                +¥{exp.amount.toLocaleString()}
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
 
                     {/* Footer / Issuer */}
                     <div className="border-t-2 border-slate-200 pt-6 mt-8">
