@@ -560,6 +560,7 @@ export async function submitLessonReport(values: FormValues) {
         })
 
         revalidatePath('/coach')
+        revalidatePath('/coach/leads')
         return { success: true, lessonId: newLessonId }
 
 
@@ -1933,6 +1934,7 @@ export async function submitQuickLessonReport(values: QuickReportFormValues): Pr
         })
 
         revalidatePath('/coach')
+        revalidatePath('/coach/leads')
         revalidatePath('/admin/reports')
 
         return { success: true, lessonId: insertedLessonId }

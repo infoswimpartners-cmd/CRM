@@ -378,6 +378,140 @@ function resolveConfirmedDateTimestamp(
 }
 
 /**
+ * 日時入力を JST（Asia/Tokyo）基準の YYYY-MM-DD 文字列に正規化する
+ */
+export function toJstDateString(dateInput: string | Date | null | undefined): string {
+    if (!dateInput) return ''
+    const d = dateInput instanceof Date ? dateInput : new Date(dateInput)
+    if (isNaN(d.getTime())) return ''
+    return new Intl.DateTimeFormat('sv-SE', {
+        timeZone: 'Asia/Tokyo',
+    }).format(d)
+}
+
+/**
+ * 氏名比較用に半角・全角スペースを除去して正規化する
+ */
+export function normalizePersonName(name: string | null | undefined): string {
+    if (!name) return ''
+    return name.replace(/[\s　]+/g, '').trim()
+}
+
+/** 担当案件の報告済み判定に用いるレッスン実績の最小型 */
+export interface CoachLessonReportSummary {
+    student_id: string | null
+    student_name: string | null
+    lesson_date: string | null
+}
+
+/** 担当案件の報告済み判定パラメータ */
+export interface EvaluateAssignedLeadReportedParams {
+    lead: {
+        id: string
+        name: string | null
+        second_student_name?: string | null
+        assigned_at?: string | null
+        created_at: string
+    }
+    linkedSchedules: CoachAssignedScheduleItem[]
+    matchedStudent: Pick<MinimalStudentRecord, 'id' | 'status'> | null
+    coachLessons: CoachLessonReportSummary[]
+}
+
+/** 担当案件の報告済み判定結果 */
+export interface AssignedLeadReportEvaluation {
+    isAllReported: boolean
+    unreportedCount: number
+    nextUnreportedScheduleId: string | null
+}
+
+const COMPLETED_STUDENT_STATUSES = new Set(['trial_done', 'active', 'resting', 'withdrawn'])
+
+/**
+ * 担当確定案件がすでに実施・報告済みかどうかを判定する
+ * 1. 紐付く体験スケジュールが1件以上あり、すべて報告済み（is_reported = true）
+ * 2. スケジュール未紐付けや手動報告等で未連携でも、アサイン日以降の lessons 報告実績が一致する
+ * 3. スケジュール未紐付けの過去案件で、対象生徒のステータスが完了済み（trial_done 等）になっている
+ */
+export function evaluateAssignedLeadReported(
+    params: EvaluateAssignedLeadReportedParams
+): AssignedLeadReportEvaluation {
+    const { lead, linkedSchedules, matchedStudent, coachLessons } = params
+
+    const unreportedSchedules = linkedSchedules.filter((s) => !s.is_reported)
+
+    // 1. 紐付く体験スケジュールが全件報告済みの場合は完了扱い
+    if (linkedSchedules.length > 0 && unreportedSchedules.length === 0) {
+        return {
+            isAllReported: true,
+            unreportedCount: 0,
+            nextUnreportedScheduleId: null,
+        }
+    }
+
+    // 2. lessons テーブルによる報告実績照合（スケジュール未紐付け・手動報告へのフォールバック）
+    const baseDateStr = toJstDateString(lead.assigned_at || lead.created_at)
+    const resolvedStudentId =
+        linkedSchedules.find((s) => Boolean(s.student_id))?.student_id ??
+        matchedStudent?.id ??
+        null
+    const leadName = normalizePersonName(lead.name)
+    const secondName = normalizePersonName(lead.second_student_name)
+    const candidateNames = [leadName, secondName].filter(Boolean)
+
+    const matchedLessonsCount = coachLessons.filter((lesson) => {
+        const lessonDateStr = toJstDateString(lesson.lesson_date)
+        if (!lessonDateStr) return false
+        if (baseDateStr && lessonDateStr < baseDateStr) return false
+
+        if (resolvedStudentId && lesson.student_id === resolvedStudentId) {
+            return true
+        }
+
+        const lessonStudentName = normalizePersonName(lesson.student_name)
+        if (!lessonStudentName || candidateNames.length === 0) return false
+
+        return candidateNames.some((target) => {
+            if (lessonStudentName === target) return true
+            return (
+                lessonStudentName.length >= 2 &&
+                target.length >= 2 &&
+                (lessonStudentName.includes(target) || target.includes(lessonStudentName))
+            )
+        })
+    }).length
+
+    const requiredCount = linkedSchedules.length > 0 ? linkedSchedules.length : 1
+    if (matchedLessonsCount >= requiredCount) {
+        return {
+            isAllReported: true,
+            unreportedCount: 0,
+            nextUnreportedScheduleId: null,
+        }
+    }
+
+    // 3. スケジュール未紐付けの過去案件で、対象生徒ステータスが既に体験完了以降の場合
+    if (
+        linkedSchedules.length === 0 &&
+        matchedStudent?.status &&
+        COMPLETED_STUDENT_STATUSES.has(matchedStudent.status)
+    ) {
+        return {
+            isAllReported: true,
+            unreportedCount: 0,
+            nextUnreportedScheduleId: null,
+        }
+    }
+
+    // 4. 上記以外は未報告（対応中）
+    return {
+        isAllReported: false,
+        unreportedCount: linkedSchedules.length === 0 ? 1 : unreportedSchedules.length,
+        nextUnreportedScheduleId: unreportedSchedules[0]?.id ?? null,
+    }
+}
+
+/**
  * 担当コーチ向けの案件データ（募集中の案件＋担当確定済み案件＋設定状況）をリクエスト単位でキャッシュ取得する。
  * セキュリティ: 呼び出し元で getCachedProfile() により認証済みユーザーID (user.id === coachId) を検証した上で呼び出すこと。
  */
@@ -425,12 +559,11 @@ export const getCoachLeadsData = cache(async (coachId: string): Promise<CoachLea
             .from('coach_availabilities')
             .select('day_of_week, time_of_day, area')
             .eq('coach_id', coachId),
-        // コーチの過去レッスン実績場所
+        // コーチの過去レッスン実績場所および担当案件の報告済みフォールバック照合用レコード
         supabaseAdmin
             .from('lessons')
-            .select('location')
-            .eq('coach_id', coachId)
-            .not('location', 'is', null),
+            .select('location, student_id, student_name, lesson_date')
+            .eq('coach_id', coachId),
         // 施設マスタ（ID→名称解決用）
         supabaseAdmin
             .from('facilities')
@@ -479,9 +612,16 @@ export const getCoachLeadsData = cache(async (coachId: string): Promise<CoachLea
         .map((id) => facilityNameMap.get(id) || '')
         .filter(Boolean)
 
+    const rawCoachLessons = (pastLessonsRes.data || []) as Array<{
+        location: string | null
+        student_id: string | null
+        student_name: string | null
+        lesson_date: string | null
+    }>
+
     const pastLessonLocations = Array.from(
         new Set(
-            ((pastLessonsRes.data || []) as Array<{ location: string | null }>)
+            rawCoachLessons
                 .map((l) => (l.location || '').trim())
                 .filter((loc) => loc.length > 0 && loc !== 'キャンセル' && loc !== '未定')
         )
@@ -771,7 +911,7 @@ export const getCoachLeadsData = cache(async (coachId: string): Promise<CoachLea
     })
 
     // 6. 自分の担当確定案件：連動スケジュール集約（1対多）＆報告・決済状態算出
-    const myAssignedLeads: CoachAssignedLeadItem[] = rawAssignedLeads.map((lead) => {
+    const allAssignedLeads: CoachAssignedLeadItem[] = rawAssignedLeads.map((lead) => {
         const linkedSchedules: CoachAssignedScheduleItem[] = rawSchedules
             .filter((s) => (s.notes || '').includes(`案件ID: ${lead.id}`))
             .map((s) => ({
@@ -786,11 +926,6 @@ export const getCoachLeadsData = cache(async (coachId: string): Promise<CoachLea
                 student_id: s.student_id,
                 price: s.price,
             }))
-
-        const unreportedSchedules = linkedSchedules.filter((s) => !s.is_reported)
-        const isAllReported = linkedSchedules.length > 0 && unreportedSchedules.length === 0
-        const unreportedCount = linkedSchedules.length === 0 ? 1 : unreportedSchedules.length
-        const nextUnreportedScheduleId = unreportedSchedules[0]?.id ?? null
 
         let paymentStatus: AssignedPaymentStatus = 'none'
         if (linkedSchedules.length > 0) {
@@ -808,12 +943,20 @@ export const getCoachLeadsData = cache(async (coachId: string): Promise<CoachLea
         const isLocationProposal = Boolean(proposalMatch)
         const proposalNote = proposalMatch ? proposalMatch[1].trim() : null
 
-        // カルテ導線用の studentId を解決（スケジュール優先、フォールバックで生徒照合）
-        let studentId = linkedSchedules.find((s) => Boolean(s.student_id))?.student_id ?? null
-        if (!studentId) {
-            const matchedStudent = matchStudentFromList(lead, minimalStudents)
-            studentId = matchedStudent?.id ?? null
-        }
+        // カルテ導線・報告済みフォールバック照合用に生徒レコードを解決
+        const matchedStudent = matchStudentFromList(lead, minimalStudents)
+        const studentId =
+            linkedSchedules.find((s) => Boolean(s.student_id))?.student_id ??
+            matchedStudent?.id ??
+            null
+
+        const { isAllReported, unreportedCount, nextUnreportedScheduleId } =
+            evaluateAssignedLeadReported({
+                lead,
+                linkedSchedules,
+                matchedStudent,
+                coachLessons: rawCoachLessons,
+            })
 
         const sortTimestamp = resolveConfirmedDateTimestamp(
             lead.confirmed_datetime,
@@ -856,21 +999,13 @@ export const getCoachLeadsData = cache(async (coachId: string): Promise<CoachLea
         }
     })
 
-    // 未報告（対応中）を最優先、未報告同士は実施日時昇順、報告済みはアサイン日時降順
-    myAssignedLeads.sort((a, b) => {
-        if (a.isAllReported !== b.isAllReported) {
-            return a.isAllReported ? 1 : -1
-        }
-        if (!a.isAllReported) {
-            return a.sortTimestamp - b.sortTimestamp
-        }
-        const aAssigned = new Date(a.assigned_at || a.created_at).getTime()
-        const bAssigned = new Date(b.assigned_at || b.created_at).getTime()
-        return bAssigned - aAssigned
-    })
+    // 報告済みの過去案件は一覧から完全に除外し、未報告（対応中）のみを実施日時昇順で返す
+    const myAssignedLeads = allAssignedLeads
+        .filter((l) => !l.isAllReported)
+        .sort((a, b) => a.sortTimestamp - b.sortTimestamp)
 
     const matchingCount = openLeads.filter((l) => l.isAreaMatched).length
-    const pendingAssignedCount = myAssignedLeads.filter((l) => !l.isAllReported).length
+    const pendingAssignedCount = myAssignedLeads.length
 
     return {
         openLeads,

@@ -387,10 +387,10 @@ export function CoachLeadsOverviewWidget({ data }: CoachLeadsOverviewWidgetProps
                         {assignedPreview.length === 0 ? (
                             <div className="py-6 px-3 text-center rounded-2xl bg-slate-50/70 border border-dashed border-slate-200">
                                 <p className="text-xs sm:text-sm font-bold text-slate-600">
-                                    現在担当確定済みの体験案件はありません
+                                    現在、未報告の担当案件はありません
                                 </p>
                                 <p className="text-xs text-slate-500 mt-1">
-                                    募集中の案件に応募・確定するとここに表示されます
+                                    実施・報告済みのレッスンは「レッスン履歴」から確認できます
                                 </p>
                             </div>
                         ) : (

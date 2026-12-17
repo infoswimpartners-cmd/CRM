@@ -16,9 +16,9 @@ import {
     PenLine,
     Check,
     CheckCircle2,
-    Clock,
     CreditCard,
     FileText,
+    History,
     UserCheck,
     Users,
     RefreshCw,
@@ -76,7 +76,6 @@ interface CoachLeadsClientProps {
 
 type ActiveTab = 'open' | 'assigned'
 type OpenFilter = 'all' | 'matched'
-type AssignedFilter = 'all' | 'pending' | 'reported'
 
 /** JST（Asia/Tokyo）基準で翌日の日付文字列（YYYY-MM-DD）を取得する */
 function getJstTomorrowDateStr(): string {
@@ -219,7 +218,6 @@ export function CoachLeadsClient({
 
     const [activeTab, setActiveTab] = useState<ActiveTab>(resolveInitialTab)
     const [openFilter, setOpenFilter] = useState<OpenFilter>('all')
-    const [assignedFilter, setAssignedFilter] = useState<AssignedFilter>('all')
     const [highlightedLeadId, setHighlightedLeadId] = useState<string | null>(leadIdParam)
 
     // アサインダイアログ用の状態
@@ -247,7 +245,6 @@ export function CoachLeadsClient({
             const inOpen = initialData.openLeads.some((l) => l.id === leadIdParam)
             if (inAssigned) {
                 setActiveTab('assigned')
-                setAssignedFilter('all')
             } else if (inOpen) {
                 setActiveTab('open')
                 setOpenFilter('all')
@@ -301,21 +298,6 @@ export function CoachLeadsClient({
         }
         return initialData.openLeads
     }, [initialData.openLeads, openFilter])
-
-    const filteredAssignedLeads = useMemo(() => {
-        if (assignedFilter === 'pending') {
-            return initialData.myAssignedLeads.filter((l) => !l.isAllReported)
-        }
-        if (assignedFilter === 'reported') {
-            return initialData.myAssignedLeads.filter((l) => l.isAllReported)
-        }
-        return initialData.myAssignedLeads
-    }, [initialData.myAssignedLeads, assignedFilter])
-
-    const reportedAssignedCount = useMemo(
-        () => initialData.myAssignedLeads.filter((l) => l.isAllReported).length,
-        [initialData.myAssignedLeads]
-    )
 
     // 指定された日付・開始時刻・所要時間から確定日時文字列を再計算・同期するヘルパー
     const syncConfirmedDateTime = (
@@ -431,7 +413,6 @@ export function CoachLeadsClient({
                 setDialogOpen(false)
                 setSelectedLead(null)
                 setActiveTab('assigned')
-                setAssignedFilter('all')
                 setHighlightedLeadId(assignedId)
                 startTransition(() => {
                     router.replace(`/coach/leads?tab=assigned&leadId=${assignedId}`, { scroll: false })
@@ -566,9 +547,7 @@ export function CoachLeadsClient({
                                 : 'bg-slate-200 text-slate-700'
                         }`}
                     >
-                        {initialData.pendingAssignedCount > 0
-                            ? initialData.pendingAssignedCount
-                            : initialData.totalAssignedCount}
+                        {initialData.pendingAssignedCount}
                     </span>
                 </button>
             </div>
@@ -694,7 +673,7 @@ export function CoachLeadsClient({
                 </div>
             ) : (
                 /* ========================================
-                   タブ2：あなたの担当案件
+                   タブ2：あなたの担当案件（未報告・対応中のみ表示）
                    ======================================== */
                 <div
                     role="tabpanel"
@@ -702,71 +681,43 @@ export function CoachLeadsClient({
                     aria-labelledby="tab-assigned-leads"
                     className="space-y-4"
                 >
-                    {/* ステータス別フィルタチップ */}
-                    <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
-                        <button
-                            type="button"
-                            onClick={() => setAssignedFilter('all')}
-                            className={`min-h-[44px] px-4 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
-                                assignedFilter === 'all'
-                                    ? 'bg-slate-900 text-white border-slate-900'
-                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                            }`}
-                        >
-                            <span>すべて</span>
-                            <span className="tabular-nums opacity-85">({initialData.totalAssignedCount})</span>
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setAssignedFilter('pending')}
-                            className={`min-h-[44px] px-4 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
-                                assignedFilter === 'pending'
-                                    ? 'bg-rose-600 text-white border-rose-600'
-                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-rose-50 hover:border-rose-200'
-                            }`}
-                        >
-                            <Clock className="h-3.5 w-3.5 shrink-0" />
-                            <span>未報告（対応中）</span>
-                            <span className="tabular-nums opacity-90">({initialData.pendingAssignedCount})</span>
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setAssignedFilter('reported')}
-                            className={`min-h-[44px] px-4 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
-                                assignedFilter === 'reported'
-                                    ? 'bg-emerald-600 text-white border-emerald-600'
-                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-200'
-                            }`}
-                        >
-                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                            <span>報告済み</span>
-                            <span className="tabular-nums opacity-90">({reportedAssignedCount})</span>
-                        </button>
-                    </div>
-
-                    {filteredAssignedLeads.length === 0 ? (
-                        <div className="text-center py-12 px-4 border border-slate-200 rounded-2xl bg-white text-slate-500 space-y-3">
-                            <p className="text-sm font-medium text-slate-700">
-                                {assignedFilter === 'pending'
-                                    ? '現在、未報告の担当案件はありません。'
-                                    : assignedFilter === 'reported'
-                                    ? '報告済みの担当案件はまだありません。'
-                                    : '現在、あなたが担当確定している体験案件はありません。'}
-                            </p>
-                            {initialData.totalOpenCount > 0 && assignedFilter === 'all' && (
+                    {initialData.myAssignedLeads.length === 0 ? (
+                        <div className="text-center py-12 px-4 border border-slate-200 rounded-2xl bg-white text-slate-500 space-y-4">
+                            <div className="space-y-1.5">
+                                <p className="text-sm font-semibold text-slate-800">
+                                    現在、対応中（未報告）の担当案件はありません。
+                                </p>
+                                <p className="text-xs text-slate-500">
+                                    過去の実施・報告済みレッスンは「レッスン履歴」からご確認いただけます。
+                                </p>
+                            </div>
+                            <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
                                 <Button
                                     type="button"
                                     variant="outline"
-                                    onClick={() => handleTabChange('open')}
-                                    className="min-h-[44px] text-xs font-semibold"
+                                    asChild
+                                    className="w-full sm:w-auto min-h-[44px] text-xs font-semibold"
                                 >
-                                    募集中の案件（{initialData.totalOpenCount}件）を確認する
+                                    <Link href="/coach/history">
+                                        <History className="h-4 w-4 mr-1.5 shrink-0" />
+                                        レッスン履歴を見る
+                                    </Link>
                                 </Button>
-                            )}
+                                {initialData.totalOpenCount > 0 && (
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        onClick={() => handleTabChange('open')}
+                                        className="w-full sm:w-auto min-h-[44px] text-xs font-semibold"
+                                    >
+                                        募集中の案件（{initialData.totalOpenCount}件）を確認する
+                                    </Button>
+                                )}
+                            </div>
                         </div>
                     ) : (
                         <div className="grid gap-4 md:grid-cols-2">
-                            {filteredAssignedLeads.map((lead) => (
+                            {initialData.myAssignedLeads.map((lead) => (
                                 <AssignedLeadCard
                                     key={lead.id}
                                     lead={lead}

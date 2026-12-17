@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { evaluateLeadMatchForCoach } from '../../src/lib/coach-matching'
+import { evaluateAssignedLeadReported } from '../../src/lib/coach-leads'
 import { ALLOWED_TEST_CUSTOMER, assertCustomerProtection } from '../e2e/helpers/mock-factory'
 
 /**
@@ -254,14 +255,19 @@ async function runTests() {
             '各案件の schedules[] を 案件ID: ${lead.id} で1対多集約していること'
         )
 
-        // 3-2. 報告済み判定（全スケジュール報告済みのときのみ isAllReported=true）
+        // 3-2. 報告済み判定（スケジュール全件報告済み・lessons 実績・生徒完了ステータスによるフォールバック）
         assert.ok(
-            libSource.includes('const isAllReported = linkedSchedules.length > 0 && unreportedSchedules.length === 0'),
-            '全連動スケジュールが報告済みのときのみ isAllReported=true となること'
+            libSource.includes('export function evaluateAssignedLeadReported(') &&
+                libSource.includes('linkedSchedules.length > 0 && unreportedSchedules.length === 0') &&
+                libSource.includes('matchedLessonsCount >= requiredCount') &&
+                libSource.includes('COMPLETED_STUDENT_STATUSES.has(matchedStudent.status)'),
+            'evaluateAssignedLeadReported でスケジュール全報告・lessons報告・完了ステータスの判定が行われること'
         )
         assert.ok(
-            libSource.includes('const unreportedCount = linkedSchedules.length === 0 ? 1 : unreportedSchedules.length'),
-            'スケジュール未紐付けまたは未報告枠の件数が正しく算出されること'
+            libSource.includes('.filter((l) => !l.isAllReported)') &&
+                libSource.includes('const pendingAssignedCount = myAssignedLeads.length') &&
+                libSource.includes('totalAssignedCount: myAssignedLeads.length'),
+            '報告済み案件が myAssignedLeads から完全に除外されること（案A）'
         )
 
         // 3-3. 決済ステータス4状態（paid / partial / awaiting_payment / none）の集約
@@ -273,17 +279,258 @@ async function runTests() {
             '決済ステータスが paid / partial / awaiting_payment / none の4状態で集約されること'
         )
 
-        // 3-4. ソート仕様（募集: エリア適合優先→スコア→新着 / 担当: 未報告優先→実施日時昇順→確定日降順）
+        // 3-4. ソート仕様（募集: エリア適合優先→スコア→新着 / 担当: 未報告のみ実施日時昇順）
         assert.ok(
             libSource.includes('if (a.isAreaMatched !== b.isAreaMatched)') &&
                 libSource.includes('if (a.matchScore !== b.matchScore)'),
             'openLeads がエリア適合優先・スコア降順でソートされること'
         )
         assert.ok(
-            libSource.includes('if (a.isAllReported !== b.isAllReported)') &&
-                libSource.includes('return a.sortTimestamp - b.sortTimestamp'),
-            'myAssignedLeads が未報告最優先かつ未報告同士は実施日時昇順でソートされること'
+            libSource.includes('.sort((a, b) => a.sortTimestamp - b.sortTimestamp)'),
+            'myAssignedLeads が実施日時昇順でソートされること'
         )
+
+        // 3-5. evaluateAssignedLeadReported ブラックボックス単体テスト（顧客は会員番号 0035・テスト太郎のみ使用）
+        const testStudentId = 'student-0035-test-taro'
+        const testCustomerName = ALLOWED_TEST_CUSTOMER.full_name // 'テスト太郎'
+
+        // ケース1: 紐付くスケジュールがすべて is_reported = true → isAllReported = true
+        {
+            const res = evaluateAssignedLeadReported({
+                lead: {
+                    id: 'lead-0035-case1',
+                    name: testCustomerName,
+                    assigned_at: '2026-11-01T01:00:00.000Z',
+                    created_at: '2026-11-01T00:00:00.000Z',
+                },
+                linkedSchedules: [
+                    {
+                        id: 'sched-1',
+                        title: `${testCustomerName}様`,
+                        start_time: '2026-11-05T06:00:00.000Z',
+                        end_time: '2026-11-05T07:00:00.000Z',
+                        location: 'テストプール',
+                        billing_status: 'paid',
+                        is_reported: true,
+                        attendance_type: 'single',
+                        student_id: testStudentId,
+                        price: 6000,
+                    },
+                ],
+                matchedStudent: { id: testStudentId, status: 'trial_done' },
+                coachLessons: [],
+            })
+            assert.equal(res.isAllReported, true, 'ケース1: 全スケジュール報告済みなら isAllReported=true')
+            assert.equal(res.unreportedCount, 0)
+            assert.equal(res.nextUnreportedScheduleId, null)
+        }
+
+        // ケース2: 紐付くスケジュールが is_reported = false かつ lessons 報告なし → isAllReported = false
+        {
+            const res = evaluateAssignedLeadReported({
+                lead: {
+                    id: 'lead-0035-case2',
+                    name: testCustomerName,
+                    assigned_at: '2026-12-10T01:00:00.000Z',
+                    created_at: '2026-12-10T00:00:00.000Z',
+                },
+                linkedSchedules: [
+                    {
+                        id: 'sched-unreported-1',
+                        title: `${testCustomerName}様`,
+                        start_time: '2026-12-20T06:00:00.000Z',
+                        end_time: '2026-12-20T07:00:00.000Z',
+                        location: 'テストプール',
+                        billing_status: 'paid',
+                        is_reported: false,
+                        attendance_type: 'single',
+                        student_id: testStudentId,
+                        price: 6000,
+                    },
+                ],
+                matchedStudent: { id: testStudentId, status: 'trial_confirmed' },
+                coachLessons: [],
+            })
+            assert.equal(res.isAllReported, false, 'ケース2: 未報告かつ報告実績なしなら isAllReported=false')
+            assert.equal(res.unreportedCount, 1)
+            assert.equal(res.nextUnreportedScheduleId, 'sched-unreported-1')
+        }
+
+        // ケース3: スケジュール未紐付け（linkedSchedules = []）だがアサイン日以降に lessons に同生徒の報告あり → isAllReported = true
+        {
+            const res = evaluateAssignedLeadReported({
+                lead: {
+                    id: 'lead-0035-case3',
+                    name: testCustomerName,
+                    assigned_at: '2026-09-19T07:48:21.254Z',
+                    created_at: '2026-09-19T07:43:44.365Z',
+                },
+                linkedSchedules: [],
+                matchedStudent: { id: testStudentId, status: 'trial_confirmed' },
+                coachLessons: [
+                    {
+                        student_id: testStudentId,
+                        student_name: `${testCustomerName}`,
+                        lesson_date: '2026-09-24T00:00:00.000Z',
+                    },
+                ],
+            })
+            assert.equal(res.isAllReported, true, 'ケース3: スケジュール未紐付けでも lessons 報告があれば isAllReported=true')
+            assert.equal(res.unreportedCount, 0)
+            assert.equal(res.nextUnreportedScheduleId, null)
+        }
+
+        // ケース4: スケジュールが is_reported = false だが、同日に手動報告された lessons レコードあり → isAllReported = true
+        {
+            const res = evaluateAssignedLeadReported({
+                lead: {
+                    id: 'lead-0035-case4',
+                    name: testCustomerName,
+                    assigned_at: '2026-10-07T08:00:00.000Z', // JST: 2026-10-07 17:00
+                    created_at: '2026-10-07T07:00:00.000Z',
+                },
+                linkedSchedules: [
+                    {
+                        id: 'sched-manual-1',
+                        title: `${testCustomerName}様`,
+                        start_time: '2026-10-07T09:40:00.000Z',
+                        end_time: '2026-10-07T11:10:00.000Z',
+                        location: 'テストプール',
+                        billing_status: 'paid',
+                        is_reported: false,
+                        attendance_type: 'single',
+                        student_id: testStudentId,
+                        price: 6000,
+                    },
+                ],
+                matchedStudent: { id: testStudentId, status: 'trial_done' },
+                coachLessons: [
+                    {
+                        student_id: testStudentId,
+                        student_name: testCustomerName,
+                        lesson_date: '2026-10-07T00:00:00.000Z', // DB上の日付のみ保存形式
+                    },
+                ],
+            })
+            assert.equal(res.isAllReported, true, 'ケース4: スケジュール未報告フラグでも同日の手動報告があれば isAllReported=true')
+            assert.equal(res.unreportedCount, 0)
+        }
+
+        // ケース5: 2枠分割スケジュール（2件）のうち1件だけ報告済み → isAllReported = false, unreportedCount = 1
+        {
+            const res = evaluateAssignedLeadReported({
+                lead: {
+                    id: 'lead-0035-case5',
+                    name: testCustomerName,
+                    second_student_name: 'テスト太郎2',
+                    assigned_at: '2026-10-10T01:00:00.000Z',
+                    created_at: '2026-10-10T00:00:00.000Z',
+                },
+                linkedSchedules: [
+                    {
+                        id: 'sched-split-1',
+                        title: `${testCustomerName}様`,
+                        start_time: '2026-10-11T06:00:00.000Z',
+                        end_time: '2026-10-11T07:00:00.000Z',
+                        location: 'テストプール',
+                        billing_status: 'paid',
+                        is_reported: true,
+                        attendance_type: 'single',
+                        student_id: testStudentId,
+                        price: 6000,
+                    },
+                    {
+                        id: 'sched-split-2',
+                        title: 'テスト太郎2様',
+                        start_time: '2026-10-11T07:00:00.000Z',
+                        end_time: '2026-10-11T08:00:00.000Z',
+                        location: 'テストプール',
+                        billing_status: 'paid',
+                        is_reported: false,
+                        attendance_type: 'student2',
+                        student_id: testStudentId,
+                        price: 6000,
+                    },
+                ],
+                matchedStudent: { id: testStudentId, status: 'trial_confirmed' },
+                coachLessons: [
+                    {
+                        student_id: testStudentId,
+                        student_name: testCustomerName,
+                        lesson_date: '2026-10-11T00:00:00.000Z',
+                    },
+                ],
+            })
+            assert.equal(res.isAllReported, false, 'ケース5: 2枠のうち1枠のみ報告済みなら isAllReported=false')
+            assert.equal(res.unreportedCount, 1)
+            assert.equal(res.nextUnreportedScheduleId, 'sched-split-2')
+        }
+
+        // ケース6: スケジュール未紐付けかつ生徒ステータスが trial_done / active → isAllReported = true
+        {
+            const resTrialDone = evaluateAssignedLeadReported({
+                lead: {
+                    id: 'lead-0035-case6a',
+                    name: testCustomerName,
+                    assigned_at: '2026-08-01T01:00:00.000Z',
+                    created_at: '2026-08-01T00:00:00.000Z',
+                },
+                linkedSchedules: [],
+                matchedStudent: { id: testStudentId, status: 'trial_done' },
+                coachLessons: [],
+            })
+            assert.equal(resTrialDone.isAllReported, true, 'ケース6a: 未紐付けかつ trial_done なら isAllReported=true')
+
+            const resActive = evaluateAssignedLeadReported({
+                lead: {
+                    id: 'lead-0035-case6b',
+                    name: testCustomerName,
+                    assigned_at: '2026-08-01T01:00:00.000Z',
+                    created_at: '2026-08-01T00:00:00.000Z',
+                },
+                linkedSchedules: [],
+                matchedStudent: { id: testStudentId, status: 'active' },
+                coachLessons: [],
+            })
+            assert.equal(resActive.isAllReported, true, 'ケース6b: 未紐付けかつ active なら isAllReported=true')
+        }
+
+        // ケース7: 既存顧客（status='active'、アサイン日より前の過去レッスン報告あり）が新規再アサインされ、未報告スケジュールが1件ありアサイン日以降の報告が0件 → isAllReported = false
+        {
+            const res = evaluateAssignedLeadReported({
+                lead: {
+                    id: 'lead-0035-case7',
+                    name: testCustomerName,
+                    assigned_at: '2026-12-15T01:00:00.000Z',
+                    created_at: '2026-12-15T00:00:00.000Z',
+                },
+                linkedSchedules: [
+                    {
+                        id: 'sched-reassigned-1',
+                        title: `${testCustomerName}様`,
+                        start_time: '2026-12-25T06:00:00.000Z',
+                        end_time: '2026-12-25T07:00:00.000Z',
+                        location: 'テストプール',
+                        billing_status: 'paid',
+                        is_reported: false,
+                        attendance_type: 'single',
+                        student_id: testStudentId,
+                        price: 6000,
+                    },
+                ],
+                matchedStudent: { id: testStudentId, status: 'active' },
+                coachLessons: [
+                    {
+                        student_id: testStudentId,
+                        student_name: testCustomerName,
+                        lesson_date: '2026-10-15T00:00:00.000Z', // アサイン日より前
+                    },
+                ],
+            })
+            assert.equal(res.isAllReported, false, 'ケース7: 既存顧客の再アサインでアサイン日以降の報告がなければ isAllReported=false')
+            assert.equal(res.unreportedCount, 1)
+            assert.equal(res.nextUnreportedScheduleId, 'sched-reassigned-1')
+        }
     }
 
     // =========================================================================
@@ -316,12 +563,13 @@ async function runTests() {
             '募集タブにエリア適合フィルタと「エリア一致」「実績あり」バッジが存在すること'
         )
         assert.ok(
-            clientSource.includes('未報告（対応中）') &&
-                clientSource.includes('報告済み ✓') &&
+            clientSource.includes('未報告（対応中') &&
+                !clientSource.includes('setAssignedFilter') &&
+                clientSource.includes('href="/coach/history"') &&
                 clientSource.includes('/students?studentId=${lead.studentId}') &&
                 clientSource.includes('/coach/report?scheduleId=') &&
                 clientSource.includes('href="/coach/schedule"'),
-            '担当タブにステータスフィルタ・報告状態・カルテ(/students?studentId=)/報告(/coach/report?scheduleId=)/予定導線があること'
+            '担当タブが未報告のみ表示し、レッスン履歴(/coach/history)・カルテ(/students?studentId=)・報告(/coach/report?scheduleId=)・予定導線があること'
         )
 
         // 4-3. 360pxモバイルレイアウト崩れ防止・日本語UI基準・Tailwind v4準拠
