@@ -1334,7 +1334,8 @@ export async function assignLeadAction(
                     amount: amountStr,
                     payment_link: paymentLink,
                     payment_url: paymentLink,
-                    coach_line_url: profile.line_friend_url || ''
+                    coach_line_url: profile.line_friend_url || '',
+                    guide_url: `${(process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_SITE_URL || 'https://manager.swim-partners.com').replace(/\/$/, '')}/for-firsttime`,
                 }, undefined, { forceEmail: true })
             } catch (mailErr) {
                 console.error('Failed to send trial reservation email:', mailErr)
@@ -1836,7 +1837,8 @@ export async function adminAssignLeadAction(
                             amount: amountStr,
                             payment_link: paymentLink,
                             payment_url: paymentLink,
-                            coach_line_url: targetCoach.line_friend_url || ''
+                            coach_line_url: targetCoach.line_friend_url || '',
+                            guide_url: `${(process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_SITE_URL || 'https://manager.swim-partners.com').replace(/\/$/, '')}/for-firsttime`,
                         }, undefined, { forceEmail: true })
                     } catch (mailErr) {
                         console.error('Failed to send trial reservation email:', mailErr)

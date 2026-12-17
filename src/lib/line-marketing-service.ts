@@ -30,6 +30,12 @@ import {
     getAllUserTags,
 } from '@/lib/line-tracking-service';
 import { getStepLeadState, saveStepLeadState } from '@/lib/line-step-reminders';
+import {
+    buildEnrollmentPlanCarouselMessage,
+    buildEnrollmentRecommendation,
+    DEFAULT_ENROLL_LIFF_URL,
+    fetchStudentRecommendationContext,
+} from '@/lib/line-enrollment-recommendation';
 
 export type {
     SendMessageOptions,
@@ -48,15 +54,25 @@ export const TEST_TARO_LINE_USER_ID = 'U0e5a7654874369ca5e38deb47fd783aa';
 export const TEST_TARO_STUDENT_NAME = 'テスト太郎';
 export const TEST_TARO_STUDENT_ID = 'e0fcec0b-b5ae-47a9-ab50-632a206d8aff';
 
+const DEFAULT_FALLBACK_RECOMMENDATION = buildEnrollmentRecommendation({}, DEFAULT_ENROLL_LIFF_URL);
+
 export const DEFAULT_VARIABLE_FALLBACKS: Record<string, string> = {
     name: 'お客様',
     coach_name: '担当コーチ',
+    coach_label: '担当コーチ',
     plan_name: 'スイムパートナーズ',
     trial_date: '体験レッスン',
     area: 'ご希望エリア',
     student_number: '',
     trial_url: process.env.NEXT_PUBLIC_SITE_URL ? `${process.env.NEXT_PUBLIC_SITE_URL}/trial` : 'https://manager.swim-partners.com/trial',
     form_url: process.env.NEXT_PUBLIC_SITE_URL ? `${process.env.NEXT_PUBLIC_SITE_URL}/trial` : 'https://manager.swim-partners.com/trial',
+    enroll_url: DEFAULT_ENROLL_LIFF_URL,
+    recommended_enroll_url: DEFAULT_FALLBACK_RECOMMENDATION.recommendedEnrollUrl,
+    recommended_plan_name: DEFAULT_FALLBACK_RECOMMENDATION.recommendedPlanName,
+    student_goal: '',
+    recommended_lesson_guide: DEFAULT_FALLBACK_RECOMMENDATION.recommendedLessonGuide,
+    recommended_plan_guide: DEFAULT_FALLBACK_RECOMMENDATION.recommendedPlanGuide,
+    plan_comparison: DEFAULT_FALLBACK_RECOMMENDATION.planComparison,
 };
 
 // ==============================================================================
@@ -457,6 +473,7 @@ export async function sendTestPreviewMessage(params: {
     rawMessage?: string;
     targetLineUserId?: string;
     customVariables?: Record<string, string>;
+    extraMessages?: Record<string, any>[];
 }): Promise<{ success: boolean; messageId?: string; error?: string }> {
     const rawMessage = params.message || params.rawMessage || '【テスト配信】プレビュー確認です。';
     const targetLineUserId = params.targetLineUserId || TEST_TARO_LINE_USER_ID;
@@ -468,6 +485,12 @@ export async function sendTestPreviewMessage(params: {
         studentNumber: TEST_TARO_STUDENT_NUMBER,
     });
 
+    const sampleRec = buildEnrollmentRecommendation({
+        studentName: TEST_TARO_STUDENT_NAME,
+        skillLevel: '水慣れ・顔つけ、クロールの息継ぎ、25mを完泳したい',
+        frequency: 'まずは体験してから決めたい',
+    }, DEFAULT_ENROLL_LIFF_URL);
+
     const defaultVariables: Record<string, string> = {
         name: TEST_TARO_STUDENT_NAME,
         coach_name: '新吉航大 コーチ',
@@ -475,6 +498,13 @@ export async function sendTestPreviewMessage(params: {
         area: '東京都港区',
         trial_date: '2026年9月30日',
         student_number: TEST_TARO_STUDENT_NUMBER,
+        enroll_url: DEFAULT_ENROLL_LIFF_URL,
+        recommended_enroll_url: sampleRec.recommendedEnrollUrl,
+        recommended_plan_name: sampleRec.recommendedPlanName,
+        student_goal: sampleRec.studentGoal,
+        recommended_lesson_guide: sampleRec.recommendedLessonGuide,
+        recommended_plan_guide: sampleRec.recommendedPlanGuide,
+        plan_comparison: sampleRec.planComparison,
     };
 
     const result = await sendSingleLineMessage({
@@ -485,6 +515,7 @@ export async function sendTestPreviewMessage(params: {
         variables: { ...defaultVariables, ...(params.customVariables || {}) },
         deliveryType: 'test_preview',
         isTestPreview: true,
+        extraMessages: params.extraMessages,
     });
 
     return {
@@ -513,6 +544,123 @@ export interface FilteredMarketingStudent {
     lineUserId?: string | null;
     trialDate?: string | null;
     tags?: string[];
+}
+
+/**
+ * 顧客の希望エリア・レッスン場所・担当コーチ拠点文字列から都道府県・市区町村エリアを解決する
+ */
+export function resolveMarketingArea(combinedLoc: string): {
+    areaName: string;
+    subAreaName: string;
+    displayArea: string;
+} {
+    let areaName = '東京都';
+    let subAreaName = '';
+
+    // 千葉県判定
+    if (combinedLoc.includes('千葉') || combinedLoc.includes('船橋') || combinedLoc.includes('市川') ||
+        combinedLoc.includes('柏') || combinedLoc.includes('浦安') || combinedLoc.includes('松戸') ||
+        combinedLoc.includes('習志野') || combinedLoc.includes('メグスパ')) {
+        areaName = '千葉県';
+        if (combinedLoc.includes('船橋')) subAreaName = '船橋市';
+        else if (combinedLoc.includes('市川')) subAreaName = '市川市';
+        else if (combinedLoc.includes('柏')) subAreaName = '柏市';
+        else if (combinedLoc.includes('浦安')) subAreaName = '浦安市';
+    }
+    // 神奈川県判定
+    else if (combinedLoc.includes('横浜') || combinedLoc.includes('川崎') || combinedLoc.includes('神奈川') ||
+        combinedLoc.includes('久地') || combinedLoc.includes('都筑') || combinedLoc.includes('相模原') ||
+        combinedLoc.includes('藤沢') || combinedLoc.includes('湘南')) {
+        areaName = '神奈川県';
+        if (combinedLoc.includes('横浜')) subAreaName = '横浜市';
+        else if (combinedLoc.includes('川崎')) subAreaName = '川崎市';
+    }
+    // 埼玉県判定
+    else if (combinedLoc.includes('埼玉') || combinedLoc.includes('さいたま') || combinedLoc.includes('大宮') ||
+        combinedLoc.includes('浦和') || combinedLoc.includes('川口') || combinedLoc.includes('所沢')) {
+        areaName = '埼玉県';
+        if (combinedLoc.includes('川口')) subAreaName = '川口市';
+        else subAreaName = 'さいたま市';
+    }
+    // 東京都（区・市部判定）
+    else {
+        areaName = '東京都';
+        if (combinedLoc.includes('港区') || combinedLoc.includes('三田') || combinedLoc.includes('御成門') ||
+            combinedLoc.includes('田町') || combinedLoc.includes('麻布') || combinedLoc.includes('白金')) {
+            subAreaName = '港区';
+        } else if (
+            combinedLoc.includes('品川') || combinedLoc.includes('日野学園') || combinedLoc.includes('五反田') ||
+            combinedLoc.includes('大崎') || combinedLoc.includes('ワールドシティ') ||
+            combinedLoc.includes('大井町') || combinedLoc.includes('武蔵小山') || combinedLoc.includes('戸越') ||
+            combinedLoc.includes('荏原') || combinedLoc.includes('中延') || combinedLoc.includes('旗の台') ||
+            combinedLoc.includes('西小山') || combinedLoc.includes('不動前') || combinedLoc.includes('新馬場') ||
+            combinedLoc.includes('青物横丁') || combinedLoc.includes('西大井') || combinedLoc.includes('天王洲')
+        ) {
+            subAreaName = '品川区';
+        } else if (combinedLoc.includes('渋谷') || combinedLoc.includes('恵比寿') || combinedLoc.includes('代官山') ||
+            combinedLoc.includes('ひがし健康プラザ') || combinedLoc.includes('上原')) {
+            subAreaName = '渋谷区';
+        } else if (combinedLoc.includes('目黒') || combinedLoc.includes('五本木') || combinedLoc.includes('自由が丘') ||
+            combinedLoc.includes('西部地区プール')) {
+            subAreaName = '目黒区';
+        } else if (combinedLoc.includes('世田谷') || combinedLoc.includes('等々力') || combinedLoc.includes('二子玉川') ||
+            combinedLoc.includes('成城') || combinedLoc.includes('千歳温水') || combinedLoc.includes('総合運動場')) {
+            subAreaName = '世田谷区';
+        } else if (combinedLoc.includes('新宿') || combinedLoc.includes('四谷') || combinedLoc.includes('東新宿') ||
+            combinedLoc.includes('東京体育館') || combinedLoc.includes('高田馬場') || combinedLoc.includes('目白') ||
+            combinedLoc.includes('麹町')) {
+            subAreaName = '新宿区';
+        } else if (combinedLoc.includes('杉並') || combinedLoc.includes('高井戸') || combinedLoc.includes('上北沢') ||
+            combinedLoc.includes('荻窪')) {
+            subAreaName = '杉並区';
+        } else if (combinedLoc.includes('江東') || combinedLoc.includes('深川') || combinedLoc.includes('有明') ||
+            combinedLoc.includes('東陽町')) {
+            subAreaName = '江東区';
+        } else if (combinedLoc.includes('中央区') || combinedLoc.includes('日本橋') || combinedLoc.includes('水天宮') ||
+            combinedLoc.includes('銀座')) {
+            subAreaName = '中央区';
+        } else if (combinedLoc.includes('江戸川') || combinedLoc.includes('葛西') || combinedLoc.includes('小岩')) {
+            subAreaName = '江戸川区';
+        } else if (combinedLoc.includes('墨田') || combinedLoc.includes('錦糸町') || combinedLoc.includes('ひがしんアリーナ')) {
+            subAreaName = '墨田区';
+        } else if (combinedLoc.includes('武蔵野') || combinedLoc.includes('吉祥寺') || combinedLoc.includes('三鷹') ||
+            combinedLoc.includes('調布') || combinedLoc.includes('府中') || combinedLoc.includes('町田')) {
+            subAreaName = '東京市部';
+        }
+    }
+
+    const displayArea = subAreaName ? `${areaName} (${subAreaName})` : areaName;
+    return { areaName, subAreaName, displayArea };
+}
+
+/**
+ * 解決済みエリア情報と複合テキストが指定のターゲットエリア配列に一致するかを判定する
+ */
+export function matchesMarketingTargetAreas(
+    areaInfo: { areaName: string; subAreaName: string; displayArea: string },
+    combinedLoc: string,
+    targetAreas?: string[]
+): boolean {
+    if (!targetAreas || targetAreas.length === 0) return true;
+    const { areaName, subAreaName, displayArea } = areaInfo;
+
+    return targetAreas.some((target: string) => {
+        if (target === 'all' || target === '全エリア') return true;
+        // 完全一致または前方一致・含有判定
+        if (areaName === target || subAreaName === target || displayArea.includes(target)) return true;
+        if (combinedLoc.includes(target)) return true;
+        // 都道府県指定の場合、その配下の区市町村もマッチ
+        if (target === '東京都' && areaName === '東京都') return true;
+        if (target === '神奈川県' && areaName === '神奈川県') return true;
+        if (target === '千葉県' && areaName === '千葉県') return true;
+        if (target === '埼玉県' && areaName === '埼玉県') return true;
+        // スラッシュ/中黒区切りの複合エリア指定（例: 港区・品川区）
+        if (target.includes('・')) {
+            const parts = target.split('・');
+            return parts.some(p => areaName.includes(p) || subAreaName.includes(p) || combinedLoc.includes(p));
+        }
+        return false;
+    });
 }
 
 export async function fetchAndFilterMarketingStudents(
@@ -583,97 +731,12 @@ export async function fetchAndFilterMarketingStudents(
         const coachArea = (s.coach as any)?.base_area || '';
         const combinedLoc = `${leadAreaText} ${lessonLocations} ${coachArea}`.trim();
 
-        let areaName = '東京都';
-        let subAreaName = '';
-
-        // 千葉県判定
-        if (combinedLoc.includes('千葉') || combinedLoc.includes('船橋') || combinedLoc.includes('市川') ||
-            combinedLoc.includes('柏') || combinedLoc.includes('浦安') || combinedLoc.includes('松戸') ||
-            combinedLoc.includes('習志野') || combinedLoc.includes('メグスパ')) {
-            areaName = '千葉県';
-            if (combinedLoc.includes('船橋')) subAreaName = '船橋市';
-            else if (combinedLoc.includes('市川')) subAreaName = '市川市';
-            else if (combinedLoc.includes('柏')) subAreaName = '柏市';
-            else if (combinedLoc.includes('浦安')) subAreaName = '浦安市';
-        }
-        // 神奈川県判定
-        else if (combinedLoc.includes('横浜') || combinedLoc.includes('川崎') || combinedLoc.includes('神奈川') ||
-            combinedLoc.includes('久地') || combinedLoc.includes('都筑') || combinedLoc.includes('相模原') ||
-            combinedLoc.includes('藤沢') || combinedLoc.includes('湘南')) {
-            areaName = '神奈川県';
-            if (combinedLoc.includes('横浜')) subAreaName = '横浜市';
-            else if (combinedLoc.includes('川崎')) subAreaName = '川崎市';
-        }
-        // 埼玉県判定
-        else if (combinedLoc.includes('埼玉') || combinedLoc.includes('さいたま') || combinedLoc.includes('大宮') ||
-            combinedLoc.includes('浦和') || combinedLoc.includes('川口') || combinedLoc.includes('所沢')) {
-            areaName = '埼玉県';
-            if (combinedLoc.includes('川口')) subAreaName = '川口市';
-            else subAreaName = 'さいたま市';
-        }
-        // 東京都（区・市部判定）
-        else {
-            areaName = '東京都';
-            if (combinedLoc.includes('港区') || combinedLoc.includes('三田') || combinedLoc.includes('御成門') ||
-                combinedLoc.includes('田町') || combinedLoc.includes('麻布') || combinedLoc.includes('白金')) {
-                subAreaName = '港区';
-            } else if (combinedLoc.includes('品川') || combinedLoc.includes('日野学園') || combinedLoc.includes('五反田') ||
-                combinedLoc.includes('大崎') || combinedLoc.includes('ワールドシティ')) {
-                subAreaName = '品川区';
-            } else if (combinedLoc.includes('渋谷') || combinedLoc.includes('恵比寿') || combinedLoc.includes('代官山') ||
-                combinedLoc.includes('ひがし健康プラザ') || combinedLoc.includes('上原')) {
-                subAreaName = '渋谷区';
-            } else if (combinedLoc.includes('目黒') || combinedLoc.includes('五本木') || combinedLoc.includes('自由が丘') ||
-                combinedLoc.includes('西部地区プール')) {
-                subAreaName = '目黒区';
-            } else if (combinedLoc.includes('世田谷') || combinedLoc.includes('等々力') || combinedLoc.includes('二子玉川') ||
-                combinedLoc.includes('成城') || combinedLoc.includes('千歳温水') || combinedLoc.includes('総合運動場')) {
-                subAreaName = '世田谷区';
-            } else if (combinedLoc.includes('新宿') || combinedLoc.includes('四谷') || combinedLoc.includes('東新宿') ||
-                combinedLoc.includes('東京体育館') || combinedLoc.includes('高田馬場') || combinedLoc.includes('目白') ||
-                combinedLoc.includes('麹町')) {
-                subAreaName = '新宿区';
-            } else if (combinedLoc.includes('杉並') || combinedLoc.includes('高井戸') || combinedLoc.includes('上北沢') ||
-                combinedLoc.includes('荻窪')) {
-                subAreaName = '杉並区';
-            } else if (combinedLoc.includes('江東') || combinedLoc.includes('深川') || combinedLoc.includes('有明') ||
-                combinedLoc.includes('東陽町')) {
-                subAreaName = '江東区';
-            } else if (combinedLoc.includes('中央区') || combinedLoc.includes('日本橋') || combinedLoc.includes('水天宮') ||
-                combinedLoc.includes('銀座')) {
-                subAreaName = '中央区';
-            } else if (combinedLoc.includes('江戸川') || combinedLoc.includes('葛西') || combinedLoc.includes('小岩')) {
-                subAreaName = '江戸川区';
-            } else if (combinedLoc.includes('墨田') || combinedLoc.includes('錦糸町') || combinedLoc.includes('ひがしんアリーナ')) {
-                subAreaName = '墨田区';
-            } else if (combinedLoc.includes('武蔵野') || combinedLoc.includes('吉祥寺') || combinedLoc.includes('三鷹') ||
-                combinedLoc.includes('調布') || combinedLoc.includes('府中') || combinedLoc.includes('町田')) {
-                subAreaName = '東京市部';
-            }
-        }
-
-        const displayArea = subAreaName ? `${areaName} (${subAreaName})` : areaName;
+        const areaInfo = resolveMarketingArea(combinedLoc);
+        const { displayArea } = areaInfo;
 
         // フィルターによるエリア絞り込み判定（都道府県・区市町村・複合キーワードの柔軟マッチング）
-        if (targetAreas && targetAreas.length > 0) {
-            const isMatched = targetAreas.some((target: string) => {
-                if (target === 'all' || target === '全エリア') return true;
-                // 完全一致または前方一致・含有判定
-                if (areaName === target || subAreaName === target || displayArea.includes(target)) return true;
-                if (combinedLoc.includes(target)) return true;
-                // 都道府県指定の場合、その配下の区市町村もマッチ
-                if (target === '東京都' && areaName === '東京都') return true;
-                if (target === '神奈川県' && areaName === '神奈川県') return true;
-                if (target === '千葉県' && areaName === '千葉県') return true;
-                if (target === '埼玉県' && areaName === '埼玉県') return true;
-                // スラッシュ/中黒区切りの複合エリア指定（例: 港区・品川区）
-                if (target.includes('・')) {
-                    const parts = target.split('・');
-                    return parts.some(p => areaName.includes(p) || subAreaName.includes(p) || combinedLoc.includes(p));
-                }
-                return false;
-            });
-            if (!isMatched) continue;
+        if (!matchesMarketingTargetAreas(areaInfo, combinedLoc, targetAreas)) {
+            continue;
         }
 
         if (searchQuery !== '') {
@@ -1877,6 +1940,10 @@ export async function processStepDeliveries(options: { dryRun?: boolean } = {}):
             continue;
         }
 
+        // 目標・希望頻度・年代に応じた個別おすすめレッスン＆プランの生成
+        const recContext = await fetchStudentRecommendationContext(supabase, student.id);
+        const recommendation = buildEnrollmentRecommendation(recContext, DEFAULT_ENROLL_LIFF_URL);
+
         // 変数準備
         const variables = {
             name: student.full_name,
@@ -1884,10 +1951,34 @@ export async function processStepDeliveries(options: { dryRun?: boolean } = {}):
             plan_name: student.membership_type?.name || '',
             student_number: student.student_number || '',
             trial_date: progress.trial_completed_at ? progress.trial_completed_at.substring(0, 10) : '',
+            enroll_url: DEFAULT_ENROLL_LIFF_URL,
+            recommended_enroll_url: recommendation.recommendedEnrollUrl,
+            recommended_plan_name: recommendation.recommendedPlanName,
+            student_goal: recommendation.studentGoal,
+            recommended_lesson_guide: recommendation.recommendedLessonGuide,
+            recommended_plan_guide: recommendation.recommendedPlanGuide,
+            plan_comparison: recommendation.planComparison,
         };
 
         // 生年月日（年齢）に応じて大人用／子ども用／汎用文面を自動出し分け
         const resolvedMessageText = resolveStepMessageForStudent(nextRule as any, student.birth_date);
+
+        // プラン案内または入会URLが含まれるステップでは3プラン比較Flexカルーセルを同時送信する
+        const shouldAttachPlanCarousel =
+            /recommended_plan_guide|plan_comparison|enroll_url|recommended_enroll_url|\/enroll|2009159689-Ugq1NLXe/.test(
+                resolvedMessageText
+            );
+        const extraMessages = shouldAttachPlanCarousel
+            ? [
+                buildEnrollmentPlanCarouselMessage({
+                    recommendedPlanId: recommendation.recommendedPlanId,
+                    recommendedDuration: recommendation.recommendedDuration,
+                    enrollBaseUrl: DEFAULT_ENROLL_LIFF_URL,
+                    recommendationReason: recommendation.carouselBadgeReason,
+                    goalCategory: recommendation.goalCategory,
+                }),
+            ]
+            : undefined;
 
         // LINE送信
         const result = await sendSingleLineMessage({
@@ -1900,6 +1991,7 @@ export async function processStepDeliveries(options: { dryRun?: boolean } = {}):
             deliveryType: 'step_message',
             stepId: nextRule.id,
             stepName: nextRule.title,
+            extraMessages,
         });
 
         if (result.success) {

@@ -5,6 +5,7 @@ export async function updateSession(request: NextRequest) {
     // Create a new request with the header
     const requestHeaders = new Headers(request.headers)
     requestHeaders.set('x-pathname', request.nextUrl.pathname)
+    requestHeaders.set('x-full-path', request.nextUrl.pathname + request.nextUrl.search)
 
     let supabaseResponse = NextResponse.next({
         request: {
@@ -53,6 +54,7 @@ export async function updateSession(request: NextRequest) {
     // 認証不要ページの判定（Cookieが無い場合は getUser をスキップ）
     const isAuthPage = request.nextUrl.pathname.startsWith('/login') ||
         request.nextUrl.pathname.startsWith('/forgot-password') ||
+        request.nextUrl.pathname.startsWith('/reset-password') ||
         request.nextUrl.pathname.startsWith('/member/login') ||
         request.nextUrl.pathname.startsWith('/member/activate') ||
         request.nextUrl.pathname.startsWith('/member/signup') ||

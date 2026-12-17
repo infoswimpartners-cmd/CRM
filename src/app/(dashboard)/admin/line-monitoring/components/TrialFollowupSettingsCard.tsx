@@ -233,9 +233,9 @@ export function TrialFollowupSettingsCard() {
                                 placeholder="体験レッスン終了後に送信するメッセージ本文を入力してください..."
                             />
 
-                            <div className="flex items-center justify-between text-[11px] text-slate-400">
-                                <span>利用可能変数: {'{{name}}'}, {'{{coach_name}}'}, {'{{lesson_date}}'}, {'{{location}}'}</span>
-                                <span>{template.length} 文字</span>
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px] text-slate-400">
+                                <span>利用可能変数: {'{{name}}'}, {'{{coach_name}}'}, {'{{lesson_date}}'}, {'{{location}}'}, {'{{recommended_lesson_guide}}'}, {'{{recommended_plan_guide}}'}, {'{{recommended_plan_name}}'}, {'{{enroll_url}}'}</span>
+                                <span className="shrink-0">{template.length} 文字</span>
                             </div>
                         </div>
 

@@ -255,7 +255,7 @@ async function AdminDashboardContent({ monthParam }: { monthParam: string }) {
         // 8. 本日のスケジュール
         supabase.from('lesson_schedules')
             .select(`
-                id, title, start_time, end_time, location, status,
+                id, title, start_time, end_time, location,
                 students ( id, full_name, student_number ),
                 profiles ( id, full_name, avatar_url )
             `)
@@ -400,7 +400,6 @@ async function AdminDashboardContent({ monthParam }: { monthParam: string }) {
             start_time: s.start_time,
             end_time: s.end_time,
             location: s.location,
-            status: s.status,
             student_name: student?.full_name,
             student_id: student?.id,
             student_number: student?.student_number,

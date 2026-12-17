@@ -10,6 +10,11 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { sendSingleLineMessage } from '@/lib/line-marketing-service';
 import { recordLineChatMessage } from '@/lib/line-chat-service';
 import { addTagToUser, getUserTags, STANDARD_TAGS } from '@/lib/line-tracking-service';
+import {
+    buildEnrollmentPlanCarouselMessage,
+    buildEnrollmentRecommendation,
+    fetchStudentRecommendationContext,
+} from '@/lib/line-enrollment-recommendation';
 
 // 厳格ルール: テスト顧客定数
 export const TEST_TARO_STUDENT_NUMBER = '0035';
@@ -20,26 +25,27 @@ export const TRIAL_FOLLOWUP_CONFIG_KEY = 'line_trial_followup_template';
 export const TRIAL_FOLLOWUP_ENABLED_KEY = 'line_trial_followup_enabled';
 export const TRIAL_FOLLOWUP_GCHAT_WEBHOOK_KEY = 'trial_followup_gchat_webhook';
 
-// デフォルトメッセージテンプレート（入会手続き案内のみ）
+// デフォルトメッセージテンプレート（スマホ最適化版：おすすめレッスン・プラン案内＋入会手続き案内）
 export const DEFAULT_TRIAL_FOLLOWUP_TEMPLATE =
-`体験レッスンにお越しいただき、誠にありがとうございました。
+`{{name}} 様
 
-担当コーチより、無事に体験レッスンが終了した旨、報告を受けております。貴重なお時間の中、当スクールのレッスンをご体験いただき重ねてお礼申し上げます。
+本日は体験レッスンにご参加いただき、誠にありがとうございました！
+{{coach_label}}よりレッスン完了の報告を受けております。
 
-つきましては、ご入会手続きについてご案内いたします。
+目標達成に向けた「おすすめレッスン」と「プラン」をご案内します。
 
-━━━━━━━━━━━━━━
-🏊‍♂️ ご入会手続きのご案内
-━━━━━━━━━━━━━━
-継続してレッスンの受講（クラス枠の確保）をご希望される場合は、こちらからお手続きへお進みいただけます。
+■ おすすめのレッスン
+{{recommended_lesson_guide}}
 
-👇お手続きはこちら
-https://liff.line.me/2009159689-Ugq1NLXe
+■ おすすめのプラン
+{{recommended_plan_guide}}
 
-━━━━━━━━━━━━━━
-💬 ご質問・ご相談
-━━━━━━━━━━━━━━
-スケジュールのご相談や、受講に関するご不明な点などがございましたら、このLINEへそのままお気軽にご返信ください。スタッフより個別にご案内させていただきます。`;
+■ ご入会手続きのご案内
+継続してレッスンの受講をご希望される場合は、こちらからお手続きへお進みいただけます。
+{{enroll_url}}
+
+■ ご質問・ご相談
+プランや日程のご相談は、このLINEへそのままお気軽にご返信ください😊`;
 
 export interface SendTrialLessonFollowupParams {
     studentId: string;
@@ -75,23 +81,31 @@ function extractEnrollUrl(renderedMessage: string): string {
 }
 
 /**
- * 長文テンプレートから「1通目：お礼の導入文（＋ご質問案内）」を抽出する
- * カード（Flex Message）と重複する案内セクションを除いてスッキリ見せる
+ * 長文テンプレートから「1通目：お礼＋おすすめレッスン・プラン＋ご質問案内」を抽出する
+ * 2通目のFlexカルーセルと重複する「ご入会手続きのご案内」セクションのみを除いてスッキリ見せる
  */
-function buildIntroTextForFollowupCard(renderedMessage: string): string {
+export function buildIntroTextForFollowupCard(renderedMessage: string): string {
+    if (!renderedMessage) return '';
+
+    // Flexカルーセルと重複する「ご入会手続きのご案内」ブロックのみを除去する
+    const enrollSectionRegex =
+        /\n*(?:[━─\-]{3,}\s*\n)?[^\n]*ご入会手続きのご案内[^\n]*(?:\n[━─\-]{3,})?[\s\S]*?(?=\n(?:[━─\-]{3,}\s*\n)?[^\n]*(?:💬|ご質問・ご相談)|$)/;
+
+    let cleaned = renderedMessage
+        .replace(/今後のレッスン運営の参考とするための簡単なアンケートと、?/g, '')
+        .replace(enrollSectionRegex, '\n\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+
+    if (cleaned) {
+        return cleaned;
+    }
+
     const firstDividerIdx = renderedMessage.search(/^[━─\-]{3,}/m);
     if (firstDividerIdx === -1) {
         return renderedMessage;
     }
-
-    const introPart = renderedMessage
-        .slice(0, firstDividerIdx)
-        .replace(/今後のレッスン運営の参考とするための簡単なアンケートと、?/g, '')
-        .trim();
-    const consultMatch = renderedMessage.match(/(?:[━─\-]{3,}\s*\n*)?💬[\s\S]*$/);
-    const consultPart = consultMatch ? consultMatch[0].replace(/^[━─\-]{3,}\s*\n*/, '').trim() : '';
-
-    return [introPart, consultPart].filter(Boolean).join('\n\n');
+    return renderedMessage.slice(0, firstDividerIdx).trim();
 }
 
 /**
@@ -393,21 +407,36 @@ export async function sendTrialLessonFollowupLineMessage(
         }
     }
 
-    // 4. メッセージ文面の確定と変数置換の準備
+    // 4. 個別おすすめレッスン・プランの生成および変数置換の準備
+    const recContext = await fetchStudentRecommendationContext(supabase, student.id);
+    const recommendation = buildEnrollmentRecommendation(recContext, DEFAULT_ENROLL_URL);
+
     const rawTemplate = customTemplate || config.template;
     const formattedDate = lessonDate
         ? new Date(lessonDate).toLocaleDateString('ja-JP', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })
         : '';
+
+    const normalizedCoachName = (coachName || '').trim() || '担当コーチ';
+    const coachLabel = normalizedCoachName.endsWith('コーチ')
+        ? normalizedCoachName
+        : `${normalizedCoachName} コーチ`;
 
     const variables: Record<string, string> = {
         name: student.full_name,
         student_name: student.full_name,
         student_number: student.student_number || '',
         coach_name: coachName,
+        coach_label: coachLabel,
         lesson_date: formattedDate,
         location: location || '',
-        enroll_url: 'https://liff.line.me/2009159689-Ugq1NLXe',
+        enroll_url: DEFAULT_ENROLL_URL,
         survey_url: 'https://forms.gle/nNJMpU9TwQ4hkmPR7',
+        student_goal: recommendation.studentGoal,
+        recommended_plan_name: recommendation.recommendedPlanName,
+        recommended_lesson_guide: recommendation.recommendedLessonGuide,
+        recommended_plan_guide: recommendation.recommendedPlanGuide,
+        plan_comparison: recommendation.planComparison,
+        recommended_enroll_url: recommendation.recommendedEnrollUrl,
     };
 
     // 置換後テキストの生成（LINE送信・チャットログ・Google Chat通知用）
@@ -462,10 +491,16 @@ export async function sendTrialLessonFollowupLineMessage(
         }
     }
 
-    // 7. LINE Push送信実行（1通目：お礼テキスト ＋ 2通目：ご入会手続き案内カード）
+    // 7. LINE Push送信実行（1通目：お礼＋おすすめレッスン・プランテキスト ＋ 2通目：3プラン比較カルーセル）
     const enrollUrl = extractEnrollUrl(renderedMessage);
     const introText = buildIntroTextForFollowupCard(renderedMessage);
-    const enrollCardFlexMessage = buildTrialFollowupEnrollCardMessage(enrollUrl);
+    const enrollCarouselFlexMessage = buildEnrollmentPlanCarouselMessage({
+        recommendedPlanId: recommendation.recommendedPlanId,
+        recommendedDuration: recommendation.recommendedDuration,
+        enrollBaseUrl: enrollUrl,
+        recommendationReason: recommendation.carouselBadgeReason,
+        goalCategory: recommendation.goalCategory,
+    });
 
     const sendResult = await sendSingleLineMessage({
         studentId: student.id,
@@ -475,7 +510,7 @@ export async function sendTrialLessonFollowupLineMessage(
         rawMessage: introText,
         deliveryType: 'direct_chat',
         stepName: '体験レッスン終了フォロー',
-        extraMessages: [enrollCardFlexMessage],
+        extraMessages: [enrollCarouselFlexMessage],
     });
 
     // 8. LINE送信失敗時（月間上限超過など）: Google Chatへ手動送信用通知を送信

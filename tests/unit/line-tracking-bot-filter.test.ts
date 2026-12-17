@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { isBotUserAgent, isPrefetchOrBotRequest } from '../../src/lib/bot-detection';
-import { isDisplayableTrackingLog } from '../../src/lib/line-tracking-service';
+import {
+  isBotUserAgent,
+  isLikelyStealthBotNavigationRequest,
+  isPrefetchOrBotRequest,
+} from '../../src/lib/bot-detection';
+import {
+  isDisplayableTrackingLog,
+  selectBestLineCtaClickForFollow,
+} from '../../src/lib/line-tracking-service';
 
 function runTests() {
   // 1. クローラー・ボット User-Agent 判定の検証
@@ -184,6 +191,115 @@ function runTests() {
     'utf8'
   );
   assert.ok(robotsSource.includes("'/go'"), 'robots.ts で /go をクロール除外すること');
+
+  // 6. ステルスボット（UA偽装）判定の検証
+  assert.equal(
+    isLikelyStealthBotNavigationRequest(
+      new Headers({
+        'user-agent':
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36',
+        'sec-fetch-mode': 'navigate',
+        'sec-fetch-dest': 'document',
+        accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      })
+    ),
+    false,
+    'Fetch Metadata 整合性のある実 Chrome ナビゲーションは許可'
+  );
+  assert.equal(
+    isLikelyStealthBotNavigationRequest(
+      new Headers({
+        'user-agent':
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1',
+      })
+    ),
+    false,
+    '通常の iOS Safari は許可'
+  );
+  assert.equal(
+    isLikelyStealthBotNavigationRequest(
+      new Headers({
+        'user-agent':
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Safari Line/14.10.0',
+      })
+    ),
+    false,
+    'LINE アプリ内ブラウザは許可'
+  );
+  assert.equal(
+    isLikelyStealthBotNavigationRequest(
+      new Headers({
+        'user-agent':
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36',
+      }),
+      { hasGaClientId: true }
+    ),
+    false,
+    '_ga Cookie（gaClientId）が取得できている場合は許可'
+  );
+  assert.equal(
+    isLikelyStealthBotNavigationRequest(
+      new Headers({
+        'user-agent':
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36',
+      })
+    ),
+    true,
+    '偽装 Chrome 145 で Sec-Fetch-* が欠落し Cookie もない場合はステルスボット除外'
+  );
+  assert.equal(
+    isLikelyStealthBotNavigationRequest(
+      new Headers({
+        'user-agent':
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36',
+        'sec-fetch-mode': 'cors',
+        'sec-fetch-dest': 'empty',
+      })
+    ),
+    true,
+    'sec-fetch-mode: cors のアクセスはステルスボット除外'
+  );
+  assert.equal(
+    isLikelyStealthBotNavigationRequest(new Headers({})),
+    true,
+    'User-Agent が空のリクエストは除外'
+  );
+  assert.equal(
+    isLikelyStealthBotNavigationRequest(
+      new Headers({
+        'user-agent':
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 13_2_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/13.0.3 Mobile/15E148 Safari/604.1',
+      })
+    ),
+    true,
+    '既知エミュレータ旧 iOS 13_2_3 UA で自社リファラなしは除外'
+  );
+
+  // 7. follow 紐付け候補の優先選択（ga_client_id 保持ログ優先）検証
+  {
+    const best = selectBestLineCtaClickForFollow([
+      {
+        id: 'latest-empty',
+        user_agent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/145.0.0.0',
+        ga_client_id: null,
+        metadata: {},
+      },
+      {
+        id: 'bot-with-cid',
+        user_agent: 'Mozilla/5.0 (compatible; Googlebot/2.1)',
+        ga_client_id: '999999.1700000000',
+        metadata: {},
+      },
+      {
+        id: 'human-with-cid',
+        user_agent:
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1',
+        ga_client_id: '123456.1733300000',
+        metadata: { ga_client_id: '123456.1733300000' },
+      },
+    ]);
+    assert.equal(best?.id, 'human-with-cid', '最新が空行でも非ボットかつ ga_client_id あり行を優先選択すること');
+  }
 
   console.log('✅ All line-tracking bot filter & noise exclusion tests passed!');
 }

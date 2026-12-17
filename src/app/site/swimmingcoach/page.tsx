@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
 import Image from 'next/image';
-import { MapPin } from 'lucide-react';
-import { COACHES, SITE_CONFIG } from '@/lib/site/site-data';
+import Link from 'next/link';
+import { ArrowRight, MapPin } from 'lucide-react';
+import { COACHES, PRICING_DATA, SITE_CONFIG, buildLineCtaHref } from '@/lib/site/site-data';
 import { CtaSection } from '@/components/site/CtaSection';
-import { EnrollmentStepsSection, ScrollReveal, StaggerItem, StaggerList } from '@/components/site/SiteMotion';
+import { EnrollmentStepsSection, LineIcon, ScrollReveal, StaggerItem, StaggerList } from '@/components/site/SiteMotion';
 
 export const metadata: Metadata = {
     title: 'コーチのご紹介',
@@ -17,6 +18,11 @@ export const metadata: Metadata = {
 export default function SwimmingCoachPage() {
     const representative = COACHES[0];
     const teamCoaches = COACHES.slice(1);
+    const lineCoachInquiryHref = buildLineCtaHref({
+        type: 'inquiry',
+        pos: 'hero',
+        page: '/swimmingcoach',
+    });
 
     return (
         <>
@@ -31,6 +37,32 @@ export default function SwimmingCoachPage() {
                     <p className="sp-body text-[#475569] max-w-2xl">
                         「分かりやすく・温かく・理論的に」をモットーとする専任コーチ陣が、お客様一人ひとりの目標とペースに寄り添って指導いたします。
                     </p>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#E6F4F9] border border-[#CBE6F0] text-xs font-bold text-[#0E4D64] whitespace-nowrap">
+                            東京・神奈川・千葉・埼玉・大阪 出張対応
+                        </span>
+                        <span className="sp-num inline-flex items-center px-3 py-1 rounded-full bg-white/94 border border-[#D6EAF2] text-xs font-medium text-[#2D3748] whitespace-nowrap">
+                            初回体験60分 ¥{PRICING_DATA.trial.price.toLocaleString()}・入会金0円
+                        </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:flex sm:flex-row items-stretch sm:items-center gap-2.5 pt-2 w-full sm:w-auto">
+                        <Link
+                            href="/trial?pos=coach_hero"
+                            className="w-full sm:w-auto px-5 sm:px-7 py-3.5 rounded-full bg-[#0E4D64] hover:bg-[#093647] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                        >
+                            <span>体験レッスンを予約する</span>
+                            <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        </Link>
+                        <a
+                            href={lineCoachInquiryHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-full sm:w-auto px-5 sm:px-7 py-3.5 rounded-full bg-[#06C755] hover:bg-[#05b34c] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                        >
+                            <LineIcon className="w-4 h-4 shrink-0" />
+                            <span>LINEで担当コーチを相談</span>
+                        </a>
+                    </div>
                 </div>
             </section>
 

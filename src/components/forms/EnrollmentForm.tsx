@@ -36,6 +36,7 @@ interface ConsentItem {
 interface EnrollmentFormProps {
   dbPlans: DBPlan[];
   defaultPlanId?: string;
+  defaultDuration?: '60' | '90' | '120';
   isPreview?: boolean;
   consentTermsJson?: string;
   consentRulesJson?: string;
@@ -129,6 +130,7 @@ function safeParseConsentJson(jsonStr?: string): ConsentItem[] {
 export default function EnrollmentForm({
   dbPlans,
   defaultPlanId = '',
+  defaultDuration,
   isPreview = false,
   consentTermsJson = '[]',
   consentRulesJson = '[]',
@@ -161,31 +163,55 @@ export default function EnrollmentForm({
     [dbPlans]
   );
 
-  // defaultPlanId による初期プラン選択
+  // defaultPlanId・defaultDuration（およびURLクエリ）による初期プラン＆時間の選択
   useEffect(() => {
-    if (!defaultPlanId) return;
+    const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    const queryPlan = urlParams?.get('plan') || '';
+    const queryDuration = urlParams?.get('duration') || '';
+    const effectivePlanId = defaultPlanId || queryPlan;
+    const resolvedDuration =
+      defaultDuration ||
+      (queryDuration === '60' || queryDuration === '90' || queryDuration === '120'
+        ? queryDuration
+        : undefined);
 
-    const matchedPkg = packagePlans.find((p) => p.id === defaultPlanId);
+    if (resolvedDuration) {
+      setSelectedDuration(resolvedDuration);
+    }
+
+    if (!effectivePlanId) return;
+
+    const matchedPkg = packagePlans.find((p) => p.id === effectivePlanId);
     if (matchedPkg) {
       setSelectedParentPlan(matchedPkg.id);
       return;
     }
-    if (defaultPlanId === 'package-25m') {
+    if (effectivePlanId === 'package-25m') {
       setSelectedParentPlan(packagePlans[0]?.id || 'package-25m');
       return;
     }
 
-    const matchedDbPlan = dbPlans.find((p) => p.id === defaultPlanId);
+    const matchedDbPlan = dbPlans.find((p) => p.id === effectivePlanId);
     if (
-      defaultPlanId === 'single' ||
+      effectivePlanId === 'single' ||
       (matchedDbPlan && (matchedDbPlan.name === '単発' || matchedDbPlan.name.includes('単発')))
     ) {
       setSelectedParentPlan('single');
       return;
     }
 
-    if (defaultPlanId === 'monthly-4' || defaultPlanId === 'monthly-2') {
-      setSelectedParentPlan(defaultPlanId);
+    // monthly-2-90 / monthly-4-90 等のハイフン付き指定にも対応
+    const durationSuffixMatch = effectivePlanId.match(/^(monthly-[24])-(60|90|120)$/);
+    if (durationSuffixMatch) {
+      setSelectedParentPlan(durationSuffixMatch[1]);
+      if (!resolvedDuration) {
+        setSelectedDuration(durationSuffixMatch[2] as '60' | '90' | '120');
+      }
+      return;
+    }
+
+    if (effectivePlanId === 'monthly-4' || effectivePlanId === 'monthly-2') {
+      setSelectedParentPlan(effectivePlanId);
       return;
     }
 
@@ -195,11 +221,13 @@ export default function EnrollmentForm({
       } else if (matchedDbPlan.name.includes('月2回')) {
         setSelectedParentPlan('monthly-2');
       }
-      if (matchedDbPlan.name.includes('120分')) setSelectedDuration('120');
-      else if (matchedDbPlan.name.includes('90分')) setSelectedDuration('90');
-      else if (matchedDbPlan.name.includes('60分')) setSelectedDuration('60');
+      if (!resolvedDuration) {
+        if (matchedDbPlan.name.includes('120分')) setSelectedDuration('120');
+        else if (matchedDbPlan.name.includes('90分')) setSelectedDuration('90');
+        else if (matchedDbPlan.name.includes('60分')) setSelectedDuration('60');
+      }
     }
-  }, [defaultPlanId, dbPlans, packagePlans]);
+  }, [defaultPlanId, defaultDuration, dbPlans, packagePlans]);
 
   // プラン・時間変更時に同意チェックとエラーをリセット
   useEffect(() => {

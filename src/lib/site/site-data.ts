@@ -21,6 +21,9 @@ export const SITE_CONFIG = {
     representativeImageUrl:
         'https://storage.googleapis.com/studio-design-asset-files/projects/M3aALAnGqe/s-1600x2400_v-frms_webp_12b52169-64bd-47ae-a694-4891275fe7cb.webp',
     trialDurationMinutes: 60,
+    trialDurationLabel: '60分（休憩・着替え込み）',
+    trialOfferSummary: '体験 6,000円・60分（休憩・着替え込み）',
+    bookingReceptionLabel: '24時間Web受付（通常1〜3日以内に確定連絡）',
     trialPrice: TRIAL_REGULAR_PRICE,
     cancelDeadlineLabel: CANCEL_DEADLINE_LABEL,
 } as const;
@@ -70,7 +73,7 @@ export const PRICING_DATA = {
         durationMinutes: 60,
         subtitle: 'レベルチェック・目標設定・上達の設計図提案まですべて込み',
         features: [
-            '公営プール・マンション共用プール・ホテルのプール等でのマンツーマン指導（60分 ※施設休憩時間含む）',
+            '公営プール・マンション共用プール・ホテルのプール等でのマンツーマン指導（60分・休憩・着替え込み）',
             'コーチ交通費・施設利用料込み（ご自身の入場料のみ別途）',
             '体験後の無理な勧誘は一切なし',
         ],
@@ -381,6 +384,46 @@ export const FAQ_CATEGORIES: FaqCategoryGroup[] = [
     },
 ];
 
+/**
+ * トップページ・地域ページ共通の主要FAQ（全7問）
+ * 体験時間（60分・休憩・着替え込み）・予約受付（24時間Web受付・通常1〜3日以内に確定連絡）・施設名非掲載を統一管理
+ */
+export const COMMON_FEATURED_FAQS: FaqItem[] = [
+    {
+        question: '水が怖い・集団レッスンを嫌がる子どもや、全く泳げない初心者でも大丈夫ですか？',
+        answer:
+            'はい、全く問題ございません。スイムパートナーズは完全1対1の初心者専門レッスンのため、無理に顔をつけさせたり厳しく追い込んだりすることは一切ありません。まずは水に慣れるスモールステップから、お子様や大人のペースに寄り添って伴走します。',
+    },
+    {
+        question: '担当コーチの性別や人柄が不安です。女性コーチの希望や交代相談はできますか？',
+        answer:
+            'はい、女性コーチのご希望や万が一のコーチ交代のご相談も承っております。在籍コーチは「穏やかで論理的・丁寧な指導」を徹底しており、公式LINEから事前のご希望や受講後の変更相談もいつでも可能です。',
+    },
+    {
+        question: 'レッスン料金以外に追加費用（交通費・入会金・年会費）はかかりますか？',
+        answer:
+            '入会金・年会費は0円で、担当コーチの出張交通費および通常の施設利用料もレッスン料金に含まれています。受講者様ご自身のプール入場料（300〜600円程度）と、単発スポット会員のみシステム管理費（年額3,300円・税込）を別途ご負担いただく明朗会計です（※コーチ施設利用料が1,000円を超える施設のみ超過分実費）。',
+    },
+    {
+        question: '公共のプールで個人レッスンを受けてもマナーやルール上問題ありませんか？',
+        answer:
+            'はい、各施設のルールを遵守し安全とマナーに配慮して実施しております。お近くの公営プールやご指定の施設ごとに定められた個人指導・同伴利用の許可基準を確認したうえで、周囲の利用者様の妨げにならないよう配慮して指導を行います。また、ご自宅のマンション共用プールやホテルのプールへの出張も、管理規約・施設規定で外部コーチの同伴利用が許可されている範囲にて対応しております。',
+    },
+    {
+        question: '体験レッスン当日の持ち物は何が必要ですか？',
+        answer:
+            '水着・スイムキャップ・ゴーグル・タオル、およびご自身のプール入場料をご持参ください。お近くの公営プールの多くでスイムキャップ着用が必須となっておりますので、お忘れのないようご準備ください。',
+    },
+    {
+        question: '体験レッスン後に強引な勧誘や営業はありませんか？',
+        answer: `体験後の強引な勧誘や営業は一切行っておりません。まずは${SITE_CONFIG.trialPrice.toLocaleString()}円・${SITE_CONFIG.trialDurationLabel}の体験レッスンでコーチとの相性や指導の分かりやすさをお確かめいただき、ご納得いただけた場合のみ継続プランをご案内いたします。ご予約は${SITE_CONFIG.bookingReceptionLabel}にて承っております。`,
+    },
+    {
+        question: '急な予定変更や体調不良でキャンセル・振替できますか？',
+        answer: `はい、${FAQ_CATEGORIES[2].items[2].answer}`,
+    },
+];
+
 export interface SiteVoiceItem {
     id: string;
     slug: string;
@@ -506,6 +549,7 @@ export const ARTICLE_TAGS = [
     { slug: 'private-lesson', label: '個人レッスン' },
     { slug: 'diet', label: 'ダイエット・健康' },
     { slug: 'school-exam', label: '進級・検定対策' },
+    { slug: 'english-swim', label: '英語×水泳' },
 ] as const;
 
 export interface LegacyArticleStub {
@@ -566,11 +610,11 @@ export const LEGACY_STUDIO_ARTICLE_STUBS: LegacyArticleStub[] = [
     },
     {
         slug: 'articlescrawl-25m-plateau-solution',
-        title: 'クロール25mの壁を突破する！途中で息切れ・失速する原因別チェックリスト',
+        title: 'クロール25mが泳げない原因と解決法｜15mで息切れ・失速する癖を直す練習ドリル',
         keyword: 'クロール 25m 泳げない',
         categorySlug: 'blog',
         tags: ['crawl', '25m-complete', 'form-improvement'],
-        metaDescription: '12.5mまでは泳げるのに25mが持たない方へ。後半に失速する3つの原因（力み・呼吸・キックの打ちすぎ）を解消する練習方法を解説。',
+        metaDescription: 'クロールで10〜15mで苦しくなり25m泳ぎ切れない原因は体力不足ではなく「バタ足の打ちすぎ・呼吸時の力み」にあります。小学生から大人まで、脱力して25mをラクに完泳するためのチェックリストと練習法をプロコーチが解説します。',
         bodyMarkdown: `## 12.5mで疲れてしまう3つの典型パターン\n\n1. **バタ足を最初から全力で打ちすぎている**\n2. **呼吸のたびに前を見て腰が落ちている**\n3. **リカバリー（腕を戻す動作）で肩に力が入っている**\n\n25mを泳ぎ切るためには、速く泳ぐことよりも「力を抜いて長く伸びる時間」を増やすことが重要です。`,
         publishedAt: '2026-09-05T09:00:00.000Z',
     },
@@ -666,11 +710,11 @@ export const LEGACY_STUDIO_ARTICLE_STUBS: LegacyArticleStub[] = [
     },
     {
         slug: 'adult-private-swimming',
-        title: '大人の水泳はマンツーマンが最短ルート！恥ずかしさゼロで始める泳ぎ直し',
+        title: '【大人初心者】泳げない・水が怖い方の水泳個人レッスン｜人目を気にせず最短上達',
         keyword: '大人 水泳 マンツーマン',
         categorySlug: 'blog',
         tags: ['adult', 'private-lesson', 'beginner'],
-        metaDescription: '「今さらスクールに通うのは恥ずかしい」と感じている大人の方へ。1対1の個人レッスンが効率的に上達しやすい理由を解説します。',
+        metaDescription: '「大人になってから水泳スクールは恥ずかしい」「まったく泳げない」という初心者の方へ。公営プール出張型の1対1マンツーマンなら周囲を気にせず自分のペースで25m完泳を目指せます。40代・50代からの泳ぎ直しにも最適な理由と料金を解説。',
         bodyMarkdown: `## 自分のペース・自分の課題だけに100%集中できる\n\n大人になってからの水泳習得は、理論を理解して体に落とし込めるため、マンツーマン指導との相性が非常に高いのが特徴です。`,
         publishedAt: '2026-09-20T09:00:00.000Z',
     },

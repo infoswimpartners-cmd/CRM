@@ -136,6 +136,9 @@ export async function POST(req: NextRequest) {
                         const lessonLocation = location || '未定'
 
                         // 4. お礼メール送信 (パーソナル体験専用トリガー)
+                        const appUrl = (process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_SITE_URL || 'https://manager.swim-partners.com').replace(/\/$/, '')
+                        const firstTimeGuideUrl = `${appUrl}/for-firsttime`
+
                         await emailService.sendTriggerEmail(
                             'trial_payment_completed',
                             student.contact_email,
@@ -146,7 +149,8 @@ export async function POST(req: NextRequest) {
                                 location: lessonLocation,
                                 coach_name: coachName,
                                 title: '体験レッスン',
-                                amount: (session.amount_total || 0).toLocaleString()
+                                amount: (session.amount_total || 0).toLocaleString(),
+                                guide_url: firstTimeGuideUrl,
                             }
                         )
 

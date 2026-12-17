@@ -19,7 +19,6 @@ const STUDENT_LIST_SELECT = `
     status,
     birth_date,
     gender,
-    updated_at,
     created_at,
     current_tickets,
     notes,

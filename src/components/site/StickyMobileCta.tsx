@@ -12,12 +12,12 @@ export function StickyMobileCta() {
         pathname === '/' ||
         pathname === '/site' ||
         pathname.startsWith('/personal_swim/') ||
-        pathname.startsWith('/adult/');
+        pathname.startsWith('/adult/') ||
+        pathname.startsWith('/site/adult/');
     const [scrolledPastHero, setScrolledPastHero] = useState(false);
 
     useEffect(() => {
         if (!hasHeroCta) {
-            setScrolledPastHero(true);
             return;
         }
 

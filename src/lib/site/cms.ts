@@ -12,6 +12,7 @@ import {
     LEGACY_STUDIO_ARTICLE_STUBS,
     type SiteVoiceItem,
 } from '@/lib/site/site-data';
+import { ENGLISH_SWIM_ARTICLES } from '@/lib/site/english-swim-articles';
 import { sanitizeConcretePoolNames, sanitizeFalseVideoClaims } from '@/lib/area-seo-audit';
 
 export interface PublicArticle {
@@ -229,14 +230,42 @@ function sanitizeArticleTextClaims(text: string): string {
 }
 
 /**
+ * 記事Markdown内に混入した生競合比較・社内戦略ブロックを除去する
+ */
+export function stripRawCompetitorMarkdownSection(md: string): string {
+    if (!md) return '';
+    return md
+        .replace(
+            /(?:^|\n)\s*---\s*\n+##\s*(?:🏊‍♂️?\s*)?【他社比較】[\s\S]*?(?:\n---\s*(?=\n|$)|$)/g,
+            '\n'
+        )
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+}
+
+/**
+ * FAQ回答テキスト末尾に混入した生Markdown・CTA断片・JSON-LD等を安全に切り落とす
+ */
+export function sanitizeFaqAnswer(answer: string): string {
+    if (!answer) return '';
+    return answer
+        .replace(/\s*(?:👉\s*\[|\{\s*"@context"\s*:|#{2,4}\s+)[\s\S]*$/g, '')
+        .trim();
+}
+
+/**
  * 記事HTMLから危険なタグを除去し、二重H1・生Markdown・404リンク・旧配色を正規化する
  */
 export function sanitizeArticleHtml(rawHtml: string): string {
     if (!rawHtml) return '';
     const xssCleaned = rawHtml
+        // 先に生競合比較セクションおよびStudio埋め込みサンドボックス（ネストscript/style含む）を丸ごと除去
+        .replace(/<section[^>]*class="[^"]*\bcompetitor-comparison\b[^"]*"[^>]*>[\s\S]*?<\/section>/gi, '')
+        .replace(/<sandbox-iframe\b[\s\S]*?<\/sandbox-iframe>/gi, '')
         .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
         .replace(/<style[\s\S]*?>[\s\S]*?<\/style>/gi, '')
         .replace(/<iframe[\s\S]*?>[\s\S]*?<\/iframe>/gi, '')
+        .replace(/<\/(?:script|style|sandbox-iframe)\s*>/gi, '')
         .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
         .replace(/javascript:/gi, '');
 
@@ -248,14 +277,27 @@ export function sanitizeArticleHtml(rawHtml: string): string {
             .replace(/<header class="border-b[\s\S]*?<\/header>/gi, '')
             .replace(/<h1(\b[^>]*)>/gi, '<h2$1>')
             .replace(/<\/h1>/gi, '</h2>')
-            // 未パースのMarkdown太字・箇条書き・リンク修正
+            // 未パースのMarkdown太字・箇条書き・閉じ損ねCTAリンク・リンク修正
             .replace(/\*\*([^*\n<>]+?)\*\*/g, '<strong>$1</strong>')
             .replace(/(^|\n)- <strong>/g, '$1・<strong>')
             .replace(/(^|\n)- ([^\n<])/g, '$1・$2')
+            .replace(
+                /<p[^>]*>\s*(?:👉\s*)?\[([^\]<]+?)(?:\]\(([^)<"']+)\))?\s*<\/p>/gi,
+                (_, label: string, rawHref?: string) => {
+                    const trimmedHref = (rawHref || '').trim();
+                    const safeHref =
+                        trimmedHref.startsWith('/') ||
+                        trimmedHref.startsWith('https://') ||
+                        trimmedHref.startsWith('http://')
+                            ? trimmedHref
+                            : '/trial';
+                    return `<p class="pt-2"><a href="${safeHref}" class="inline-flex items-center justify-center text-center px-6 py-3 rounded-full bg-[#05A847] hover:bg-[#04913D] text-white font-bold text-sm no-underline transition-colors">${label.trim()}</a></p>`;
+                }
+            )
             .replace(/href="https:\/\/swim-partners\.com\/personal_swim"/g, 'href="/trial"')
             .replace(/href="\/personal_swim"/g, 'href="/trial"')
             // 旧デザイン配色（アンバー／インディゴ／濃いスレート）を公開サイト水色トーンへ統一
-            .replace(/💡\s*/g, '')
+            .replace(/(?:💡|👉)\s*/g, '')
             .replace(/bg-amber-50\/80 border border-amber-200 text-amber-950 space-y-3 shadow-xs/g, 'bg-[#E6F4F9]/92 border border-[#CBE6F0] text-[#2D3748] space-y-3')
             .replace(/text-amber-900/g, 'text-[#0E4D64]')
             .replace(/border-indigo-600/g, 'border-[#0E4D64]')
@@ -427,7 +469,7 @@ async function fetchAllPublishedArticlesUncached(): Promise<PublicArticle[]> {
             : markdownToHtml(item.content_md);
 
         const sanitizedTitle = sanitizeArticleTextClaims(item.title);
-        const sanitizedMd = sanitizeArticleTextClaims(item.content_md);
+        const sanitizedMd = sanitizeArticleTextClaims(stripRawCompetitorMarkdownSection(item.content_md));
         const rawMeta = item.meta_description
             ? sanitizeArticleTextClaims(item.meta_description)
             : undefined;
@@ -437,7 +479,7 @@ async function fetchAllPublishedArticlesUncached(): Promise<PublicArticle[]> {
         const sanitizedFaqs = Array.isArray(item.faq_items)
             ? item.faq_items.map((f) => ({
                   question: sanitizeArticleTextClaims(f.question),
-                  answer: sanitizeArticleTextClaims(f.answer),
+                  answer: sanitizeFaqAnswer(sanitizeArticleTextClaims(f.answer)),
               }))
             : [];
 
@@ -472,7 +514,33 @@ async function fetchAllPublishedArticlesUncached(): Promise<PublicArticle[]> {
         }
     }
 
-    // 2. Studioサイトマップの全30記事のうちDB未登録のスラッグのみ補完（下書き設定済みスラッグは非公開維持）
+    // 2. 英語×マンツーマン水泳のSEO記事を統合（DB未登録＆非公開指定なしのスラッグのみ補完）
+    for (const seed of ENGLISH_SWIM_ARTICLES) {
+        if (!articleMap.has(seed.slug) && !nonPublishedSlugs.has(seed.slug)) {
+            const cleanTitle = sanitizeArticleTextClaims(seed.title);
+            const cleanMeta = sanitizeArticleTextClaims(seed.metaDescription);
+            const cleanBody = sanitizeArticleTextClaims(seed.bodyMarkdown);
+            articleMap.set(seed.slug, {
+                id: `english_swim_${seed.slug}`,
+                slug: seed.slug,
+                title: cleanTitle,
+                keyword: seed.keyword,
+                metaDescription: cleanMeta,
+                excerpt: cleanMeta,
+                contentHtml: markdownToHtml(cleanBody),
+                contentMd: cleanBody,
+                categorySlug: seed.categorySlug,
+                categoryLabel: getCategoryLabel(seed.categorySlug),
+                tags: seed.tags,
+                thumbnailUrl: seed.thumbnailUrl,
+                authorName: 'Swim Partners 指導チーム',
+                faqItems: seed.faqItems,
+                publishedAt: seed.publishedAt,
+            });
+        }
+    }
+
+    // 3. Studioサイトマップの全30記事のうちDB未登録のスラッグのみ補完（下書き設定済みスラッグは非公開維持）
     for (const stub of LEGACY_STUDIO_ARTICLE_STUBS) {
         if (!articleMap.has(stub.slug) && !nonPublishedSlugs.has(stub.slug)) {
             const cleanTitle = sanitizeArticleTextClaims(stub.title);

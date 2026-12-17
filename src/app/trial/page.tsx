@@ -20,7 +20,9 @@ import {
   Info,
   Check,
   ShieldCheck,
-  MessageCircle
+  MessageCircle,
+  BookOpen,
+  ArrowRight
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,9 +34,15 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { sanitizeErrorMessage } from "@/lib/error-formatter";
 import { getAreaBySlugOrId } from "@/lib/area-seo-audit";
 import { TRIAL_REFERRAL_PRICE, TRIAL_REGULAR_PRICE } from "@/lib/constants/pricing";
+import {
+  SHINAGAWA_AREA_STRENGTHS,
+  SHINAGAWA_QUICK_STATION_OPTIONS,
+} from "@/lib/campaigns/shinagawa-campaign";
 import { sendFormTrackingEvent } from "@/lib/form-tracking-client";
+import { pushDataLayer, pushFormStepEvent } from "@/lib/gtm";
 import { captureAndPersistClientAttribution } from "@/lib/ga4-attribution";
 import { buildLineCtaHref } from "@/lib/site/site-data";
+import { shouldSkipLiffInitOnHost } from "@/lib/trial-form-mode";
 
 // 項目別フォーカス離脱計測の対象フィールドIDセット
 const TRACKED_TRIAL_FIELDS = new Set([
@@ -415,12 +423,17 @@ export default function BookingForm() {
         };
 
         const liffId = process.env.NEXT_PUBLIC_TRIAL_LIFF_ID || process.env.NEXT_PUBLIC_LIFF_ID;
-        
-        // LIFF IDが未設定の場合はWebモードとして安全にフォールバックしつつ閲覧ログを記録
-        if (!liffId) {
+        const skipLiffForPublicWeb = shouldSkipLiffInitOnHost(window.location.hostname);
+
+        // 公開Webサイトドメイン、またはLIFF ID未設定の場合はLIFF初期化・LINEログインを行わずWebモードで即座に動作
+        if (!liffId || skipLiffForPublicWeb) {
           const fallbackUid = urlParams.get("userId") || urlParams.get("line_user_id") || urlParams.get("uid");
           if (fallbackUid && isMounted) {
             setUserId(fallbackUid);
+          }
+          if (refFromUrl && isMounted) {
+            setFormData(prev => prev.referrerName ? prev : { ...prev, referrerName: refFromUrl });
+            setHasReferrer(true);
           }
           trackViewAccess(fallbackUid || undefined);
           if (isMounted) {
@@ -430,7 +443,22 @@ export default function BookingForm() {
           return;
         }
 
-        await liff.init({ liffId });
+        // LIFF初期化がハングしてフォーム表示をブロックしないよう4000msでタイムアウト保護
+        let liffInitTimer: number | undefined;
+        try {
+          await Promise.race([
+            liff.init({ liffId }),
+            new Promise<never>((_, reject) => {
+              liffInitTimer = window.setTimeout(() => {
+                reject(new Error("LIFF init timeout (4000ms)"));
+              }, 4000);
+            }),
+          ]);
+        } finally {
+          if (liffInitTimer !== undefined) {
+            window.clearTimeout(liffInitTimer);
+          }
+        }
 
         if (!isMounted) return;
 
@@ -868,6 +896,13 @@ export default function BookingForm() {
         referrerName: formData.referrerName.trim() || undefined,
       }),
     }).catch(() => {});
+
+    // GTM dataLayer へ確認画面到達を送信（PII は含めない）
+    pushFormStepEvent({
+      formType: "trial",
+      step: "confirm",
+      isLiff: isLiffEnvironment,
+    });
   };
 
   // 編集に戻る
@@ -975,6 +1010,14 @@ export default function BookingForm() {
         setIsSubmitted(true);
         setIsConfirming(false);
         window.scrollTo({ top: 0, behavior: "smooth" });
+
+        // GTM dataLayer へ体験予約完了イベントを送信（PII は含めない）
+        pushDataLayer({
+          event: "trial_booking_complete",
+          form_type: "trial",
+          is_liff: isLiffEnvironment,
+          lesson_area: formData.station.trim() || undefined,
+        });
 
         // LIFFクライアント内の場合は一定時間後に閉じる案内または自動クローズ
         if (typeof liff !== "undefined" && liff.isInClient && liff.isInClient()) {
@@ -1137,6 +1180,27 @@ export default function BookingForm() {
                 </div>
               </div>
 
+              {/* 初めての方へガイド案内 */}
+              <div className="rounded-2xl border border-[#CBE6F0] bg-[#F3F9FB] p-4 sm:p-5 space-y-3">
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-[#FEF3C7] px-3 py-0.5 text-[11px] font-bold text-[#92400E]">
+                  <BookOpen className="h-3.5 w-3.5 shrink-0" />
+                  <span>レッスン前の必読ガイド</span>
+                </div>
+                <h2 className="text-sm sm:text-base font-bold text-[#0E4D64]">
+                  初めての方へ（持ち物・公営プールでのお願い）
+                </h2>
+                <p className="text-xs leading-relaxed text-[#475569]">
+                  当日の持ち物、公営プール利用時の大切なマナー、お支払い・キャンセル規定をまとめています。レッスン前に必ずご確認ください。
+                </p>
+                <Link
+                  href="/for-firsttime"
+                  className="w-full px-5 py-3 rounded-full bg-[#0E4D64] hover:bg-[#0B394F] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors"
+                >
+                  <span>「初めての方へ」ガイドを確認する</span>
+                  <ArrowRight className="h-4 w-4 shrink-0" />
+                </Link>
+              </div>
+
               {/* お友達紹介特典の適用確認 */}
               {formData.referrerName && (
                 <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900">
@@ -1279,6 +1343,11 @@ export default function BookingForm() {
                 <span className="text-[11px] text-[#0E4D64] block mt-0.5">
                   ご希望エリア欄に自動で引き継がれています（変更も可能です）。
                 </span>
+                {lpContext.slug === "shinagawa" && (
+                  <span className="text-[11px] text-emerald-700 font-semibold block mt-1">
+                    品川エリア対応コーチ{SHINAGAWA_AREA_STRENGTHS.activeCoachCount}名が在籍・交通費0円・お近くの屋内温水プールをご案内します。
+                  </span>
+                )}
               </div>
             </div>
             {lpContext.suggestedStation && formData.station.trim() !== lpContext.suggestedStation && (
@@ -1917,6 +1986,42 @@ export default function BookingForm() {
                     placeholder="例：恵比寿駅、目黒駅、品川区周辺、横浜駅など"
                     className="h-11 text-base sm:text-sm rounded-xl border-[#CBE6F0] focus-visible:ring-[#0E4D64]"
                   />
+                  {(lpContext?.slug === "shinagawa" ||
+                    formData.station.includes("品川") ||
+                    formData.station.includes("大崎") ||
+                    formData.station.includes("大井町") ||
+                    formData.station.includes("五反田") ||
+                    formData.station.includes("武蔵小山")) && (
+                    <div className="rounded-xl bg-[#F4FAFC] border border-[#CBE6F0] p-3 space-y-2">
+                      <p className="text-[11px] font-bold text-[#0E4D64]">
+                        品川エリアの希望最寄駅エリアをワンタップで選択できます
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {SHINAGAWA_QUICK_STATION_OPTIONS.map((option) => {
+                          const isSelected = formData.station.trim() === option.stationValue;
+                          return (
+                            <button
+                              key={option.label}
+                              type="button"
+                              onClick={() =>
+                                setFormData((prev) => ({
+                                  ...prev,
+                                  station: option.stationValue,
+                                }))
+                              }
+                              className={`text-left text-[11px] px-3 py-1.5 rounded-full border transition-colors ${
+                                isSelected
+                                  ? "bg-[#0E4D64] text-white border-[#0E4D64] font-bold"
+                                  : "bg-white text-[#2D3748] border-[#CBE6F0] hover:border-[#0E4D64] hover:text-[#0E4D64]"
+                              }`}
+                            >
+                              {option.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                   <div className="rounded-xl bg-emerald-50 border border-emerald-200/80 p-2.5 text-[11px] text-emerald-800 leading-relaxed">
                     💡 具体的なプール施設が決まっていなくても大丈夫です。ご自宅の最寄り駅を教えていただければ、利用可能な近隣公営温水プールを事務局よりご提案します。
                   </div>

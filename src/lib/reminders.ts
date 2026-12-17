@@ -34,6 +34,19 @@ export function buildCoachReportUrl(scheduleId: string, coachId?: string | null)
     return `${appUrl}/coach/report?scheduleId=${scheduleId}`
 }
 
+const COACH_REPORT_LOGIN_HINT =
+    '※ログイン画面が表示された場合は、コーチ登録時に設定されたメールアドレス・パスワードでログインしてください（お忘れの場合はログイン画面の「パスワードをお忘れ・分からない方はこちら」から再設定できます）。'
+
+/**
+ * コーチ向けメッセージにログイン案内補足が未記載であれば末尾に追加する
+ */
+function appendCoachReportLoginHint(message: string): string {
+    if (message.includes('パスワードをお忘れ') || message.includes('コーチ登録時に設定された')) {
+        return message
+    }
+    return `${message.trimEnd()}\n\n${COACH_REPORT_LOGIN_HINT}`
+}
+
 export interface ReminderProcessResult {
     success: boolean
     message?: string
@@ -645,6 +658,9 @@ export async function processLessonReportRequests(options: ReminderProcessOption
                 message = message.replace(/{{report_url}}/g, reportUrl)
             } else {
                 message = `${message.trimEnd()}\n\n▼レッスン報告フォーム\n${reportUrl}`
+            }
+            if (reportUrl.includes('/coach/report')) {
+                message = appendCoachReportLoginHint(message)
             }
 
             let sent = false

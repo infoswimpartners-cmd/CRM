@@ -1,11 +1,13 @@
 import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { runAreaLpOptimizationPipeline } from '@/lib/site/area-lp-optimizer';
+import { runWeeklySeoGrowthPipeline } from '@/lib/site/weekly-seo-growth';
+import { runWeeklyBusinessExpansionPipeline } from '@/lib/site/business-expansion-analytics';
 
 /**
- * エリアLP継続自動最適化 Cron API（週次および日次連携）
+ * エリアLP継続自動最適化＆週次SEO成長スナップショット Cron API
  * - CRM申込データ（最寄駅・お悩み・年齢層・兄弟ペア比率）＋GSC＋GA4を集計し、
- *   全24エリアLPの最適化プロファイルを更新したうえでISRキャッシュを再検証します。
+ *   全26エリアLPの最適化プロファイルと週次SEO成長履歴を更新してISRキャッシュを再検証します。
  */
 export async function GET(request: Request) {
     try {
@@ -17,7 +19,17 @@ export async function GET(request: Request) {
             }
         }
 
-        const result = await runAreaLpOptimizationPipeline();
+        const [areaOptimization, seoGrowth, businessExpansion] = await Promise.all([
+            runAreaLpOptimizationPipeline(),
+            runWeeklySeoGrowthPipeline(),
+            runWeeklyBusinessExpansionPipeline(30).catch((err) => {
+                console.warn('[Cron optimize-area-lps] businessExpansion warning:', err);
+                return {
+                    success: false,
+                    error: err instanceof Error ? err.message : String(err),
+                };
+            }),
+        ]);
 
         // エリアLP全ルートおよび公開トップのISRキャッシュを更新
         try {
@@ -27,7 +39,11 @@ export async function GET(request: Request) {
             console.warn('[Cron optimize-area-lps] revalidatePath warning:', revalErr);
         }
 
-        return NextResponse.json(result);
+        return NextResponse.json({
+            ...areaOptimization,
+            seoGrowth,
+            businessExpansion,
+        });
     } catch (err: any) {
         console.error('[Cron optimize-area-lps Error]:', err);
         return NextResponse.json(

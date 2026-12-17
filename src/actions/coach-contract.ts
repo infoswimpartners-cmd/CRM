@@ -324,15 +324,19 @@ export async function toggleCoachOnboardingStatusByAdmin(coachId: string, comple
             .eq('id', user.id)
             .single()
 
-        if (!adminProfile || adminProfile.role !== 'admin') {
+        const { isAdminOnboardingRole, ONBOARDING_CONFIG_PREFIX, parseOnboardingProgress, createEmptyOnboardingProgress } =
+            await import('@/lib/coach-onboarding')
+
+        if (!adminProfile || !isAdminOnboardingRole(adminProfile.role)) {
             return { success: false, error: 'この操作には管理者権限が必要です。' }
         }
 
+        const nowIso = new Date().toISOString()
         const adminClient = createAdminClient()
         const { error: updateError } = await adminClient
             .from('profiles')
             .update({
-                onboarding_completed_at: completed ? new Date().toISOString() : null
+                onboarding_completed_at: completed ? nowIso : null
             })
             .eq('id', coachId)
 
@@ -341,8 +345,42 @@ export async function toggleCoachOnboardingStatusByAdmin(coachId: string, comple
             return { success: false, error: 'オンボーディング状態の更新に失敗しました。' }
         }
 
+        // 例外手動完了の監査メタデータを app_configs に記録（google_chat_joined_at は偽装しない）
+        try {
+            const configKey = `${ONBOARDING_CONFIG_PREFIX}${coachId}`
+            const { data: existingCfg } = await adminClient
+                .from('app_configs')
+                .select('value')
+                .eq('key', configKey)
+                .maybeSingle()
+
+            const existingParsed = parseOnboardingProgress(existingCfg?.value)
+            if (existingParsed || completed) {
+                const base = existingParsed ?? createEmptyOnboardingProgress(nowIso)
+                const nextRecord = {
+                    ...base,
+                    schema_version: 2 as const,
+                    updated_at: nowIso,
+                    onboarding_manual_override_at: completed ? nowIso : null,
+                    onboarding_manual_override_by: completed ? user.id : null,
+                }
+                await adminClient.from('app_configs').upsert(
+                    {
+                        key: configKey,
+                        value: JSON.stringify(nextRecord),
+                        description: `Onboarding progress & activation links for coach ${coachId}`,
+                        updated_at: nowIso,
+                    },
+                    { onConflict: 'key' }
+                )
+            }
+        } catch (metaErr) {
+            console.warn('Failed to update manual override metadata:', metaErr)
+        }
+
         revalidatePath(`/admin/coaches/${coachId}`)
         revalidatePath('/admin/coaches')
+        revalidatePath('/admin/coaches/onboarding')
         revalidatePath('/coach')
         revalidatePath('/coach/onboarding')
         return { success: true }

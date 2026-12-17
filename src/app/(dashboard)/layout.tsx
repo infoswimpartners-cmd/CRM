@@ -7,6 +7,11 @@ import Link from 'next/link'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { MobileSidebar } from '@/components/layout/MobileSidebar'
 import { DesktopSidebar } from '@/components/layout/DesktopSidebar'
+import {
+    DashboardLayoutShell,
+    DashboardMainWrapper,
+    DashboardHeaderSidebarTrigger,
+} from '@/components/layout/DashboardLayoutShell'
 import { GlobalSearchContainer } from '@/components/layout/GlobalSearchContainer'
 import { NotificationBell } from '@/components/layout/NotificationBell'
 import { CoachBottomNav } from '@/components/layout/CoachBottomNav'
@@ -27,11 +32,12 @@ export default async function DashboardLayout({
 }) {
     const headersList = await headers()
     const pathname = headersList.get('x-pathname') || ''
+    const fullPath = headersList.get('x-full-path') || pathname
 
     const { user, userError, profile } = await getCachedProfile()
 
     if (!user || userError) {
-        const redirectUrl = pathname ? `/login?redirectTo=${encodeURIComponent(pathname)}` : '/login'
+        const redirectUrl = fullPath ? `/login?redirectTo=${encodeURIComponent(fullPath)}` : '/login'
         redirect(redirectUrl)
     }
 
@@ -85,7 +91,7 @@ export default async function DashboardLayout({
 
 
     return (
-        <div className="min-h-screen w-full min-w-0 bg-transparent flex font-sans selection:bg-primary/30">
+        <DashboardLayoutShell>
             {/* モバイル用サイドバー＆ヘッダー */}
             <MobileSidebar
                 userProfile={safeProfile}
@@ -101,16 +107,19 @@ export default async function DashboardLayout({
             />
 
             {/* メインコンテンツ領域 */}
-            <div className="md:ml-64 ml-0 flex-1 flex flex-col min-h-screen transition-all duration-150 pt-16 md:pt-0 min-w-0">
+            <DashboardMainWrapper>
                 {/* フラットスティッキーヘッダー（すりガラス・上端接地） */}
                 <header className="hidden md:block sticky top-0 z-40 w-full border-b border-slate-200/80 bg-white/85 backdrop-blur-xl px-6 py-3">
                     <div className="flex items-center justify-between gap-4 min-w-0">
-                        <div className="flex-1 max-w-md min-w-0 relative">
-                            <Suspense fallback={
-                                <div className="h-10 w-full max-w-md bg-slate-100/70 rounded-xl animate-pulse border border-slate-200/70" />
-                            }>
-                                <GlobalSearchContainer isAdmin={safeProfile.role === 'admin' || safeProfile.role === 'owner'} />
-                            </Suspense>
+                        <div className="flex items-center flex-1 min-w-0">
+                            <DashboardHeaderSidebarTrigger />
+                            <div className="flex-1 max-w-md min-w-0 relative">
+                                <Suspense fallback={
+                                    <div className="h-10 w-full max-w-md bg-slate-100/70 rounded-xl animate-pulse border border-slate-200/70" />
+                                }>
+                                    <GlobalSearchContainer isAdmin={safeProfile.role === 'admin' || safeProfile.role === 'owner'} />
+                                </Suspense>
+                            </div>
                         </div>
 
                         <div className="flex items-center gap-3 shrink-0">
@@ -178,7 +187,7 @@ export default async function DashboardLayout({
                         <CoachBottomNavWithBadge userId={safeProfile.id} />
                     </Suspense>
                 )}
-            </div>
-        </div>
+            </DashboardMainWrapper>
+        </DashboardLayoutShell>
     )
 }

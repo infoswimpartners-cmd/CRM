@@ -70,7 +70,7 @@ export interface StudentListItem {
     status: string | null
     birth_date: string | null
     gender: string | null
-    updated_at: string | null
+    updated_at?: string | null
     created_at: string
     current_tickets: number | null
     notes: string | null

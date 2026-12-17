@@ -2,9 +2,10 @@
 
 export const dynamic = 'force-dynamic';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import liff from '@line/liff';
 import Link from 'next/link';
+import { pushDataLayer } from '@/lib/gtm';
 import { 
   CheckCircle2, 
   MapPin, 
@@ -22,6 +23,17 @@ import { Badge } from '@/components/ui/badge';
 
 export default function SwimStepSuccessPage() {
   const [isInClient, setIsInClient] = useState(false);
+  const hasTrackedCompletionRef = useRef(false);
+
+  useEffect(() => {
+    if (!hasTrackedCompletionRef.current) {
+      hasTrackedCompletionRef.current = true;
+      pushDataLayer({
+        event: 'swim_step_complete',
+        form_type: 'swim_step',
+      });
+    }
+  }, []);
 
   useEffect(() => {
     try {

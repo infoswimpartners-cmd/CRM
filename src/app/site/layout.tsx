@@ -7,16 +7,18 @@ import { SiteFooter } from '@/components/site/SiteFooter';
 import { StickyMobileCta } from '@/components/site/StickyMobileCta';
 import { UnderwaterAmbientLayer } from '@/components/site/UnderwaterAmbientLayer';
 import { GoogleAnalytics } from '@/components/analytics/GoogleAnalytics';
+import { GoogleTagManager } from '@/components/analytics/GoogleTagManager';
+import { MicrosoftClarity } from '@/components/analytics/MicrosoftClarity';
+import { SiteEngagementTracker } from '@/components/analytics/SiteEngagementTracker';
 import { SITE_CONFIG } from '@/lib/site/site-data';
 
 export const metadata: Metadata = {
     metadataBase: new URL(SITE_CONFIG.siteUrl),
     title: {
-        default: 'Swim Partners（スイムパートナーズ）| 東京・神奈川・千葉・埼玉・大阪の出張水泳個人レッスン',
-        template: '%s | Swim Partners（スイムパートナーズ）',
+        default: 'Swim Partners（スイムパートナーズ）| 東京・関東・大阪の出張水泳個人レッスン',
+        template: '%s｜スイムパートナーズ',
     },
-    description:
-        '東京・神奈川・千葉・埼玉・大阪の公営温水プールに出張対応する完全マンツーマンの水泳個人レッスン。入会金・年会費0円、体験レッスン6,000円（60分）。子どもの進級・25m完泳から大人の泳ぎ直しまで専任プロコーチが指導します。',
+    description: `東京・神奈川・千葉・埼玉・大阪の公営温水プール・マンション共用プール・ホテルのプールに出張対応する完全マンツーマンの水泳個人レッスン。入会金・年会費0円、${SITE_CONFIG.trialOfferSummary}。${SITE_CONFIG.bookingReceptionLabel}。`,
     openGraph: {
         type: 'website',
         locale: 'ja_JP',
@@ -92,7 +94,10 @@ export default async function PublicSiteLayout({
             style={SITE_FONT_STYLE}
             className="sp-site-root relative min-h-screen flex flex-col bg-[#F2F9FC] text-[#2D3748] overflow-x-clip pb-[76px] md:pb-0"
         >
+            <GoogleTagManager />
             <GoogleAnalytics />
+            <MicrosoftClarity />
+            <SiteEngagementTracker />
             <script
                 dangerouslySetInnerHTML={{
                     __html: `(function(){try{var p=window.location.pathname;if(p!=='/'&&p!=='/site')return;var q=new URLSearchParams(window.location.search);var force=q.get('replay_intro')==='1';var rm=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;var seen=window.sessionStorage.getItem('sp_opening_dive_seen')==='1';if(force||(!rm&&!seen)){document.documentElement.classList.add('sp-intro-pending');}}catch(e){}})();`,

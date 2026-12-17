@@ -6,14 +6,23 @@ import { Card, CardHeader, CardTitle, CardContent, CardDescription } from "@/com
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
-import { MessageSquare, Smartphone, Copy, Check, ExternalLink, Mail, Save, Loader2 } from 'lucide-react'
+import { MessageSquare, Smartphone, Copy, Check, ExternalLink, Mail, Save, Loader2, CheckCircle2, AlertCircle, RotateCcw, Clock } from 'lucide-react'
 import { toast } from 'sonner'
-import { updateCoachOnboardingLinksByAdmin } from '@/actions/coach-onboarding'
+import {
+    updateCoachGoogleChatJoinStatusByAdmin,
+    updateCoachOnboardingLinksByAdmin,
+} from '@/actions/coach-onboarding'
+import {
+    formatOnboardingDateTime,
+    getGoogleChatJoinSourceLabel,
+    type GoogleChatInviteState,
+} from '@/lib/coach-onboarding'
 
 interface CoachContactToolsCardProps {
     coachId?: string
     googleChatEmail?: string | null
     googleChatSpaceUrl?: string | null
+    googleChatInvite?: GoogleChatInviteState
     loginEmail: string
     lineAdminInviteUrl?: string | null
     coachName: string
@@ -23,6 +32,7 @@ export function CoachContactToolsCard({
     coachId,
     googleChatEmail,
     googleChatSpaceUrl,
+    googleChatInvite,
     loginEmail,
     lineAdminInviteUrl,
     coachName
@@ -33,6 +43,7 @@ export function CoachContactToolsCard({
     const [lineInput, setLineInput] = useState(lineAdminInviteUrl || '')
     const [chatSpaceInput, setChatSpaceInput] = useState(googleChatSpaceUrl || '')
     const [savingLinks, setSavingLinks] = useState(false)
+    const [updatingChatStatus, setUpdatingChatStatus] = useState(false)
 
     const handleCopyChatEmail = async () => {
         const target = googleChatEmail || loginEmail
@@ -79,6 +90,34 @@ export function CoachContactToolsCard({
         }
     }
 
+    const handleUpdateChatJoinStatus = async (input: { joined?: boolean; markInvited?: boolean }) => {
+        if (!coachId) return
+        setUpdatingChatStatus(true)
+        try {
+            const res = await updateCoachGoogleChatJoinStatusByAdmin(coachId, input)
+            if (!res.success) {
+                toast.error(res.error || 'ステータスの更新に失敗しました')
+                return
+            }
+            if (input.joined === true) {
+                toast.success(
+                    res.completedAll
+                        ? 'Google Chat参加済みを記録し、全オンボーディングを完了確定しました'
+                        : 'Google Chat参加済み（管理者手動確認）を記録しました'
+                )
+            } else if (input.joined === false) {
+                toast.success('Google Chat参加ステータスを未参加に戻しました')
+            } else if (input.markInvited) {
+                toast.success('Google Chat招待済み日時を記録しました')
+            }
+            router.refresh()
+        } catch (err: any) {
+            toast.error('エラーが発生しました: ' + err.message)
+        } finally {
+            setUpdatingChatStatus(false)
+        }
+    }
+
     return (
         <Card className="border-slate-200 shadow-sm">
             <CardHeader className="pb-3">
@@ -116,7 +155,7 @@ export function CoachContactToolsCard({
                     </div>
                 </div>
                 <CardDescription className="text-xs text-slate-500">
-                    本部連絡用のGoogle Chatスペースリンクおよび生徒連絡用公式LINE管理者招待URLを登録すると、コーチのオンボーディング画面（STEP 4・5）のボタンが有効化されます。
+                    本部連絡用のGoogle Chatスペースリンクおよび生徒連絡用公式LINE管理者招待URLを登録すると、コーチのオンボーディング画面（STEP 5・6）のボタンが有効化されます。
                 </CardDescription>
             </CardHeader>
 
@@ -124,21 +163,131 @@ export function CoachContactToolsCard({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {/* Googleチャット情報 */}
                     <div className="p-4 rounded-xl border border-blue-100 bg-blue-50/40 space-y-3">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
                             <span className="font-bold text-xs text-blue-900 flex items-center gap-1.5">
                                 <Mail className="h-4 w-4 text-blue-600" />
-                                STEP 5: Google Chat（Gmail・スペースリンク）
+                                STEP 5: Google Chat（招待ステータス・スペースリンク）
                             </span>
-                            {chatSpaceInput ? (
-                                <Badge className="bg-blue-600 text-white text-[10px]">
-                                    リンク登録済
+                            {googleChatInvite?.status === 'joined' ? (
+                                <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white text-[10px] gap-1">
+                                    <CheckCircle2 className="h-3 w-3" />
+                                    参加済
+                                </Badge>
+                            ) : googleChatInvite?.status === 'invited_pending' ? (
+                                <Badge
+                                    className={`text-[10px] gap-1 ${
+                                        (googleChatInvite.unjoinedDays ?? 0) >= 3
+                                            ? 'bg-red-600 hover:bg-red-600 text-white'
+                                            : 'bg-amber-500 hover:bg-amber-500 text-white'
+                                    }`}
+                                >
+                                    <AlertCircle className="h-3 w-3" />
+                                    招待済・未参加
+                                    {googleChatInvite.unjoinedDays !== null
+                                        ? `（${googleChatInvite.unjoinedDays}日経過）`
+                                        : ''}
                                 </Badge>
                             ) : (
-                                <span className="text-[11px] text-amber-600 font-medium">
-                                    リンク未登録
-                                </span>
+                                <Badge variant="outline" className="text-[10px] text-slate-600 bg-white border-slate-300">
+                                    未招待
+                                </Badge>
                             )}
                         </div>
+
+                        {/* 招待・参加ステータス詳細＆手動確認 */}
+                        {googleChatInvite && (
+                            <div className="bg-white p-3 rounded-lg border border-blue-200/60 space-y-2.5">
+                                <div className="grid grid-cols-2 gap-2 text-[11px]">
+                                    <div>
+                                        <span className="text-slate-500 block">招待済み日時</span>
+                                        <span className="font-semibold text-slate-800">
+                                            {googleChatInvite.invitedAt
+                                                ? formatOnboardingDateTime(googleChatInvite.invitedAt)
+                                                : '未記録'}
+                                        </span>
+                                    </div>
+                                    <div>
+                                        <span className="text-slate-500 block">
+                                            {googleChatInvite.isJoined ? '参加確認日時' : '未参加経過日数'}
+                                        </span>
+                                        {googleChatInvite.isJoined ? (
+                                            <span className="font-semibold text-emerald-700">
+                                                {googleChatInvite.joinedAt
+                                                    ? formatOnboardingDateTime(googleChatInvite.joinedAt)
+                                                    : '参加済'}
+                                                <span className="text-[10px] text-slate-500 font-normal ml-1">
+                                                    ({getGoogleChatJoinSourceLabel(googleChatInvite.joinSource)})
+                                                </span>
+                                            </span>
+                                        ) : googleChatInvite.isUnjoinedAfterInvite && googleChatInvite.unjoinedDays !== null ? (
+                                            <span
+                                                className={`font-bold inline-flex items-center gap-1 ${
+                                                    googleChatInvite.unjoinedDays >= 3
+                                                        ? 'text-red-600'
+                                                        : 'text-amber-700'
+                                                }`}
+                                            >
+                                                <Clock className="h-3 w-3" />
+                                                {googleChatInvite.unjoinedDays}日
+                                            </span>
+                                        ) : (
+                                            <span className="text-slate-400">-</span>
+                                        )}
+                                    </div>
+                                </div>
+
+                                {coachId && (
+                                    <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100">
+                                        {googleChatInvite.isJoined ? (
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="outline"
+                                                disabled={updatingChatStatus}
+                                                onClick={() => handleUpdateChatJoinStatus({ joined: false })}
+                                                className="h-7 text-[11px] border-slate-300 text-slate-600 hover:bg-slate-50 gap-1"
+                                            >
+                                                {updatingChatStatus ? (
+                                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                                ) : (
+                                                    <RotateCcw className="h-3 w-3" />
+                                                )}
+                                                未参加に戻す
+                                            </Button>
+                                        ) : (
+                                            <>
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    disabled={updatingChatStatus}
+                                                    onClick={() => handleUpdateChatJoinStatus({ joined: true })}
+                                                    className="h-7 text-[11px] bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
+                                                >
+                                                    {updatingChatStatus ? (
+                                                        <Loader2 className="h-3 w-3 animate-spin" />
+                                                    ) : (
+                                                        <Check className="h-3 w-3" />
+                                                    )}
+                                                    参加済みにする（手動確認）
+                                                </Button>
+                                                {googleChatInvite.status === 'not_invited' && (
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="outline"
+                                                        disabled={updatingChatStatus}
+                                                        onClick={() => handleUpdateChatJoinStatus({ markInvited: true })}
+                                                        className="h-7 text-[11px] border-blue-300 text-blue-700 hover:bg-blue-50 gap-1"
+                                                    >
+                                                        招待済みを記録
+                                                    </Button>
+                                                )}
+                                            </>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        )}
 
                         <div className="bg-white p-3 rounded-lg border border-blue-200/60 space-y-2">
                             <div className="text-[11px] text-slate-500">招待対象Gmail</div>
@@ -204,7 +353,7 @@ export function CoachContactToolsCard({
                         <div className="flex items-center justify-between">
                             <span className="font-bold text-xs text-emerald-900 flex items-center gap-1.5">
                                 <Smartphone className="h-4 w-4 text-emerald-600" />
-                                STEP 4: 公式LINE 管理者招待URL
+                                STEP 6: 公式LINE 管理者招待URL
                             </span>
                             {lineInput ? (
                                 <Badge className="bg-emerald-600 text-white text-[10px]">

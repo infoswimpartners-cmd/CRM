@@ -15,14 +15,115 @@ export const metadata: Metadata = {
 };
 
 export default function CoursePricePage() {
+    const lineHeroInquiryHref = buildLineCtaHref({
+        type: 'inquiry',
+        pos: 'hero',
+        page: '/course-price',
+    });
     const lineApplyHref = buildLineCtaHref({
         type: 'apply',
         pos: 'body',
         page: '/course-price',
     });
+    const linePackageHref = buildLineCtaHref({
+        type: 'apply',
+        pos: 'guarantee_package',
+        page: '/course-price',
+    });
+
+    const structuredDataJsonLd = {
+        '@context': 'https://schema.org',
+        '@graph': [
+            {
+                '@type': 'Service',
+                '@id': `${SITE_CONFIG.siteUrl}/course-price#service`,
+                name: 'スイムパートナーズ 水泳個人レッスン料金プラン',
+                url: `${SITE_CONFIG.siteUrl}/course-price`,
+                provider: {
+                    '@type': 'Organization',
+                    name: 'Swim Partners（スイムパートナーズ）',
+                    url: SITE_CONFIG.siteUrl,
+                },
+                areaServed: ['東京都', '神奈川県', '千葉県', '埼玉県', '大阪府'],
+                offers: [
+                    {
+                        '@type': 'Offer',
+                        name: PRICING_DATA.trial.title,
+                        price: PRICING_DATA.trial.price,
+                        priceCurrency: 'JPY',
+                        url: `${SITE_CONFIG.siteUrl}/trial`,
+                    },
+                    {
+                        '@type': 'Offer',
+                        name: PRICING_DATA.guaranteePackage.title,
+                        price: PRICING_DATA.guaranteePackage.price,
+                        priceCurrency: 'JPY',
+                        url: `${SITE_CONFIG.siteUrl}/course-price`,
+                    },
+                    {
+                        '@type': 'Offer',
+                        name: '月4回コース（60分）',
+                        price: 36000,
+                        priceCurrency: 'JPY',
+                        url: `${SITE_CONFIG.siteUrl}/course-price`,
+                    },
+                ],
+            },
+            {
+                '@type': 'FAQPage',
+                mainEntity: [
+                    {
+                        '@type': 'Question',
+                        name: 'レッスン料金以外に入会金やコーチ交通費はかかりますか？',
+                        acceptedAnswer: {
+                            '@type': 'Answer',
+                            text: '入会金・年会費は0円です。担当コーチの出張交通費および通常の施設利用料もレッスン料金に含まれております（受講者様ご自身のプール入場料および単発スポット会員のみの年額システム管理費3,300円は別途、コーチ施設利用料が1,000円を超える場合は超過分実費となります）。',
+                        },
+                    },
+                    {
+                        '@type': 'Question',
+                        name: '25m完泳保証パッケージとはどのようなプランですか？',
+                        acceptedAnswer: {
+                            '@type': 'Answer',
+                            text: '全12回・120,000円（税込）の一括プログラムで、12回以内に25m完泳を達成できなかった場合でも完泳するまで追加指導料無料でサポートする保証付きプランです。まずは初回体験（6,000円）にて現在のお悩みや目標を確認したうえでご案内いたします。',
+                        },
+                    },
+                    {
+                        '@type': 'Question',
+                        name: '兄弟や親子・友人で2名同時に受講すると料金はどうなりますか？',
+                        acceptedAnswer: {
+                            '@type': 'Answer',
+                            text: '2名同時（ペア）受講の場合、2人目の受講料が半額になります。お子様同士の進級対策や親子での練習など、1枠の時間を有効活用したい方にご好評いただいております。',
+                        },
+                    },
+                    {
+                        '@type': 'Question',
+                        name: '60分コースと90分コースはどちらがおすすめですか？',
+                        acceptedAnswer: {
+                            '@type': 'Answer',
+                            text: 'お子様の基礎水慣れ・1種目の進級テスト対策には60分コースが人気です。複数泳法の同時改善、大人の方の泳ぎ直し、または2名同時ペア受講では練習量をしっかり確保できる90分コースをおすすめしています。',
+                        },
+                    },
+                    {
+                        '@type': 'Question',
+                        name: '日程変更やキャンセルはいつまで無料ですか？',
+                        acceptedAnswer: {
+                            '@type': 'Answer',
+                            text: 'キャンセルおよび日時変更はレッスン前日の12:00まで無料で振替対応いたします。それ以降のキャンセルは1回分消化となります。',
+                        },
+                    },
+                ],
+            },
+        ],
+    };
 
     return (
         <>
+            <script
+                type="application/ld+json"
+                dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredDataJsonLd) }}
+            />
+
             {/* 1. ヘッダー (海中透過・水彩ヘッダー) */}
             <section className="bg-white/60 backdrop-blur-[2px] border-b border-[#CBE6F0]/80 py-14 sm:py-20">
                 <div className="max-w-5xl mx-auto px-4 sm:px-6 space-y-4">
@@ -37,6 +138,128 @@ export default function CoursePricePage() {
                     <p className="sp-body text-[#475569] max-w-2xl">
                         表示価格はすべて税込です。入会金・年会費は0円（単発会員のみシステム管理費 年<span className="sp-num">3,300</span>円）。コーチ交通費も込みのシンプルで分かりやすい料金体系です。
                     </p>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <span className="sp-num inline-flex items-center px-3 py-1 rounded-full bg-[#E6F4F9] border border-[#CBE6F0] text-xs font-bold text-[#0E4D64] whitespace-nowrap">
+                            初回体験60分 ¥{PRICING_DATA.trial.price.toLocaleString()}（税込）
+                        </span>
+                        <span className="inline-flex items-center px-3 py-1 rounded-full bg-white/94 border border-[#D6EAF2] text-xs font-medium text-[#2D3748] whitespace-nowrap">
+                            入会金・年会費 0円
+                        </span>
+                        <span className="inline-flex items-center px-3 py-1 rounded-full bg-white/94 border border-[#D6EAF2] text-xs font-medium text-[#475569] whitespace-nowrap">
+                            東京・神奈川・千葉・埼玉・大阪の近隣プール出張
+                        </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:flex sm:flex-row items-stretch sm:items-center gap-2.5 pt-2 w-full sm:w-auto">
+                        <Link
+                            href="/trial?pos=price_hero"
+                            className="w-full sm:w-auto px-5 sm:px-7 py-3.5 rounded-full bg-[#0E4D64] hover:bg-[#093647] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                        >
+                            <span>体験レッスンを予約する</span>
+                            <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        </Link>
+                        <a
+                            href={lineHeroInquiryHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-full sm:w-auto px-5 sm:px-7 py-3.5 rounded-full bg-[#06C755] hover:bg-[#05b34c] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                        >
+                            <LineIcon className="w-4 h-4 shrink-0" />
+                            <span>LINEで空き枠・料金を相談</span>
+                        </a>
+                    </div>
+                </div>
+            </section>
+
+            {/* 1.5 目的別おすすめプラン3選（選び方ガイド） */}
+            <section className="bg-[#F4FAFC]/90 border-b border-[#D6EAF2] py-12 sm:py-16">
+                <div className="max-w-5xl mx-auto px-4 sm:px-6 space-y-6">
+                    <ScrollReveal className="space-y-2">
+                        <p className="text-xs font-bold tracking-[0.16em] text-[#0E4D64] uppercase">
+                            PLAN GUIDE
+                        </p>
+                        <h2 className="text-xl sm:text-2xl font-bold text-[#2D3748]">
+                            目的別・失敗しないプランの選び方
+                        </h2>
+                        <p className="text-xs sm:text-sm text-[#475569] leading-relaxed">
+                            まずは初回体験レッスン（¥{PRICING_DATA.trial.price.toLocaleString()}）でお子様やご自身の現状を確認し、目標に最適な継続プランをご提案いたします。
+                        </p>
+                    </ScrollReveal>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
+                        <div className="rounded-2xl border-2 border-[#0E4D64] bg-white p-5 sm:p-6 flex flex-col justify-between gap-4 shadow-sm">
+                            <div className="space-y-2.5">
+                                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#0E4D64] text-white text-[11px] font-bold whitespace-nowrap">
+                                    目標達成保証付き
+                                </span>
+                                <h3 className="text-base sm:text-lg font-bold text-[#2D3748] leading-snug">
+                                    最短で25mを泳ぎ切りたい
+                                </h3>
+                                <p className="sp-num text-sm font-bold text-[#0E4D64]">
+                                    25m完泳パッケージ（全{PRICING_DATA.guaranteePackage.lessonsCount}回・¥{PRICING_DATA.guaranteePackage.price.toLocaleString()}）
+                                </p>
+                                <p className="text-xs text-[#475569] leading-relaxed">
+                                    1回あたり¥{PRICING_DATA.guaranteePackage.perLessonPrice.toLocaleString()}。万が一12回で達成できなくても完泳するまで追加指導料無料で伴走します。
+                                </p>
+                            </div>
+                            <Link
+                                href="/trial"
+                                className="w-full py-2.5 px-4 rounded-full bg-[#0E4D64] hover:bg-[#093647] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                            >
+                                <span>まずは体験で現状診断</span>
+                                <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            </Link>
+                        </div>
+
+                        <div className="rounded-2xl border border-[#CBE6F0] bg-white p-5 sm:p-6 flex flex-col justify-between gap-4">
+                            <div className="space-y-2.5">
+                                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#E6F4F9] text-[#0E4D64] text-[11px] font-bold whitespace-nowrap">
+                                    進級・大人の泳ぎ直しに
+                                </span>
+                                <h3 className="text-base sm:text-lg font-bold text-[#2D3748] leading-snug">
+                                    着実にフォームを定着させたい
+                                </h3>
+                                <p className="sp-num text-sm font-bold text-[#0E4D64]">
+                                    月4回・60分（¥36,000） / 90分・月2回（¥27,000）
+                                </p>
+                                <p className="text-xs text-[#475569] leading-relaxed">
+                                    定期的な習慣化には月4回（60分）、複数泳法や大人の本格修正には1回の練習量をしっかり取れる90分コースが選ばれています。
+                                </p>
+                            </div>
+                            <Link
+                                href="/trial"
+                                className="w-full py-2.5 px-4 rounded-full border border-[#0E4D64] text-[#0E4D64] hover:bg-[#0E4D64] hover:text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                            >
+                                <span>体験レッスンを申し込む</span>
+                                <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            </Link>
+                        </div>
+
+                        <div className="rounded-2xl border border-[#CBE6F0] bg-white p-5 sm:p-6 flex flex-col justify-between gap-4">
+                            <div className="space-y-2.5">
+                                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#E6F4F9] text-[#0E4D64] text-[11px] font-bold whitespace-nowrap">
+                                    2人目半額特典
+                                </span>
+                                <h3 className="text-base sm:text-lg font-bold text-[#2D3748] leading-snug">
+                                    兄弟・親子で一緒に上達したい
+                                </h3>
+                                <p className="sp-num text-sm font-bold text-[#0E4D64]">
+                                    2名同時ペア受講（90分コース推奨）
+                                </p>
+                                <p className="text-xs text-[#475569] leading-relaxed">
+                                    2人目の受講料が半額になるため、1人あたりの負担を抑えつつ密度の高い少人数指導が受けられます。
+                                </p>
+                            </div>
+                            <a
+                                href={lineApplyHref}
+                                target="_blank"
+                                rel="nofollow noopener noreferrer"
+                                className="w-full py-2.5 px-4 rounded-full bg-[#05A847] hover:bg-[#04913D] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                            >
+                                <LineIcon className="w-3.5 h-3.5" />
+                                <span>LINEでペア受講を相談</span>
+                            </a>
+                        </div>
+                    </div>
                 </div>
             </section>
 
@@ -135,6 +358,25 @@ export default function CoursePricePage() {
                                 <p className="text-xs text-[#64748B] pt-1">
                                     ※一括契約の性質上、お客様都合による途中解約・返金は原則不可（詳細は利用規約・特定商取引法に基づく表記をご確認ください）。
                                 </p>
+                            </div>
+                            <div className="pt-3 border-t border-[#D6EAF2] flex flex-col sm:flex-row gap-2.5">
+                                <a
+                                    href={linePackageHref}
+                                    target="_blank"
+                                    rel="nofollow noopener noreferrer"
+                                    className="group w-full sm:w-auto px-5 py-3 rounded-full bg-[#05A847] hover:bg-[#04913D] text-white text-xs sm:text-sm font-bold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-200"
+                                >
+                                    <LineIcon className="w-4 h-4" />
+                                    <span>LINEで25m完泳パッケージを相談</span>
+                                    <ArrowRight className="w-4 h-4 shrink-0 group-hover:translate-x-1 transition-transform duration-200" aria-hidden="true" />
+                                </a>
+                                <Link
+                                    href="/trial"
+                                    className="group w-full sm:w-auto px-5 py-3 rounded-full border border-[#0E4D64] bg-white text-[#0E4D64] hover:bg-[#0E4D64] hover:text-white text-xs sm:text-sm font-bold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-200"
+                                >
+                                    <span>まずは初回体験（¥6,000）から試す</span>
+                                    <ArrowRight className="w-4 h-4 shrink-0 group-hover:translate-x-1 transition-transform duration-200" aria-hidden="true" />
+                                </Link>
                             </div>
                         </div>
                     </ScrollReveal>
@@ -253,6 +495,21 @@ export default function CoursePricePage() {
                             </tbody>
                         </table>
                     </div>
+
+                    <div className="rounded-2xl border border-[#CBE6F0] bg-[#E6F4F9]/80 p-5 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs sm:text-sm">
+                        <div className="space-y-1">
+                            <p className="font-bold text-[#0E4D64]">60分コースがおすすめの方</p>
+                            <p className="text-[#475569] leading-relaxed">
+                                お子様の水慣れ・1種目の進級テスト合格など、集中力が持続する時間内で基礎をテンポよく身につけたい場合に適しています。
+                            </p>
+                        </div>
+                        <div className="space-y-1">
+                            <p className="font-bold text-[#0E4D64]">90分コースがおすすめの方</p>
+                            <p className="text-[#475569] leading-relaxed">
+                                大人の泳ぎ直し、複数泳法（クロール＋平泳ぎ等）の同時矯正、2名同時ペア受講など、ウォームアップから反復練習まで余裕を持って進めたい方におすすめです。
+                            </p>
+                        </div>
+                    </div>
                 </div>
             </section>
 
@@ -338,6 +595,21 @@ export default function CoursePricePage() {
                                 ))}
                             </tbody>
                         </table>
+                    </div>
+
+                    <div className="rounded-2xl border border-[#CBE6F0] bg-[#E6F4F9]/80 p-5 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs sm:text-sm">
+                        <div className="space-y-1">
+                            <p className="font-bold text-[#0E4D64]">60分コースがおすすめの方</p>
+                            <p className="text-[#475569] leading-relaxed">
+                                お子様の水慣れ・1種目の進級テスト合格など、集中力が持続する時間内で基礎をテンポよく身につけたい場合に適しています。
+                            </p>
+                        </div>
+                        <div className="space-y-1">
+                            <p className="font-bold text-[#0E4D64]">90分コースがおすすめの方</p>
+                            <p className="text-[#475569] leading-relaxed">
+                                大人の泳ぎ直し、複数泳法（クロール＋平泳ぎ等）の同時矯正、2名同時ペア受講など、ウォームアップから反復練習まで余裕を持って進めたい方におすすめです。
+                            </p>
+                        </div>
                     </div>
                 </div>
             </section>

@@ -12,6 +12,18 @@ import { TargetSettingsCard } from '@/components/admin/analytics/TargetSettingsC
 import { LessonCountChart } from '@/components/admin/analytics/LessonCountChart'
 import { getCachedAppConfigs, getCachedCoaches } from '@/lib/master-cache'
 import { CustomerSalesSummary } from '@/components/admin/analytics/CustomerSalesSummary'
+import { WeeklySeoGrowthCard } from '@/components/admin/analytics/WeeklySeoGrowthCard'
+import { WeeklyFunnelAnalyticsCard } from '@/components/admin/analytics/WeeklyFunnelAnalyticsCard'
+import { BusinessExpansionAnalyticsCard } from '@/components/admin/analytics/BusinessExpansionAnalyticsCard'
+import { AiAnalyticsHubCard } from '@/components/admin/analytics/AiAnalyticsHubCard'
+import { fetchGA4Analytics } from '@/lib/google-analytics'
+import { buildAiAnalyticsHubPayload } from '@/lib/analytics/ai-analytics-hub'
+import { getLatestWeeklySeoGrowthHistory } from '@/lib/site/weekly-seo-growth'
+import { fetchWeeklyFunnelAnalytics } from '@/lib/site/weekly-funnel-analytics'
+import {
+    fetchBusinessExpansionAnalytics,
+    getLatestWeeklyBusinessExpansionHistory,
+} from '@/lib/site/business-expansion-analytics'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -73,6 +85,11 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         cachedCoaches,
         { data: students },
         { data: schedules },
+        seoGrowthHistory,
+        weeklyFunnelAnalytics,
+        businessExpansionAnalytics,
+        businessExpansionHistory,
+        ga4Traffic,
     ] = await Promise.all([
         // 報酬設定・目標値設定を一括キャッシュ取得
         getCachedAppConfigs(['reward_settings', targetsConfigKey]),
@@ -107,6 +124,11 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
             .select('id, student_id, start_time, price, is_overage, is_reported, stripe_invoice_item_id')
             .gte('start_time', fetchStart.toISOString())
             .lte('start_time', yearEnd.toISOString()),
+        getLatestWeeklySeoGrowthHistory(),
+        fetchWeeklyFunnelAnalytics({ days: 7 }).catch(() => null),
+        fetchBusinessExpansionAnalytics(30).catch(() => null),
+        getLatestWeeklyBusinessExpansionHistory().catch(() => null),
+        fetchGA4Analytics().catch(() => null),
     ])
 
     const coaches = cachedCoaches.map((c) => ({
@@ -151,9 +173,24 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     const ltv = Math.floor(avgOrderValue * avgPurchaseFrequency)
     // ----------------------
 
+    // 統合アナリティクス＆AI分析ハブ用ペイロードを構築（既存クエリ結果を再利用）
+    const aiHubPayload = buildAiAnalyticsHubPayload({
+        days: 30,
+        revenue: {
+            revenue_ytd_jpy: totalRevenue,
+            ltv_jpy: ltv,
+            unique_customers_ytd: uniqueCustomerCount,
+        },
+        ga4Traffic,
+        businessExpansion: businessExpansionAnalytics,
+        funnelAnalytics: weeklyFunnelAnalytics,
+        seoGrowthSnapshot: seoGrowthHistory?.snapshots?.[0] ?? null,
+    })
+
     // 利用可能な年度一覧（最古レコード1件から oldestYear .. currentYear を生成）
     const availableYearsSet = new Set<number>()
     availableYearsSet.add(currentYear)
+    availableYearsSet.add(Math.max(currentYear + 1, 2027))
     availableYearsSet.add(selectedYear)
     const oldestLessonDate = oldestLessonRows?.[0]?.lesson_date
     if (oldestLessonDate) {
@@ -374,6 +411,9 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
                 </Card>
             </div>
 
+            {/* 統合アナリティクス ＆ AI分析ハブ */}
+            <AiAnalyticsHubCard initialPayload={aiHubPayload} />
+
             {/* 月次グラフエリア (売上予測とレッスン数) */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 {/* 月次売上・予測・目標グラフ */}
@@ -431,6 +471,22 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
                     stripe_invoice_item_id: s.stripe_invoice_item_id || null
                 }))}
                 year={selectedYear}
+            />
+
+            {/* 週次SEO成長分析・改善アクション */}
+            <WeeklySeoGrowthCard
+                snapshot={seoGrowthHistory?.snapshots?.[0] ?? null}
+                historyCount={seoGrowthHistory?.snapshots?.length ?? 0}
+            />
+
+            {/* 週次アクセス・導線ファネル分析（月曜会議用） */}
+            <WeeklyFunnelAnalyticsCard analytics={weeklyFunnelAnalytics} />
+
+            {/* サイト別CVR・有望エリア発掘（事業拡大データ） */}
+            <BusinessExpansionAnalyticsCard
+                analytics={businessExpansionAnalytics}
+                latestSnapshot={businessExpansionHistory?.snapshots?.[0] ?? null}
+                historyCount={businessExpansionHistory?.snapshots?.length ?? 0}
             />
         </div>
     )

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useRef, useEffect } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
@@ -988,7 +989,23 @@ export function CoachOnboardingWizard({
                                             {item.description}
                                         </p>
 
-                                        <div className="pt-1.5 flex justify-end">
+                                        <div className="pt-1.5 flex flex-wrap items-center justify-end gap-2">
+                                            {item.step === 5 && effectiveGoogleChatSpaceUrl && (
+                                                <Button
+                                                    asChild
+                                                    size="sm"
+                                                    className="h-8 text-xs font-bold rounded-lg px-3 bg-blue-600 hover:bg-blue-700 text-white gap-1.5"
+                                                >
+                                                    <a
+                                                        href={effectiveGoogleChatSpaceUrl}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                    >
+                                                        <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                                                        スペースに参加する
+                                                    </a>
+                                                </Button>
+                                            )}
                                             <Button
                                                 type="button"
                                                 size="sm"
@@ -2139,19 +2156,10 @@ export function CoachOnboardingWizard({
                                                 Google Chatスペースの準備をお待ちください
                                             </div>
                                             <p className="text-xs text-slate-600 leading-relaxed">
-                                                STEP 4完了時に自動作成、または本部から参加リンクが登録されると下のボタンが有効になります（別のGmailに変更した場合は「Gmailアドレスを先に保存する」を押してください）。
+                                                STEP 4完了時の自動作成、または本部から参加リンクが登録されるとスペース参加ボタンが表示されます（別のGmailに変更した場合は「Gmailアドレスを先に保存する」を押してください）。
                                             </p>
                                         </div>
                                     </div>
-
-                                    <Button
-                                        type="button"
-                                        disabled
-                                        className="w-full h-11 rounded-xl bg-slate-200 text-slate-500 font-bold"
-                                    >
-                                        <Lock className="mr-2 h-4 w-4" />
-                                        参加リンク準備中（本部登録後に有効化）
-                                    </Button>
 
                                     <Button
                                         type="button"
@@ -2543,6 +2551,34 @@ export function CoachOnboardingWizard({
                                         </div>
                                     </li>
                                 </ol>
+                            </div>
+
+                            {/* ログイン情報のご案内 */}
+                            <div className="max-w-md mx-auto p-4 sm:p-5 rounded-2xl bg-blue-50/70 border border-blue-200 text-left space-y-2.5 shadow-xs">
+                                <div className="font-bold text-sm text-blue-950 flex items-center gap-1.5 border-b border-blue-200/80 pb-2">
+                                    <Mail className="h-4 w-4 text-blue-600 shrink-0" />
+                                    ログイン情報のご案内（ブックマーク・保存推奨）
+                                </div>
+                                <div className="space-y-1 text-xs text-slate-700">
+                                    <span className="text-[11px] font-semibold text-blue-900 block">
+                                        ログイン用メールアドレス（ID）
+                                    </span>
+                                    <span className="font-mono text-xs sm:text-sm font-bold text-slate-900 break-all block bg-white/80 px-2.5 py-1.5 rounded-lg border border-blue-100">
+                                        {profile.email}
+                                    </span>
+                                </div>
+                                <p className="text-xs text-slate-700 leading-relaxed">
+                                    コーチポータルおよびレッスン報告フォームは、すべて初期登録時にご自身で設定されたメールアドレスとパスワードでログインできます。
+                                </p>
+                                <div className="pt-0.5">
+                                    <Link
+                                        href="/forgot-password"
+                                        className="text-xs font-semibold text-blue-700 hover:underline inline-flex items-center gap-1"
+                                    >
+                                        <Lock className="h-3.5 w-3.5 shrink-0" />
+                                        パスワードを忘れた場合の再設定はこちら
+                                    </Link>
+                                </div>
                             </div>
 
                             <div className="pt-2">

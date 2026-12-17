@@ -86,6 +86,22 @@ export function isManagerOnlyPath(pathname: string): boolean {
     );
 }
 
+/** 商圏LPとキーワード競合する旧地域記事の301統合マップ */
+const AREA_ARTICLE_REDIRECT_MAP: Record<string, string> = {
+    '/articles/personal-swim-hakkei_kanazawa': '/personal_swim/hakkei',
+    '/articles/personal-swim-ichikawa': '/personal_swim/ichikawa',
+    '/articles/personal-swim-urayasu': '/personal_swim/urayasu',
+    '/articles/personal-swim-hachioji_machida': '/personal_swim/hachioji',
+    '/articles/personal-swim-funabashi': '/personal_swim/funabashi',
+    '/articles/personal-swim-shinagawa': '/personal_swim/shinagawa',
+    '/articles/personal-swim-kawasaki_kosugi': '/personal_swim/kawasaki',
+    '/articles/personal-swim-saitama_kawaguchi': '/personal_swim/saitama',
+    '/articles/personal-swim-meguro_minato': '/personal_swim/meguro',
+    '/articles/personal-swim-chiba_city': '/personal_swim/chiba',
+    '/articles/personal-swim-yokohama': '/personal_swim/yokohama',
+    '/articles/personal-swim-setagaya_shibuya': '/personal_swim/setagaya',
+};
+
 /**
  * Studio旧URLから新URLへの301リダイレクト先を解決する
  * 該当しない場合は null を返す
@@ -96,6 +112,11 @@ export function resolveLegacyStudioRedirect(pathname: string): string | null {
         pathname.length > 1 && pathname.endsWith('/')
             ? pathname.slice(0, -1)
             : pathname;
+
+    // 0. 商圏LPと重複する旧地域記事は対応する商圏LPへ301統合
+    if (AREA_ARTICLE_REDIRECT_MAP[normalized]) {
+        return AREA_ARTICLE_REDIRECT_MAP[normalized];
+    }
 
     // 1. 完全一致マッピング
     switch (normalized) {
@@ -108,6 +129,8 @@ export function resolveLegacyStudioRedirect(pathname: string): string | null {
             return '/legal/tokushoho';
         case '/rule':
             return '/terms';
+        case '/personal_swim':
+            return '/';
         case '/personal_swim/hachiouji':
             return '/personal_swim/hachioji';
         case '/aboutus':

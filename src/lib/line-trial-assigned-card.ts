@@ -14,6 +14,7 @@ export interface TrialAssignedCardParams {
     isReassign?: boolean
     isLocationProposal?: boolean
     locationProposalNote?: string | null
+    guideUrl?: string | null
 }
 
 function isValidHttpUrl(url: string | null | undefined): url is string {
@@ -39,6 +40,14 @@ export function buildTrialAssignedLineMessages(params: TrialAssignedCardParams):
     const isReassign = Boolean(params.isReassign)
     const isLocationProposal = Boolean(params.isLocationProposal)
     const proposalNote = (params.locationProposalNote || '').trim()
+    const defaultAppUrl = (
+        process.env.NEXT_PUBLIC_APP_URL ||
+        process.env.NEXT_PUBLIC_SITE_URL ||
+        'https://manager.swim-partners.com'
+    ).replace(/\/$/, '')
+    const resolvedGuideUrl = isValidHttpUrl(params.guideUrl)
+        ? params.guideUrl.trim()
+        : `${defaultAppUrl}/for-firsttime`
 
     const accentSky = '#0EA5E9'
     const textSky = '#0284C7'
@@ -134,6 +143,31 @@ export function buildTrialAssignedLineMessages(params: TrialAssignedCardParams):
             ],
         })
     }
+
+    footerContents.push({
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#F3F9FB',
+        borderColor: '#0E4D64',
+        borderWidth: '1px',
+        cornerRadius: '8px',
+        paddingAll: '12px',
+        action: {
+            type: 'uri',
+            label: '初めての方へガイドを確認する',
+            uri: resolvedGuideUrl,
+        },
+        contents: [
+            {
+                type: 'text',
+                text: '初めての方へガイド（持ち物・注意事項）',
+                color: '#0E4D64',
+                size: 'sm',
+                weight: 'bold',
+                align: 'center',
+            },
+        ],
+    })
 
     const noteLines: string[] = []
     if (hasCoachLineUrl) {
@@ -279,6 +313,7 @@ export function buildTrialAssignedLineMessages(params: TrialAssignedCardParams):
         `体験レッスン料（税込）: ¥${amountStr}`,
         hasCoachLineUrl ? `担当コーチLINE: ${params.coachLineUrl!.trim()}` : null,
         hasPaymentLink ? `事前決済URL: ${params.paymentLink!.trim()}` : null,
+        `初めての方へガイド: ${resolvedGuideUrl}`,
     ].filter((l) => l !== null)
 
     return {
