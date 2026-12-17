@@ -98,19 +98,19 @@ export function EnglishSwimLp() {
                 <div className="space-y-1">
                   <dt className="font-bold text-[#0E4D64]">レッスン形式</dt>
                   <dd className="text-[#475569]">
-                    現役英語教師によるオールイングリッシュの完全1対1（または2名ペア）水泳レッスン（3歳〜小学6年生初心者対象／大人も相談可）
+                    専任英語対応インストラクターによるオールイングリッシュの完全1対1（または2名ペア）水泳レッスン（3歳〜小学6年生初心者対象／大人も相談可）
                   </dd>
                 </div>
                 <div className="space-y-1 sm:border-l sm:border-[#D6EAF2] sm:pl-5">
                   <dt className="font-bold text-[#0E4D64]">出張エリア・曜日</dt>
                   <dd className="text-[#475569]">
-                    東京都内全域（品川・目黒・港・世田谷・渋谷・湾岸エリア等）＆横浜エリアのご希望プールへ出張。水・木・金・土中心（一部月曜応相談）
+                    東京都内全域（品川・目黒・港・世田谷・渋谷・湾岸エリア等）＆横浜エリアのご希望プールへ出張。ご希望の曜日・時間帯に合わせて柔軟調整
                   </dd>
                 </div>
                 <div className="space-y-1 lg:border-l lg:border-[#D6EAF2] lg:pl-5">
-                  <dt className="font-bold text-[#0E4D64]">料金・先行体験</dt>
+                  <dt className="font-bold text-[#0E4D64]">料金・モニター体験</dt>
                   <dd className="sp-num text-[#475569]">
-                    先行体験 5,500円（通常6,600円）／ペア体験 3,500円/名。月4回 35,200円、入会金・年会費・コーチ指名料0円
+                    モニター体験 8,000円（税込）／ペア体験 6,000円/名（2名合計 12,000円）。月4回 48,000円、単発 14,000円、入会金・年会費・コーチ指名料 0円
                   </dd>
                 </div>
                 <div className="space-y-1 sm:border-l sm:border-[#D6EAF2] sm:pl-5">
@@ -504,7 +504,7 @@ export function EnglishSwimLp() {
             <ScrollReveal>
               <SectionHeading
                 eyebrow="Instructor"
-                lead="現役の英語教師としての分かりやすい英語指導と、Swim Partners 監修の水泳指導メソッドを掛け合わせてサポートします。"
+                lead="英語での分かりやすい指導経験を持つインストラクターと、Swim Partners 監修の水泳指導メソッドを掛け合わせてサポートします。"
               >
                 担当講師のご紹介
               </SectionHeading>
@@ -524,7 +524,7 @@ export function EnglishSwimLp() {
                   <div className="space-y-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#E6F4F9] border border-[#CBE6F0] text-[#0E4D64] text-xs font-bold whitespace-nowrap">
-                        先行体験受付中
+                        モニター体験受付中
                       </span>
                       <span className="text-xs font-bold text-[#0E4D64]">
                         {INSTRUCTOR_PROFILE.role}
@@ -676,7 +676,7 @@ export function EnglishSwimLp() {
                     <br className="sm:hidden" />
                     コーチ指名料すべて 0円。
                     <br />
-                    まずは先行体験レッスンで、
+                    まずはモニター体験レッスンで、
                     <br className="sm:hidden" />
                     お子さまの反応をお確かめください。
                   </>
@@ -713,11 +713,11 @@ export function EnglishSwimLp() {
         <section className="relative overflow-hidden py-14 sm:py-24 lg:py-28 bg-[#D5ECF5]/35 backdrop-blur-[1px] border-t border-[#B5DCEA]/70">
           <div className="relative z-10 max-w-3xl mx-auto px-4 sm:px-6 text-center space-y-5 sm:space-y-6">
             <p className="sp-num text-xs font-bold tracking-wider text-[#0E4D64]">
-              先行体験受付中｜5,500円（税込）／ ペア 3,500円・お一人
+              モニター体験受付中｜8,000円（税込）／ ペア 6,000円・お一人（2名合計 12,000円）
             </p>
 
             <h2 className="text-[20px] sm:text-3xl font-bold text-[#2D3748] leading-[1.45]">
-              まずは60分の先行体験から、
+              まずは60分のモニター体験から、
               <br />
               お子さまの笑顔を。
             </h2>
@@ -764,7 +764,7 @@ export function EnglishSwimLp() {
                 href="/trial?course=english_swim&pos=footer"
                 className="hover:text-[#0E4D64] transition-colors"
               >
-                先行体験お申し込み
+                モニター体験お申し込み
               </Link>
               <Link href="/terms" className="hover:text-[#0E4D64] transition-colors">
                 利用規約

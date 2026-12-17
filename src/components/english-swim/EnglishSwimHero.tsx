@@ -59,7 +59,7 @@ export function EnglishSwimHero() {
             </p>
             <div className="pt-0.5 sm:pt-1 flex justify-center lg:justify-start">
               <span className="sp-num inline-flex items-center px-3 py-1 rounded-full bg-white/15 backdrop-blur-sm border border-white/40 text-[11px] font-semibold text-white whitespace-nowrap">
-                先行体験 5,500円・60分・入会金0円
+                モニター体験 8,000円・60分・入会金0円
               </span>
             </div>
           </div>
@@ -74,7 +74,7 @@ export function EnglishSwimHero() {
               1対1の水泳レッスンで。
             </h1>
             <p className="text-[12px] sm:text-sm text-white/95 leading-[1.7] sm:leading-[1.75] tracking-[0.02em]">
-              現役英語教師のオールイングリッシュ指導。
+              専任講師によるオールイングリッシュ指導。
               <br className="sm:hidden" />
               1回の送迎・60分で、生きた英語と泳力を同時に。
             </p>
@@ -85,7 +85,7 @@ export function EnglishSwimHero() {
             <div className="w-full max-w-[340px] sm:max-w-none flex flex-col sm:flex-row items-center justify-center gap-2.5 sm:gap-4">
               <TrialCtaButton
                 pos="hero"
-                label="先行体験を申し込む（5,500円）"
+                label="モニター体験を申し込む（8,000円）"
                 variant="hero"
               />
               <LineCtaButton

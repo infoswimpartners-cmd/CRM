@@ -318,13 +318,13 @@ export default async function ArticleDetailPage({ params }: PageProps) {
                                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                     <div className="space-y-1">
                                         <p className="text-[11px] font-bold text-[#0E4D64]">
-                                            NEW・先行体験受付中｜東京都内全域＆横浜エリア出張
+                                            NEW・モニター体験受付中｜東京都内全域＆横浜エリア出張
                                         </p>
                                         <p className="text-sm sm:text-base font-bold text-[#2D3748] group-hover:text-[#0E4D64] transition-colors">
                                             子ども初心者向け「英語 × マンツーマン水泳」コース
                                         </p>
                                         <p className="sp-num text-xs text-[#475569] leading-relaxed">
-                                            現役英語教師のオールイングリッシュ1対1指導。先行体験 5,500円・入会金0円・保護者窓口は日本語対応。
+                                            専任講師のオールイングリッシュ1対1指導。モニター体験 8,000円・入会金0円・保護者窓口は日本語対応。
                                         </p>
                                     </div>
                                     <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0E4D64] shrink-0 whitespace-nowrap">

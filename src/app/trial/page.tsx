@@ -211,6 +211,9 @@ export default function BookingForm() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<{ kana?: string; email?: string; phone?: string }>({});
 
+  // 英語水泳コース（/english-swim 経由 ?course=english_swim）判定フラグ
+  const [isEnglishSwimCourse, setIsEnglishSwimCourse] = useState(false);
+
   // 商圏LP（/personal_swim/[area]）から引き継いだエリア・施設コンテキスト
   const [lpContext, setLpContext] = useState<{
     slug: string;
@@ -289,10 +292,15 @@ export default function BookingForm() {
     let refFromUrl = "";
     try {
       const urlParams = new URLSearchParams(window.location.search);
+      const courseParam = urlParams.get("course")?.trim() || "";
       const areaParam = urlParams.get("area")?.trim() || "";
       const stationParam = (urlParams.get("station") || urlParams.get("facility") || "").trim();
       refFromUrl = (urlParams.get("ref") || urlParams.get("referrer") || "").trim();
       const fallbackUid = (urlParams.get("userId") || urlParams.get("line_user_id") || urlParams.get("uid") || "").trim();
+
+      if (courseParam === "english_swim") {
+        setIsEnglishSwimCourse(true);
+      }
 
       // 既知商圏に一致する場合のみエリア名を確定（未知?area=単独での誤補完を防止）
       const matchedArea = areaParam ? getAreaBySlugOrId(areaParam) : undefined;
@@ -961,7 +969,15 @@ export default function BookingForm() {
       availableTimes: combinedAvailableTimes,
       skillLevel: formData.skillLevel.trim(),
       frequency: formData.frequency,
-      notes: formData.notes.trim(),
+      notes: (() => {
+        const trimmedNotes = formData.notes.trim();
+        if (!isEnglishSwimCourse) return trimmedNotes;
+        const englishCourseLabel = "【希望コース: 英語×マンツーマン水泳（English Swim／モニター体験 8,000円）】";
+        if (trimmedNotes.includes("英語×マンツーマン水泳") || trimmedNotes.includes("English Swim")) {
+          return trimmedNotes;
+        }
+        return trimmedNotes ? `${englishCourseLabel}\n${trimmedNotes}` : englishCourseLabel;
+      })(),
       referrerName: formData.referrerName.trim(),
       datetime1: formatDateTime(formData.date1, formData.time1Start, formData.time1End, formData.time1Slot),
       datetime2: formatDateTime(formData.date2, formData.time2Start, formData.time2End, formData.time2Slot),
@@ -1063,8 +1079,16 @@ export default function BookingForm() {
 
   // 送信完了サンクス画面
   if (isSubmitted) {
-    const backHref = lpContext?.slug ? `/personal_swim/${lpContext.slug}` : "https://swim-partners.com/";
-    const backLabel = lpContext?.slug ? `${lpContext.areaName}の案内ページへ戻る` : "公式サイトへ戻る";
+    const backHref = lpContext?.slug
+      ? `/personal_swim/${lpContext.slug}`
+      : isEnglishSwimCourse
+        ? "/english-swim"
+        : "https://swim-partners.com/";
+    const backLabel = lpContext?.slug
+      ? `${lpContext.areaName}の案内ページへ戻る`
+      : isEnglishSwimCourse
+        ? "英語×マンツーマン水泳ページへ戻る"
+        : "公式サイトへ戻る";
     const thanksLineHref = buildLineCtaHref({ type: "apply", pos: "trial_thanks", page: "/trial" });
 
     return (
@@ -1201,8 +1225,8 @@ export default function BookingForm() {
                 </Link>
               </div>
 
-              {/* お友達紹介特典の適用確認 */}
-              {formData.referrerName && (
+              {/* お友達紹介特典の適用確認（英語コースはモニター特別価格のため対象外注記） */}
+              {formData.referrerName && !isEnglishSwimCourse && (
                 <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900">
                   🎁 <strong>お友達紹介特典が適用されました</strong>（{formData.referrerName} 様のご紹介）<br />
                   初回体験レッスンが特別価格 3,500円（税込）となります。
@@ -1232,6 +1256,14 @@ export default function BookingForm() {
                     className="w-full border-[#0E4D64] text-[#0E4D64] hover:bg-[#E6F4F9] font-bold rounded-full h-12"
                   >
                     <Link href={`/personal_swim/${lpContext.slug}`}>{backLabel}</Link>
+                  </Button>
+                ) : isEnglishSwimCourse ? (
+                  <Button
+                    asChild
+                    variant="outline"
+                    className="w-full border-[#0E4D64] text-[#0E4D64] hover:bg-[#E6F4F9] font-bold rounded-full h-12"
+                  >
+                    <Link href="/english-swim">{backLabel}</Link>
                   </Button>
                 ) : (
                   <Button
@@ -1263,6 +1295,14 @@ export default function BookingForm() {
             >
               <ArrowLeft className="h-4 w-4 shrink-0" />
               <span className="truncate">{lpContext.areaName}の案内ページへ戻る</span>
+            </Link>
+          ) : isEnglishSwimCourse ? (
+            <Link
+              href="/english-swim"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#475569] hover:text-[#0E4D64] transition-colors min-w-0"
+            >
+              <ArrowLeft className="h-4 w-4 shrink-0" />
+              <span className="truncate">英語×マンツーマン水泳ページへ戻る</span>
             </Link>
           ) : (
             <a
@@ -1328,6 +1368,21 @@ export default function BookingForm() {
           </ol>
         </nav>
 
+        {/* 英語水泳LP（?course=english_swim）経由時のコース案内バッジ */}
+        {isEnglishSwimCourse && (
+          <div className="bg-[#E6F4F9]/95 border border-[#0E4D64]/35 rounded-2xl p-3.5 sm:p-4 flex items-start gap-2.5">
+            <Sparkles className="h-4 w-4 text-[#0E4D64] shrink-0 mt-0.5" />
+            <div className="text-xs text-[#2D3748] min-w-0 space-y-0.5">
+              <span className="font-bold block text-[#0E4D64]">
+                選択中のコース：英語 × マンツーマン水泳（English Swim）
+              </span>
+              <span className="text-[11px] sm:text-xs text-[#475569] block leading-relaxed">
+                モニター体験 8,000円（税込）／ 2名ペア 12,000円（税込・お一人6,000円）・日程確定後にご案内いたします。
+              </span>
+            </div>
+          </div>
+        )}
+
         {/* 商圏LP経由時の選択中エリア・施設コンテキストバッジ */}
         {lpContext && (
           <div className="bg-[#E6F4F9]/92 border border-[#CBE6F0] rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -1376,7 +1431,11 @@ export default function BookingForm() {
           <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] sm:text-xs text-[#475569] leading-relaxed">
             <li className="flex items-start gap-1.5">
               <CheckCircle2 className="h-3.5 w-3.5 text-[#0E4D64] shrink-0 mt-0.5" />
-              <span><strong>体験料金：</strong>通常 {TRIAL_REGULAR_PRICE.toLocaleString()}円 / 紹介 {TRIAL_REFERRAL_PRICE.toLocaleString()}円（税込）</span>
+              {isEnglishSwimCourse ? (
+                <span><strong>体験料金：</strong>モニター体験 8,000円 / ペア 12,000円（税込）</span>
+              ) : (
+                <span><strong>体験料金：</strong>通常 {TRIAL_REGULAR_PRICE.toLocaleString()}円 / 紹介 {TRIAL_REFERRAL_PRICE.toLocaleString()}円（税込）</span>
+              )}
             </li>
             <li className="flex items-start gap-1.5">
               <CheckCircle2 className="h-3.5 w-3.5 text-[#0E4D64] shrink-0 mt-0.5" />
@@ -1405,23 +1464,25 @@ export default function BookingForm() {
           </div>
         </div>
 
-        {/* お友達紹介キャンペーン案内バナー */}
-        <div className="bg-[#E6F4F9]/92 border border-[#CBE6F0] rounded-2xl p-4 sm:p-5">
-          <div className="flex items-center gap-2 font-bold text-[#0E4D64] text-sm mb-1.5">
-            <Sparkles className="h-4 w-4 text-[#0E4D64] shrink-0" aria-hidden="true" />
-            <span>お友達紹介キャンペーン実施中</span>
+        {/* お友達紹介キャンペーン案内バナー（通常体験コース時のみ表示） */}
+        {!isEnglishSwimCourse && (
+          <div className="bg-[#E6F4F9]/92 border border-[#CBE6F0] rounded-2xl p-4 sm:p-5">
+            <div className="flex items-center gap-2 font-bold text-[#0E4D64] text-sm mb-1.5">
+              <Sparkles className="h-4 w-4 text-[#0E4D64] shrink-0" aria-hidden="true" />
+              <span>お友達紹介キャンペーン実施中</span>
+            </div>
+            <p className="text-xs text-[#475569] leading-relaxed">
+              ご紹介でお申し込みの方は、初回体験が
+              <strong className="text-[#2D3748]">
+                <span className="whitespace-nowrap">特別価格 {TRIAL_REFERRAL_PRICE.toLocaleString()}円</span>
+                <span className="whitespace-nowrap">（通常 {TRIAL_REGULAR_PRICE.toLocaleString()}円）</span>
+              </strong>
+              となります。
+              <br />
+              ご紹介者様のお名前は、フォーム一番下（利用規約の上）の紹介欄にご記入ください。
+            </p>
           </div>
-          <p className="text-xs text-[#475569] leading-relaxed">
-            ご紹介でお申し込みの方は、初回体験が
-            <strong className="text-[#2D3748]">
-              <span className="whitespace-nowrap">特別価格 {TRIAL_REFERRAL_PRICE.toLocaleString()}円</span>
-              <span className="whitespace-nowrap">（通常 {TRIAL_REGULAR_PRICE.toLocaleString()}円）</span>
-            </strong>
-            となります。
-            <br />
-            ご紹介者様のお名前は、フォーム一番下（利用規約の上）の紹介欄にご記入ください。
-          </p>
-        </div>
+        )}
 
         {/* エラーアラート */}
         {submitError && (

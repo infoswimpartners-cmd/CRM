@@ -8,7 +8,7 @@ const PAGE_URL = `${SITE_CONFIG.siteUrl}/english-swim`;
 const PAGE_TITLE =
   '英語×マンツーマン水泳（東京・品川・目黒・港・世田谷・横浜）｜Swim Partners English Swim';
 const PAGE_DESCRIPTION =
-  '品川・目黒・港・世田谷・渋谷・有明/豊洲ほか東京都内全域＆横浜のご希望プールへ出張。固定校舎の空き待ち不要、現役英語教師によるオールイングリッシュ1対1＆ペア水泳指導（3歳〜小学6年生初心者対象）。入会金・交通費・エリア割増0円、先行体験5,500円（税込）受付中。';
+  '品川・目黒・港・世田谷・渋谷・有明/豊洲ほか東京都内全域＆横浜のご希望プールへ出張。固定校舎の空き待ち不要、専任英語対応インストラクターによるオールイングリッシュ1対1＆ペア水泳指導（3歳〜小学6年生初心者対象）。入会金・交通費・エリア割増0円、モニター体験8,000円（税込）受付中。';
 
 export const metadata: Metadata = {
   title: PAGE_TITLE,
@@ -76,11 +76,11 @@ export default function EnglishSwimPage() {
           { '@type': 'AdministrativeArea', name: '東京都新宿区' },
           { '@type': 'AdministrativeArea', name: '神奈川県横浜市' },
         ],
-        priceRange: '¥3,500〜¥35,200',
+        priceRange: '¥6,000〜¥72,000',
       },
       {
         '@type': 'Service',
-        name: '英語 × マンツーマン水泳 先行体験レッスン（60分）',
+        name: '英語 × マンツーマン水泳 モニター体験レッスン（60分）',
         provider: {
           '@type': 'Organization',
           name: 'Swim Partners',
@@ -89,20 +89,32 @@ export default function EnglishSwimPage() {
         offers: [
           {
             '@type': 'Offer',
-            name: 'マンツーマン体験（1名・60分・先行受付特別価格）',
-            price: '5500',
+            name: 'マンツーマン モニター体験（1名・60分）',
+            price: '8000',
             priceCurrency: 'JPY',
           },
           {
             '@type': 'Offer',
-            name: '兄弟・お友達ペア体験（2名同時・60分・お一人あたり）',
-            price: '3500',
+            name: '兄弟・お友達ペア モニター体験（2名同時・60分・お一人あたり）',
+            price: '6000',
             priceCurrency: 'JPY',
           },
           {
             '@type': 'Offer',
             name: '月4回 レギュラープラン（1回60分）',
-            price: '35200',
+            price: '48000',
+            priceCurrency: 'JPY',
+          },
+          {
+            '@type': 'Offer',
+            name: 'ペア 月4回プラン（2名同時・1回60分・2名合計）',
+            price: '72000',
+            priceCurrency: 'JPY',
+          },
+          {
+            '@type': 'Offer',
+            name: '単発・都度プラン（1名・60分）',
+            price: '14000',
             priceCurrency: 'JPY',
           },
         ],

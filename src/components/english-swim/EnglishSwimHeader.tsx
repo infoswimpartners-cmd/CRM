@@ -215,7 +215,7 @@ export function EnglishSwimHeader() {
               }}
               className="w-full py-3.5 px-4 rounded-full bg-[#0E4D64] text-white text-xs font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap"
             >
-              <span>先行体験を申し込む（5,500円）</span>
+              <span>モニター体験を申し込む（8,000円）</span>
               <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             </Link>
             <a

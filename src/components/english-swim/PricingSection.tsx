@@ -20,7 +20,7 @@ const TAB_ITEMS: Array<{ id: PlanCategory; label: string }> = [
 ];
 
 /**
- * 料金プランカード（通貨記号重複なし「5,500円（税込）」統一表記）
+ * 料金プランカード（通貨記号重複なし「8,000円（税込）」統一表記）
  */
 function PlanCard({ plan }: { plan: PlanItem }) {
   return (
@@ -102,23 +102,23 @@ export function PricingSection() {
 
   return (
     <div className="space-y-8 sm:space-y-10">
-      {/* 初回先行体験バナー枠（トップページ SitePricingSection と同一の淡い水色バナー） */}
+      {/* 初回モニター体験バナー枠（トップページ SitePricingSection と同一の淡い水色バナー） */}
       <div className="bg-[#E6F4F9]/92 rounded-2xl border border-[#CBE6F0] p-5 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-5 sm:gap-6">
         <div className="space-y-2">
           <span className="inline-flex items-center px-3 py-1 rounded-full bg-white border border-[#CBE6F0] text-[#0E4D64] text-xs font-bold">
-            先行体験受付中
+            モニター体験受付中
           </span>
           <h3 className="text-lg sm:text-2xl font-bold text-[#2D3748] leading-snug">
-            初回限定 先行体験レッスン
+            初回限定 モニター体験レッスン
             <span className="block sm:inline sm:ml-2 text-sm sm:text-lg font-bold text-[#0E4D64] sp-num">
               60分・オールイングリッシュ
             </span>
           </h3>
           <p className="sp-num text-xs sm:text-sm text-[#475569] leading-relaxed">
-            マンツーマン 5,500円（通常6,600円）
+            マンツーマン 8,000円（税込）
             <br className="sm:hidden" />
             <span className="hidden sm:inline"> ／ </span>
-            ペア 3,500円/名（2名合計 7,000円）
+            ペア 6,000円/名（2名合計 12,000円・税込）
           </p>
           <p className="text-[11px] sm:text-xs font-medium text-[#0E4D64] leading-relaxed">
             24時間Web受付・事務局にて日程調整のうえ確定連絡
@@ -130,13 +130,13 @@ export function PricingSection() {
         <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 shrink-0">
           <div className="md:text-right">
             <span className="sp-num text-3xl sm:text-4xl font-bold text-[#0E4D64]">
-              5,500
+              8,000
             </span>
             <span className="text-xs sm:text-sm font-medium text-[#475569] ml-1">
-              円（税込〜）
+              円（税込）
             </span>
           </div>
-          <TrialCtaButton pos="pricing_banner" label="先行体験を申し込む" />
+          <TrialCtaButton pos="pricing_banner" label="モニター体験を申し込む" />
         </div>
       </div>
 
@@ -203,7 +203,7 @@ export function PricingSection() {
         role="tabpanel"
         aria-labelledby={`tab-${activeTab}`}
         tabIndex={0}
-        className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6"
+        className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6"
       >
         {activePlans.map((plan) => (
           <PlanCard key={plan.id} plan={plan} />
@@ -249,7 +249,7 @@ export function PricingSection() {
                 オールイングリッシュ × 1対1水泳
               </p>
               <p className="sp-num text-lg font-bold text-[#0E4D64]">
-                月額 35,200円（税込）
+                月額 48,000円（税込）
               </p>
               <p className="text-xs font-bold text-[#0E4D64]">
                 送迎1回でどちらも完結

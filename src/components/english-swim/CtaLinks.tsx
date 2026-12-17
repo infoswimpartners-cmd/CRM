@@ -14,11 +14,11 @@ interface TrialCtaButtonProps {
 }
 
 /**
- * メインCTA：先行体験申し込みボタン（/trial?course=english_swim&pos={pos}）
+ * メインCTA：モニター体験申し込みボタン（/trial?course=english_swim&pos={pos}）
  */
 export function TrialCtaButton({
   pos,
-  label = '先行体験を申し込む',
+  label = 'モニター体験を申し込む',
   variant = 'solid',
   className = '',
 }: TrialCtaButtonProps) {
@@ -172,7 +172,7 @@ interface CtaButtonGroupProps {
  */
 export function CtaButtonGroup({
   pos,
-  trialLabel = '先行体験を申し込む（5,500円）',
+  trialLabel = 'モニター体験を申し込む（8,000円）',
   lineLabel = '日本語でLINE相談する',
   align = 'center',
 }: CtaButtonGroupProps) {
