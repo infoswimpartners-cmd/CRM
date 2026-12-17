@@ -255,14 +255,54 @@ export class EmailService {
             if (shouldSendToLine) {
                 console.log(`[Notification] Student has LINE linked (${student.line_user_id}). Sending to LINE instead of email for trigger '${triggerId}'.`)
                 try {
-                    // ユーザー設定のメッセージ本文そのものを送信（余計な絵文字やヘッダーを追加しない）
-                    const lineMessage = renderedBody
+                    if (triggerId === 'trial_payment_completed') {
+                        const { buildTrialPaymentCompletedLineMessages } = await import('@/lib/line-trial-payment-completed-card')
+                        const linePayload = buildTrialPaymentCompletedLineMessages({
+                            customerName: mergedVariables.full_name || mergedVariables.name || student.full_name || 'お客様',
+                            lessonDate: mergedVariables.lesson_date,
+                            location: mergedVariables.location,
+                            coachName: mergedVariables.coach_name,
+                            amountStr: mergedVariables.amount,
+                            planTitle: mergedVariables.title,
+                            guideUrl: mergedVariables.guide_url,
+                        })
 
-                    const success = await lineService.pushMessage(student.line_user_id, lineMessage)
-                    if (success) {
-                        console.log(`[LINE] Successfully sent LINE message to ${student.line_user_id} for trigger ${triggerId}`)
+                        const success = await lineService.pushMessages(student.line_user_id, linePayload.messages)
+                        if (success) {
+                            console.log(`[LINE] Successfully sent Flex card to ${student.line_user_id} for trigger ${triggerId}`)
+                            try {
+                                const { recordLineChatMessage } = await import('@/lib/line-chat-service')
+                                await recordLineChatMessage({
+                                    lineUserId: student.line_user_id,
+                                    studentId: student.id || null,
+                                    displayName: student.full_name || mergedVariables.full_name || mergedVariables.name || 'お客様',
+                                    direction: 'outbound',
+                                    senderType: 'system_auto',
+                                    messageType: 'direct_chat',
+                                    messageText: linePayload.historyText,
+                                    senderLabel: '体験お支払い完了案内',
+                                    status: 'sent',
+                                    metadata: {
+                                        source: 'trial_payment_completed_card',
+                                        trigger_id: triggerId,
+                                    },
+                                })
+                            } catch (chatLogErr) {
+                                console.error('[LINE] Failed to record trial payment completed card to chat history:', chatLogErr)
+                            }
+                        } else {
+                            console.error(`[LINE] Failed to send Flex card to ${student.line_user_id} for trigger ${triggerId}`)
+                        }
                     } else {
-                        console.error(`[LINE] Failed to send LINE message to ${student.line_user_id}`)
+                        // ユーザー設定のメッセージ本文そのものを送信（余計な絵文字やヘッダーを追加しない）
+                        const lineMessage = renderedBody
+
+                        const success = await lineService.pushMessage(student.line_user_id, lineMessage)
+                        if (success) {
+                            console.log(`[LINE] Successfully sent LINE message to ${student.line_user_id} for trigger ${triggerId}`)
+                        } else {
+                            console.error(`[LINE] Failed to send LINE message to ${student.line_user_id}`)
+                        }
                     }
                 } catch (lineErr) {
                     console.error('[LINE] Error sending LINE message:', lineErr)
