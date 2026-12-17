@@ -27,6 +27,8 @@ interface Student {
     student_number: string | null
     status: string | null
     membership_type_id: string | null
+    membership_started_at?: string | null
+    withdrawn_at?: string | null
     membership_types?: {
         name: string
     }
@@ -35,6 +37,28 @@ interface Student {
         resume_target_month?: string
         resume_reminder_sent_at?: string | null
     } | null
+}
+
+/**
+ * ISO日時文字列またはYYYY-MM-DD文字列をJST基準の「YYYY年M月」表記へ整形する
+ */
+function formatYearMonthJst(value?: string | null): string {
+    if (!value) return '-'
+    const trimmed = value.trim()
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+        const [y, m] = trimmed.split('-')
+        return `${y}年${Number(m)}月`
+    }
+    const parsed = new Date(trimmed)
+    if (Number.isNaN(parsed.getTime())) return '-'
+    const jstParts = new Intl.DateTimeFormat('ja-JP', {
+        timeZone: 'Asia/Tokyo',
+        year: 'numeric',
+        month: 'numeric',
+    }).formatToParts(parsed)
+    const year = jstParts.find((p) => p.type === 'year')?.value
+    const month = jstParts.find((p) => p.type === 'month')?.value
+    return year && month ? `${year}年${month}月` : '-'
 }
 
 export default function WithdrawnCustomersPage() {
@@ -127,6 +151,8 @@ export default function WithdrawnCustomersPage() {
                         <TableRow>
                             <TableHead>氏名</TableHead>
                             <TableHead>ステータス</TableHead>
+                            <TableHead>入会月</TableHead>
+                            <TableHead>退会月</TableHead>
                             <TableHead>再開案内予定</TableHead>
                             <TableHead>会員区分</TableHead>
                             <TableHead>カナ</TableHead>
@@ -137,11 +163,11 @@ export default function WithdrawnCustomersPage() {
                     <TableBody>
                         {loading ? (
                             <TableRow>
-                                <TableCell colSpan={7} className="h-24 text-center">読み込み中...</TableCell>
+                                <TableCell colSpan={9} className="h-24 text-center">読み込み中...</TableCell>
                             </TableRow>
                         ) : filteredStudents.length === 0 ? (
                             <TableRow>
-                                <TableCell colSpan={7} className="h-24 text-center">退会者は見つかりません</TableCell>
+                                <TableCell colSpan={9} className="h-24 text-center">退会者は見つかりません</TableCell>
                             </TableRow>
                         ) : (
                             filteredStudents.map((student) => (
@@ -164,6 +190,12 @@ export default function WithdrawnCustomersPage() {
                                                 initialStatus={student.status || 'withdrawn'}
                                             />
                                         </div>
+                                    </TableCell>
+                                    <TableCell className="text-xs text-slate-600 whitespace-nowrap tabular-nums">
+                                        {formatYearMonthJst(student.membership_started_at)}
+                                    </TableCell>
+                                    <TableCell className="text-xs text-slate-700 font-medium whitespace-nowrap tabular-nums">
+                                        {formatYearMonthJst(student.withdrawn_at || student.withdrawal_setting?.withdrawal_date)}
                                     </TableCell>
                                     <TableCell>
                                         {student.withdrawal_setting?.resume_target_month ? (

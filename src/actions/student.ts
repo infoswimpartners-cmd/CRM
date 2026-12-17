@@ -249,6 +249,13 @@ export async function updateStudent(id: string, formData: any) {
             updates.next_next_membership_type_id = null
         }
 
+        // 退会・復帰に応じた退会日時（withdrawn_at）の同期
+        if (updates.status === 'withdrawn' && currentStudent.status !== 'withdrawn') {
+            updates.withdrawn_at = new Date().toISOString()
+        } else if (currentStudent.status === 'withdrawn' && updates.status && updates.status !== 'withdrawn') {
+            updates.withdrawn_at = null
+        }
+
         // 3. Update DB
         const { error: updateError } = await supabase
             .from('students')
@@ -392,6 +399,11 @@ export async function updateStudentStatus(studentId: string, newStatus: string) 
         if (newStatus === 'withdrawn') {
             updatePayload.stripe_subscription_id = null
             updatePayload.membership_type_id = null
+            if (student.status !== 'withdrawn') {
+                updatePayload.withdrawn_at = new Date().toISOString()
+            }
+        } else if (student.status === 'withdrawn') {
+            updatePayload.withdrawn_at = null
         }
 
         const { error: updateError } = await supabase

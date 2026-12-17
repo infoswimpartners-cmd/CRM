@@ -101,11 +101,12 @@ export async function submitWithdrawal(data: SubmitWithdrawalInput) {
         }
       }
 
-      // 3-3. students テーブルのステータスを 'withdrawn'（退会済み）へ自動更新
+      // 3-3. students テーブルのステータスを 'withdrawn'（退会済み）へ自動更新（退会日時も記録）
       const { error: updateErr } = await supabaseAdmin
         .from('students')
         .update({
           status: 'withdrawn',
+          withdrawn_at: now.toISOString(),
           notes: updatedNotes,
           stripe_subscription_id: null,
           membership_type_id: null,
@@ -459,10 +460,15 @@ ${resumeText}
 --------------------------------------------------`;
       const updatedNotes = student.notes ? `${withdrawalNote}\n\n${student.notes}` : withdrawalNote;
 
+      const resolvedWithdrawnAt = /^\d{4}-\d{2}-\d{2}$/.test(withdrawalDate)
+        ? new Date(`${withdrawalDate}T00:00:00+09:00`).toISOString()
+        : now.toISOString();
+
       const { error: updateErr } = await supabaseAdmin
         .from('students')
         .update({
           status: 'withdrawn',
+          withdrawn_at: resolvedWithdrawnAt,
           notes: updatedNotes,
           stripe_subscription_id: null,
           membership_type_id: null,
@@ -704,11 +710,17 @@ export async function processWithdrawalManagement(options: {
             }
           }
 
-          // ステータスを withdrawn に更新
+          // ステータスを withdrawn に更新（退会日時も記録）
+          const scheduledWithdrawnAt =
+            setting.withdrawal_date && /^\d{4}-\d{2}-\d{2}$/.test(setting.withdrawal_date)
+              ? new Date(`${setting.withdrawal_date}T00:00:00+09:00`).toISOString()
+              : new Date().toISOString();
+
           await supabaseAdmin
             .from('students')
             .update({
               status: 'withdrawn',
+              withdrawn_at: scheduledWithdrawnAt,
               stripe_subscription_id: null,
               membership_type_id: null,
             })

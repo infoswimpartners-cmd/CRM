@@ -29,6 +29,8 @@ export default async function StudentListPage() {
                 student_number,
                 status,
                 membership_type_id,
+                membership_started_at,
+                withdrawn_at,
                 coach_id,
                 contact_email,
                 birth_date,

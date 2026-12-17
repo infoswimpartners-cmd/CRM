@@ -53,6 +53,8 @@ export interface CustomerListStudent {
     student_number: string | null
     status: string | null
     membership_type_id: string | null
+    membership_started_at?: string | null
+    withdrawn_at?: string | null
     membership_types?: { name: string } | { name: string }[] | null
     coach_id: string | null
     profiles?: { full_name: string } | { full_name: string }[] | null
@@ -103,6 +105,23 @@ function getMembershipName(membershipTypes: CustomerListStudent['membership_type
 function getPrimaryCoachName(profiles: CustomerListStudent['profiles']): string {
     if (!profiles) return ''
     return Array.isArray(profiles) ? profiles[0]?.full_name || '' : profiles.full_name || ''
+}
+
+/**
+ * 入会日時文字列をJST基準の「YYYY年M月」表記へ整形する
+ */
+function formatYearMonthJst(value?: string | null): string | null {
+    if (!value) return null
+    const parsed = new Date(value)
+    if (Number.isNaN(parsed.getTime())) return null
+    const parts = new Intl.DateTimeFormat('ja-JP', {
+        timeZone: 'Asia/Tokyo',
+        year: 'numeric',
+        month: 'numeric',
+    }).formatToParts(parsed)
+    const year = parts.find((p) => p.type === 'year')?.value
+    const month = parts.find((p) => p.type === 'month')?.value
+    return year && month ? `${year}年${month}月` : null
 }
 
 export function CustomerListClient({
@@ -431,13 +450,20 @@ export function CustomerListClient({
                                             </div>
                                         </TableCell>
                                         <TableCell className="py-3.5">
-                                            <div className="inline-flex items-center gap-1.5">
-                                                <Badge variant="outline" className="bg-slate-50 text-slate-700 border border-slate-200/80 font-medium text-xs px-2.5 py-1 rounded-lg shadow-2xs truncate max-w-[200px]">
-                                                    {getMembershipName(student.membership_types) || 'コース未定'}
-                                                </Badge>
-                                                {student.is_two_person_lesson && (
-                                                    <span className="bg-violet-50 text-violet-700 border border-violet-200/80 text-[10px] font-bold px-1.5 py-0.5 rounded shadow-2xs">
-                                                        ペア
+                                            <div className="flex flex-col gap-1">
+                                                <div className="inline-flex items-center gap-1.5">
+                                                    <Badge variant="outline" className="bg-slate-50 text-slate-700 border border-slate-200/80 font-medium text-xs px-2.5 py-1 rounded-lg shadow-2xs truncate max-w-[200px]">
+                                                        {getMembershipName(student.membership_types) || 'コース未定'}
+                                                    </Badge>
+                                                    {student.is_two_person_lesson && (
+                                                        <span className="bg-violet-50 text-violet-700 border border-violet-200/80 text-[10px] font-bold px-1.5 py-0.5 rounded shadow-2xs">
+                                                            ペア
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                {formatYearMonthJst(student.membership_started_at) && (
+                                                    <span className="text-[11px] text-slate-400 tabular-nums pl-0.5">
+                                                        入会: {formatYearMonthJst(student.membership_started_at)}
                                                     </span>
                                                 )}
                                             </div>
