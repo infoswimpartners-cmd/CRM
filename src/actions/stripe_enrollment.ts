@@ -41,6 +41,10 @@ const PRICE_ID_MAP: Record<string, string> = {
     'price_1Tqo1mP0UQGtpYXmfXtyTJge': 'price_1TSX3TP0UQGtpYXmAfC6TLIO', // 月4回 90分
     'price_1Tqo1nP0UQGtpYXmNypRPLFL': 'price_1TSX3TP0UQGtpYXmAfC6TLIO', // 月2回 120分
     'price_1Tqo1pP0UQGtpYXmNpyiuhGW': 'price_1TSX3TP0UQGtpYXmAfC6TLIO', // 月4回 120分
+    // 英語水泳プラン（Live -> Test）
+    'price_1UnYpRP0UQGtpYXm6ghb6Nis': 'price_1UDkQmP0UQGtpYXmMYM0n7FE', // 英語水泳 単発プラン 年会費（3,300円）
+    'price_1UnYpSP0UQGtpYXm4oNqFb0g': 'price_1TSX3TP0UQGtpYXmAfC6TLIO', // 英語水泳 月4回プラン（60分・48,000円）
+    'price_1UnYpTP0UQGtpYXmKT1Hjvix': 'price_1TSX3TP0UQGtpYXmAfC6TLIO', // 英語水泳 ペア月4回プラン（60分・72,000円）
 }
 
 /**
