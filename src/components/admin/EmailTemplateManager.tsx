@@ -45,6 +45,7 @@ const TRIGGER_VARIABLES: Record<string, { key: string; label: string }[]> = {
         { key: 'second_name', label: '2人目お名前' },
         { key: 'other', label: 'その他（備考）' },
         { key: 'all_inputs', label: '全入力内容' },
+        { key: 'guide_url', label: '初めての方へガイドURL' },
     ],
     trial_form_submitted_admin: [
         { key: 'name', label: '申込者氏名' },
@@ -76,6 +77,7 @@ const TRIGGER_VARIABLES: Record<string, { key: string; label: string }[]> = {
         { key: 'amount', label: '体験レッスン料金' },
         { key: 'payment_link', label: '決済リンクURL' },
         { key: 'second_student_info', label: '2人目の情報' },
+        { key: 'guide_url', label: '初めての方へガイドURL' },
     ],
     trial_payment_completed: [
         { key: 'full_name', label: '氏名' },
@@ -83,6 +85,7 @@ const TRIGGER_VARIABLES: Record<string, { key: string; label: string }[]> = {
         { key: 'location', label: '施設名・集合場所' },
         { key: 'coach_name', label: 'コーチ名' },
         { key: 'amount', label: '金額' },
+        { key: 'guide_url', label: '初めての方へガイドURL' },
     ],
     enrollment_completed: [
         { key: 'name', label: '氏名' },
@@ -268,7 +271,7 @@ export function EmailTemplateManager({ templates, triggers, trialMasters = [] }:
     const savedChatSelection = useRef<{ start: number; end: number }>({ start: 0, end: 0 })
 
     // LINE通知設定（アサイン確定時）の状態管理
-    const [lineToken, setLineToken] = useState('')
+    const [hasLineEnvToken, setHasLineEnvToken] = useState(false)
     const [lineTemplate, setLineTemplate] = useState('')
     const [loadingLineConfig, setLoadingLineConfig] = useState(false)
     const [savingLineConfig, setSavingLineConfig] = useState(false)
@@ -280,8 +283,8 @@ export function EmailTemplateManager({ templates, triggers, trialMasters = [] }:
         try {
             const res = await getLineConfigAction()
             if (res.success) {
-                setLineToken(res.token)
-                setLineTemplate(res.template)
+                setHasLineEnvToken(Boolean(res.hasEnvToken))
+                setLineTemplate(res.template || '')
             }
         } catch (err) {
             console.error('Failed to fetch LINE config:', err)
@@ -297,7 +300,7 @@ export function EmailTemplateManager({ templates, triggers, trialMasters = [] }:
     const handleSaveLineConfig = async () => {
         setSavingLineConfig(true)
         try {
-            const res = await saveLineConfigAction(lineToken, lineTemplate)
+            const res = await saveLineConfigAction(lineTemplate)
             if (res.success) {
                 toast({ title: '保存しました', description: 'LINE通知設定を更新しました。' })
             } else {
@@ -1451,20 +1454,24 @@ export function EmailTemplateManager({ templates, triggers, trialMasters = [] }:
                                         </div>
                                     </CardHeader>
                                     <CardContent className="p-4 space-y-4">
-                                        {/* LINE Access Token */}
+                                        {/* LINE Access Token（環境変数管理・読み取り専用表示） */}
                                         <div className="space-y-1.5 bg-slate-50 p-3 rounded-lg border border-slate-200">
-                                            <Label className="text-xs font-bold text-slate-700">
-                                                LINE Channel Access Token（Messaging API）
-                                            </Label>
-                                            <Input
-                                                type="password"
-                                                value={lineToken}
-                                                onChange={e => setLineToken(e.target.value)}
-                                                placeholder="LINE Developersコンソールで発行した長期Channel Access Token"
-                                                className="font-mono text-xs bg-white h-8"
-                                            />
-                                            <p className="text-[10px] text-slate-400">
-                                                ※顧客の `line_user_id` が登録されている場合にプッシュメッセージを自動送信するために使用します。
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="text-xs font-bold text-slate-700">
+                                                    LINE Channel Access Token（Messaging API）
+                                                </span>
+                                                {hasLineEnvToken ? (
+                                                    <Badge className="bg-emerald-100 text-emerald-700 border-emerald-200 text-[10px]">
+                                                        環境変数で設定済み
+                                                    </Badge>
+                                                ) : (
+                                                    <Badge className="bg-amber-100 text-amber-700 border-amber-200 text-[10px]">
+                                                        未設定（Vercel環境変数を確認してください）
+                                                    </Badge>
+                                                )}
+                                            </div>
+                                            <p className="text-[11px] text-slate-500 leading-relaxed">
+                                                ※ セキュリティ保護のため、DB保存および画面上でのトークン表示・編集は廃止しました。トークンは Vercel の環境変数 <code className="rounded bg-slate-200/80 px-1 py-0.5 font-mono text-[10px] text-slate-800">LINE_CHANNEL_ACCESS_TOKEN</code> で管理されています。
                                             </p>
                                         </div>
 

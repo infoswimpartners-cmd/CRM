@@ -86,7 +86,7 @@ export async function fetchSearchConsoleAnalytics(): Promise<SearchConsoleSummar
                     startDate,
                     endDate,
                     dimensions: ['query', 'page'],
-                    rowLimit: 100,
+                    rowLimit: 500,
                 },
             }),
             searchconsole.searchanalytics.query({
@@ -170,8 +170,16 @@ export async function fetchSearchConsoleAnalytics(): Promise<SearchConsoleSummar
         const averageCtr = totalImpressions > 0 ? `${((totalClicks / totalImpressions) * 100).toFixed(1)}%` : '0.0%';
         const averagePosition = totalImpressions > 0 ? (weightedPositionSum / totalImpressions).toFixed(1) : '0.0';
 
-        // 地域関連キーワード（東京・千葉・横浜・目黒・世田谷など）の抽出
-        const geoKeywordsList = ['東京', '千葉', '目黒', '横浜', '世田谷', '品川', '港区', '渋谷', '川崎', '埼玉', '船橋', '市川'];
+        // 地域関連キーワード（関東・関西の主要区市町村）の抽出
+        const geoKeywordsList = [
+            '東京', '23区', '新宿', '渋谷', '港区', '目黒', '品川', '世田谷', '大田', '杉並',
+            '練馬', '中野', '文京', '中央', '江東', '江戸川', '足立', '葛飾', '墨田', '豊島',
+            '八王子', '町田', '多摩', '調布', '府中', '三鷹', '吉祥寺', '立川', '青梅', '羽村',
+            '神奈川', '横浜', '川崎', '武蔵小杉', '相模原', '藤沢', '鎌倉', '横須賀', '八景',
+            '千葉', '船橋', '市川', '浦安', '松戸', '柏', '習志野',
+            '埼玉', 'さいたま', '大宮', '浦和', '川口', '所沢', '越谷', '草加',
+            '大阪', '吹田', '豊中', '高槻', '池田', '摂津', '茨木', '枚方', '堺', '神戸', '西宮', '京都',
+        ];
         const geoKeywordPages = keywordPages.filter((kp) =>
             geoKeywordsList.some((tag) => kp.keyword.includes(tag))
         ).map((kp) => {

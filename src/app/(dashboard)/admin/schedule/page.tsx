@@ -1,17 +1,16 @@
-import { createClient } from '@/lib/supabase/server'
+import { getCachedProfile } from '@/lib/auth-cache'
 import { redirect } from 'next/navigation'
 import { ScheduleCalendar } from '@/components/dashboard/ScheduleCalendar'
 import { AdminGoogleCalendarSyncBar } from '@/components/admin/AdminGoogleCalendarSyncBar'
 
 export default async function AdminSchedulePage() {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    // リクエスト内でキャッシュされた認証ユーザーとプロフィール情報を利用
+    const { user, profile } = await getCachedProfile()
 
     if (!user) {
         redirect('/login')
     }
 
-    const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
     if (profile?.role !== 'admin') {
         redirect('/coach/schedule')
     }

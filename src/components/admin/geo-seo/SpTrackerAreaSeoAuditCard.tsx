@@ -562,25 +562,37 @@ export function SpTrackerAreaSeoAuditCard({
                                     </div>
                                 )}
 
-                                {/* 出張対応の主要公営プール一覧 */}
+                                {/* 出張対応の主要最寄駅エリア一覧 */}
                                 <div className="space-y-1.5">
                                     <div className="flex items-center justify-between text-[11px] font-bold text-zinc-500">
                                         <span className="flex items-center gap-1">
                                             <Building2 className="w-3.5 h-3.5 text-slate-600" />
-                                            出張対応の主要公営プール施設:
+                                            出張対応の主要最寄駅エリア:
                                         </span>
-                                        <span className="text-[10px] font-mono text-zinc-400">{area.majorFacilities.length}拠点</span>
+                                        <span className="text-[10px] font-mono text-zinc-400">
+                                            {(area.nearestStations?.length || area.majorFacilities.length)}拠点
+                                        </span>
                                     </div>
                                     <div className="flex flex-wrap gap-1.5">
-                                        {area.majorFacilities.map((fac, fIdx) => (
-                                            <span
-                                                key={fIdx}
-                                                className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 text-[11px] font-medium border border-slate-200/60"
-                                                title={`${fac.address} - ${fac.poolSpecs}`}
-                                            >
-                                                🏊 {fac.name}
-                                            </span>
-                                        ))}
+                                        {area.nearestStations && area.nearestStations.length > 0
+                                            ? area.nearestStations.map((st, sIdx) => (
+                                                  <span
+                                                      key={sIdx}
+                                                      className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 text-[11px] font-medium border border-slate-200/60"
+                                                      title={`${st.lineInfo} - ${st.areaNote}`}
+                                                  >
+                                                      🚉 {st.stationName}
+                                                  </span>
+                                              ))
+                                            : area.majorFacilities.map((fac, fIdx) => (
+                                                  <span
+                                                      key={fIdx}
+                                                      className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 text-[11px] font-medium border border-slate-200/60"
+                                                      title={`${fac.address} - ${fac.poolSpecs}`}
+                                                  >
+                                                      🚉 {fac.name}
+                                                  </span>
+                                              ))}
                                     </div>
                                 </div>
 

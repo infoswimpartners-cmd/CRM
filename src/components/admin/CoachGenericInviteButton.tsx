@@ -90,7 +90,7 @@ export function CoachGenericInviteButton() {
                                 </Label>
                                 <Input
                                     id="line-invite-url"
-                                    placeholder="https://line.me/R/ti/p/..."
+                                    placeholder="https://manager.line.biz/invitation/..."
                                     value={lineAdminInviteUrl}
                                     onChange={(e) => setLineAdminInviteUrl(e.target.value)}
                                     className="h-9 text-xs bg-white"

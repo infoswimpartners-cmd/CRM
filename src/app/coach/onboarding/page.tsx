@@ -1,7 +1,11 @@
+import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
+import { AlertCircle } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { CoachOnboardingWizard } from '@/components/coach/CoachOnboardingWizard'
 import { getCoachOnboardingData } from '@/actions/coach-onboarding'
+import { isAdminOnboardingRole } from '@/lib/coach-onboarding'
 
 export const dynamic = 'force-dynamic'
 
@@ -26,17 +30,35 @@ export default async function CoachOnboardingPage({ searchParams }: PageProps) {
 
     const res = await getCoachOnboardingData()
     if (!res.success || !res.data) {
-        redirect('/login')
+        return (
+            <div className="min-h-screen py-8 px-4 bg-slate-50/70 font-sans flex items-center justify-center">
+                <div className="max-w-md w-full p-6 rounded-2xl border border-red-200 bg-white shadow-xs space-y-4">
+                    <div className="flex items-start gap-2.5 text-red-700 text-sm font-semibold">
+                        <AlertCircle className="h-5 w-5 shrink-0 mt-0.5" />
+                        <span>{res.error || 'オンボーディング情報の取得に失敗しました。'}</span>
+                    </div>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                        画面を再読み込みしても改善しない場合は、ダッシュボードへ戻るか本部までご連絡ください。
+                    </p>
+                    <div className="flex items-center gap-2 pt-1">
+                        <Button asChild size="sm" variant="outline">
+                            <Link href="/coach">ダッシュボードへ戻る</Link>
+                        </Button>
+                    </div>
+                </div>
+            </div>
+        )
     }
 
     const { profile, bankInfo, taxInfo, availabilities, summary } = res.data
 
-    // デモモードは管理者ロール（admin）のみ許可
-    const isDemo = demo === 'true' && profile.role === 'admin'
+    // デモモードは管理者ロール（admin / owner）のみ許可
+    const isAdmin = isAdminOnboardingRole(profile.role)
+    const isDemo = demo === 'true' && isAdmin
 
     // 既にオンボーディング完了済みで、デモでもガイド再閲覧でもない場合はダッシュボードへリダイレクト
     if (profile.onboarding_completed_at && !isDemo && view !== 'guide') {
-        redirect(profile.role === 'admin' ? '/admin/coaches/onboarding' : '/coach')
+        redirect(isAdmin ? '/admin/coaches/onboarding' : '/coach')
     }
 
     return (

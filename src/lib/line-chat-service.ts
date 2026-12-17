@@ -22,6 +22,7 @@ import {
     renderLineMessage,
     fetchAndFilterMarketingStudents,
     assertTestPreviewSecurityGuard,
+    stopTrialStepProgressForUser,
     TEST_TARO_LINE_USER_ID,
     TEST_TARO_STUDENT_NUMBER,
     TEST_TARO_STUDENT_NAME,
@@ -1131,6 +1132,30 @@ export async function sendDirectLineChatMessage(params: SendDirectChatParams): P
         },
     });
 
+    // 管理者による個別チャット送信成功時（テストプレビュー除く）は体験後・友だち追加ステップ配信を即時停止
+    if (!params.isTestPreview && sendRes.success) {
+        try {
+            await stopTrialStepProgressForUser({
+                lineUserId: cleanLineId,
+                studentId: params.studentId || null,
+                reason: 'stopped_by_admin_manual_message',
+            });
+        } catch (trialStopErr) {
+            console.warn('[LineChatService] Failed to stop trial step progress after direct chat:', trialStopErr);
+        }
+
+        try {
+            const stepState = await getStepLeadState(cleanLineId);
+            if (stepState && stepState.step_stage >= 0) {
+                stepState.step_stage = -1;
+                stepState.next_send_at = null;
+                await saveStepLeadState(stepState);
+            }
+        } catch (leadStepStopErr) {
+            console.warn('[LineChatService] Failed to stop lead step reminder after direct chat:', leadStepStopErr);
+        }
+    }
+
     return {
         ...sendRes,
         chatMessage,
@@ -1158,6 +1183,14 @@ export async function updateLineChatUserProfile(params: UpdateChatUserProfilePar
         }
 
         if (Object.keys(studentUpdatePayload).length > 0) {
+            let prevStudentsQuery = supabase
+                .from('students')
+                .select('id, full_name, status, coach_id, line_user_id');
+            prevStudentsQuery = params.studentId
+                ? prevStudentsQuery.eq('id', params.studentId)
+                : prevStudentsQuery.eq('line_user_id', cleanLineId);
+            const { data: prevStudents } = await prevStudentsQuery;
+
             if (params.studentId) {
                 await supabase
                     .from('students')
@@ -1168,6 +1201,29 @@ export async function updateLineChatUserProfile(params: UpdateChatUserProfilePar
                     .from('students')
                     .update(studentUpdatePayload)
                     .eq('line_user_id', cleanLineId);
+            }
+
+            if (prevStudents && prevStudents.length > 0) {
+                const { syncLineDisplayNameForStudent } = await import('@/lib/line-display-name-service');
+                const trimmedCustomName = params.customDisplayName?.trim();
+                for (const prevStd of prevStudents) {
+                    await syncLineDisplayNameForStudent({
+                        studentId: prevStd.id,
+                        prev: {
+                            name: prevStd.full_name,
+                            lineUserId: prevStd.line_user_id,
+                            status: prevStd.status,
+                            coachId: prevStd.coach_id || null,
+                        },
+                        next: {
+                            name: trimmedCustomName || prevStd.full_name,
+                            lineUserId: prevStd.line_user_id || cleanLineId,
+                            status: params.status !== undefined ? params.status : prevStd.status,
+                            coachId: prevStd.coach_id || null,
+                        },
+                        explicitNameConfirmed: Boolean(trimmedCustomName),
+                    });
+                }
             }
         }
 
@@ -1195,6 +1251,23 @@ export async function updateLineChatUserProfile(params: UpdateChatUserProfilePar
                 stepState.display_name = params.customDisplayName.trim();
             }
             await saveStepLeadState(stepState);
+        }
+
+        // 体験後ステップ配信もカルテ上の手動停止・本入会・退会更新と連動して停止する
+        if (params.stopStepDelivery === true || params.status === 'active' || params.status === 'withdrawn') {
+            try {
+                await stopTrialStepProgressForUser({
+                    lineUserId: cleanLineId,
+                    studentId: params.studentId || null,
+                    reason: params.status === 'active'
+                        ? 'stopped_by_enrollment'
+                        : params.status === 'withdrawn'
+                            ? 'stopped_by_withdrawal'
+                            : 'stopped_by_admin_manual',
+                });
+            } catch (trialStopErr) {
+                console.warn('[LineChatService] Failed to stop trial step progress in profile update:', trialStopErr);
+            }
         }
 
         // 3. スレッドインデックス (line_chat_threads_index_v1) にもメモ・ステータスを永続化

@@ -2,9 +2,10 @@
 
 export const dynamic = 'force-dynamic';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import liff from '@line/liff';
 import Link from 'next/link';
+import { pushDataLayer } from '@/lib/gtm';
 import { 
   CheckCircle2, 
   MapPin, 
@@ -22,6 +23,17 @@ import { Badge } from '@/components/ui/badge';
 
 export default function SwimStepSuccessPage() {
   const [isInClient, setIsInClient] = useState(false);
+  const hasTrackedCompletionRef = useRef(false);
+
+  useEffect(() => {
+    if (!hasTrackedCompletionRef.current) {
+      hasTrackedCompletionRef.current = true;
+      pushDataLayer({
+        event: 'swim_step_complete',
+        form_type: 'swim_step',
+      });
+    }
+  }, []);
 
   useEffect(() => {
     try {
@@ -101,7 +113,7 @@ export default function SwimStepSuccessPage() {
                   <a
                     href="/go/line?type=inquiry&pos=swim_step_success&page=/swim-step/success"
                     target="_blank"
-                    rel="noopener noreferrer"
+                    rel="nofollow noopener noreferrer"
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#06C755]/15 hover:bg-[#06C755]/25 text-[#059640] text-xs font-bold transition-colors"
                   >
                     <MessageCircle className="w-3.5 h-3.5 shrink-0" />

@@ -18,6 +18,10 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
 import {
+    SHINAGAWA_LINE_BROADCAST_PRESET,
+    buildShinagawaLineBroadcastTrialUrl,
+} from '@/lib/campaigns/shinagawa-campaign';
+import {
     SegmentFilterConditions,
     FilterPreviewStudent,
     FilterPreviewResult,
@@ -98,8 +102,8 @@ const AREA_PRESETS: Record<string, { title: string; body: string }> = {
         body: '{{name}} 様\n\nスイムパートナーズです。\n\n埼玉エリア（さいたま市・川口市など）の温水プールにて、プロコーチによる個別レッスンのご案内です。\n\n初心者の方からタイム向上を目指す方まで、マンツーマンで着実にステップアップできます。\n\n▼ 詳細・お申し込みはこちら\n{{trial_url}}'
     },
     '港区・品川区': {
-        title: '【港区・品川区エリア】近隣温水プールでの個別レッスンのご案内',
-        body: '{{name}} 様\n\nスイムパートナーズです。\n\n港区・品川区エリア周辺のプールにて、個別水泳レッスンを実施しております。\n\n施設選定や日時もお気軽にご相談いただけます。\n\n▼ 詳細・お申し込みはこちら\n{{trial_url}}'
+        title: SHINAGAWA_LINE_BROADCAST_PRESET.title,
+        body: SHINAGAWA_LINE_BROADCAST_PRESET.body,
     },
     '渋谷・目黒': {
         title: '【渋谷・目黒エリア】近隣温水プールでの個別レッスンのご案内',
@@ -376,7 +380,14 @@ export const SegmentBroadcastTab: React.FC<SegmentBroadcastTabProps> = ({
 
         setIsSendingTest(true);
         try {
-            const res = await sendTestPreviewMessage(messageTemplate);
+            const testVariables =
+                selectedArea === '港区・品川区'
+                    ? {
+                          area: '東京都 (品川区)',
+                          trial_url: buildShinagawaLineBroadcastTrialUrl(),
+                      }
+                    : undefined;
+            const res = await sendTestPreviewMessage(messageTemplate, testVariables);
             if (res.success) {
                 toast.success('テスト太郎（会員番号0035）宛てにテスト送信が完了しました！LINEアプリをご確認ください。');
                 if (onDeliveryDone) onDeliveryDone();

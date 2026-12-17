@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/table"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from '@/components/ui/button'
-import { ChevronRight, User, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react'
+import { ChevronRight, User, ArrowUpDown, ArrowUp, ArrowDown, MessageSquare, AlertCircle, CheckCircle2 } from 'lucide-react'
 import Link from 'next/link'
 import { Badge } from '@/components/ui/badge'
 import { CoachDeleteButton } from '@/components/admin/CoachDeleteButton'
@@ -23,6 +23,11 @@ import {
     CoachActivityStatus,
     normalizeCoachActivityStatus,
 } from '@/lib/coach-activity-status'
+import {
+    formatOnboardingDateTime,
+    getGoogleChatJoinSourceLabel,
+    type GoogleChatInviteState,
+} from '@/lib/coach-onboarding'
 import { useEffect, useState } from 'react'
 
 interface Coach {
@@ -36,6 +41,7 @@ interface Coach {
     activity_status?: CoachActivityStatus
     onboarding_completed_at?: string | null
     created_at?: string | null
+    google_chat_invite?: GoogleChatInviteState
 }
 
 interface CoachTableProps {
@@ -43,9 +49,12 @@ interface CoachTableProps {
     studentCounts: Record<string, number>
 }
 
+type ChatInviteFilter = 'all' | 'invited_pending' | 'not_invited' | 'joined'
+
 export function CoachTable({ coaches, studentCounts }: CoachTableProps) {
     const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' } | null>(null)
     const [activityFilter, setActivityFilter] = useState<'all' | 'active' | 'inactive'>('all')
+    const [chatFilter, setChatFilter] = useState<ChatInviteFilter>('all')
     const [activityStatuses, setActivityStatuses] = useState<Record<string, CoachActivityStatus>>(() => {
         const initial: Record<string, CoachActivityStatus> = {}
         for (const coach of coaches) {
@@ -69,6 +78,15 @@ export function CoachTable({ coaches, studentCounts }: CoachTableProps) {
 
     const activeCount = coaches.filter((c) => getActivityStatus(c) === 'active').length
     const inactiveCount = coaches.filter((c) => getActivityStatus(c) === 'inactive').length
+    const chatPendingCount = coaches.filter(
+        (c) => c.role === 'coach' && c.google_chat_invite?.status === 'invited_pending'
+    ).length
+    const chatNotInvitedCount = coaches.filter(
+        (c) => c.role === 'coach' && (!c.google_chat_invite || c.google_chat_invite.status === 'not_invited')
+    ).length
+    const chatJoinedCount = coaches.filter(
+        (c) => c.role === 'coach' && c.google_chat_invite?.status === 'joined'
+    ).length
 
     const handleSort = (key: string) => {
         let direction: 'asc' | 'desc' = 'asc'
@@ -79,9 +97,25 @@ export function CoachTable({ coaches, studentCounts }: CoachTableProps) {
     }
 
     const filteredCoaches = coaches.filter((coach) => {
-        if (activityFilter === 'all') return true
-        return getActivityStatus(coach) === activityFilter
+        if (activityFilter !== 'all' && getActivityStatus(coach) !== activityFilter) {
+            return false
+        }
+        if (chatFilter !== 'all') {
+            if (coach.role !== 'coach') return false
+            const status = coach.google_chat_invite?.status ?? 'not_invited'
+            if (status !== chatFilter) return false
+        }
+        return true
     })
+
+    const getChatSortRank = (coach: Coach): number => {
+        if (coach.role !== 'coach') return -1
+        const invite = coach.google_chat_invite
+        if (!invite || invite.status === 'not_invited') return 1
+        if (invite.status === 'joined') return 0
+        // invited_pending: 未参加経過日数が長いほど大きく
+        return 100 + (invite.unjoinedDays ?? 0)
+    }
 
     const sortedCoaches = [...filteredCoaches].sort((a, b) => {
         if (!sortConfig) return 0
@@ -97,6 +131,9 @@ export function CoachTable({ coaches, studentCounts }: CoachTableProps) {
         } else if (key === 'activity_status') {
             valueA = getActivityStatus(a)
             valueB = getActivityStatus(b)
+        } else if (key === 'google_chat_invite') {
+            valueA = getChatSortRank(a)
+            valueB = getChatSortRank(b)
         } else {
             // @ts-ignore
             valueA = a[key]
@@ -121,53 +158,108 @@ export function CoachTable({ coaches, studentCounts }: CoachTableProps) {
 
     return (
         <div className="space-y-3">
-            {/* 稼働状況フィルターバー */}
-            <div className="flex flex-wrap items-center gap-2">
-                <Button
-                    type="button"
-                    size="sm"
-                    variant={activityFilter === 'all' ? 'default' : 'outline'}
-                    onClick={() => setActivityFilter('all')}
-                    className="h-8 text-xs whitespace-nowrap"
-                >
-                    すべて ({coaches.length})
-                </Button>
-                <Button
-                    type="button"
-                    size="sm"
-                    variant={activityFilter === 'active' ? 'default' : 'outline'}
-                    onClick={() => setActivityFilter('active')}
-                    className={`h-8 text-xs whitespace-nowrap gap-1.5 ${
-                        activityFilter === 'active'
-                            ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                            : 'text-emerald-700 border-emerald-200 hover:bg-emerald-50'
-                    }`}
-                >
-                    <span
-                        className={`h-2 w-2 rounded-full ${
-                            activityFilter === 'active' ? 'bg-white' : 'bg-emerald-500'
+            {/* 稼働状況 ＆ Google Chat招待ステータス フィルターバー */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant={activityFilter === 'all' ? 'default' : 'outline'}
+                        onClick={() => setActivityFilter('all')}
+                        className="h-8 text-xs whitespace-nowrap"
+                    >
+                        すべて ({coaches.length})
+                    </Button>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant={activityFilter === 'active' ? 'default' : 'outline'}
+                        onClick={() => setActivityFilter('active')}
+                        className={`h-8 text-xs whitespace-nowrap gap-1.5 ${
+                            activityFilter === 'active'
+                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                : 'text-emerald-700 border-emerald-200 hover:bg-emerald-50'
                         }`}
-                    />
-                    稼働中 ({activeCount})
-                </Button>
-                <Button
-                    type="button"
-                    size="sm"
-                    variant={activityFilter === 'inactive' ? 'default' : 'outline'}
-                    onClick={() => setActivityFilter('inactive')}
-                    className={`h-8 text-xs whitespace-nowrap gap-1.5 ${
-                        activityFilter === 'inactive'
-                            ? 'bg-slate-700 hover:bg-slate-800 text-white'
-                            : 'text-slate-600 border-slate-300 hover:bg-slate-100'
-                    }`}
-                >
-                    <span
-                        className={`h-2 w-2 rounded-full ${
-                            activityFilter === 'inactive' ? 'bg-white' : 'bg-slate-400'
+                    >
+                        <span
+                            className={`h-2 w-2 rounded-full ${
+                                activityFilter === 'active' ? 'bg-white' : 'bg-emerald-500'
+                            }`}
+                        />
+                        稼働中 ({activeCount})
+                    </Button>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant={activityFilter === 'inactive' ? 'default' : 'outline'}
+                        onClick={() => setActivityFilter('inactive')}
+                        className={`h-8 text-xs whitespace-nowrap gap-1.5 ${
+                            activityFilter === 'inactive'
+                                ? 'bg-slate-700 hover:bg-slate-800 text-white'
+                                : 'text-slate-600 border-slate-300 hover:bg-slate-100'
                         }`}
-                    />
-                    非稼働 ({inactiveCount})
-                </Button>
+                    >
+                        <span
+                            className={`h-2 w-2 rounded-full ${
+                                activityFilter === 'inactive' ? 'bg-white' : 'bg-slate-400'
+                            }`}
+                        />
+                        非稼働 ({inactiveCount})
+                    </Button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-semibold text-slate-500 inline-flex items-center gap-1 mr-0.5">
+                        <MessageSquare className="h-3.5 w-3.5 text-blue-600" />
+                        Chat:
+                    </span>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant={chatFilter === 'all' ? 'default' : 'outline'}
+                        onClick={() => setChatFilter('all')}
+                        className="h-8 text-xs whitespace-nowrap"
+                    >
+                        すべて
+                    </Button>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant={chatFilter === 'invited_pending' ? 'default' : 'outline'}
+                        onClick={() => setChatFilter('invited_pending')}
+                        className={`h-8 text-xs whitespace-nowrap gap-1 ${
+                            chatFilter === 'invited_pending'
+                                ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                                : 'text-amber-800 border-amber-300 bg-amber-50/50 hover:bg-amber-100'
+                        }`}
+                    >
+                        <AlertCircle className="h-3.5 w-3.5" />
+                        Chat未参加 ({chatPendingCount})
+                    </Button>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant={chatFilter === 'joined' ? 'default' : 'outline'}
+                        onClick={() => setChatFilter('joined')}
+                        className={`h-8 text-xs whitespace-nowrap gap-1 ${
+                            chatFilter === 'joined'
+                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                : 'text-emerald-700 border-emerald-200 hover:bg-emerald-50'
+                        }`}
+                    >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        参加済 ({chatJoinedCount})
+                    </Button>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant={chatFilter === 'not_invited' ? 'default' : 'outline'}
+                        onClick={() => setChatFilter('not_invited')}
+                        className="h-8 text-xs whitespace-nowrap text-slate-600"
+                    >
+                        未招待 ({chatNotInvitedCount})
+                    </Button>
+                </div>
             </div>
 
             <div className="border rounded-md overflow-x-auto bg-white">
@@ -203,6 +295,15 @@ export function CoachTable({ coaches, studentCounts }: CoachTableProps) {
                             </TableHead>
                             <TableHead
                                 className="cursor-pointer hover:bg-slate-50 transition-colors whitespace-nowrap"
+                                onClick={() => handleSort('google_chat_invite')}
+                            >
+                                <div className="flex items-center">
+                                    Google Chat招待
+                                    <SortIcon column="google_chat_invite" />
+                                </div>
+                            </TableHead>
+                            <TableHead
+                                className="cursor-pointer hover:bg-slate-50 transition-colors whitespace-nowrap"
                                 onClick={() => handleSort('email')}
                             >
                                 <div className="flex items-center">
@@ -226,6 +327,7 @@ export function CoachTable({ coaches, studentCounts }: CoachTableProps) {
                         {sortedCoaches.map((coach) => {
                             const activityStatus = getActivityStatus(coach)
                             const isInactive = activityStatus === 'inactive'
+                            const chatInvite = coach.google_chat_invite
 
                             return (
                                 <TableRow
@@ -271,6 +373,53 @@ export function CoachTable({ coaches, studentCounts }: CoachTableProps) {
                                             </Badge>
                                         )}
                                     </TableCell>
+                                    <TableCell className="whitespace-nowrap">
+                                        {coach.role !== 'coach' ? (
+                                            <span className="text-xs text-slate-400">-</span>
+                                        ) : chatInvite?.status === 'joined' ? (
+                                            <div className="space-y-0.5">
+                                                <Badge
+                                                    variant="outline"
+                                                    className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[11px] gap-1"
+                                                    title={getGoogleChatJoinSourceLabel(chatInvite.joinSource)}
+                                                >
+                                                    <CheckCircle2 className="h-3 w-3" />
+                                                    参加済
+                                                </Badge>
+                                                {chatInvite.joinedAt && (
+                                                    <div className="text-[10px] text-slate-400">
+                                                        {formatOnboardingDateTime(chatInvite.joinedAt)}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        ) : chatInvite?.status === 'invited_pending' ? (
+                                            <div className="space-y-0.5">
+                                                <Badge
+                                                    variant="outline"
+                                                    className={`text-[11px] gap-1 ${
+                                                        (chatInvite.unjoinedDays ?? 0) >= 3
+                                                            ? 'bg-red-50 text-red-700 border-red-200 font-bold'
+                                                            : 'bg-amber-50 text-amber-800 border-amber-300 font-semibold'
+                                                    }`}
+                                                >
+                                                    <AlertCircle className="h-3 w-3" />
+                                                    未参加
+                                                    {chatInvite.unjoinedDays !== null
+                                                        ? `（${chatInvite.unjoinedDays}日経過）`
+                                                        : ''}
+                                                </Badge>
+                                                {chatInvite.invitedAt && (
+                                                    <div className="text-[10px] text-slate-500">
+                                                        招待: {formatOnboardingDateTime(chatInvite.invitedAt)}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        ) : (
+                                            <Badge variant="outline" className="text-slate-500 border-slate-200 text-[11px]">
+                                                未招待
+                                            </Badge>
+                                        )}
+                                    </TableCell>
                                     <TableCell className={isInactive ? 'text-slate-500' : undefined}>
                                         {coach.email}
                                     </TableCell>
@@ -307,7 +456,7 @@ export function CoachTable({ coaches, studentCounts }: CoachTableProps) {
                         })}
                         {sortedCoaches.length === 0 && (
                             <TableRow>
-                                <TableCell colSpan={6} className="text-center py-8 text-gray-500">
+                                <TableCell colSpan={7} className="text-center py-8 text-gray-500">
                                     {coaches.length === 0 ? 'コーチ登録がありません' : '該当するコーチはいません'}
                                 </TableCell>
                             </TableRow>

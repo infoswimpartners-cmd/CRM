@@ -77,7 +77,7 @@ export async function getLatestStudioArticlesAction(): Promise<StudioCmsArticle[
                     monthlySearchVolume: 800,
                     estimatedCvrScore: 4.8,
                     competitorWeakness: '他社の上位記事は精神論が多く具体的な技術・生体力学的解説が不足',
-                    ourWinningAngle: '完全専任プロコーチ・動画カルテ・公営プール出張の明朗会計',
+                    ourWinningAngle: '完全専任プロコーチ・個別フォーム分析・公営プール出張の明朗会計',
                 },
             };
         });

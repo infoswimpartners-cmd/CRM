@@ -10,6 +10,7 @@ import { buildWithdrawalResumeReminderMessage } from '@/lib/withdrawal';
 import { emailService } from '@/lib/email';
 import { lineService } from '@/lib/line';
 import { getJstDateString } from '@/lib/leave';
+import { syncLineDisplayNameForStudent } from '@/lib/line-display-name-service';
 
 const REASON_LABELS: Record<string, string> = {
   'time-finance': 'スケジュール・金銭的に継続が難しい',
@@ -71,7 +72,7 @@ export async function submitWithdrawal(data: SubmitWithdrawalInput) {
     // 2. studentsテーブルから受講生を特定
     const { data: student } = await supabaseAdmin
       .from('students')
-      .select('id, full_name, student_number, stripe_subscription_id, notes, status, contact_email')
+      .select('id, full_name, student_number, stripe_subscription_id, notes, status, contact_email, coach_id')
       .eq('line_user_id', lineUserId)
       .maybeSingle();
 
@@ -115,6 +116,21 @@ export async function submitWithdrawal(data: SubmitWithdrawalInput) {
         console.error('[Withdrawal] Failed to update student status to withdrawn:', updateErr);
       } else {
         console.log(`[Withdrawal] Successfully updated student (${student.id}: ${studentName}) status to 'withdrawn'`);
+        await syncLineDisplayNameForStudent({
+          studentId: student.id,
+          prev: {
+            name: student.full_name,
+            lineUserId,
+            status: student.status,
+            coachId: student.coach_id || null,
+          },
+          next: {
+            name: student.full_name,
+            lineUserId,
+            status: 'withdrawn',
+            coachId: student.coach_id || null,
+          },
+        });
       }
 
       // 3-4. 公式LINEステップリマインド配信を停止
@@ -343,7 +359,7 @@ export async function saveStudentWithdrawalSetting(
     // 1. 生徒情報の取得
     const { data: student, error: studentError } = await supabaseAdmin
       .from('students')
-      .select('id, full_name, student_number, status, stripe_subscription_id, line_user_id, notes')
+      .select('id, full_name, student_number, status, stripe_subscription_id, line_user_id, coach_id, notes')
       .eq('id', studentId)
       .single();
 
@@ -458,7 +474,7 @@ ${resumeText}
         return { success: false, error: '生徒ステータスの更新に失敗しました。' };
       }
 
-      // 3. LINE連携ユーザーの処理（リッチメニュー解除、ステップリマインド停止）
+      // 3. LINE連携ユーザーの処理（リッチメニュー解除、ステップリマインド停止、表示名変更リスト同期）
       if (student.line_user_id) {
         try {
           const { unlinkRichMenuFromUser } = await import('@/lib/line-richmenu');
@@ -472,6 +488,22 @@ ${resumeText}
         } catch (stepErr) {
           console.error('[WithdrawalAction] Failed to stop step reminder:', stepErr);
         }
+
+        await syncLineDisplayNameForStudent({
+          studentId: student.id,
+          prev: {
+            name: student.full_name,
+            lineUserId: student.line_user_id,
+            status: student.status,
+            coachId: student.coach_id || null,
+          },
+          next: {
+            name: student.full_name,
+            lineUserId: student.line_user_id,
+            status: 'withdrawn',
+            coachId: student.coach_id || null,
+          },
+        });
       }
 
       // 4. 退会設定の永続化 (status: 'active' 退会完了)
@@ -518,7 +550,7 @@ export async function cancelStudentWithdrawalSetting(
 
     const { data: student, error: studentError } = await supabaseAdmin
       .from('students')
-      .select('id, full_name, line_user_id, stripe_subscription_id, notes')
+      .select('id, full_name, status, coach_id, line_user_id, stripe_subscription_id, notes')
       .eq('id', studentId)
       .single();
 
@@ -559,7 +591,7 @@ export async function cancelStudentWithdrawalSetting(
       return { success: false, error: 'ステータスの復帰に失敗しました。' };
     }
 
-    // LINEリッチメニューを会員用に再設定
+    // LINEリッチメニューを会員用に再設定 & 表示名変更リスト同期
     if (student.line_user_id) {
       try {
         const { linkMemberRichMenuToUser } = await import('@/lib/line-richmenu');
@@ -567,6 +599,22 @@ export async function cancelStudentWithdrawalSetting(
       } catch (rmErr) {
         console.error('[cancelStudentWithdrawalSetting] Rich menu error:', rmErr);
       }
+
+      await syncLineDisplayNameForStudent({
+        studentId,
+        prev: {
+          name: student.full_name,
+          lineUserId: student.line_user_id,
+          status: student.status,
+          coachId: student.coach_id || null,
+        },
+        next: {
+          name: student.full_name,
+          lineUserId: student.line_user_id,
+          status: 'active',
+          coachId: student.coach_id || null,
+        },
+      });
     }
 
     // 設定レコードを cancelled に更新
@@ -641,7 +689,7 @@ export async function processWithdrawalManagement(options: {
       if (!dryRun) {
         const { data: student } = await supabaseAdmin
           .from('students')
-          .select('id, full_name, stripe_subscription_id, line_user_id')
+          .select('id, full_name, status, coach_id, stripe_subscription_id, line_user_id')
           .eq('id', setting.student_id)
           .single();
 
@@ -666,7 +714,7 @@ export async function processWithdrawalManagement(options: {
             })
             .eq('id', student.id);
 
-          // LINEリッチメニュー解除
+          // LINEリッチメニュー解除 & 表示名変更リスト同期
           if (student.line_user_id) {
             try {
               const { unlinkRichMenuFromUser } = await import('@/lib/line-richmenu');
@@ -675,6 +723,21 @@ export async function processWithdrawalManagement(options: {
             try {
               await stopStepReminderForUser(student.line_user_id, 'withdrawn');
             } catch (e) {}
+            await syncLineDisplayNameForStudent({
+              studentId: student.id,
+              prev: {
+                name: student.full_name,
+                lineUserId: student.line_user_id,
+                status: student.status,
+                coachId: student.coach_id || null,
+              },
+              next: {
+                name: student.full_name,
+                lineUserId: student.line_user_id,
+                status: 'withdrawn',
+                coachId: student.coach_id || null,
+              },
+            });
           }
 
           // 設定レコードを active（退会完了）に更新

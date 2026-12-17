@@ -1,25 +1,20 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { emailService } from '@/lib/email'
 import { lineService } from '@/lib/line'
+import { getCoachLineAccessTokenByBotConfigId } from '@/lib/line-token-service'
+import { sendGoogleChatMessage } from '@/lib/google-chat'
+import { createCoachReportToken, hasReportTokenSecret } from '@/lib/report-token'
+import {
+    buildCoachLessonReminderGChatPayload,
+    resolveCoachWebhookUrl,
+    type PreviousLessonSummary
+} from '@/lib/coach-lesson-reminder-card'
+import {
+    buildLessonReminderLineMessages,
+    buildLessonReminderEmailContent
+} from '@/lib/line-lesson-reminder-card'
 import { format } from 'date-fns'
 import { ja } from 'date-fns/locale'
-
-/**
- * Google Chat に Webhook 経由でメッセージを送信するヘルパー
- */
-async function sendGoogleChatMessage(webhookUrl: string, messageText: string) {
-    try {
-        const response = await fetch(webhookUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: messageText })
-        })
-        return response.ok
-    } catch (e) {
-        console.error('[Cron Reminders] Failed to send Google Chat message:', e)
-        return false
-    }
-}
 
 export interface ReminderProcessOptions {
     dryRun?: boolean
@@ -27,11 +22,29 @@ export interface ReminderProcessOptions {
 }
 
 /**
- * コーチ用レッスン報告フォームのURLを生成（scheduleId 付きで開くとフォームが自動入力される）
+ * コーチ用レッスン報告フォームのURLを生成
+ * coachId と署名シークレットがある場合はログイン不要の署名付きワンクリックURL（/report/quick）を返す
  */
-export function buildCoachReportUrl(scheduleId: string): string {
-    const appUrl = (process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://manager.swim-partners.com').replace(/\/$/, '')
+export function buildCoachReportUrl(scheduleId: string, coachId?: string | null): string {
+    const appUrl = (process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://manager.swim-partners.com').trim().replace(/\/$/, '')
+    if (coachId && hasReportTokenSecret()) {
+        const token = createCoachReportToken(scheduleId, coachId)
+        return `${appUrl}/report/quick?t=${token}`
+    }
     return `${appUrl}/coach/report?scheduleId=${scheduleId}`
+}
+
+const COACH_REPORT_LOGIN_HINT =
+    '※ログイン画面が表示された場合は、コーチ登録時に設定されたメールアドレス・パスワードでログインしてください（お忘れの場合はログイン画面の「パスワードをお忘れ・分からない方はこちら」から再設定できます）。'
+
+/**
+ * コーチ向けメッセージにログイン案内補足が未記載であれば末尾に追加する
+ */
+function appendCoachReportLoginHint(message: string): string {
+    if (message.includes('パスワードをお忘れ') || message.includes('コーチ登録時に設定された')) {
+        return message
+    }
+    return `${message.trimEnd()}\n\n${COACH_REPORT_LOGIN_HINT}`
 }
 
 export interface ReminderProcessResult {
@@ -131,13 +144,13 @@ export async function processLessonReminders(options: ReminderProcessOptions = {
         // 3. 全コーチの LINEボット設定＆Google Chat設定 を取得
         const { data: botConfigs } = await supabase
             .from('line_bot_configs')
-            .select('coach_id, bot_name, channel_access_token, gchat_webhook_id')
+            .select('id, coach_id, bot_name, channel_access_token, gchat_webhook_id, auth_mode')
 
         const botConfigMap = new Map((botConfigs || []).map(b => [b.coach_id, b]))
 
         // 【対象スケジュールの抽出】
         // ① テスト太郎（会員番号 0035）
-        // ② または、担当コーチの LINE設定（channel_access_token）が完了しているスケジュール
+        // ② または、担当コーチの LINE設定（statelessシークレット または 旧アクセストークン）が完了しているスケジュール
         // ※ これにより、設定完了済みのコーチから順次自動で送信対象となり、未設定のコーチは除外されます。
         // ※ 環境変数 ENABLE_LESSON_REMINDERS_CRON === 'true' の場合も全体許可として機能します。
         const schedules = (rawSchedules || []).filter(sched => {
@@ -145,10 +158,12 @@ export async function processLessonReminders(options: ReminderProcessOptions = {
             const isTestStudent = student?.student_number === '0035' || student?.full_name?.includes('テスト太郎')
             if (isTestStudent || isCronEnabled) return true
 
-            // 担当コーチのLINE設定（アクセストークン）が存在し、空でないか判定
+            // 担当コーチのLINE設定（stateless 移行済み または 旧トークン存在）を判定
             if (!sched.coach_id) return false
             const coachConfig = botConfigMap.get(sched.coach_id)
-            const isCoachConfigured = !!(coachConfig?.channel_access_token && coachConfig.channel_access_token.trim().length > 0)
+            const isCoachConfigured =
+                coachConfig?.auth_mode === 'stateless' ||
+                !!(coachConfig?.channel_access_token && coachConfig.channel_access_token.trim().length > 0)
             return isCoachConfigured
         })
 
@@ -167,29 +182,6 @@ export async function processLessonReminders(options: ReminderProcessOptions = {
             .from('google_chat_webhooks')
             .select('id, webhook_url, space_name')
             .eq('active', true)
-
-        const webhookMap = new Map((webhooks || []).map(w => [w.id, w.webhook_url]))
-
-        // 5. 各メッセージテンプレートの取得（3パターン）
-        const { data: reminderTemplates } = await supabase
-            .from('email_templates')
-            .select('*')
-            .in('key', ['lesson_reminder_line', 'lesson_reminder_email', 'lesson_reminder_coach', 'lesson_reminder'])
-
-        const templateMap = new Map((reminderTemplates || []).map(t => [t.key, t]))
-
-        // ① 生徒LINE用
-        const lineTmpl = templateMap.get('lesson_reminder_line') || templateMap.get('lesson_reminder')
-        const lineBodyTmpl = lineTmpl?.body || '【Swim Partners】明日のレッスン予定のご案内\n\n{{name}} 様\n\nいつもご利用ありがとうございます。\n明日、以下の内容でレッスンを予定しております。\n\n・日時: {{date}} {{time}}\n・担当コーチ: {{coach_name}}\n・場所: {{location}}\n{{notes}}\n\n体調にお気をつけてお越しくださいませ。'
-
-        // ② 生徒メール用（LINE未送信時）
-        const emailTmpl = templateMap.get('lesson_reminder_email') || templateMap.get('lesson_reminder')
-        const emailBodyTmpl = emailTmpl?.body || '{{name}} 様\n\nいつもSwim Partnersをご利用いただきありがとうございます。\n\n明日 {{date}} {{time}}より、{{coach_name}}とのレッスン予約がございます。\n場所: {{location}}\n{{notes}}\n\n当日はお気をつけてお越しください。\nお待ちしております。\n\nSwim Partners'
-        const emailSubjectTmpl = emailTmpl?.subject || '【Swim Partners】明日のレッスン予約のリマインド'
-
-        // ③ コーチGoogle Chat用
-        const coachTmpl = templateMap.get('lesson_reminder_coach')
-        const coachBodyTmpl = coachTmpl?.body || '【明日のレッスン予定（前日リマインド）】\n・担当コーチ: {{coach_name}}\n・生徒名: {{name}} 様\n・日時: {{date}} {{time}}\n・場所: {{location}}\n{{previous_lesson}}\n・ステータス: 予約確定'
 
         const results = []
 
@@ -228,7 +220,8 @@ export async function processLessonReminders(options: ReminderProcessOptions = {
             const timeStr = `${startJST.timeStr24}〜${endJST.timeStr24}`
             const coachName = coach?.full_name || '担当コーチ'
             const locationStr = schedule.location || 'ご指定のプール'
-            // 2名生徒の場合の表示名組み立て（コーチ通知用）
+            const lessonMasterName: string | null = (schedule.lesson_masters as any)?.name || null
+            // 2名生徒の場合の表示名組み立て（コーチ通知用・顧客受講者表示用）
             const secondStudentName = student.second_student_name?.trim()
             let coachStudentDisplayNameWithHonorific = `${student.full_name} 様`
             let coachStudentDisplayNamePlain = student.full_name
@@ -246,6 +239,7 @@ export async function processLessonReminders(options: ReminderProcessOptions = {
                     coachStudentDisplayNamePlain = `${student.full_name}・${secondStudentName}`
                 }
             }
+            const customerAttendeeDisplayName = secondStudentName ? coachStudentDisplayNameWithHonorific : null
 
             // スケジュールメモ内の「案件ID」等のシステム管理情報を通知文面から除外
             const cleanNotes = schedule.notes
@@ -255,51 +249,62 @@ export async function processLessonReminders(options: ReminderProcessOptions = {
                     .join('\n')
                     .trim()
                 : ''
-            const notesStr = cleanNotes ? `・連絡事項: 「${cleanNotes}」` : ''
 
             let lineSent = false
             let emailSent = false
             let gchatSent = false
+            let linePayload: { messages: Record<string, any>[]; historyText: string } | null = null
+            let emailContent: { subject: string; text: string; html: string } | null = null
+            let coachPayload: { text: string; cardsV2: Record<string, any>[] } | null = null
 
-            // --- A. 生徒宛て LINE 送信（生徒送信用 LINE テンプレートを適用） ---
-            if (student.line_user_id && coachConfig?.channel_access_token) {
-                const studentLineMessage = lineBodyTmpl
-                    .replace(/{{name}}/g, student.full_name)
-                    .replace(/{{student_name}}/g, student.full_name)
-                    .replace(/{{lesson_date}}/g, `${dateStr} ${timeStr}`)
-                    .replace(/{{date}}/g, dateStr)
-                    .replace(/{{time}}/g, timeStr)
-                    .replace(/{{coach_name}}/g, coachName)
-                    .replace(/{{location}}/g, locationStr)
-                    .replace(/{{notes}}/g, notesStr)
+            // --- A. 生徒宛て LINE 送信（導入テキスト＋水色調 Flex カード） ---
+            const canUseCoachLine =
+                coachConfig &&
+                (coachConfig.auth_mode === 'stateless' ||
+                    Boolean(coachConfig.channel_access_token && coachConfig.channel_access_token.trim()))
+            if (student.line_user_id && canUseCoachLine && coachConfig) {
+                linePayload = buildLessonReminderLineMessages({
+                    studentName: student.full_name,
+                    attendeeDisplayName: customerAttendeeDisplayName,
+                    coachName,
+                    dateStr,
+                    timeStr,
+                    location: locationStr,
+                    lessonTypeName: lessonMasterName,
+                    notes: cleanNotes || null
+                })
 
                 if (dryRun) {
-                    console.log(`[DRY RUN] Would send LINE via ${coachConfig.bot_name} to student ${student.full_name}`)
+                    console.log(`[DRY RUN] Would send LINE Flex card via ${coachConfig.bot_name} to student ${student.full_name}`)
                     lineSent = true
                 } else {
-                    lineSent = await lineService.pushMessage(
-                        student.line_user_id,
-                        studentLineMessage,
-                        coachConfig.channel_access_token
-                    )
+                    try {
+                        const resolvedToken = await getCoachLineAccessTokenByBotConfigId(coachConfig.id)
+                        if (resolvedToken?.accessToken) {
+                            lineSent = await lineService.pushMessages(
+                                student.line_user_id,
+                                linePayload.messages,
+                                resolvedToken.accessToken
+                            )
+                        }
+                    } catch (lineTokenErr) {
+                        console.error('[Cron Reminders] Failed to resolve LINE token:', lineTokenErr)
+                    }
                 }
             }
 
             // --- B. 生徒宛て メール送信（LINEが未連携または送信失敗時のみフォールバック送信） ---
             if (!lineSent && student.contact_email) {
-                const studentEmailMessage = emailBodyTmpl
-                    .replace(/{{name}}/g, student.full_name)
-                    .replace(/{{student_name}}/g, student.full_name)
-                    .replace(/{{lesson_date}}/g, `${dateStr} ${timeStr}`)
-                    .replace(/{{date}}/g, dateStr)
-                    .replace(/{{time}}/g, timeStr)
-                    .replace(/{{coach_name}}/g, coachName)
-                    .replace(/{{location}}/g, locationStr)
-                    .replace(/{{notes}}/g, notesStr)
-
-                const studentEmailSubject = emailSubjectTmpl
-                    .replace(/{{name}}/g, student.full_name)
-                    .replace(/{{date}}/g, dateStr)
+                emailContent = buildLessonReminderEmailContent({
+                    studentName: student.full_name,
+                    attendeeDisplayName: customerAttendeeDisplayName,
+                    coachName,
+                    dateStr,
+                    timeStr,
+                    location: locationStr,
+                    lessonTypeName: lessonMasterName,
+                    notes: cleanNotes || null
+                })
 
                 if (dryRun) {
                     console.log(`[DRY RUN] LINE not sent, would fallback to Email for ${student.contact_email}`)
@@ -308,19 +313,23 @@ export async function processLessonReminders(options: ReminderProcessOptions = {
                     emailSent = await emailService.sendEmail({
                         to: student.contact_email,
                         bcc: process.env.SMTP_FROM || process.env.SMTP_USER,
-                        subject: studentEmailSubject,
-                        text: studentEmailMessage
+                        subject: emailContent.subject,
+                        text: emailContent.text,
+                        html: emailContent.html
                     })
                 }
             }
 
-            // --- C. コーチ宛て Google Chat 通知（コーチ送信用テンプレートを適用） ---
-            const targetWebhookId = coachConfig?.gchat_webhook_id
-            const coachWebhookUrl = targetWebhookId ? webhookMap.get(targetWebhookId) : null
+            // --- C. コーチ宛て Google Chat 通知（整形テキスト + Card v2） ---
+            const coachWebhookUrl = resolveCoachWebhookUrl(
+                webhooks || [],
+                coachConfig?.gchat_webhook_id,
+                coachName
+            )
 
             if (coachWebhookUrl) {
                 // 前回レッスンの報告（前回の練習内容）を取得（lessonsテーブルより）
-                let previousLessonNote = '※前回の練習記録なし'
+                let previousLesson: PreviousLessonSummary | null = null
                 try {
                     const { data: prevLesson } = await supabase
                         .from('lessons')
@@ -333,52 +342,51 @@ export async function processLessonReminders(options: ReminderProcessOptions = {
 
                     if (prevLesson) {
                         const prevJST = formatJST(prevLesson.lesson_date)
-                        const prevDateStr = prevJST.prevDateStr
-                        const parts: string[] = []
-                        if (prevLesson.menu_description && prevLesson.menu_description.trim()) {
-                            parts.push(`メニュー: ${prevLesson.menu_description.trim()}`)
+                        previousLesson = {
+                            dateStr: prevJST.prevDateStr,
+                            menuDescription: prevLesson.menu_description,
+                            coachComment: prevLesson.coach_comment,
+                            feedbackNext: prevLesson.feedback_next
                         }
-                        if (prevLesson.coach_comment && prevLesson.coach_comment.trim()) {
-                            parts.push(`指導メモ: ${prevLesson.coach_comment.trim()}`)
-                        }
-                        if (prevLesson.feedback_next && prevLesson.feedback_next.trim()) {
-                            parts.push(`次回課題: ${prevLesson.feedback_next.trim()}`)
-                        }
-                        const details = parts.filter(Boolean).join(' / ')
-                        previousLessonNote = `・前回の練習 (${prevDateStr}): ${details || '（特記事項なし）'}`
                     }
                 } catch (e) {
                     console.error('[Cron Reminders] Failed to fetch previous lesson report from lessons:', e)
                 }
 
-                // レッスン報告フォームのリンク（スケジュール指定で開くと生徒・日時・レッスン種別が自動入力される）
-                const reportUrl = buildCoachReportUrl(schedule.id)
+                // 各種コーチ向けアクションリンクの生成
+                const appUrl = (process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://manager.swim-partners.com').trim().replace(/\/$/, '')
+                const reportUrl = buildCoachReportUrl(schedule.id, schedule.coach_id)
+                const studentUrl = student.id ? `${appUrl}/customers/${student.id}` : `${appUrl}/coach/schedule`
+                const scheduleUrl = `${appUrl}/coach/schedule`
 
-                let coachMessage = coachBodyTmpl
-                    .replace(/{{name}}\s*様/g, coachStudentDisplayNameWithHonorific)
-                    .replace(/{{student_name}}\s*様/g, coachStudentDisplayNameWithHonorific)
-                    .replace(/{{name}}/g, coachStudentDisplayNamePlain)
-                    .replace(/{{student_name}}/g, coachStudentDisplayNamePlain)
-                    .replace(/{{lesson_date}}/g, `${dateStr} ${timeStr}`)
-                    .replace(/{{date}}/g, dateStr)
-                    .replace(/{{time}}/g, timeStr)
-                    .replace(/{{coach_name}}/g, coachName)
-                    .replace(/{{location}}/g, locationStr)
-                    .replace(/{{notes}}/g, notesStr)
-                    .replace(/{{previous_lesson}}/g, previousLessonNote)
-
-                // テンプレートに {{report_url}} があれば置換、無ければ末尾に自動追記
-                if (coachMessage.includes('{{report_url}}')) {
-                    coachMessage = coachMessage.replace(/{{report_url}}/g, reportUrl)
-                } else {
-                    coachMessage = `${coachMessage.trimEnd()}\n\n▼レッスン報告フォーム（レッスン終了後にこちらからご報告ください）\n${reportUrl}`
-                }
+                coachPayload = buildCoachLessonReminderGChatPayload({
+                    scheduleId: schedule.id,
+                    coachName,
+                    studentId: student.id,
+                    studentDisplayName: coachStudentDisplayNameWithHonorific,
+                    studentDisplayNamePlain: coachStudentDisplayNamePlain,
+                    dateStr,
+                    timeStr,
+                    location: locationStr,
+                    lessonTypeName: lessonMasterName,
+                    notes: cleanNotes || null,
+                    previousLesson,
+                    reportUrl,
+                    studentUrl,
+                    scheduleUrl
+                })
 
                 if (dryRun) {
-                    console.log(`[DRY RUN] Would send Coach Google Chat to ${coachWebhookUrl}`)
+                    console.log(`[DRY RUN] Would send Coach Google Chat Card v2 to ${coachWebhookUrl}`)
                     gchatSent = true
                 } else {
-                    gchatSent = await sendGoogleChatMessage(coachWebhookUrl, coachMessage)
+                    // テキストとカードの二重表示を防ぐため、Card v2（ボックスUI）のみ送信する
+                    gchatSent = await sendGoogleChatMessage(
+                        coachWebhookUrl,
+                        '',
+                        undefined,
+                        coachPayload.cardsV2
+                    )
                 }
             }
 
@@ -396,7 +404,17 @@ export async function processLessonReminders(options: ReminderProcessOptions = {
                 coach_name: coachName,
                 line_sent: lineSent,
                 email_sent: emailSent,
-                gchat_sent: gchatSent
+                gchat_sent: gchatSent,
+                ...(dryRun
+                    ? {
+                          preview: {
+                              student_line_messages: linePayload?.messages || null,
+                              student_email_subject: emailContent?.subject || null,
+                              coach_text: coachPayload?.text || null,
+                              coach_cards_v2: coachPayload?.cardsV2 || null
+                          }
+                      }
+                    : {})
             })
         }
 
@@ -624,7 +642,7 @@ export async function processLessonReportRequests(options: ReminderProcessOption
             const s = fmt(schedule.start_time)
             const e = schedule.end_time ? fmt(schedule.end_time) : null
             const timeStr = e ? `${s.time}〜${e.time}` : s.time
-            const reportUrl = buildCoachReportUrl(schedule.id)
+            const reportUrl = buildCoachReportUrl(schedule.id, schedule.coach_id)
 
             let message = bodyTmpl
                 .replace(/{{name}}\s*様/g, displayName)
@@ -640,6 +658,9 @@ export async function processLessonReportRequests(options: ReminderProcessOption
                 message = message.replace(/{{report_url}}/g, reportUrl)
             } else {
                 message = `${message.trimEnd()}\n\n▼レッスン報告フォーム\n${reportUrl}`
+            }
+            if (reportUrl.includes('/coach/report')) {
+                message = appendCoachReportLoginHint(message)
             }
 
             let sent = false

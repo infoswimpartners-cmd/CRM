@@ -2,6 +2,7 @@
 
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
+import { sendCoachRegistrationWelcomeEmail } from '@/lib/auth/coach-welcome-email'
 
 interface VerificationResult {
     success: boolean
@@ -49,7 +50,7 @@ export async function completeRegistration(token: string, password: string): Pro
     // 1. Validate Token Again (Security)
     const { data: profile, error } = await supabase
         .from('profiles')
-        .select('id, email, invitation_expires_at')
+        .select('id, email, full_name, invitation_expires_at')
         .eq('invitation_token', token)
         .single()
 
@@ -87,6 +88,12 @@ export async function completeRegistration(token: string, password: string): Pro
             console.error('Profile Activate Error:', updateProfileError)
             return { success: false, error: 'プロフィールの更新に失敗しました。' }
         }
+
+        // 4. 登録完了案内メールを送信（非ブロッキング：失敗しても登録完了扱い）
+        await sendCoachRegistrationWelcomeEmail({
+            email: profile.email,
+            fullName: profile.full_name || '',
+        })
 
         return { success: true }
 

@@ -119,7 +119,7 @@ export async function createEnrollmentCheckoutSession(
                 // 入力されたメールアドレス（大文字小文字無視）で生徒を検索
                 const { data: studentsByEmail } = await supabase
                     .from('students')
-                    .select('id, contact_phone, line_user_id')
+                    .select('id, contact_phone, line_user_id, full_name, status, coach_id')
                     .ilike('contact_email', email.trim())
 
                 if (studentsByEmail && studentsByEmail.length > 0) {
@@ -143,6 +143,23 @@ export async function createEnrollmentCheckoutSession(
 
                             if (linkError) {
                                 console.error('[Stripe Checkout] Backfill LINE ID failed:', linkError)
+                            } else {
+                                const { syncLineDisplayNameForStudent } = await import('@/lib/line-display-name-service')
+                                await syncLineDisplayNameForStudent({
+                                    studentId: matchStudent.id,
+                                    prev: {
+                                        name: matchStudent.full_name,
+                                        lineUserId: null,
+                                        status: matchStudent.status,
+                                        coachId: matchStudent.coach_id || null,
+                                    },
+                                    next: {
+                                        name: matchStudent.full_name,
+                                        lineUserId: effectiveLineUserId,
+                                        status: matchStudent.status,
+                                        coachId: matchStudent.coach_id || null,
+                                    },
+                                })
                             }
                         }
                     }

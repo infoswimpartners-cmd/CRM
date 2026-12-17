@@ -19,6 +19,15 @@ import {
     LineUserActivity,
     ActivityKpiSummary,
 } from '@/types/line-tracking';
+import {
+    GA4AttributionData,
+    mergeAttribution,
+    parseGaClientId,
+    parseGaSessionId,
+    parseGoogleAdsClickId,
+    sanitizeLandingPage,
+} from '@/lib/ga4-attribution';
+import { isBotUserAgent } from '@/lib/bot-detection';
 
 // 定数: デフォルト標準タグ
 export const STANDARD_TAGS = {
@@ -109,6 +118,18 @@ export const TAG_LABELS: Record<string, { label: string; category: string; descr
 // 1. LIFFアクセスログの記録
 // ==============================================================================
 
+function isMissingColumnError(err: { code?: unknown; message?: unknown } | null | undefined): boolean {
+    const code = String(err?.code || '');
+    const msg = String(err?.message || '').toLowerCase();
+    return code === 'PGRST204' || code === '42703' || msg.includes('column') || msg.includes('schema cache');
+}
+
+function asOptionalString(value: unknown): string | null {
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    return trimmed ? trimmed : null;
+}
+
 /**
  * LIFFやWebフォームへのアクセスを記録し、自動タグ付与を実行します
  */
@@ -117,12 +138,41 @@ export async function recordAccessLog(params: RecordAccessParams): Promise<LineA
     const now = new Date().toISOString();
     const logId = crypto.randomUUID();
 
-    const mergedMetadata = {
+    const mergedMetadata: Record<string, unknown> = {
         ...(params.step ? { step: params.step } : {}),
         ...(params.metadata || {}),
     };
 
-    const accessLog: LineAccessLog = {
+    const resolvedGaClientId =
+        parseGaClientId(
+            asOptionalString(params.gaClientId) ||
+            asOptionalString(mergedMetadata.ga_client_id) ||
+            asOptionalString(mergedMetadata.client_id)
+        ) || null;
+    const resolvedGaSessionId =
+        parseGaSessionId(
+            asOptionalString(params.gaSessionId) ||
+            asOptionalString(mergedMetadata.ga_session_id) ||
+            asOptionalString(mergedMetadata.session_id)
+        ) || null;
+    const resolvedGclid =
+        parseGoogleAdsClickId(asOptionalString(params.gclid) || asOptionalString(mergedMetadata.gclid)) || null;
+    const resolvedWbraid =
+        parseGoogleAdsClickId(asOptionalString(params.wbraid) || asOptionalString(mergedMetadata.wbraid)) || null;
+    const resolvedGbraid =
+        parseGoogleAdsClickId(asOptionalString(params.gbraid) || asOptionalString(mergedMetadata.gbraid)) || null;
+    const resolvedUtmTerm =
+        asOptionalString(params.utmTerm) || asOptionalString(mergedMetadata.utm_term) || null;
+    const resolvedUtmContent =
+        asOptionalString(params.utmContent) || asOptionalString(mergedMetadata.utm_content) || null;
+    const resolvedLandingPage =
+        sanitizeLandingPage(
+            asOptionalString(params.landingPage) ||
+            asOptionalString(mergedMetadata.landing_page) ||
+            asOptionalString(mergedMetadata.page_path)
+        ) || null;
+
+    const baseAccessLog: LineAccessLog = {
         id: logId,
         created_at: now,
         line_user_id: params.lineUserId || null,
@@ -130,23 +180,44 @@ export async function recordAccessLog(params: RecordAccessParams): Promise<LineA
         form_type: params.formType || 'trial',
         referrer_name: params.referrerName || null,
         page_url: params.pageUrl || null,
-        utm_source: params.utmSource || null,
-        utm_medium: params.utmMedium || null,
-        utm_campaign: params.utmCampaign || null,
+        utm_source: params.utmSource || asOptionalString(mergedMetadata.utm_source) || null,
+        utm_medium: params.utmMedium || asOptionalString(mergedMetadata.utm_medium) || null,
+        utm_campaign: params.utmCampaign || asOptionalString(mergedMetadata.utm_campaign) || null,
         user_agent: params.userAgent || null,
         is_converted: false,
         metadata: mergedMetadata
     };
 
-    // 1. line_access_logs テーブルへの保存試行
+    const accessLog: LineAccessLog = {
+        ...baseAccessLog,
+        ga_client_id: resolvedGaClientId,
+        ga_session_id: resolvedGaSessionId,
+        gclid: resolvedGclid,
+        wbraid: resolvedWbraid,
+        gbraid: resolvedGbraid,
+        utm_term: resolvedUtmTerm,
+        utm_content: resolvedUtmContent,
+        landing_page: resolvedLandingPage,
+    };
+
+    // 1. line_access_logs テーブルへの保存試行（拡張カラム未適用時はベースカラムへフォールバック）
     try {
         const { error } = await supabase
             .from('line_access_logs')
             .insert(accessLog);
 
         if (error) {
-            // テーブル未作成エラー等の場合はapp_configsへフォールバック
-            await fallbackSaveAccessLog(accessLog);
+            if (isMissingColumnError(error)) {
+                const { error: baseErr } = await supabase
+                    .from('line_access_logs')
+                    .insert(baseAccessLog);
+                if (baseErr) {
+                    await fallbackSaveAccessLog(accessLog);
+                }
+            } else {
+                // テーブル未作成エラー等の場合はapp_configsへフォールバック
+                await fallbackSaveAccessLog(accessLog);
+            }
         }
     } catch {
         await fallbackSaveAccessLog(accessLog);
@@ -490,6 +561,31 @@ export async function getTagsSummary(): Promise<TagSummaryItem[]> {
 // ==============================================================================
 
 /**
+ * LIFF アクセス分析・履歴一覧に表示対象とすべきログか判定する
+ * - 内部アトリビューション連携用の `line_cta` は除外
+ * - 未認証かつボット UA のノイズログは除外
+ * - `field_focus:*` / `submit_error` / `abandon` 等の細粒度ステップは除外（view / confirm / 未指定のみ対象）
+ */
+export function isDisplayableTrackingLog(
+    log: Pick<LineAccessLog, 'form_type' | 'user_agent' | 'line_user_id' | 'metadata'>
+): boolean {
+    if (log.form_type === 'line_cta') {
+        return false;
+    }
+
+    if (!log.line_user_id && isBotUserAgent(log.user_agent)) {
+        return false;
+    }
+
+    const step = typeof log.metadata?.step === 'string' ? log.metadata.step : undefined;
+    if (step && step !== 'view' && step !== 'confirm') {
+        return false;
+    }
+
+    return true;
+}
+
+/**
  * アクセスログのKPI（総PV、UU、CV、CVR）および直近ログを取得
  */
 export async function getTrackingKpiSummary(limit = 100): Promise<TrackingKpiSummary> {
@@ -499,19 +595,24 @@ export async function getTrackingKpiSummary(limit = 100): Promise<TrackingKpiSum
         const { data: logs, error } = await supabase
             .from('line_access_logs')
             .select('*')
+            .neq('form_type', 'line_cta')
             .order('created_at', { ascending: false })
-            .limit(limit);
+            .limit(Math.max(limit * 3, 300));
 
         if (error || !logs) {
             return await fallbackGetTrackingKpiSummary(limit);
         }
 
-        const totalViews = logs.length;
+        const filteredLogs = (logs as LineAccessLog[])
+            .filter(isDisplayableTrackingLog)
+            .slice(0, limit);
+
+        const totalViews = filteredLogs.length;
         const uniqueUserIds = new Set(
-            logs.map(l => l.line_user_id).filter(Boolean)
+            filteredLogs.map(l => l.line_user_id).filter(Boolean)
         );
         const uniqueUsers = uniqueUserIds.size;
-        const totalConverted = logs.filter(l => l.is_converted).length;
+        const totalConverted = filteredLogs.filter(l => l.is_converted).length;
         const conversionRate = totalViews > 0
             ? Math.round((totalConverted / totalViews) * 1000) / 10
             : 0;
@@ -521,7 +622,7 @@ export async function getTrackingKpiSummary(limit = 100): Promise<TrackingKpiSum
             uniqueUsers,
             totalConverted,
             conversionRate,
-            recentLogs: logs as LineAccessLog[]
+            recentLogs: filteredLogs
         };
     } catch {
         return await fallbackGetTrackingKpiSummary(limit);
@@ -817,7 +918,8 @@ async function fallbackGetTrackingKpiSummary(limit: number): Promise<TrackingKpi
             .eq('key', FALLBACK_LOGS_KEY)
             .maybeSingle();
 
-        const logs: LineAccessLog[] = data?.value ? JSON.parse(data.value) : [];
+        const rawLogs: LineAccessLog[] = data?.value ? JSON.parse(data.value) : [];
+        const logs = rawLogs.filter(isDisplayableTrackingLog);
         const totalViews = logs.length;
         const uniqueUserIds = new Set(logs.map(l => l.line_user_id).filter(Boolean));
         const uniqueUsers = uniqueUserIds.size;
@@ -1010,4 +1112,223 @@ export async function getActivityKpiSummary(): Promise<ActivityKpiSummary> {
         postbackCount,
     };
 }
+
+// ==============================================================================
+// GA4 client_id / UTM アトリビューション連携（/go/line → LINE follow → 予約完了）
+// ==============================================================================
+
+export interface LineCtaClickCandidate {
+    id: string;
+    user_agent?: string | null;
+    ga_client_id?: string | null;
+    gclid?: string | null;
+    wbraid?: string | null;
+    gbraid?: string | null;
+    utm_source?: string | null;
+    metadata?: Record<string, unknown> | null;
+}
+
+/**
+ * 友だち追加直前の `/go/line` クリック候補から、最も信頼性の高い1件を選択する
+ * （ボットを除外し、実ブラウザの ga_client_id 保持ログ > 広告/UTM保持ログ > 最新非ボット の順で優先）
+ */
+export function selectBestLineCtaClickForFollow<T extends LineCtaClickCandidate>(
+    recentClicks: T[]
+): T | null {
+    const nonBotClicks = recentClicks.filter((row) => !isBotUserAgent(row.user_agent));
+    if (nonBotClicks.length === 0) {
+        return null;
+    }
+
+    const withGaClientId = nonBotClicks.find((row) => {
+        const meta = (row.metadata && typeof row.metadata === 'object' ? row.metadata : {}) as Record<string, unknown>;
+        return Boolean(
+            parseGaClientId(
+                row.ga_client_id ||
+                asOptionalString(meta.ga_client_id) ||
+                asOptionalString(meta.client_id)
+            )
+        );
+    });
+    if (withGaClientId) {
+        return withGaClientId;
+    }
+
+    const withAdsOrUtm = nonBotClicks.find((row) => {
+        const meta = (row.metadata && typeof row.metadata === 'object' ? row.metadata : {}) as Record<string, unknown>;
+        return Boolean(
+            parseGoogleAdsClickId(row.gclid || asOptionalString(meta.gclid)) ||
+            parseGoogleAdsClickId(row.wbraid || asOptionalString(meta.wbraid)) ||
+            parseGoogleAdsClickId(row.gbraid || asOptionalString(meta.gbraid)) ||
+            asOptionalString(row.utm_source) ||
+            asOptionalString(meta.utm_source)
+        );
+    });
+    if (withAdsOrUtm) {
+        return withAdsOrUtm;
+    }
+
+    return nonBotClicks[0];
+}
+
+/**
+ * LINE 友だち追加（follow）直前の未紐付け `/go/line` クリックログに line_user_id を紐付ける
+ * （ブラウザ → LINE アプリ遷移時に Cookie が切れるため、直近15分以内のクリックを関連付け）
+ */
+export async function linkRecentLineCtaClickToUser(
+    lineUserId: string,
+    windowMinutes = 15
+): Promise<boolean> {
+    if (!lineUserId) return false;
+    const supabase = createAdminClient();
+    const sinceIso = new Date(Date.now() - windowMinutes * 60 * 1000).toISOString();
+
+    try {
+        let recentClicks: LineCtaClickCandidate[] | null = null;
+        const primaryRes = await supabase
+            .from('line_access_logs')
+            .select('id, user_agent, ga_client_id, gclid, wbraid, gbraid, utm_source, metadata')
+            .eq('form_type', 'line_cta')
+            .is('line_user_id', null)
+            .gte('created_at', sinceIso)
+            .order('created_at', { ascending: false })
+            .limit(20);
+
+        if (primaryRes.error && isMissingColumnError(primaryRes.error)) {
+            const fallbackRes = await supabase
+                .from('line_access_logs')
+                .select('id, user_agent, metadata')
+                .eq('form_type', 'line_cta')
+                .is('line_user_id', null)
+                .gte('created_at', sinceIso)
+                .order('created_at', { ascending: false })
+                .limit(20);
+            if (fallbackRes.error || !fallbackRes.data) {
+                return false;
+            }
+            recentClicks = fallbackRes.data;
+        } else if (primaryRes.error || !primaryRes.data) {
+            return false;
+        } else {
+            recentClicks = primaryRes.data;
+        }
+
+        if (!recentClicks || recentClicks.length === 0) {
+            return false;
+        }
+
+        const target = selectBestLineCtaClickForFollow(recentClicks);
+        if (!target) {
+            return false;
+        }
+        const { error: updateErr } = await supabase
+            .from('line_access_logs')
+            .update({
+                line_user_id: lineUserId,
+                metadata: {
+                    ...(target.metadata && typeof target.metadata === 'object' ? target.metadata : {}),
+                    linked_on_follow_at: new Date().toISOString(),
+                },
+            })
+            .eq('id', target.id);
+
+        if (updateErr) {
+            console.warn('[LineTrackingService] Failed to link line_cta click to user:', updateErr);
+            return false;
+        }
+
+        return true;
+    } catch (err) {
+        console.warn('[LineTrackingService] Exception linking line_cta click:', err);
+        return false;
+    }
+}
+
+/**
+ * LINE ユーザー ID に紐づく最新の GA4 アトリビューション情報（client_id / session_id / UTM / LP）を取得する
+ * line_access_logs のカラムと metadata JSONB の両方から安全に復元する
+ */
+export async function getLatestAttributionForLineUser(
+    lineUserId: string
+): Promise<GA4AttributionData> {
+    if (!lineUserId) return {};
+    const supabase = createAdminClient();
+
+    try {
+        type AttributionLogRow = {
+            created_at?: string | null;
+            page_url?: string | null;
+            utm_source?: string | null;
+            utm_medium?: string | null;
+            utm_campaign?: string | null;
+            ga_client_id?: string | null;
+            ga_session_id?: string | null;
+            gclid?: string | null;
+            wbraid?: string | null;
+            gbraid?: string | null;
+            utm_term?: string | null;
+            utm_content?: string | null;
+            landing_page?: string | null;
+            metadata?: Record<string, unknown> | null;
+        };
+
+        let logs: AttributionLogRow[] | null = null;
+        const primaryRes = await supabase
+            .from('line_access_logs')
+            .select(
+                'created_at, form_type, page_url, utm_source, utm_medium, utm_campaign, ga_client_id, ga_session_id, gclid, wbraid, gbraid, utm_term, utm_content, landing_page, metadata'
+            )
+            .eq('line_user_id', lineUserId)
+            .order('created_at', { ascending: false })
+            .limit(20);
+
+        if (primaryRes.error && isMissingColumnError(primaryRes.error)) {
+            const fallbackRes = await supabase
+                .from('line_access_logs')
+                .select('created_at, form_type, page_url, utm_source, utm_medium, utm_campaign, metadata')
+                .eq('line_user_id', lineUserId)
+                .order('created_at', { ascending: false })
+                .limit(20);
+            if (fallbackRes.error || !fallbackRes.data) {
+                return {};
+            }
+            logs = fallbackRes.data;
+        } else if (primaryRes.error || !primaryRes.data) {
+            return {};
+        } else {
+            logs = primaryRes.data;
+        }
+
+        if (!logs || logs.length === 0) {
+            return {};
+        }
+
+        const extractedList: GA4AttributionData[] = logs.map((row) => {
+            const meta = (row.metadata && typeof row.metadata === 'object' ? row.metadata : {}) as Record<string, string | undefined>;
+            return {
+                gaClientId: parseGaClientId(row.ga_client_id || meta.ga_client_id || meta.client_id),
+                gaSessionId: parseGaSessionId(row.ga_session_id || meta.ga_session_id || meta.session_id),
+                gclid: parseGoogleAdsClickId(row.gclid || meta.gclid),
+                wbraid: parseGoogleAdsClickId(row.wbraid || meta.wbraid),
+                gbraid: parseGoogleAdsClickId(row.gbraid || meta.gbraid),
+                utmSource: row.utm_source || meta.utm_source || undefined,
+                utmMedium: row.utm_medium || meta.utm_medium || undefined,
+                utmCampaign: row.utm_campaign || meta.utm_campaign || undefined,
+                utmTerm: row.utm_term || meta.utm_term || undefined,
+                utmContent: row.utm_content || meta.utm_content || undefined,
+                landingPage: sanitizeLandingPage(
+                    row.landing_page || meta.landing_page || meta.page_path || row.page_url
+                ),
+                capturedAt: row.created_at || undefined,
+            };
+        });
+
+        // 最新の値から優先して各フィールドを補完マージ
+        return mergeAttribution(...extractedList);
+    } catch (err) {
+        console.warn('[LineTrackingService] Failed to fetch attribution for line user:', err);
+        return {};
+    }
+}
+
 

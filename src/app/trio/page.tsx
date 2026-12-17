@@ -34,6 +34,7 @@ import { toast } from 'sonner';
 import { useRouter, useSearchParams } from 'next/navigation';
 import TrioRegistrationModal from '@/components/trio/TrioRegistrationModal';
 import { useSession, getCsrfToken } from 'next-auth/react';
+import AuthProvider from '@/components/providers/AuthProvider';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -563,12 +564,15 @@ function TrioPortalContent() {
 
 export default function TrioPortalPage() {
   return (
-    <Suspense fallback={
-      <div className="min-h-screen bg-[#FDFDFD] flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-sky-500" />
-      </div>
-    }>
-      <TrioPortalContent />
-    </Suspense>
+    // useSession を利用する Trio ポータル配下のみ SessionProvider でラップする
+    <AuthProvider>
+      <Suspense fallback={
+        <div className="min-h-screen bg-[#FDFDFD] flex items-center justify-center">
+          <Loader2 className="w-8 h-8 animate-spin text-sky-500" />
+        </div>
+      }>
+        <TrioPortalContent />
+      </Suspense>
+    </AuthProvider>
   );
 }

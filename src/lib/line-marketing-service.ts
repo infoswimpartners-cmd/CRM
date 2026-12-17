@@ -2,7 +2,7 @@
  * LINEマーケティングシステム コアサービス層
  * 
  * 責務:
- *   1. LINE公式アクセストークンの解決（app_configs優先、環境変数フォールバック、キャッシュ）
+ *   1. LINE公式アクセストークンの解決（環境変数 LINE_CHANNEL_ACCESS_TOKEN 一本化）
  *   2. 変数置換エンジン（{{name}}, {{coach_name}}, {{plan_name}}等、安全フォールバック含む）
  *   3. 会員番号0035・テスト太郎専用のハードコード物理例外セキュリティガード
  *   4. LINE Messaging API呼び出し（429レートリミット指数バックオフ、文字数制限チェック）
@@ -12,6 +12,7 @@
 
 import { createAdminClient } from '@/lib/supabase/admin';
 import { formatLineMessage } from '@/lib/line';
+import { requireOfficialLineAccessToken } from '@/lib/line-official-token';
 import {
     SendMessageOptions,
     SendMessageResult,
@@ -75,52 +76,11 @@ export const DEFAULT_VARIABLE_FALLBACKS: Record<string, string> = {
 };
 
 // ==============================================================================
-// 2. LINE公式アクセストークン解決（キャッシュ付き）
+// 2. LINE公式アクセストークン解決（環境変数へ一本化）
 // ==============================================================================
 
-let cachedToken: { token: string; expiresAt: number } | null = null;
-
-export async function getOfficialLineAccessToken(forceRefresh = false): Promise<string> {
-    const now = Date.now();
-    if (!forceRefresh && cachedToken && cachedToken.expiresAt > now) {
-        return cachedToken.token;
-    }
-
-    try {
-        const supabase = createAdminClient();
-
-        // 優先度 1: app_configs テーブルの line_channel_access_token
-        const { data: config } = await supabase
-            .from('app_configs')
-            .select('value')
-            .eq('key', 'line_channel_access_token')
-            .maybeSingle();
-
-        let token = config?.value?.trim();
-
-        // 優先度 2: 環境変数 LINE_CHANNEL_ACCESS_TOKEN
-        if (!token) {
-            token = process.env.LINE_CHANNEL_ACCESS_TOKEN?.trim() || '';
-        }
-
-        if (!token) {
-            throw new Error('LINE公式アクセストークンが設定されていません (app_configs: line_channel_access_token または 環境変数: LINE_CHANNEL_ACCESS_TOKEN)');
-        }
-
-        // 5分間キャッシュ
-        cachedToken = {
-            token,
-            expiresAt: now + 5 * 60 * 1000,
-        };
-
-        return token;
-    } catch (err: any) {
-        // フォールバック: キャッシュまたは環境変数直接
-        if (cachedToken) return cachedToken.token;
-        const envToken = process.env.LINE_CHANNEL_ACCESS_TOKEN?.trim();
-        if (envToken) return envToken;
-        throw err;
-    }
+export async function getOfficialLineAccessToken(_forceRefresh = false): Promise<string> {
+    return requireOfficialLineAccessToken();
 }
 
 // ==============================================================================
@@ -586,6 +546,123 @@ export interface FilteredMarketingStudent {
     tags?: string[];
 }
 
+/**
+ * 顧客の希望エリア・レッスン場所・担当コーチ拠点文字列から都道府県・市区町村エリアを解決する
+ */
+export function resolveMarketingArea(combinedLoc: string): {
+    areaName: string;
+    subAreaName: string;
+    displayArea: string;
+} {
+    let areaName = '東京都';
+    let subAreaName = '';
+
+    // 千葉県判定
+    if (combinedLoc.includes('千葉') || combinedLoc.includes('船橋') || combinedLoc.includes('市川') ||
+        combinedLoc.includes('柏') || combinedLoc.includes('浦安') || combinedLoc.includes('松戸') ||
+        combinedLoc.includes('習志野') || combinedLoc.includes('メグスパ')) {
+        areaName = '千葉県';
+        if (combinedLoc.includes('船橋')) subAreaName = '船橋市';
+        else if (combinedLoc.includes('市川')) subAreaName = '市川市';
+        else if (combinedLoc.includes('柏')) subAreaName = '柏市';
+        else if (combinedLoc.includes('浦安')) subAreaName = '浦安市';
+    }
+    // 神奈川県判定
+    else if (combinedLoc.includes('横浜') || combinedLoc.includes('川崎') || combinedLoc.includes('神奈川') ||
+        combinedLoc.includes('久地') || combinedLoc.includes('都筑') || combinedLoc.includes('相模原') ||
+        combinedLoc.includes('藤沢') || combinedLoc.includes('湘南')) {
+        areaName = '神奈川県';
+        if (combinedLoc.includes('横浜')) subAreaName = '横浜市';
+        else if (combinedLoc.includes('川崎')) subAreaName = '川崎市';
+    }
+    // 埼玉県判定
+    else if (combinedLoc.includes('埼玉') || combinedLoc.includes('さいたま') || combinedLoc.includes('大宮') ||
+        combinedLoc.includes('浦和') || combinedLoc.includes('川口') || combinedLoc.includes('所沢')) {
+        areaName = '埼玉県';
+        if (combinedLoc.includes('川口')) subAreaName = '川口市';
+        else subAreaName = 'さいたま市';
+    }
+    // 東京都（区・市部判定）
+    else {
+        areaName = '東京都';
+        if (combinedLoc.includes('港区') || combinedLoc.includes('三田') || combinedLoc.includes('御成門') ||
+            combinedLoc.includes('田町') || combinedLoc.includes('麻布') || combinedLoc.includes('白金')) {
+            subAreaName = '港区';
+        } else if (
+            combinedLoc.includes('品川') || combinedLoc.includes('日野学園') || combinedLoc.includes('五反田') ||
+            combinedLoc.includes('大崎') || combinedLoc.includes('ワールドシティ') ||
+            combinedLoc.includes('大井町') || combinedLoc.includes('武蔵小山') || combinedLoc.includes('戸越') ||
+            combinedLoc.includes('荏原') || combinedLoc.includes('中延') || combinedLoc.includes('旗の台') ||
+            combinedLoc.includes('西小山') || combinedLoc.includes('不動前') || combinedLoc.includes('新馬場') ||
+            combinedLoc.includes('青物横丁') || combinedLoc.includes('西大井') || combinedLoc.includes('天王洲')
+        ) {
+            subAreaName = '品川区';
+        } else if (combinedLoc.includes('渋谷') || combinedLoc.includes('恵比寿') || combinedLoc.includes('代官山') ||
+            combinedLoc.includes('ひがし健康プラザ') || combinedLoc.includes('上原')) {
+            subAreaName = '渋谷区';
+        } else if (combinedLoc.includes('目黒') || combinedLoc.includes('五本木') || combinedLoc.includes('自由が丘') ||
+            combinedLoc.includes('西部地区プール')) {
+            subAreaName = '目黒区';
+        } else if (combinedLoc.includes('世田谷') || combinedLoc.includes('等々力') || combinedLoc.includes('二子玉川') ||
+            combinedLoc.includes('成城') || combinedLoc.includes('千歳温水') || combinedLoc.includes('総合運動場')) {
+            subAreaName = '世田谷区';
+        } else if (combinedLoc.includes('新宿') || combinedLoc.includes('四谷') || combinedLoc.includes('東新宿') ||
+            combinedLoc.includes('東京体育館') || combinedLoc.includes('高田馬場') || combinedLoc.includes('目白') ||
+            combinedLoc.includes('麹町')) {
+            subAreaName = '新宿区';
+        } else if (combinedLoc.includes('杉並') || combinedLoc.includes('高井戸') || combinedLoc.includes('上北沢') ||
+            combinedLoc.includes('荻窪')) {
+            subAreaName = '杉並区';
+        } else if (combinedLoc.includes('江東') || combinedLoc.includes('深川') || combinedLoc.includes('有明') ||
+            combinedLoc.includes('東陽町')) {
+            subAreaName = '江東区';
+        } else if (combinedLoc.includes('中央区') || combinedLoc.includes('日本橋') || combinedLoc.includes('水天宮') ||
+            combinedLoc.includes('銀座')) {
+            subAreaName = '中央区';
+        } else if (combinedLoc.includes('江戸川') || combinedLoc.includes('葛西') || combinedLoc.includes('小岩')) {
+            subAreaName = '江戸川区';
+        } else if (combinedLoc.includes('墨田') || combinedLoc.includes('錦糸町') || combinedLoc.includes('ひがしんアリーナ')) {
+            subAreaName = '墨田区';
+        } else if (combinedLoc.includes('武蔵野') || combinedLoc.includes('吉祥寺') || combinedLoc.includes('三鷹') ||
+            combinedLoc.includes('調布') || combinedLoc.includes('府中') || combinedLoc.includes('町田')) {
+            subAreaName = '東京市部';
+        }
+    }
+
+    const displayArea = subAreaName ? `${areaName} (${subAreaName})` : areaName;
+    return { areaName, subAreaName, displayArea };
+}
+
+/**
+ * 解決済みエリア情報と複合テキストが指定のターゲットエリア配列に一致するかを判定する
+ */
+export function matchesMarketingTargetAreas(
+    areaInfo: { areaName: string; subAreaName: string; displayArea: string },
+    combinedLoc: string,
+    targetAreas?: string[]
+): boolean {
+    if (!targetAreas || targetAreas.length === 0) return true;
+    const { areaName, subAreaName, displayArea } = areaInfo;
+
+    return targetAreas.some((target: string) => {
+        if (target === 'all' || target === '全エリア') return true;
+        // 完全一致または前方一致・含有判定
+        if (areaName === target || subAreaName === target || displayArea.includes(target)) return true;
+        if (combinedLoc.includes(target)) return true;
+        // 都道府県指定の場合、その配下の区市町村もマッチ
+        if (target === '東京都' && areaName === '東京都') return true;
+        if (target === '神奈川県' && areaName === '神奈川県') return true;
+        if (target === '千葉県' && areaName === '千葉県') return true;
+        if (target === '埼玉県' && areaName === '埼玉県') return true;
+        // スラッシュ/中黒区切りの複合エリア指定（例: 港区・品川区）
+        if (target.includes('・')) {
+            const parts = target.split('・');
+            return parts.some(p => areaName.includes(p) || subAreaName.includes(p) || combinedLoc.includes(p));
+        }
+        return false;
+    });
+}
+
 export async function fetchAndFilterMarketingStudents(
     filter: SegmentFilterConditions = {}
 ): Promise<FilteredMarketingStudent[]> {
@@ -654,97 +731,12 @@ export async function fetchAndFilterMarketingStudents(
         const coachArea = (s.coach as any)?.base_area || '';
         const combinedLoc = `${leadAreaText} ${lessonLocations} ${coachArea}`.trim();
 
-        let areaName = '東京都';
-        let subAreaName = '';
-
-        // 千葉県判定
-        if (combinedLoc.includes('千葉') || combinedLoc.includes('船橋') || combinedLoc.includes('市川') ||
-            combinedLoc.includes('柏') || combinedLoc.includes('浦安') || combinedLoc.includes('松戸') ||
-            combinedLoc.includes('習志野') || combinedLoc.includes('メグスパ')) {
-            areaName = '千葉県';
-            if (combinedLoc.includes('船橋')) subAreaName = '船橋市';
-            else if (combinedLoc.includes('市川')) subAreaName = '市川市';
-            else if (combinedLoc.includes('柏')) subAreaName = '柏市';
-            else if (combinedLoc.includes('浦安')) subAreaName = '浦安市';
-        }
-        // 神奈川県判定
-        else if (combinedLoc.includes('横浜') || combinedLoc.includes('川崎') || combinedLoc.includes('神奈川') ||
-            combinedLoc.includes('久地') || combinedLoc.includes('都筑') || combinedLoc.includes('相模原') ||
-            combinedLoc.includes('藤沢') || combinedLoc.includes('湘南')) {
-            areaName = '神奈川県';
-            if (combinedLoc.includes('横浜')) subAreaName = '横浜市';
-            else if (combinedLoc.includes('川崎')) subAreaName = '川崎市';
-        }
-        // 埼玉県判定
-        else if (combinedLoc.includes('埼玉') || combinedLoc.includes('さいたま') || combinedLoc.includes('大宮') ||
-            combinedLoc.includes('浦和') || combinedLoc.includes('川口') || combinedLoc.includes('所沢')) {
-            areaName = '埼玉県';
-            if (combinedLoc.includes('川口')) subAreaName = '川口市';
-            else subAreaName = 'さいたま市';
-        }
-        // 東京都（区・市部判定）
-        else {
-            areaName = '東京都';
-            if (combinedLoc.includes('港区') || combinedLoc.includes('三田') || combinedLoc.includes('御成門') ||
-                combinedLoc.includes('田町') || combinedLoc.includes('麻布') || combinedLoc.includes('白金')) {
-                subAreaName = '港区';
-            } else if (combinedLoc.includes('品川') || combinedLoc.includes('日野学園') || combinedLoc.includes('五反田') ||
-                combinedLoc.includes('大崎') || combinedLoc.includes('ワールドシティ')) {
-                subAreaName = '品川区';
-            } else if (combinedLoc.includes('渋谷') || combinedLoc.includes('恵比寿') || combinedLoc.includes('代官山') ||
-                combinedLoc.includes('ひがし健康プラザ') || combinedLoc.includes('上原')) {
-                subAreaName = '渋谷区';
-            } else if (combinedLoc.includes('目黒') || combinedLoc.includes('五本木') || combinedLoc.includes('自由が丘') ||
-                combinedLoc.includes('西部地区プール')) {
-                subAreaName = '目黒区';
-            } else if (combinedLoc.includes('世田谷') || combinedLoc.includes('等々力') || combinedLoc.includes('二子玉川') ||
-                combinedLoc.includes('成城') || combinedLoc.includes('千歳温水') || combinedLoc.includes('総合運動場')) {
-                subAreaName = '世田谷区';
-            } else if (combinedLoc.includes('新宿') || combinedLoc.includes('四谷') || combinedLoc.includes('東新宿') ||
-                combinedLoc.includes('東京体育館') || combinedLoc.includes('高田馬場') || combinedLoc.includes('目白') ||
-                combinedLoc.includes('麹町')) {
-                subAreaName = '新宿区';
-            } else if (combinedLoc.includes('杉並') || combinedLoc.includes('高井戸') || combinedLoc.includes('上北沢') ||
-                combinedLoc.includes('荻窪')) {
-                subAreaName = '杉並区';
-            } else if (combinedLoc.includes('江東') || combinedLoc.includes('深川') || combinedLoc.includes('有明') ||
-                combinedLoc.includes('東陽町')) {
-                subAreaName = '江東区';
-            } else if (combinedLoc.includes('中央区') || combinedLoc.includes('日本橋') || combinedLoc.includes('水天宮') ||
-                combinedLoc.includes('銀座')) {
-                subAreaName = '中央区';
-            } else if (combinedLoc.includes('江戸川') || combinedLoc.includes('葛西') || combinedLoc.includes('小岩')) {
-                subAreaName = '江戸川区';
-            } else if (combinedLoc.includes('墨田') || combinedLoc.includes('錦糸町') || combinedLoc.includes('ひがしんアリーナ')) {
-                subAreaName = '墨田区';
-            } else if (combinedLoc.includes('武蔵野') || combinedLoc.includes('吉祥寺') || combinedLoc.includes('三鷹') ||
-                combinedLoc.includes('調布') || combinedLoc.includes('府中') || combinedLoc.includes('町田')) {
-                subAreaName = '東京市部';
-            }
-        }
-
-        const displayArea = subAreaName ? `${areaName} (${subAreaName})` : areaName;
+        const areaInfo = resolveMarketingArea(combinedLoc);
+        const { displayArea } = areaInfo;
 
         // フィルターによるエリア絞り込み判定（都道府県・区市町村・複合キーワードの柔軟マッチング）
-        if (targetAreas && targetAreas.length > 0) {
-            const isMatched = targetAreas.some((target: string) => {
-                if (target === 'all' || target === '全エリア') return true;
-                // 完全一致または前方一致・含有判定
-                if (areaName === target || subAreaName === target || displayArea.includes(target)) return true;
-                if (combinedLoc.includes(target)) return true;
-                // 都道府県指定の場合、その配下の区市町村もマッチ
-                if (target === '東京都' && areaName === '東京都') return true;
-                if (target === '神奈川県' && areaName === '神奈川県') return true;
-                if (target === '千葉県' && areaName === '千葉県') return true;
-                if (target === '埼玉県' && areaName === '埼玉県') return true;
-                // スラッシュ/中黒区切りの複合エリア指定（例: 港区・品川区）
-                if (target.includes('・')) {
-                    const parts = target.split('・');
-                    return parts.some(p => areaName.includes(p) || subAreaName.includes(p) || combinedLoc.includes(p));
-                }
-                return false;
-            });
-            if (!isMatched) continue;
+        if (!matchesMarketingTargetAreas(areaInfo, combinedLoc, targetAreas)) {
+            continue;
         }
 
         if (searchQuery !== '') {
@@ -1245,6 +1237,249 @@ async function saveStepProgressFallback(
 }
 
 /**
+ * DateオブジェクトからJST基準のYYYY-MM-DD文字列を取得する
+ */
+function getJstDateKey(date: Date): string {
+    const jstMs = date.getTime() + 9 * 60 * 60 * 1000;
+    const jstDate = new Date(jstMs);
+    const y = jstDate.getUTCFullYear();
+    const m = String(jstDate.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(jstDate.getUTCDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+}
+
+/**
+ * 体験後のやり取り判定における基準時刻（ミリ秒）を算出する
+ */
+export function resolveTrialInteractionCutoffMs(
+    trialCompletedAt?: string | null,
+    enrolledAt?: string | null
+): number {
+    const parsedTrial = trialCompletedAt ? new Date(trialCompletedAt) : null;
+    const trialDate = parsedTrial && !isNaN(parsedTrial.getTime()) ? parsedTrial : null;
+
+    const parsedEnrolled = enrolledAt ? new Date(enrolledAt) : null;
+    const enrolledDate = parsedEnrolled && !isNaN(parsedEnrolled.getTime()) ? parsedEnrolled : null;
+
+    if (!trialDate && !enrolledDate) return 0;
+    if (!trialDate && enrolledDate) return enrolledDate.getTime();
+
+    // trialDate が存在する場合、体験日翌日の 00:00:00 JST を算出
+    const trialJstDate = new Date(trialDate!.getTime() + 9 * 60 * 60 * 1000);
+    const nextDayStartJstMs = Date.UTC(
+        trialJstDate.getUTCFullYear(),
+        trialJstDate.getUTCMonth(),
+        trialJstDate.getUTCDate() + 1,
+        -9,
+        0,
+        0,
+        0
+    );
+
+    if (!enrolledDate) return nextDayStartJstMs;
+
+    const trialDateKey = getJstDateKey(trialDate!);
+    const enrolledDateKey = getJstDateKey(enrolledDate);
+
+    if (enrolledDateKey === trialDateKey) {
+        return enrolledDate.getTime();
+    }
+    if (enrolledDateKey > trialDateKey) {
+        return nextDayStartJstMs;
+    }
+    return Math.max(trialDate!.getTime(), enrolledDate.getTime());
+}
+
+/**
+ * チャットメッセージが「公式LINEでの手動やり取り（顧客返信または管理者個別返信）」か判定する
+ */
+export function isOfficialManualInteractionMessage(msg: any): boolean {
+    if (!msg || typeof msg !== 'object') return false;
+
+    const createdAtRaw = msg.created_at || msg.createdAt;
+    if (!createdAtRaw) return false;
+    const createdDate = new Date(createdAtRaw);
+    if (isNaN(createdDate.getTime())) return false;
+
+    const senderType = msg.sender_type || msg.senderType;
+    const direction = msg.direction;
+    const messageType = msg.message_type || msg.messageType;
+    const senderLabel = String(msg.sender_label || msg.senderLabel || '');
+    const messageText = String(msg.message_text || msg.messageText || '');
+    const metadata = (msg.metadata && typeof msg.metadata === 'object') ? msg.metadata : {};
+
+    // 自動配信・テスト送信・コーチ送信は手動やり取りから除外
+    if (senderType === 'system_auto' || senderType === 'coach') return false;
+    if (
+        messageType === 'test_preview' ||
+        messageType === 'broadcast' ||
+        messageType === 'step_message' ||
+        messageType === 'cart_recovery' ||
+        messageType === 'confirm_30m_followup'
+    ) {
+        return false;
+    }
+
+    // 管理者による個別手動送信
+    if (direction === 'outbound' && senderType === 'admin') {
+        return true;
+    }
+
+    // 顧客による公式LINEへのメッセージ受信
+    if (direction === 'inbound' && senderType === 'user') {
+        if (messageText.startsWith('【ボタンタップ】')) return false;
+        if (metadata.is_official_bot === true) return true;
+        if (metadata.is_official_bot === false) return false;
+
+        // レガシーデータ互換: コーチボット・未紐付けボットのラベルパターンは除外
+        if (/\([^)]*(コーチ|ボット)[^)]*\)$/.test(senderLabel)) {
+            return false;
+        }
+        return true;
+    }
+
+    return false;
+}
+
+/**
+ * メッセージ配列から体験後の手動やり取り（顧客返信または管理者個別返信）を検索する
+ */
+export function findPostTrialManualInteraction(
+    messages: any[],
+    trialCompletedAt?: string | null,
+    enrolledAt?: string | null
+): { matched: boolean; message?: any; cutoffIso?: string } {
+    const cutoffMs = resolveTrialInteractionCutoffMs(trialCompletedAt, enrolledAt);
+    const cutoffIso = cutoffMs ? new Date(cutoffMs).toISOString() : undefined;
+
+    if (!Array.isArray(messages) || messages.length === 0) {
+        return { matched: false, cutoffIso };
+    }
+
+    let latestMsg: any = undefined;
+    let latestMs = -Infinity;
+
+    for (const m of messages) {
+        if (!isOfficialManualInteractionMessage(m)) continue;
+        const msgTime = new Date(m.created_at || m.createdAt).getTime();
+        if (msgTime >= cutoffMs && msgTime >= latestMs) {
+            latestMs = msgTime;
+            latestMsg = m;
+        }
+    }
+
+    if (latestMsg) {
+        return { matched: true, message: latestMsg, cutoffIso };
+    }
+    return { matched: false, cutoffIso };
+}
+
+/**
+ * 指定ユーザーのDB・app_configs履歴を統合し、体験後の手動やり取り有無を判定する
+ */
+async function hasPostTrialManualInteractionForUser(
+    supabase: ReturnType<typeof createAdminClient>,
+    lineUserId: string | null | undefined,
+    trialCompletedAt?: string | null,
+    enrolledAt?: string | null
+): Promise<{ matched: boolean; message?: any; cutoffIso?: string }> {
+    const cleanId = (lineUserId || '').trim();
+    if (!cleanId) return { matched: false };
+
+    const [dbChatRes, cfgHistoryRes] = await Promise.all([
+        supabase
+            .from('line_chat_messages')
+            .select('id, created_at, direction, sender_type, message_type, message_text, sender_label, metadata')
+            .eq('line_user_id', cleanId)
+            .order('created_at', { ascending: false })
+            .limit(200)
+            .then(r => r, () => ({ data: null, error: true })),
+        supabase
+            .from('app_configs')
+            .select('value')
+            .eq('key', `line_chat_history:${cleanId}`)
+            .maybeSingle()
+            .then(r => r, () => ({ data: null, error: true })),
+    ]);
+
+    const merged: any[] = [];
+    if (Array.isArray(dbChatRes?.data)) {
+        merged.push(...dbChatRes.data);
+    }
+    if (cfgHistoryRes?.data?.value) {
+        try {
+            const parsed = JSON.parse(cfgHistoryRes.data.value);
+            if (Array.isArray(parsed)) {
+                merged.push(...parsed);
+            }
+        } catch {}
+    }
+
+    return findPostTrialManualInteraction(merged, trialCompletedAt, enrolledAt);
+}
+
+/**
+ * 指定ユーザーの進行中の体験後ステップ配信を即時停止する
+ */
+export async function stopTrialStepProgressForUser(params: {
+    lineUserId?: string | null;
+    studentId?: string | null;
+    reason: string;
+}): Promise<{ stoppedCount: number }> {
+    const cleanLineId = (params.lineUserId || '').trim();
+    const cleanStudentId = (params.studentId || '').trim();
+    if (!cleanLineId && !cleanStudentId) {
+        return { stoppedCount: 0 };
+    }
+
+    const supabase = createAdminClient();
+    const { useFallback, records } = await loadStepProgressStore(supabase);
+    const nowIso = new Date().toISOString();
+
+    const targetRecords = records.filter((r) => {
+        if (r.status !== 'in_progress' && r.status !== 'sending') return false;
+        const matchLine = Boolean(cleanLineId && r.line_user_id && r.line_user_id.trim() === cleanLineId);
+        const matchStudent = Boolean(cleanStudentId && r.student_id && r.student_id.trim() === cleanStudentId);
+        return matchLine || matchStudent;
+    });
+
+    if (targetRecords.length === 0) {
+        return { stoppedCount: 0 };
+    }
+
+    if (!useFallback) {
+        const targetIds = targetRecords.map((r) => r.id);
+        const { error } = await supabase
+            .from('line_step_student_progress')
+            .update({
+                status: 'stopped',
+                stop_reason: params.reason,
+                skip_reason: params.reason,
+                next_scheduled_at: null,
+                updated_at: nowIso,
+            })
+            .in('id', targetIds);
+
+        if (error) {
+            console.error('[stopTrialStepProgressForUser] DB update error:', error);
+            return { stoppedCount: 0 };
+        }
+    } else {
+        for (const rec of targetRecords) {
+            rec.status = 'stopped';
+            rec.stop_reason = params.reason;
+            rec.skip_reason = params.reason;
+            rec.next_scheduled_at = null;
+            rec.updated_at = nowIso;
+        }
+        await saveStepProgressFallback(supabase, records);
+    }
+
+    console.log(`[stopTrialStepProgressForUser] Stopped ${targetRecords.length} trial step progress record(s) (reason=${params.reason}, lineUserId=${cleanLineId || 'none'}, studentId=${cleanStudentId || 'none'})`);
+    return { stoppedCount: targetRecords.length };
+}
+
+/**
  * 体験受講完了（status: trial_done）生徒のステップ進行自動登録（エンロール同期）
  */
 export async function syncTrialDoneStudentsToProgress(options: {
@@ -1356,6 +1591,17 @@ export async function syncTrialDoneStudentsToProgress(options: {
         const triggerDate = baseDate.toISOString().substring(0, 10);
         const nowIso = new Date().toISOString();
 
+        // 体験後に公式LINEで既にやり取りがある場合は最初から stopped として登録（再エンロールによる誤配信を防止）
+        const interactionCheck = await hasPostTrialManualInteractionForUser(
+            supabase,
+            student.line_user_id,
+            baseDate.toISOString(),
+            nowIso
+        );
+        const initialStatus: StepProgressRecord['status'] = interactionCheck.matched ? 'stopped' : 'in_progress';
+        const initialStopReason = interactionCheck.matched ? 'stopped_by_manual_interaction' : null;
+        const initialNextScheduledAt = interactionCheck.matched ? null : nextScheduledAt;
+
         if (!dryRun) {
             if (!useFallback) {
                 const { error: insertErr } = await supabase
@@ -1366,8 +1612,10 @@ export async function syncTrialDoneStudentsToProgress(options: {
                         trial_completed_at: baseDate.toISOString(),
                         trigger_date: triggerDate,
                         current_step_order: 0,
-                        status: 'in_progress',
-                        next_scheduled_at: nextScheduledAt,
+                        status: initialStatus,
+                        next_scheduled_at: initialNextScheduledAt,
+                        stop_reason: initialStopReason,
+                        skip_reason: initialStopReason,
                     });
 
                 if (insertErr) {
@@ -1382,11 +1630,11 @@ export async function syncTrialDoneStudentsToProgress(options: {
                     trial_completed_at: baseDate.toISOString(),
                     trigger_date: triggerDate,
                     current_step_order: 0,
-                    status: 'in_progress',
+                    status: initialStatus,
                     last_sent_at: null,
-                    next_scheduled_at: nextScheduledAt,
-                    stop_reason: null,
-                    skip_reason: null,
+                    next_scheduled_at: initialNextScheduledAt,
+                    stop_reason: initialStopReason,
+                    skip_reason: initialStopReason,
                     created_at: nowIso,
                     updated_at: nowIso,
                 });
@@ -1446,6 +1694,7 @@ export async function processStepDeliveries(options: { dryRun?: boolean } = {}):
                 student_id,
                 line_user_id,
                 trial_completed_at,
+                created_at,
                 current_step_order,
                 status,
                 next_scheduled_at,
@@ -1626,6 +1875,44 @@ export async function processStepDeliveries(options: { dryRun?: boolean } = {}):
                     renderedMessage: `[自動スキップ: 期限超過または過去体験日のためステップ配信を停止]`,
                     status: 'skipped',
                     errorMessage: `${staleReason}: trial_completed_at=${progress.trial_completed_at || 'none'}, next_scheduled_at=${progress.next_scheduled_at || 'none'}`,
+                });
+            }
+
+            skippedCount++;
+            continue;
+        }
+
+        // -------------------------------------------------------------
+        // ★安全ガード: 体験完了後に公式LINEでやり取り（顧客返信・管理者個別返信）がある場合は停止★
+        // -------------------------------------------------------------
+        const interactionCheck = await hasPostTrialManualInteractionForUser(
+            supabase,
+            progress.line_user_id,
+            progress.trial_completed_at,
+            progress.created_at
+        );
+        if (interactionCheck.matched) {
+            const interactionReason = 'stopped_by_manual_interaction';
+            const detectedSender = interactionCheck.message?.sender_type === 'admin' ? '事務局手動返信' : '顧客からの公式LINE返信';
+            if (!dryRun) {
+                await updateProgressRecord(progress.id, {
+                    status: 'stopped',
+                    stop_reason: interactionReason,
+                    skip_reason: interactionReason,
+                    next_scheduled_at: null,
+                    updated_at: new Date().toISOString(),
+                });
+
+                await writeDeliveryLog({
+                    studentId: student.id,
+                    studentNumber: student.student_number,
+                    studentName: student.full_name,
+                    lineUserId: progress.line_user_id || '',
+                    deliveryType: 'step_message',
+                    stepName: `Step ${progress.current_step_order + 1} (Interaction-Skipped)`,
+                    renderedMessage: `[自動スキップ: 体験後に公式LINEでやり取り（${detectedSender}）があるため体験後ステップ配信を停止]`,
+                    status: 'skipped',
+                    errorMessage: `${interactionReason}: detected=${detectedSender}, at=${interactionCheck.message?.created_at || 'unknown'}`,
                 });
             }
 

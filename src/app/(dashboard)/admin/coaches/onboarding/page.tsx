@@ -24,7 +24,7 @@ export default async function AdminCoachesOnboardingPage() {
                             コーチ・オンボーディング進捗管理
                         </h1>
                         <p className="text-slate-500 text-xs sm:text-sm mt-0.5">
-                            各コーチの6ステップ進捗・滞留日数の確認と、④LINE管理者招待URL・⑤Google Chatスペースリンクの登録を行います。
+                            各コーチの6ステップ進捗・滞留日数の確認と、⑤Google Chatスペースリンク・⑥LINE管理者招待URLの登録を行います。
                         </p>
                     </div>
                 </div>

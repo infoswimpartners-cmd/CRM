@@ -1,5 +1,7 @@
 'use client';
 
+import { pushFormStepEvent } from '@/lib/gtm';
+
 export const FORM_WEB_SESSION_KEY = 'swim_partners_web_session_id';
 
 /**
@@ -36,6 +38,13 @@ export interface FormTrackingEventParams {
 export function sendFormTrackingEvent(params: FormTrackingEventParams): void {
   if (typeof window === 'undefined') return;
   try {
+    // GTM dataLayer へもフォーム進捗・離脱イベントを連携（PII は含めない）
+    pushFormStepEvent({
+      formType: params.formType,
+      step: params.step,
+      isLiff: Boolean(params.lineUserId),
+    });
+
     const sessionId = getOrCreateFormWebSessionId();
     const payload = JSON.stringify({
       userId: params.lineUserId || undefined,

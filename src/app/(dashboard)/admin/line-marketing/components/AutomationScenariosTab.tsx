@@ -23,6 +23,16 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { toast } from 'sonner';
 import {
     Zap,
@@ -35,6 +45,7 @@ import {
     CheckCircle2,
     AlertCircle,
     ArrowRight,
+    ArrowDown,
     Clock,
     UserCheck,
     MessageSquare,
@@ -79,6 +90,7 @@ export function AutomationScenariosTab() {
     const [formTemplate, setFormTemplate] = useState('');
     const [formFeedbackMode, setFormFeedbackMode] = useState<'draft' | 'auto_send' | 'disabled'>('draft');
     const [formGChatWebhook, setFormGChatWebhook] = useState('');
+    const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false);
 
     // シナリオ一覧取得
     const fetchScenarios = useCallback(async () => {
@@ -190,13 +202,18 @@ export function AutomationScenariosTab() {
         toast.info(`変数 {{${varKey}}} を挿入しました`);
     };
 
-    // 初期テンプレートへリセット
+    // 初期テンプレートへリセット確認を開く
     const handleResetDefault = () => {
         if (!editingScenario) return;
-        if (confirm('テンプレートを初期デフォルト文面に戻しますか？')) {
-            setFormTemplate(editingScenario.defaultTemplate);
-            toast.info('初期テンプレートにリセットしました。「設定を保存」で確定してください。');
-        }
+        setIsResetConfirmOpen(true);
+    };
+
+    // 初期テンプレートリセット確定
+    const handleConfirmResetDefault = () => {
+        if (!editingScenario) return;
+        setFormTemplate(editingScenario.defaultTemplate);
+        setIsResetConfirmOpen(false);
+        toast.info('初期テンプレートにリセットしました。「設定を保存する」で確定してください。');
     };
 
     // テスト送信（厳格ルール: 会員番号0035、テスト太郎様限定）
@@ -228,18 +245,18 @@ export function AutomationScenariosTab() {
     };
 
     return (
-        <div className="space-y-6">
+        <div className="space-y-5 sm:space-y-6">
             {/* メインヘッダーバナー（Make風デザイン） */}
-            <div className="p-5 rounded-2xl bg-gradient-to-r from-violet-600 via-indigo-600 to-emerald-600 text-white shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div className="space-y-1.5">
-                    <div className="flex items-center gap-2">
-                        <span className="p-1.5 rounded-lg bg-white/20 backdrop-blur-xs text-white">
-                            <Zap className="w-5 h-5" />
+            <div className="p-4 sm:p-5 rounded-xl sm:rounded-2xl bg-gradient-to-r from-violet-600 via-indigo-600 to-emerald-600 text-white shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="space-y-1.5 min-w-0 flex-1">
+                    <div className="flex items-start sm:items-center flex-wrap gap-2">
+                        <span className="p-1.5 rounded-lg bg-white/20 backdrop-blur-xs text-white shrink-0">
+                            <Zap className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
                         </span>
-                        <h2 className="text-lg font-bold tracking-tight">
+                        <h2 className="text-base sm:text-lg font-bold tracking-tight text-balance">
                             自動配信シナリオ統合管理ハブ（Makeシナリオ連携内製化）
                         </h2>
-                        <Badge className="bg-white/25 text-white hover:bg-white/30 text-[11px] border-none">
+                        <Badge className="bg-white/25 text-white hover:bg-white/30 text-[11px] border-none shrink-0 tabular-nums">
                             全 {scenarios.length} シナリオ
                         </Badge>
                     </div>
@@ -250,20 +267,18 @@ export function AutomationScenariosTab() {
                 </div>
 
                 {/* メトリクスバッジ */}
-                <div className="flex items-center gap-2 shrink-0 self-start md:self-center bg-black/15 p-2 rounded-xl backdrop-blur-xs border border-white/10">
-                    <div className="px-2.5 py-1 text-center">
+                <div className="w-full md:w-auto grid grid-cols-3 md:flex items-center gap-1 sm:gap-2 shrink-0 bg-black/15 p-2 rounded-xl backdrop-blur-xs border border-white/10">
+                    <div className="px-2 sm:px-2.5 py-1 text-center">
                         <div className="text-[10px] text-white/80 font-medium">稼働中</div>
-                        <div className="text-base font-extrabold text-emerald-300">{activeCount}</div>
+                        <div className="text-base font-extrabold tabular-nums text-emerald-300">{activeCount}</div>
                     </div>
-                    <div className="w-px h-6 bg-white/20" />
-                    <div className="px-2.5 py-1 text-center">
+                    <div className="px-2 sm:px-2.5 py-1 text-center border-x border-white/20 md:border-r-0 md:border-l">
                         <div className="text-[10px] text-white/80 font-medium">下書き保存</div>
-                        <div className="text-base font-extrabold text-amber-300">{draftCount}</div>
+                        <div className="text-base font-extrabold tabular-nums text-amber-300">{draftCount}</div>
                     </div>
-                    <div className="w-px h-6 bg-white/20" />
-                    <div className="px-2.5 py-1 text-center">
+                    <div className="px-2 sm:px-2.5 py-1 text-center md:border-l md:border-white/20">
                         <div className="text-[10px] text-white/80 font-medium">停止中</div>
-                        <div className="text-base font-extrabold text-white/60">{pausedCount}</div>
+                        <div className="text-base font-extrabold tabular-nums text-white/60">{pausedCount}</div>
                     </div>
                 </div>
             </div>
@@ -344,49 +359,53 @@ export function AutomationScenariosTab() {
                                             {scenario.description}
                                         </p>
 
-                                        {/* Make風 フローノードライン */}
-                                        <div className="flex items-center gap-1.5 sm:gap-2 text-[11px] font-mono overflow-x-auto py-1 text-slate-700">
-                                            <div className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 shrink-0">
-                                                <Zap className="w-3 h-3 text-amber-600" />
-                                                <span className="font-semibold text-slate-800">トリガー:</span>
-                                                <span className="font-sans text-slate-600 truncate max-w-[150px] sm:max-w-none">{scenario.trigger}</span>
+                                        {/* Make風 フローノードライン（モバイルは縦積み、PCは横並び） */}
+                                        <div className="flex flex-col sm:flex-row sm:items-center sm:flex-wrap gap-1.5 sm:gap-2 text-[11px] font-mono py-1 text-slate-700">
+                                            <div className="flex items-start sm:items-center gap-1.5 px-2.5 py-1.5 sm:py-1 rounded-lg bg-slate-100 border border-slate-200">
+                                                <Zap className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
+                                                <span className="font-semibold text-slate-800 shrink-0">トリガー:</span>
+                                                <span className="font-sans text-slate-600 break-words">{scenario.trigger}</span>
                                             </div>
 
-                                            <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                            <ArrowDown className="w-3.5 h-3.5 text-slate-400 shrink-0 self-center sm:hidden" aria-hidden="true" />
+                                            <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0 hidden sm:block" aria-hidden="true" />
 
-                                            <div className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 shrink-0">
-                                                <Clock className="w-3 h-3 text-indigo-600" />
-                                                <span className="font-semibold text-slate-800">タイミング:</span>
-                                                <span className="font-sans text-slate-600">{scenario.timing}</span>
+                                            <div className="flex items-start sm:items-center gap-1.5 px-2.5 py-1.5 sm:py-1 rounded-lg bg-slate-100 border border-slate-200">
+                                                <Clock className="w-3.5 h-3.5 text-indigo-600 shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
+                                                <span className="font-semibold text-slate-800 shrink-0">タイミング:</span>
+                                                <span className="font-sans text-slate-600 break-words">{scenario.timing}</span>
                                             </div>
 
-                                            <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                            <ArrowDown className="w-3.5 h-3.5 text-slate-400 shrink-0 self-center sm:hidden" aria-hidden="true" />
+                                            <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0 hidden sm:block" aria-hidden="true" />
 
-                                            <div className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 shrink-0">
-                                                <UserCheck className="w-3 h-3 text-emerald-600" />
-                                                <span className="font-semibold text-slate-800">対象:</span>
-                                                <span className="font-sans text-slate-600 truncate max-w-[120px] sm:max-w-none">{scenario.target}</span>
+                                            <div className="flex items-start sm:items-center gap-1.5 px-2.5 py-1.5 sm:py-1 rounded-lg bg-slate-100 border border-slate-200">
+                                                <UserCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
+                                                <span className="font-semibold text-slate-800 shrink-0">対象:</span>
+                                                <span className="font-sans text-slate-600 break-words">{scenario.target}</span>
                                             </div>
                                         </div>
                                     </div>
 
                                     {/* 右側: アクション & スイッチコントロール */}
-                                    <div className="flex sm:flex-row lg:flex-col items-center lg:items-end justify-between lg:justify-center gap-3 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100">
-                                        <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200 shadow-2xs">
-                                            <span className="text-[11px] font-semibold text-slate-600">
+                                    <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end justify-between lg:justify-center gap-2.5 sm:gap-3 shrink-0 pt-3 lg:pt-0 border-t lg:border-t-0 border-slate-100">
+                                        <div className="flex items-center justify-between sm:justify-start gap-2 bg-white px-3 min-h-[44px] sm:min-h-[36px] py-1.5 rounded-xl border border-slate-200 shadow-2xs">
+                                            <span className="text-xs sm:text-[11px] font-semibold text-slate-600">
                                                 {scenario.id === 'lesson_report_feedback' ? '下書きモード' : '自動実行'}
                                             </span>
-                                            <Switch
-                                                checked={isActive || isDraft}
-                                                onCheckedChange={() => handleQuickToggle(scenario)}
-                                            />
-                                            <span
-                                                className={`text-[10px] font-bold ${
-                                                    isActive ? 'text-emerald-600' : isDraft ? 'text-amber-600' : 'text-slate-400'
-                                                }`}
-                                            >
-                                                {isActive ? 'ON' : isDraft ? '下書き' : 'OFF'}
-                                            </span>
+                                            <div className="flex items-center gap-2">
+                                                <Switch
+                                                    checked={isActive || isDraft}
+                                                    onCheckedChange={() => handleQuickToggle(scenario)}
+                                                />
+                                                <span
+                                                    className={`text-[11px] sm:text-[10px] font-bold min-w-[2.2rem] text-right ${
+                                                        isActive ? 'text-emerald-600' : isDraft ? 'text-amber-600' : 'text-slate-400'
+                                                    }`}
+                                                >
+                                                    {isActive ? 'ON' : isDraft ? '下書き' : 'OFF'}
+                                                </span>
+                                            </div>
                                         </div>
 
                                         <Button
@@ -394,9 +413,9 @@ export function AutomationScenariosTab() {
                                             variant="outline"
                                             size="sm"
                                             onClick={() => handleOpenEdit(scenario)}
-                                            className="h-8 text-xs font-semibold border-indigo-200 hover:bg-indigo-50 text-indigo-700 rounded-xl"
+                                            className="w-full sm:w-auto min-h-[44px] sm:h-9 text-xs font-semibold border-indigo-200 hover:bg-indigo-50 text-indigo-700 rounded-xl whitespace-nowrap"
                                         >
-                                            <FileEdit className="w-3.5 h-3.5 mr-1" />
+                                            <FileEdit className="w-3.5 h-3.5 mr-1.5 shrink-0" aria-hidden="true" />
                                             文面・設定を微調整
                                         </Button>
                                     </div>
@@ -409,13 +428,13 @@ export function AutomationScenariosTab() {
 
             {/* シナリオ設定・文面微調整モーダル */}
             <Dialog open={!!editingScenario} onOpenChange={(open) => !open && setEditingScenario(null)}>
-                <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl p-6">
+                <DialogContent className="max-w-2xl max-h-[90dvh] overflow-y-auto rounded-2xl p-4 sm:p-6">
                     {editingScenario && (
                         <>
-                            <DialogHeader className="space-y-1.5 pb-2 border-b border-slate-100">
+                            <DialogHeader className="space-y-1.5 pb-2 border-b border-slate-100 text-left pr-6">
                                 <div className="flex items-center gap-2">
-                                    <span className="p-1 rounded bg-indigo-600 text-white">
-                                        <FileEdit className="w-4 h-4" />
+                                    <span className="p-1.5 rounded bg-indigo-600 text-white shrink-0">
+                                        <FileEdit className="w-4 h-4" aria-hidden="true" />
                                     </span>
                                     <DialogTitle className="text-base font-bold text-slate-900">
                                         「{editingScenario.name}」の微調整
@@ -429,26 +448,27 @@ export function AutomationScenariosTab() {
                             <div className="space-y-4 pt-2">
                                 {/* ステータス切り替え設定 */}
                                 <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
-                                    <label className="text-xs font-bold text-slate-800">
+                                    <label className="text-xs font-bold text-slate-800 block">
                                         実行ステータス
                                     </label>
                                     <div className="flex items-center gap-3">
                                         {editingScenario.id === 'lesson_report_feedback' ? (
                                             <div className="space-y-2 w-full">
-                                                <div className="grid grid-cols-3 gap-2 w-full text-xs">
+                                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 w-full text-xs">
                                                     <button
                                                         type="button"
                                                         onClick={() => {
                                                             setFormStatus('draft');
                                                             setFormFeedbackMode('draft');
                                                         }}
-                                                        className={`p-2.5 rounded-xl border text-center font-bold transition-all cursor-pointer ${
+                                                        className={`min-h-[44px] p-2.5 rounded-xl border text-center font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                                                             formFeedbackMode === 'draft'
                                                                 ? 'bg-amber-500 text-white border-amber-600 shadow-2xs'
                                                                 : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                                                         }`}
                                                     >
-                                                        📝 シナリオ下書き (準備中)
+                                                        <FileEdit className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                        シナリオ下書き (準備中)
                                                     </button>
                                                     <button
                                                         type="button"
@@ -456,13 +476,14 @@ export function AutomationScenariosTab() {
                                                             setFormStatus('active');
                                                             setFormFeedbackMode('auto_send');
                                                         }}
-                                                        className={`p-2.5 rounded-xl border text-center font-bold transition-all cursor-pointer ${
+                                                        className={`min-h-[44px] p-2.5 rounded-xl border text-center font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                                                             formFeedbackMode === 'auto_send'
                                                                 ? 'bg-emerald-600 text-white border-emerald-700 shadow-2xs'
                                                                 : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                                                         }`}
                                                     >
-                                                        🚀 稼働中 (自動送信開始)
+                                                        <Play className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                        稼働中 (自動送信開始)
                                                     </button>
                                                     <button
                                                         type="button"
@@ -470,42 +491,55 @@ export function AutomationScenariosTab() {
                                                             setFormStatus('paused');
                                                             setFormFeedbackMode('disabled');
                                                         }}
-                                                        className={`p-2.5 rounded-xl border text-center font-bold transition-all cursor-pointer ${
+                                                        className={`min-h-[44px] p-2.5 rounded-xl border text-center font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                                                             formFeedbackMode === 'disabled'
                                                                 ? 'bg-slate-600 text-white border-slate-700 shadow-2xs'
                                                                 : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                                                         }`}
                                                     >
-                                                        ⏸ 一時停止 (OFF)
+                                                        <Pause className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                        一時停止 (OFF)
                                                     </button>
                                                 </div>
-                                                <p className="text-[11px] text-slate-500">
+                                                <p className="text-[11px] text-slate-500 leading-relaxed">
                                                     {formFeedbackMode === 'draft' && '※「シナリオ下書き」状態です。コーチが報告を提出しても生徒へのLINE送信やチャット記録は一切行われません。'}
                                                     {formFeedbackMode === 'auto_send' && '※「稼働中」です。コーチが報告を提出すると、生徒の公式LINEへフィードバックメッセージが自動送信されます。'}
                                                     {formFeedbackMode === 'disabled' && '※「一時停止」です。送信処理は完全にスキップされます。'}
                                                 </p>
                                             </div>
                                         ) : (
-                                            <div className="flex items-center gap-4 text-xs font-semibold">
-                                                <label className="flex items-center gap-1.5 cursor-pointer">
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 w-full text-xs font-semibold">
+                                                <label
+                                                    className={`flex items-center gap-2 cursor-pointer min-h-[44px] px-3 py-2 rounded-xl border transition-all ${
+                                                        formStatus === 'active'
+                                                            ? 'bg-emerald-50 border-emerald-400 text-emerald-800'
+                                                            : 'bg-white border-slate-200 text-slate-600'
+                                                    }`}
+                                                >
                                                     <input
                                                         type="radio"
                                                         name="scenario_status"
                                                         value="active"
                                                         checked={formStatus === 'active'}
                                                         onChange={() => setFormStatus('active')}
-                                                        className="text-emerald-600"
+                                                        className="text-emerald-600 w-4 h-4 shrink-0"
                                                     />
                                                     <span>稼働中 (自動実行)</span>
                                                 </label>
-                                                <label className="flex items-center gap-1.5 cursor-pointer">
+                                                <label
+                                                    className={`flex items-center gap-2 cursor-pointer min-h-[44px] px-3 py-2 rounded-xl border transition-all ${
+                                                        formStatus === 'paused'
+                                                            ? 'bg-slate-100 border-slate-400 text-slate-800'
+                                                            : 'bg-white border-slate-200 text-slate-600'
+                                                    }`}
+                                                >
                                                     <input
                                                         type="radio"
                                                         name="scenario_status"
                                                         value="paused"
                                                         checked={formStatus === 'paused'}
                                                         onChange={() => setFormStatus('paused')}
-                                                        className="text-slate-600"
+                                                        className="text-slate-600 w-4 h-4 shrink-0"
                                                     />
                                                     <span>一時停止 (停止中)</span>
                                                 </label>
@@ -518,21 +552,21 @@ export function AutomationScenariosTab() {
                                 {editingScenario.id === 'trial_followup' && (
                                     <div className="p-3.5 rounded-xl bg-amber-50/60 border border-amber-200 space-y-1.5 text-xs">
                                         <div className="flex items-center gap-1.5 font-bold text-amber-900">
-                                            <BellRing className="w-3.5 h-3.5 text-amber-600" />
+                                            <BellRing className="w-3.5 h-3.5 text-amber-600 shrink-0" aria-hidden="true" />
                                             <span>LINE未連携・配信枠超過時のGoogle Chat通知Webhook URL</span>
                                         </div>
                                         <Input
                                             value={formGChatWebhook}
                                             onChange={(e) => setFormGChatWebhook(e.target.value)}
                                             placeholder="https://chat.googleapis.com/... (空欄で登録済み公式ライングループを自動利用)"
-                                            className="text-xs font-mono bg-white border-amber-200 rounded-lg h-8"
+                                            className="text-base sm:text-xs font-mono bg-white border-amber-200 rounded-lg h-10 sm:h-8"
                                         />
                                     </div>
                                 )}
 
                                 {/* メッセージテンプレートエディタ */}
                                 <div className="space-y-2">
-                                    <div className="flex items-center justify-between">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
                                         <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                                             <span>送信メッセージテンプレート</span>
                                         </label>
@@ -541,9 +575,9 @@ export function AutomationScenariosTab() {
                                             variant="ghost"
                                             size="sm"
                                             onClick={handleResetDefault}
-                                            className="text-[11px] h-7 text-slate-500 hover:text-slate-700"
+                                            className="min-h-[36px] sm:h-7 text-[11px] text-slate-500 hover:text-slate-700"
                                         >
-                                            <RotateCcw className="w-3 h-3 mr-1" />
+                                            <RotateCcw className="w-3 h-3 mr-1 shrink-0" aria-hidden="true" />
                                             初期テンプレートに戻す
                                         </Button>
                                     </div>
@@ -557,7 +591,7 @@ export function AutomationScenariosTab() {
                                                     key={v.key}
                                                     type="button"
                                                     onClick={() => handleInsertVariable(v.key)}
-                                                    className="px-2 py-0.5 rounded bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 text-slate-700 hover:text-indigo-700 font-mono text-[10px] transition-colors cursor-pointer"
+                                                    className="min-h-[36px] sm:min-h-[28px] px-2.5 py-1 rounded bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 text-slate-700 hover:text-indigo-700 font-mono text-[11px] sm:text-[10px] transition-colors cursor-pointer"
                                                     title={`例: ${v.example}`}
                                                 >
                                                     +{`{{${v.key}}}`} <span className="text-slate-400 font-sans">({v.label})</span>
@@ -569,12 +603,12 @@ export function AutomationScenariosTab() {
                                     <Textarea
                                         value={formTemplate}
                                         onChange={(e) => setFormTemplate(e.target.value)}
-                                        rows={12}
-                                        className="font-mono text-xs leading-relaxed bg-white border-slate-200 focus:border-indigo-500 rounded-xl"
+                                        rows={10}
+                                        className="font-mono text-base sm:text-xs leading-relaxed bg-white border-slate-200 focus:border-indigo-500 rounded-xl"
                                         placeholder="配信するメッセージ文面を入力してください..."
                                     />
 
-                                    <div className="flex justify-end text-[11px] text-slate-400">
+                                    <div className="flex justify-end text-[11px] text-slate-400 font-mono tabular-nums">
                                         <span>{formTemplate.length} 文字</span>
                                     </div>
                                 </div>
@@ -583,45 +617,45 @@ export function AutomationScenariosTab() {
                                 {testResult && (
                                     <div className="p-3.5 rounded-xl bg-emerald-50/80 border border-emerald-200 text-xs space-y-1.5 animate-in fade-in">
                                         <div className="flex items-center gap-2 text-emerald-800 font-bold">
-                                            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
                                             <span>テスト送信完了（{testResult.timestamp}）- 送信先: {testResult.recipient}</span>
                                         </div>
-                                        <div className="p-2.5 bg-white rounded-lg border border-emerald-100 text-[11px] text-slate-700 font-mono whitespace-pre-wrap max-h-32 overflow-y-auto">
+                                        <div className="p-2.5 bg-white rounded-lg border border-emerald-100 text-[11px] text-slate-700 font-mono whitespace-pre-wrap break-words max-h-32 overflow-y-auto">
                                             {testResult.messageText}
                                         </div>
                                     </div>
                                 )}
                             </div>
 
-                            <DialogFooter className="flex flex-col sm:flex-row items-center justify-between gap-2 pt-4 border-t border-slate-100">
+                            <DialogFooter className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2 pt-4 border-t border-slate-100">
                                 <Button
                                     type="button"
                                     variant="outline"
                                     size="sm"
                                     onClick={handleTestSend}
                                     disabled={isTesting || isSaving}
-                                    className="w-full sm:w-auto h-9 text-xs font-semibold border-indigo-200 text-indigo-700 hover:bg-indigo-50 rounded-xl"
+                                    className="w-full sm:w-auto min-h-[44px] sm:h-9 text-xs font-semibold border-indigo-200 text-indigo-700 hover:bg-indigo-50 rounded-xl whitespace-nowrap"
                                 >
                                     {isTesting ? (
                                         <>
-                                            <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+                                            <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5 shrink-0" aria-hidden="true" />
                                             テスト送信中...
                                         </>
                                     ) : (
                                         <>
-                                            <Send className="w-3.5 h-3.5 mr-1.5" />
+                                            <Send className="w-3.5 h-3.5 mr-1.5 shrink-0" aria-hidden="true" />
                                             テスト太郎（0035）宛てにテスト送信
                                         </>
                                     )}
                                 </Button>
 
-                                <div className="flex items-center gap-2 w-full sm:w-auto">
+                                <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
                                     <Button
                                         type="button"
                                         variant="ghost"
                                         size="sm"
                                         onClick={() => setEditingScenario(null)}
-                                        className="w-full sm:w-auto h-9 text-xs"
+                                        className="w-full sm:w-auto min-h-[44px] sm:h-9 text-xs border border-slate-200 sm:border-transparent"
                                     >
                                         キャンセル
                                     </Button>
@@ -630,11 +664,11 @@ export function AutomationScenariosTab() {
                                         size="sm"
                                         onClick={handleSaveEdit}
                                         disabled={isSaving || isTesting}
-                                        className="w-full sm:w-auto h-9 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-xs px-5"
+                                        className="w-full sm:w-auto min-h-[44px] sm:h-9 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-xs px-5 whitespace-nowrap"
                                     >
                                         {isSaving ? (
                                             <>
-                                                <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+                                                <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5 shrink-0" aria-hidden="true" />
                                                 保存中...
                                             </>
                                         ) : (
@@ -647,6 +681,31 @@ export function AutomationScenariosTab() {
                     )}
                 </DialogContent>
             </Dialog>
+
+            {/* 初期テンプレートリセット確認ダイアログ */}
+            <AlertDialog open={isResetConfirmOpen} onOpenChange={setIsResetConfirmOpen}>
+                <AlertDialogContent className="max-w-md p-5 sm:p-6">
+                    <AlertDialogHeader>
+                        <AlertDialogTitle className="text-base font-bold text-slate-900">
+                            初期テンプレートに戻しますか？
+                        </AlertDialogTitle>
+                        <AlertDialogDescription className="text-xs text-slate-600">
+                            現在編集中のテンプレート文面を破棄し、初期デフォルト文面に戻します。「設定を保存する」を押すまで本番には反映されません。
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter className="flex-col-reverse sm:flex-row gap-2 pt-2">
+                        <AlertDialogCancel className="w-full sm:w-auto min-h-[44px] sm:h-9 text-xs">
+                            キャンセル
+                        </AlertDialogCancel>
+                        <AlertDialogAction
+                            onClick={handleConfirmResetDefault}
+                            className="w-full sm:w-auto min-h-[44px] sm:h-9 text-xs bg-indigo-600 hover:bg-indigo-700 text-white"
+                        >
+                            初期文面に戻す
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         </div>
     );
 }

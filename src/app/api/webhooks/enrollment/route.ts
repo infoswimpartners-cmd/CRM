@@ -138,7 +138,7 @@ export async function POST(req: NextRequest) {
             start_date: `${anchorDate.getFullYear()}年${anchorDate.getMonth() + 1}月1日`
         })
 
-        // 6. LINE会員用リッチメニューの自動適用
+        // 6. LINE会員用リッチメニューの自動適用 & 表示名変更リスト同期
         if (student.line_user_id) {
             try {
                 const { linkMemberRichMenuToUser } = await import('@/lib/line-richmenu')
@@ -146,6 +146,41 @@ export async function POST(req: NextRequest) {
             } catch (rmErr) {
                 console.error('[Enrollment Webhook] Failed to link member rich menu:', rmErr)
             }
+
+            try {
+                const { syncLineDisplayNameForStudent } = await import('@/lib/line-display-name-service')
+                await syncLineDisplayNameForStudent({
+                    studentId: student.id,
+                    prev: {
+                        name: student.full_name,
+                        lineUserId: student.line_user_id,
+                        status: student.status,
+                        coachId: student.coach_id || null,
+                    },
+                    next: {
+                        name: student.full_name,
+                        lineUserId: student.line_user_id,
+                        status: 'active',
+                        coachId: student.coach_id || null,
+                    },
+                })
+            } catch (dnErr) {
+                console.error('[Enrollment Webhook] Failed to sync LINE display name task:', dnErr)
+            }
+        }
+
+        // 7. Google広告オフラインCV連携: 月謝/パッケージ契約完了をリードへ反映（非ブロッキング）
+        try {
+            const { markLeadMonthlyContractConfirmed } = await import('@/lib/google-ads-offline-cv')
+            await markLeadMonthlyContractConfirmed(supabaseAdmin, {
+                lineUserId: student.line_user_id,
+                email: student.contact_email || email,
+                phone: student.contact_phone,
+                planFee: typeof membershipType.fee === 'number' ? membershipType.fee : null,
+                isPackage: membershipType.is_package ?? false,
+            })
+        } catch (adsCvErr) {
+            console.warn('[Enrollment Webhook] Failed to update lead for Google Ads offline CV:', adsCvErr)
         }
 
         console.log(`[Enrollment] Success! Student: ${student.id}, Sub: ${subscription.id}`)

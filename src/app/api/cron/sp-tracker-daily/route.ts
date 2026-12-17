@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
 import { syncGscRanksAction } from '@/actions/sp-tracker-actions';
 import { executeDailySeoArticlePipeline } from '@/lib/daily-seo-article-engine';
+import { runAreaLpOptimizationPipeline } from '@/lib/site/area-lp-optimizer';
 
 /**
  * 毎日 4:00 (JST) 定期実行用 Cron API
@@ -21,12 +23,23 @@ export async function GET(request: Request) {
             console.warn('[SP-Tracker Daily Cron] Daily SEO Article Pipeline Notice:', articleErr);
         }
 
+        // 3. エリアLPの実データ駆動自動最適化パイプラインの連動実行
+        let areaOptResult = null;
+        try {
+            areaOptResult = await runAreaLpOptimizationPipeline();
+            revalidatePath('/personal_swim/[area]', 'page');
+            console.log('[SP-Tracker Daily Cron] Area LP Optimization:', areaOptResult.updatedAreasCount, 'areas updated');
+        } catch (areaOptErr) {
+            console.warn('[SP-Tracker Daily Cron] Area LP Optimization Notice:', areaOptErr);
+        }
+
         if (!result.success) {
             console.warn('[SP-Tracker Daily Cron Notice]:', result.message);
             return NextResponse.json({
                 success: false,
                 message: result.message,
                 articleMessage: articleResult?.message || null,
+                areaOptimization: areaOptResult,
                 executedAt: new Date().toISOString(),
             }, { status: 200 });
         }
@@ -36,6 +49,7 @@ export async function GET(request: Request) {
             message: result.message,
             articleGenerated: articleResult?.success || false,
             articleMessage: articleResult?.message || null,
+            areaOptimization: areaOptResult,
             executedAt: new Date().toISOString(),
         });
     } catch (err: any) {

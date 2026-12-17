@@ -11,18 +11,31 @@ export interface GoogleChatCardSection {
     }[]
 }
 
+import { isGoogleChatSpaceResourceName } from '@/lib/secret-crypto'
+import { postMessageToSpaceViaApi } from '@/lib/google-chat-api'
+
 /**
  * シンプルなテキストメッセージ（および任意のカード）を送信する
+ * `webhookUrl` が `spaces/XXXX` 形式の場合は Google Chat API 経由で直接投稿し、
+ * `https://chat.googleapis.com/...` の場合は Incoming Webhook へ送信する（ハイブリッド対応）
  */
 export async function sendGoogleChatMessage(
     webhookUrl: string,
-    text: string,
+    text?: string,
     threadKey?: string,
-    cardsV2?: any[]
+    cardsV2?: unknown[]
 ): Promise<boolean> {
+    if (isGoogleChatSpaceResourceName(webhookUrl)) {
+        return postMessageToSpaceViaApi(webhookUrl.trim(), text, threadKey, cardsV2)
+    }
+
     try {
         let targetUrl = webhookUrl
-        const payload: any = { text }
+        const payload: Record<string, unknown> = {}
+
+        if (text) {
+            payload.text = text
+        }
 
         if (cardsV2 && cardsV2.length > 0) {
             payload.cardsV2 = cardsV2

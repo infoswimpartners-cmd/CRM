@@ -60,20 +60,20 @@ export function LogDetailModal({ log, open, onClose }: LogDetailModalProps) {
 
     return (
         <Dialog open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
-            <DialogContent className="max-w-xl max-h-[85vh] overflow-y-auto">
-                <DialogHeader>
+            <DialogContent className="max-w-xl max-h-[90dvh] overflow-y-auto p-4 sm:p-6">
+                <DialogHeader className="text-left pr-6">
                     <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-                        <Send className="w-4 h-4 text-blue-600" />
+                        <Send className="w-4 h-4 text-blue-600 shrink-0" aria-hidden="true" />
                         LINE配信ログ詳細
                     </DialogTitle>
-                    <DialogDescription className="text-xs text-slate-500">
+                    <DialogDescription className="text-xs text-slate-500 break-all">
                         ログID: {log.id}
                     </DialogDescription>
                 </DialogHeader>
 
                 <div className="space-y-4 py-2 text-xs">
                     {/* 基本情報メタテーブル */}
-                    <div className="grid grid-cols-2 gap-3 bg-slate-50 p-3 rounded-lg border border-slate-200 font-mono">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 bg-slate-50 p-3 rounded-lg border border-slate-200 font-mono">
                         <div>
                             <span className="text-slate-500 block text-[11px]">送信日時</span>
                             <span className="font-semibold text-slate-800">
@@ -82,7 +82,7 @@ export function LogDetailModal({ log, open, onClose }: LogDetailModalProps) {
                         </div>
                         <div>
                             <span className="text-slate-500 block text-[11px]">配信種別</span>
-                            <span className="font-semibold text-slate-800">
+                            <span className="font-semibold text-slate-800 break-words">
                                 {(log.delivery_type === 'direct_chat' || log.step_name === '個別トーク（1対1チャット）')
                                     ? '個別トーク（1対1チャット）'
                                     : (log.delivery_type === 'confirm_30m_followup' || log.step_name === '確認画面離脱30分後フォロー')
@@ -100,7 +100,7 @@ export function LogDetailModal({ log, open, onClose }: LogDetailModalProps) {
                         </div>
                         <div>
                             <span className="text-slate-500 block text-[11px]">宛先生徒</span>
-                            <span className="font-semibold text-slate-800">
+                            <span className="font-semibold text-slate-800 break-words">
                                 {log.student_name || '名前未設定'} (No. {log.student_number || '-'})
                             </span>
                         </div>
@@ -111,49 +111,50 @@ export function LogDetailModal({ log, open, onClose }: LogDetailModalProps) {
                             </span>
                         </div>
                         {log.error_message && (
-                            <div className="col-span-2 bg-rose-50 p-2 rounded border border-rose-200 text-rose-700">
+                            <div className="sm:col-span-2 bg-rose-50 p-2 rounded border border-rose-200 text-rose-700">
                                 <span className="font-bold block text-[11px]">エラー詳細 / 理由:</span>
-                                <p className="mt-0.5 whitespace-pre-wrap">{log.error_message}</p>
+                                <p className="mt-0.5 whitespace-pre-wrap break-words">{log.error_message}</p>
                             </div>
                         )}
                     </div>
 
                     {/* メッセージ本文表示エリア */}
                     <div className="space-y-1.5">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2">
                             <span className="font-semibold text-slate-700">送信メッセージ本文</span>
                             <Button
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => handleCopyMessage(log.rendered_message || log.message_body)}
-                                className="h-7 px-2 text-[11px] text-slate-600 hover:text-slate-900"
+                                className="min-h-[36px] sm:h-7 px-2.5 text-[11px] text-slate-600 hover:text-slate-900 whitespace-nowrap"
                             >
                                 {isCopied ? (
                                     <>
-                                        <Check className="w-3.5 h-3.5 mr-1 text-emerald-600" />
+                                        <Check className="w-3.5 h-3.5 mr-1 text-emerald-600 shrink-0" aria-hidden="true" />
                                         コピー完了
                                     </>
                                 ) : (
                                     <>
-                                        <Copy className="w-3.5 h-3.5 mr-1" />
+                                        <Copy className="w-3.5 h-3.5 mr-1 shrink-0" aria-hidden="true" />
                                         本文をコピー
                                     </>
                                 )}
                             </Button>
                         </div>
 
-                        <div className="p-4 rounded-xl bg-slate-900 text-slate-100 font-sans text-xs whitespace-pre-wrap leading-relaxed shadow-inner max-h-72 overflow-y-auto">
+                        <div className="p-3.5 sm:p-4 rounded-xl bg-slate-900 text-slate-100 font-sans text-xs whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed shadow-inner max-h-72 overflow-y-auto">
                             {log.rendered_message || log.message_body}
                         </div>
                     </div>
                 </div>
 
-                <DialogFooter>
+                <DialogFooter className="pt-2">
                     <Button
                         type="button"
                         variant="outline"
                         size="sm"
                         onClick={onClose}
+                        className="w-full sm:w-auto min-h-[44px] sm:h-9"
                     >
                         閉じる
                     </Button>

@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useState } from 'react'
+import { toast } from 'sonner'
 import {
     Dialog,
     DialogContent,
@@ -23,8 +24,15 @@ import {
     Sparkles,
     AlertCircle,
     ExternalLink,
-    CheckCircle2
+    CheckCircle2,
+    Smartphone,
+    FileText,
 } from 'lucide-react'
+import {
+    buildCoachLineOnlyInviteMessage,
+    buildCoachOnboardingFullMessage,
+    LINE_ADMIN_INVITE_URL_PLACEHOLDER,
+} from '@/lib/coach-line-guide'
 
 interface CoachOnboardingGuideDialogProps {
     defaultCoachName?: string
@@ -33,85 +41,28 @@ interface CoachOnboardingGuideDialogProps {
 export function CoachOnboardingGuideDialog({ defaultCoachName = '' }: CoachOnboardingGuideDialogProps) {
     const [open, setOpen] = useState(false)
     const [copied, setCopied] = useState(false)
+    const [templateMode, setTemplateMode] = useState<'full' | 'line_only'>('full')
 
     // テンプレートカスタマイズ用ステート
     const [coachName, setCoachName] = useState(defaultCoachName)
     const [lineInviteUrl, setLineInviteUrl] = useState('')
 
     const generateTemplate = () => {
-        const targetName = coachName.trim() ? `${coachName.trim()} コーチ` : '〇〇 コーチ'
-        const targetLineUrl = lineInviteUrl.trim() ? lineInviteUrl.trim() : 'https://line.me/R/ti/p/xxxxxx（※発行したURLを貼り付け）'
-
-        return `【重要】Swim Partners 業務委託契約締結および初期設定（オンボーディング）のお願い
-
-${targetName}
-
-お世話になっております。Swim Partners 事務局でございます。
-先日はお忙しい中、面談のお時間をいただき誠にありがとうございました。
-
-選考の結果、ぜひ ${targetName} に Swim Partners のパートナーコーチとしてご参画いただきたく存じます。
-つきましては、レッスン稼働に向けた「業務委託契約の締結」および「初期設定」のお手続きをお願いいたします。
-
-本システム（SPポータル）上で、画面の案内に沿って約5〜10分程度でお手続きが完了いたします。
-以下の手順に沿ってご対応をお願い申し上げます。
-
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-■ 初期設定・契約手続きの流れ（全5ステップ）
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-【お手続き用URL（SPポータル）】
-https://sp-manager.com/coach/onboarding
-（※ログイン後、自動的に設定画面が表示されます）
-
-▼ STEP 1: 契約書・覚書の確認と電子同意
-・「業務委託基本契約書」および「報酬に関する覚書」をご確認の上、ご署名（氏名・現住所のご入力）と同意をお願いいたします。
-
-▼ STEP 2: コーチプロフィールの登録
-・指導可能種目、自己紹介、および「活動可能エリア（都道府県・市区町村・最寄路線や駅）」を選択・設定してください。
-
-▼ STEP 3: 報酬振込先口座の登録
-・毎月のレッスン報酬をお支払いする銀行口座情報をご登録ください。
-
-▼ STEP 4: 業務連絡ツールの設定
-レッスン稼働にあたり、以下2つのツールを使用いたします。
-案内に沿ってご準備をお願いいたします。
-
-① 本部連絡用：Google Chat
-・初期設定画面（STEP 4）にて、Googleチャットで使用するGoogleアカウント（Gmailアドレス）をご入力・確認いただきます。
-・事前にスマートフォンアプリ「Google Chat」のダウンロードおよびログインをお願いいたします。
-・登録いただいたGmail宛に、本部より専用チャットスペースへの招待をお送りいたします。
-
-② お客様連絡用：コーチ専用公式LINE
-・事務局にて専用の公式LINEアカウントを開設いたしました。
-・以下の管理者招待URLをクリックし、アカウントの管理者追加を承認してください。
-【公式LINE管理者招待URL】
-${targetLineUrl}
-
-※スマートフォンでの運用となりますので、事前にスマホアプリ「LINE Official Account」のダウンロードをお願いいたします。
-・iOS (App Store): https://apps.apple.com/jp/app/line-official-account/id1451478224
-・Android (Google Play): https://play.google.com/store/apps/details?id=com.linecorp.lineoa
-
-▼ STEP 5: 設定完了
-・すべての入力が完了するとダッシュボードが利用可能となり、本部にて稼働準備の最終確認を行います。
-
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-お手続きの途中でご不明な点やご質問などがございましたら、お気軽に事務局までご連絡ください。
-${targetName} と一緒にレッスンをお届けできることを、スタッフ一同楽しみにしております。
-
-何卒よろしくお願い申し上げます。
-
---------------------------------------------------
-Swim Partners 運営事務局
-Email: support@swim-partners.com
---------------------------------------------------`
+        if (templateMode === 'line_only') {
+            return buildCoachLineOnlyInviteMessage({ coachName, lineInviteUrl })
+        }
+        return buildCoachOnboardingFullMessage({ coachName, lineInviteUrl })
     }
 
-    const handleCopy = () => {
+    const handleCopy = async () => {
         const text = generateTemplate()
-        navigator.clipboard.writeText(text)
-        setCopied(true)
-        setTimeout(() => setCopied(false), 2500)
+        try {
+            await navigator.clipboard.writeText(text)
+            setCopied(true)
+            setTimeout(() => setCopied(false), 2500)
+        } catch {
+            toast.error('クリップボードへのコピーに失敗しました。手動で選択してコピーしてください。')
+        }
     }
 
     return (
@@ -126,7 +77,7 @@ Email: support@swim-partners.com
                 <DialogHeader className="p-4 sm:p-6 pb-3 sm:pb-4 border-b bg-gray-50/80">
                     <div className="flex flex-wrap items-center gap-2">
                         <Badge variant="outline" className="bg-emerald-100 text-emerald-800 border-emerald-300 font-semibold text-[10px] sm:text-xs">
-                            事務局マニュアル
+                            運用マニュアル
                         </Badge>
                         <DialogTitle className="text-base sm:text-xl font-bold text-gray-900 leading-snug">
                             <span className="inline-block">面談後コーチ案内手順</span> ＆{' '}
@@ -143,7 +94,7 @@ Email: support@swim-partners.com
                     <div className="px-4 sm:px-6 pt-3 border-b bg-white">
                         <TabsList className="grid grid-cols-2 w-full max-w-md h-9 sm:h-10">
                             <TabsTrigger value="steps" className="font-semibold text-xs sm:text-sm whitespace-nowrap">
-                                ① 事務局の運用手順
+                                ① オンボーディング運用手順
                             </TabsTrigger>
                             <TabsTrigger value="template" className="font-semibold text-xs sm:text-sm whitespace-nowrap">
                                 ② 案内文作成・コピー
@@ -155,30 +106,26 @@ Email: support@swim-partners.com
                         {/* タブ1: 運用手順 */}
                         <TabsContent value="steps" className="mt-0 space-y-6">
                             <div className="grid gap-4">
-                                <div className="flex items-start gap-3 p-4 rounded-xl border border-blue-100 bg-blue-50/50">
-                                    <div className="flex items-center justify-center w-7 h-7 rounded-full bg-blue-600 text-white font-bold text-xs shrink-0 mt-0.5">
+                                <div className="flex items-start gap-3 p-4 rounded-xl border border-indigo-100 bg-indigo-50/50">
+                                    <div className="flex items-center justify-center w-7 h-7 rounded-full bg-indigo-600 text-white font-bold text-xs shrink-0 mt-0.5">
                                         1
                                     </div>
                                     <div className="space-y-1">
-                                        <h4 className="font-bold text-gray-900 text-sm">コーチ専用の公式LINEアカウントを開設</h4>
+                                        <h4 className="font-bold text-gray-900 text-sm">コーチ一覧からアカウント招待・初期報酬ランク設定</h4>
                                         <p className="text-xs text-gray-600 leading-relaxed">
-                                            LINE Official Account Manager にてコーチ用アカウントを作成し、設定 &gt; 権限管理 &gt; 「管理者追加」より<strong>管理者招待URL</strong>を発行します。
+                                            コーチ管理（<code>/admin/coaches</code>）の「コーチを追加」から、メールアドレス・氏名・報酬ランク（例：50%固定など）を設定して招待メールを送信します（必要に応じて「② 案内文作成・コピー」タブで初回案内文も送付できます）。
                                         </p>
-                                        <div className="flex items-center gap-1.5 pt-1 text-xs text-amber-700 font-medium">
-                                            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                                            <span>管理者招待URLは発行後<strong>24時間</strong>で期限切れとなるため、送付直前に発行してください。</span>
-                                        </div>
                                     </div>
                                 </div>
 
-                                <div className="flex items-start gap-3 p-4 rounded-xl border border-indigo-100 bg-indigo-50/50">
-                                    <div className="flex items-center justify-center w-7 h-7 rounded-full bg-indigo-600 text-white font-bold text-xs shrink-0 mt-0.5">
+                                <div className="flex items-start gap-3 p-4 rounded-xl border border-blue-100 bg-blue-50/50">
+                                    <div className="flex items-center justify-center w-7 h-7 rounded-full bg-blue-600 text-white font-bold text-xs shrink-0 mt-0.5">
                                         2
                                     </div>
                                     <div className="space-y-1">
-                                        <h4 className="font-bold text-gray-900 text-sm">SPポータルへの招待 / アカウント作成</h4>
+                                        <h4 className="font-bold text-gray-900 text-sm">コーチのSTEP 1〜4完了時にGoogle Chat自動作成＆本部通知</h4>
                                         <p className="text-xs text-gray-600 leading-relaxed">
-                                            本ページの「コーチ追加」または「招待リンク」からコーチのアカウントを作成・招待します。
+                                            コーチが初期設定画面で STEP 1〜4（プロフィール＆Gmail・契約3通・振込口座・稼働枠）を完了すると、専用Google Chatスペースの作成・招待と本部への完了通知が自動実行されます（※登録時と別のGmailが指定された場合は【全体】スペースのみ管理画面の「承認して実行」が必要です）。
                                         </p>
                                     </div>
                                 </div>
@@ -188,10 +135,14 @@ Email: support@swim-partners.com
                                         3
                                     </div>
                                     <div className="space-y-1">
-                                        <h4 className="font-bold text-gray-900 text-sm">ご案内文の送信（LINEまたはメール）</h4>
+                                        <h4 className="font-bold text-gray-900 text-sm">公式LINE作成 → 「LINE 3項目クイック登録」で自動設定＆通知</h4>
                                         <p className="text-xs text-gray-600 leading-relaxed">
-                                            本ダイアログの「② ご案内文の作成・コピー」タブでコーチ名とLINE招待URLを入力し、生成されたメッセージをコピーして送信します。
+                                            STEP 4通知が届いたら LINE Official Account Manager で専用アカウントを作成し、本ページの「URL登録・自動設定」モーダルへ 3項目（アクセストークン・友だちURL・管理者招待URL）を登録します。Webhook検証とコーチへのLINE案内（Chat＋メール）まで自動で完了します。
                                         </p>
+                                        <div className="flex items-center gap-1.5 pt-1 text-xs text-amber-700 font-medium">
+                                            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                                            <span>管理者招待URLは発行後<strong>24時間</strong>で期限切れとなるため、STEP 4完了通知後に発行するとスムーズです。</span>
+                                        </div>
                                     </div>
                                 </div>
 
@@ -202,7 +153,7 @@ Email: support@swim-partners.com
                                     <div className="space-y-1">
                                         <h4 className="font-bold text-gray-900 text-sm">完了確認（契約同意ログとステータス）</h4>
                                         <p className="text-xs text-gray-600 leading-relaxed">
-                                            コーチが全5ステップを完了すると、コーチ詳細画面（<code>/admin/coaches/[id]</code>）に<strong>締結日時・IPアドレス・署名者名・住所</strong>の法的な証跡ログが自動記録され、一覧のバッジが「稼働可能」に更新されます。
+                                            コーチが全6ステップを完了すると、コーチ詳細画面（<code>/admin/coaches/[id]</code>）に<strong>締結日時・IPアドレス・署名者名・住所</strong>の法的な証跡ログが自動記録され、一覧のバッジが「稼働可能」に更新されます。
                                         </p>
                                     </div>
                                 </div>
@@ -214,13 +165,49 @@ Email: support@swim-partners.com
                                     オンボーディング体験デモについて
                                 </h5>
                                 <p>
-                                    コーチが体験する画面フロー（契約同意 $\to$ プロフィール $\to$ 口座 $\to$ ツール設定）は、画面右上の「オンボーディング体験デモ」ボタンからいつでも管理者のまま安全に試すことができます。
+                                    コーチが体験する画面フロー（プロフィール・Gmail → 契約同意 → 口座・税務 → 稼働枠登録 → Google Chat → 公式LINE）は、画面右上の「オンボーディング体験デモ」ボタンからいつでも管理者のまま安全に試すことができます。
                                 </p>
                             </div>
                         </TabsContent>
 
                         {/* タブ2: ご案内文作成・コピー */}
                         <TabsContent value="template" className="mt-0 space-y-4">
+                            {/* テンプレート種別切替 */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <Button
+                                    type="button"
+                                    variant={templateMode === 'full' ? 'default' : 'outline'}
+                                    onClick={() => {
+                                        setTemplateMode('full')
+                                        setCopied(false)
+                                    }}
+                                    className={`h-10 text-xs font-semibold justify-start gap-2 ${
+                                        templateMode === 'full'
+                                            ? 'bg-slate-900 hover:bg-slate-800 text-white'
+                                            : 'bg-white text-slate-700'
+                                    }`}
+                                >
+                                    <FileText className="h-4 w-4 shrink-0" />
+                                    <span className="truncate">初回フル案内（全6ステップ）</span>
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant={templateMode === 'line_only' ? 'default' : 'outline'}
+                                    onClick={() => {
+                                        setTemplateMode('line_only')
+                                        setCopied(false)
+                                    }}
+                                    className={`h-10 text-xs font-semibold justify-start gap-2 ${
+                                        templateMode === 'line_only'
+                                            ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                            : 'bg-white text-emerald-800 border-emerald-200 hover:bg-emerald-50'
+                                    }`}
+                                >
+                                    <Smartphone className="h-4 w-4 shrink-0" />
+                                    <span className="truncate">公式LINE招待のみ（手順・FAQ付き）</span>
+                                </Button>
+                            </div>
+
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-xl border bg-gray-50">
                                 <div className="space-y-1.5">
                                     <Label htmlFor="coach-name" className="text-xs font-semibold text-gray-700">
@@ -240,10 +227,10 @@ Email: support@swim-partners.com
                                     </Label>
                                     <Input
                                         id="line-url"
-                                        placeholder="https://line.me/R/ti/p/..."
+                                        placeholder={LINE_ADMIN_INVITE_URL_PLACEHOLDER}
                                         value={lineInviteUrl}
                                         onChange={(e) => setLineInviteUrl(e.target.value)}
-                                        className="h-9 text-sm bg-white"
+                                        className="h-9 text-sm bg-white font-mono"
                                     />
                                 </div>
                             </div>

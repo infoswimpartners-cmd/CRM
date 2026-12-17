@@ -96,6 +96,9 @@ export function CoachSignupForm({ token }: CoachSignupFormProps) {
                             <span className="text-[10px] text-slate-500 block">
                                 ※次回以降のログイン時にこのメールアドレスを使用します。
                             </span>
+                            <span className="text-[10px] text-blue-800 block pt-1 leading-relaxed">
+                                ※ログインURLとアカウント情報をメールでお送りしました。コーチ専用ページ・レッスン報告フォームはすべて同じアカウントでログインできます。
+                            </span>
                         </div>
                     )}
 

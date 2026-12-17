@@ -192,83 +192,83 @@ export function UserActivityMonitoringTab({ onNavigateToChat }: UserActivityMoni
     };
 
     return (
-        <div className="space-y-6">
+        <div className="space-y-5 sm:space-y-6">
             {/* 1. リアルタイム監視KPIサマリーカード */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                <Card className="p-4 border border-slate-200 dark:border-slate-800 bg-gradient-to-br from-white to-slate-50 dark:from-slate-900 dark:to-slate-800/80 shadow-xs">
-                    <div className="flex items-center justify-between text-slate-500 text-xs mb-1">
-                        <span>総アクション数</span>
-                        <Activity className="h-4 w-4 text-blue-500" />
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
+                <Card className="p-3 sm:p-4 border border-slate-200 dark:border-slate-800 bg-gradient-to-br from-white to-slate-50 dark:from-slate-900 dark:to-slate-800/80 shadow-xs">
+                    <div className="flex items-center justify-between gap-1 text-slate-500 text-[11px] sm:text-xs mb-1">
+                        <span className="truncate min-w-0">総アクション数</span>
+                        <Activity className="h-4 w-4 text-blue-500 shrink-0" aria-hidden="true" />
                     </div>
-                    <div className="text-xl font-bold font-mono text-slate-800 dark:text-slate-100">
+                    <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-800 dark:text-slate-100">
                         {kpi.totalActivities}
                     </div>
-                    <span className="text-[10px] text-slate-400">記録された全行動</span>
+                    <span className="text-[10px] text-slate-400 block truncate">記録された全行動</span>
                 </Card>
 
-                <Card className="p-4 border border-slate-200 dark:border-slate-800 bg-gradient-to-br from-white to-slate-50 dark:from-slate-900 dark:to-slate-800/80 shadow-xs">
-                    <div className="flex items-center justify-between text-slate-500 text-xs mb-1">
-                        <span>本日のアクション</span>
-                        <Radio className="h-4 w-4 text-emerald-500 animate-pulse" />
+                <Card className="p-3 sm:p-4 border border-slate-200 dark:border-slate-800 bg-gradient-to-br from-white to-slate-50 dark:from-slate-900 dark:to-slate-800/80 shadow-xs">
+                    <div className="flex items-center justify-between gap-1 text-slate-500 text-[11px] sm:text-xs mb-1">
+                        <span className="truncate min-w-0">本日のアクション</span>
+                        <Radio className="h-4 w-4 text-emerald-500 animate-pulse shrink-0" aria-hidden="true" />
                     </div>
-                    <div className="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400">
+                    <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
                         {kpi.todayActivities}
                     </div>
-                    <span className="text-[10px] text-slate-400">本日発生した行動</span>
+                    <span className="text-[10px] text-slate-400 block truncate">本日発生した行動</span>
                 </Card>
 
-                <Card className="p-4 border border-slate-200 dark:border-slate-800 bg-gradient-to-br from-white to-slate-50 dark:from-slate-900 dark:to-slate-800/80 shadow-xs">
-                    <div className="flex items-center justify-between text-slate-500 text-xs mb-1">
-                        <span>友だち追加</span>
-                        <UserPlus className="h-4 w-4 text-emerald-500" />
+                <Card className="p-3 sm:p-4 border border-slate-200 dark:border-slate-800 bg-gradient-to-br from-white to-slate-50 dark:from-slate-900 dark:to-slate-800/80 shadow-xs">
+                    <div className="flex items-center justify-between gap-1 text-slate-500 text-[11px] sm:text-xs mb-1">
+                        <span className="truncate min-w-0">友だち追加</span>
+                        <UserPlus className="h-4 w-4 text-emerald-500 shrink-0" aria-hidden="true" />
                     </div>
-                    <div className="text-xl font-bold font-mono text-slate-800 dark:text-slate-100">
+                    <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-800 dark:text-slate-100">
                         {kpi.followCount}
                     </div>
-                    <span className="text-[10px] text-slate-400">新規追加・復帰</span>
+                    <span className="text-[10px] text-slate-400 block truncate">新規追加・復帰</span>
                 </Card>
 
-                <Card className="p-4 border border-slate-200 dark:border-slate-800 bg-gradient-to-br from-white to-slate-50 dark:from-slate-900 dark:to-slate-800/80 shadow-xs">
-                    <div className="flex items-center justify-between text-slate-500 text-xs mb-1">
-                        <span>受信メッセージ</span>
-                        <MessageSquare className="h-4 w-4 text-blue-500" />
+                <Card className="p-3 sm:p-4 border border-slate-200 dark:border-slate-800 bg-gradient-to-br from-white to-slate-50 dark:from-slate-900 dark:to-slate-800/80 shadow-xs">
+                    <div className="flex items-center justify-between gap-1 text-slate-500 text-[11px] sm:text-xs mb-1">
+                        <span className="truncate min-w-0">受信メッセージ</span>
+                        <MessageSquare className="h-4 w-4 text-blue-500 shrink-0" aria-hidden="true" />
                     </div>
-                    <div className="text-xl font-bold font-mono text-slate-800 dark:text-slate-100">
+                    <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-800 dark:text-slate-100">
                         {kpi.messageCount}
                     </div>
-                    <span className="text-[10px] text-slate-400">テキスト/スタンプ/画像</span>
+                    <span className="text-[10px] text-slate-400 block truncate">テキスト/スタンプ/画像</span>
                 </Card>
 
-                <Card className="p-4 border border-slate-200 dark:border-slate-800 bg-gradient-to-br from-white to-slate-50 dark:from-slate-900 dark:to-slate-800/80 shadow-xs">
-                    <div className="flex items-center justify-between text-slate-500 text-xs mb-1">
-                        <span>フォーム閲覧</span>
-                        <Eye className="h-4 w-4 text-indigo-500" />
+                <Card className="p-3 sm:p-4 border border-slate-200 dark:border-slate-800 bg-gradient-to-br from-white to-slate-50 dark:from-slate-900 dark:to-slate-800/80 shadow-xs">
+                    <div className="flex items-center justify-between gap-1 text-slate-500 text-[11px] sm:text-xs mb-1">
+                        <span className="truncate min-w-0">フォーム閲覧</span>
+                        <Eye className="h-4 w-4 text-indigo-500 shrink-0" aria-hidden="true" />
                     </div>
-                    <div className="text-xl font-bold font-mono text-slate-800 dark:text-slate-100">
+                    <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-800 dark:text-slate-100">
                         {kpi.formViewCount}
                     </div>
-                    <span className="text-[10px] text-slate-400">予約フォーム/確認到達</span>
+                    <span className="text-[10px] text-slate-400 block truncate">予約フォーム/確認到達</span>
                 </Card>
 
-                <Card className="p-4 border border-slate-200 dark:border-slate-800 bg-gradient-to-br from-white to-slate-50 dark:from-slate-900 dark:to-slate-800/80 shadow-xs">
-                    <div className="flex items-center justify-between text-slate-500 text-xs mb-1">
-                        <span>リッチメニュー操作</span>
-                        <MousePointerClick className="h-4 w-4 text-amber-500" />
+                <Card className="p-3 sm:p-4 border border-slate-200 dark:border-slate-800 bg-gradient-to-br from-white to-slate-50 dark:from-slate-900 dark:to-slate-800/80 shadow-xs">
+                    <div className="flex items-center justify-between gap-1 text-slate-500 text-[11px] sm:text-xs mb-1">
+                        <span className="truncate min-w-0">リッチメニュー操作</span>
+                        <MousePointerClick className="h-4 w-4 text-amber-500 shrink-0" aria-hidden="true" />
                     </div>
-                    <div className="text-xl font-bold font-mono text-slate-800 dark:text-slate-100">
+                    <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-800 dark:text-slate-100">
                         {kpi.postbackCount}
                     </div>
-                    <span className="text-[10px] text-slate-400">ボタンタップ回数</span>
+                    <span className="text-[10px] text-slate-400 block truncate">ボタンタップ回数</span>
                 </Card>
             </div>
 
             {/* 2. アクション監視メインカード */}
             <Card className="border border-slate-200 dark:border-slate-800 shadow-sm">
-                <CardHeader className="pb-3 border-b border-slate-100 dark:border-slate-800">
+                <CardHeader className="p-4 sm:p-6 pb-3 border-b border-slate-100 dark:border-slate-800">
                     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                        <div>
+                        <div className="min-w-0">
                             <CardTitle className="text-base font-bold flex items-center gap-2">
-                                <Activity className="h-5 w-5 text-[#06C755]" />
+                                <Activity className="h-5 w-5 text-[#06C755] shrink-0" aria-hidden="true" />
                                 LINE友だち行動監視・リアルタイムアクティビティ
                             </CardTitle>
                             <CardDescription className="text-xs mt-1">
@@ -276,14 +276,14 @@ export function UserActivityMonitoringTab({ onNavigateToChat }: UserActivityMoni
                             </CardDescription>
                         </div>
 
-                        <div className="flex items-center gap-3">
-                            <div className="flex items-center space-x-2">
+                        <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                            <div className="flex items-center space-x-2 min-h-[40px] sm:min-h-0">
                                 <Switch
                                     id="auto-refresh"
                                     checked={autoRefresh}
                                     onCheckedChange={setAutoRefresh}
                                 />
-                                <Label htmlFor="auto-refresh" className="text-xs text-slate-600 dark:text-slate-400 cursor-pointer">
+                                <Label htmlFor="auto-refresh" className="text-xs text-slate-600 dark:text-slate-400 cursor-pointer whitespace-nowrap">
                                     自動更新 (10s)
                                 </Label>
                             </div>
@@ -293,9 +293,9 @@ export function UserActivityMonitoringTab({ onNavigateToChat }: UserActivityMoni
                                 size="sm"
                                 onClick={() => fetchData(false)}
                                 disabled={isRefreshing}
-                                className="h-8 text-xs gap-1.5"
+                                className="min-h-[40px] sm:h-8 text-xs gap-1.5 whitespace-nowrap"
                             >
-                                <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+                                <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${isRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
                                 更新
                             </Button>
                         </div>
@@ -303,8 +303,8 @@ export function UserActivityMonitoringTab({ onNavigateToChat }: UserActivityMoni
 
                     {/* フィルター＆検索エリア */}
                     <div className="pt-3 flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center justify-between">
-                        {/* アクション種別フィルタータブ */}
-                        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 text-xs">
+                        {/* アクション種別フィルタータブ（横1行スクロール） */}
+                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 sm:pb-0 text-xs">
                             {[
                                 { id: 'all', label: 'すべて' },
                                 { id: 'follow', label: '友だち追加' },
@@ -320,7 +320,7 @@ export function UserActivityMonitoringTab({ onNavigateToChat }: UserActivityMoni
                                     key={tab.id}
                                     type="button"
                                     onClick={() => setSelectedType(tab.id)}
-                                    className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-all ${
+                                    className={`shrink-0 min-h-[38px] sm:min-h-[30px] px-3 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-all ${
                                         selectedType === tab.id
                                             ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs'
                                             : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 hover:bg-slate-200'
@@ -332,20 +332,26 @@ export function UserActivityMonitoringTab({ onNavigateToChat }: UserActivityMoni
                         </div>
 
                         {/* 検索入力 */}
-                        <div className="w-full sm:w-64 relative">
-                            <Search className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <div className="w-full sm:w-64 relative shrink-0">
+                            <Search className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
                             <Input
                                 placeholder="名前・LINE ID・内容で検索..."
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
-                                className="h-8 text-xs pl-8"
+                                className="h-10 sm:h-8 text-base sm:text-xs pl-8"
                             />
                         </div>
                     </div>
                 </CardHeader>
 
                 <CardContent className="p-0">
-                    <div className="overflow-x-auto">
+                    {/* デスクトップ表示: テーブル */}
+                    <div
+                        role="region"
+                        tabIndex={0}
+                        aria-label="LINE友だち行動履歴"
+                        className="hidden md:block overflow-x-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                    >
                         <table className="w-full text-left text-xs border-collapse">
                             <thead>
                                 <tr className="bg-slate-50 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
@@ -407,7 +413,7 @@ export function UserActivityMonitoringTab({ onNavigateToChat }: UserActivityMoni
                                                         {act.activity_title}
                                                     </div>
                                                     {act.activity_detail && (
-                                                        <div className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 whitespace-pre-wrap break-all bg-slate-50 dark:bg-slate-800/60 p-2 rounded border border-slate-100 dark:border-slate-800">
+                                                        <div className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 whitespace-pre-wrap break-words [overflow-wrap:anywhere] bg-slate-50 dark:bg-slate-800/60 p-2 rounded border border-slate-100 dark:border-slate-800">
                                                             {act.activity_detail}
                                                         </div>
                                                     )}
@@ -425,9 +431,9 @@ export function UserActivityMonitoringTab({ onNavigateToChat }: UserActivityMoni
                                                                 window.location.href = `/admin/line-marketing?tab=chat&lineUserId=${act.line_user_id}`;
                                                             }
                                                         }}
-                                                        className="h-7 text-xs text-[#06C755] hover:text-[#06C755] hover:bg-emerald-50 dark:hover:bg-emerald-950/40 gap-1 px-2.5 font-medium"
+                                                        className="h-8 text-xs text-[#06C755] hover:text-[#06C755] hover:bg-emerald-50 dark:hover:bg-emerald-950/40 gap-1 px-2.5 font-medium"
                                                     >
-                                                        <Send className="h-3 w-3" />
+                                                        <Send className="h-3 w-3 shrink-0" aria-hidden="true" />
                                                         個別トーク
                                                     </Button>
                                                 </td>
@@ -437,6 +443,75 @@ export function UserActivityMonitoringTab({ onNavigateToChat }: UserActivityMoni
                                 )}
                             </tbody>
                         </table>
+                    </div>
+
+                    {/* モバイル表示: カード型タイムラインリスト */}
+                    <div className="block md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                        {isLoading ? (
+                            <div className="py-12 px-4 text-center text-xs text-slate-400">
+                                行動履歴を読み込み中...
+                            </div>
+                        ) : filteredActivities.length === 0 ? (
+                            <div className="py-12 px-4 text-center text-xs text-slate-400 leading-relaxed">
+                                該当する行動履歴はありません。LINE友だちの追加やメッセージ送信、リッチメニュー操作があるとリアルタイムに表示されます。
+                            </div>
+                        ) : (
+                            filteredActivities.map((act) => {
+                                const dateStr = new Date(act.created_at).toLocaleString('ja-JP', {
+                                    month: 'numeric',
+                                    day: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                    second: '2-digit'
+                                });
+
+                                return (
+                                    <div key={act.id} className="p-3.5 space-y-2.5">
+                                        <div className="flex items-center justify-between gap-2">
+                                            {renderActivityBadge(act.activity_type)}
+                                            <span className="text-[11px] font-mono text-slate-400 shrink-0 tabular-nums">
+                                                {dateStr}
+                                            </span>
+                                        </div>
+
+                                        <div className="space-y-1 min-w-0">
+                                            <div className="flex items-baseline justify-between gap-2">
+                                                <span className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                                                    {act.display_name || 'LINEユーザー'}
+                                                </span>
+                                                <span className="text-[10px] font-mono text-slate-400 truncate max-w-[110px] shrink-0">
+                                                    {act.line_user_id}
+                                                </span>
+                                            </div>
+                                            <div className="text-xs font-medium text-slate-800 dark:text-slate-200 break-words">
+                                                {act.activity_title}
+                                            </div>
+                                            {act.activity_detail && (
+                                                <div className="text-xs text-slate-600 dark:text-slate-400 whitespace-pre-wrap break-words [overflow-wrap:anywhere] bg-slate-50 dark:bg-slate-800/60 p-2 rounded-lg border border-slate-100 dark:border-slate-800">
+                                                    {act.activity_detail}
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={() => {
+                                                if (onNavigateToChat) {
+                                                    onNavigateToChat(act.line_user_id);
+                                                } else {
+                                                    window.location.href = `/admin/line-marketing?tab=chat&lineUserId=${act.line_user_id}`;
+                                                }
+                                            }}
+                                            className="w-full min-h-[40px] text-xs text-[#06C755] hover:text-[#06C755] border-emerald-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 gap-1.5 font-semibold"
+                                        >
+                                            <Send className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                            個別トークを開く
+                                        </Button>
+                                    </div>
+                                );
+                            })
+                        )}
                     </div>
                 </CardContent>
             </Card>

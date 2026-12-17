@@ -42,23 +42,34 @@ export async function GET(request: NextRequest) {
             )
         }
 
+        const hasMatched = result.sentIndividualCount > 0
+        const coachListText =
+            result.matchedCoachNames && result.matchedCoachNames.length > 0
+                ? `（${result.matchedCoachNames.map(escapeHtml).join('、')}）`
+                : ''
+
         return new NextResponse(
             renderHtmlResponse({
-                status: 'success',
-                title: 'コーチ陣への案内を配信しました',
-                message: '事務局による承認が完了し、マッチング対象のコーチおよび全体スペースへ案件案内を送信しました。',
+                status: hasMatched ? 'success' : 'info',
+                title: hasMatched
+                    ? '対象コーチへの案内を配信しました'
+                    : '募集開始に更新しました（該当コーチなし）',
+                message: hasMatched
+                    ? `事務局による承認が完了し、稼働可能エリア・過去レッスン実績に合致した <strong>${result.sentIndividualCount}名</strong> のコーチ${coachListText}へ案件案内を送信しました。`
+                    : '事務局による承認（募集開始）は完了しましたが、稼働可能エリアおよび過去のレッスン実績に合致するコーチが見つからなかったため、案件案内は送信されませんでした。',
                 leadName: result.leadName,
                 location: result.location,
-                detail: `個別スペース送信: ${result.sentIndividualCount}件 / 全体スペース送信: ${result.sentGeneralCount}件`,
+                detail: `個別スペース送信: ${result.sentIndividualCount}件`,
             }),
             { headers: { 'Content-Type': 'text/html; charset=utf-8' } }
         )
-    } catch (err: any) {
+    } catch (err: unknown) {
+        const errMsg = err instanceof Error ? err.message : '予期せぬエラーが発生しました。'
         return new NextResponse(
             renderHtmlResponse({
                 status: 'error',
                 title: 'システムエラー',
-                message: err.message || '予期せぬエラーが発生しました。',
+                message: errMsg,
             }),
             { headers: { 'Content-Type': 'text/html; charset=utf-8' } }
         )
@@ -87,7 +98,6 @@ function renderHtmlResponse({ status, title, message, leadName, location, detail
     const isSuccess = status === 'success'
     const isInfo = status === 'info'
     const icon = isSuccess ? '✅' : isInfo ? 'ℹ️' : '⚠️'
-    const badgeColor = isSuccess ? '#10b981' : isInfo ? '#3b82f6' : '#ef4444'
 
     return `<!DOCTYPE html>
 <html lang="ja">
