@@ -22,6 +22,10 @@ import {
     buildShinagawaLineBroadcastTrialUrl,
 } from '@/lib/campaigns/shinagawa-campaign';
 import {
+    CHUO_KOTO_LINE_BROADCAST_PRESET,
+    buildChuoKotoLineBroadcastTrialUrl,
+} from '@/lib/campaigns/chuo-koto-campaign';
+import {
     SegmentFilterConditions,
     FilterPreviewStudent,
     FilterPreviewResult,
@@ -104,6 +108,10 @@ const AREA_PRESETS: Record<string, { title: string; body: string }> = {
     '港区・品川区': {
         title: SHINAGAWA_LINE_BROADCAST_PRESET.title,
         body: SHINAGAWA_LINE_BROADCAST_PRESET.body,
+    },
+    '中央区・江東区': {
+        title: CHUO_KOTO_LINE_BROADCAST_PRESET.title,
+        body: CHUO_KOTO_LINE_BROADCAST_PRESET.body,
     },
     '渋谷・目黒': {
         title: '【渋谷・目黒エリア】近隣温水プールでの個別レッスンのご案内',
@@ -386,7 +394,12 @@ export const SegmentBroadcastTab: React.FC<SegmentBroadcastTabProps> = ({
                           area: '東京都 (品川区)',
                           trial_url: buildShinagawaLineBroadcastTrialUrl(),
                       }
-                    : undefined;
+                    : selectedArea === '中央区・江東区'
+                      ? {
+                            area: '東京都 (中央区・江東区)',
+                            trial_url: buildChuoKotoLineBroadcastTrialUrl('chuo'),
+                        }
+                      : undefined;
             const res = await sendTestPreviewMessage(messageTemplate, testVariables);
             if (res.success) {
                 toast.success('テスト太郎（会員番号0035）宛てにテスト送信が完了しました！LINEアプリをご確認ください。');

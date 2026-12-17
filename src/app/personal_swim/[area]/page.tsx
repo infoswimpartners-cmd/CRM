@@ -34,6 +34,8 @@ import { SiteFaqSection } from '@/components/site/SiteFaqSection';
 import { EnrollmentStepsSection } from '@/components/site/SiteMotion';
 import { ShinagawaCampaignBand } from '@/components/personal-swim/ShinagawaCampaignSections';
 import { SHINAGAWA_CAMPAIGN_ID } from '@/lib/campaigns/shinagawa-campaign';
+import { ChuoKotoCampaignBand } from '@/components/personal-swim/ChuoKotoCampaignSections';
+import { CHUO_CAMPAIGN_ID, KOTO_CAMPAIGN_ID } from '@/lib/campaigns/chuo-koto-campaign';
 
 export const revalidate = 3600;
 
@@ -145,13 +147,21 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
         .join('・');
 
     const buildTrialHref = (stationLabel?: string) => {
+        const campaignId =
+            areaData.slug === 'shinagawa'
+                ? SHINAGAWA_CAMPAIGN_ID
+                : areaData.slug === 'chuo'
+                  ? CHUO_CAMPAIGN_ID
+                  : areaData.slug === 'koto'
+                    ? KOTO_CAMPAIGN_ID
+                    : null;
         const q = new URLSearchParams({
             area: areaData.slug,
             ...(stationLabel ? { station: stationLabel } : {}),
-            ...(areaData.slug === 'shinagawa' ? { campaign: SHINAGAWA_CAMPAIGN_ID } : {}),
+            ...(campaignId ? { campaign: campaignId } : {}),
             utm_source: 'site',
             utm_medium: 'area_lp',
-            utm_campaign: areaData.slug === 'shinagawa' ? SHINAGAWA_CAMPAIGN_ID : areaData.slug,
+            utm_campaign: campaignId || areaData.slug,
         });
         return `/trial?${q.toString()}`;
     };
@@ -452,6 +462,9 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
             </section>
 
             {areaData.slug === 'shinagawa' && <ShinagawaCampaignBand />}
+            {(areaData.slug === 'chuo' || areaData.slug === 'koto') && (
+                <ChuoKotoCampaignBand areaSlug={areaData.slug} />
+            )}
 
             {/* 3. 実データに基づく「このエリアでよくあるご相談」セクション (bg-transparent) */}
             <section className="py-14 sm:py-20 bg-transparent border-b border-[#CBE6F0]/80">

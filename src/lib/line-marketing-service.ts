@@ -613,11 +613,23 @@ export function resolveMarketingArea(combinedLoc: string): {
         } else if (combinedLoc.includes('杉並') || combinedLoc.includes('高井戸') || combinedLoc.includes('上北沢') ||
             combinedLoc.includes('荻窪')) {
             subAreaName = '杉並区';
-        } else if (combinedLoc.includes('江東') || combinedLoc.includes('深川') || combinedLoc.includes('有明') ||
-            combinedLoc.includes('東陽町')) {
+        } else if (
+            combinedLoc.includes('江東') || combinedLoc.includes('深川') || combinedLoc.includes('有明') ||
+            combinedLoc.includes('東陽町') || combinedLoc.includes('豊洲') || combinedLoc.includes('東雲') ||
+            combinedLoc.includes('門前仲町') || combinedLoc.includes('清澄白河') || combinedLoc.includes('木場') ||
+            combinedLoc.includes('亀戸') || combinedLoc.includes('辰巳') || combinedLoc.includes('越中島') ||
+            combinedLoc.includes('森下') || combinedLoc.includes('住吉') || combinedLoc.includes('国際展示場') ||
+            combinedLoc.includes('BumB') || combinedLoc.includes('アクアティクス')
+        ) {
             subAreaName = '江東区';
-        } else if (combinedLoc.includes('中央区') || combinedLoc.includes('日本橋') || combinedLoc.includes('水天宮') ||
-            combinedLoc.includes('銀座')) {
+        } else if (
+            combinedLoc.includes('中央区') || combinedLoc.includes('日本橋') || combinedLoc.includes('水天宮') ||
+            combinedLoc.includes('銀座') || combinedLoc.includes('勝どき') || combinedLoc.includes('晴海') ||
+            combinedLoc.includes('晴美') || combinedLoc.includes('月島') || combinedLoc.includes('築地') ||
+            combinedLoc.includes('人形町') || combinedLoc.includes('八丁堀') || combinedLoc.includes('茅場町') ||
+            combinedLoc.includes('城東小') || combinedLoc.includes('東日本橋') || combinedLoc.includes('新富町') ||
+            combinedLoc.includes('浜町')
+        ) {
             subAreaName = '中央区';
         } else if (combinedLoc.includes('江戸川') || combinedLoc.includes('葛西') || combinedLoc.includes('小岩')) {
             subAreaName = '江戸川区';

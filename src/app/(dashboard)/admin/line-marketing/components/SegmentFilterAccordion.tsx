@@ -11,6 +11,7 @@
 
 import React, { useState } from 'react';
 import { SHINAGAWA_LINE_BROADCAST_PRESET } from '@/lib/campaigns/shinagawa-campaign';
+import { CHUO_KOTO_LINE_BROADCAST_PRESET } from '@/lib/campaigns/chuo-koto-campaign';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -126,6 +127,10 @@ export const FILTER_AREA_PRESETS: Record<string, { title: string; body: string }
         title: SHINAGAWA_LINE_BROADCAST_PRESET.title,
         body: SHINAGAWA_LINE_BROADCAST_PRESET.body,
     },
+    '中央区・江東区': {
+        title: CHUO_KOTO_LINE_BROADCAST_PRESET.title,
+        body: CHUO_KOTO_LINE_BROADCAST_PRESET.body,
+    },
     '渋谷・目黒': {
         title: '【渋谷・目黒エリア】近隣温水プールでの個別レッスンのご案内',
         body: '{{name}} 様\n\nスイムパートナーズです。\n\n渋谷・目黒エリア周辺の温水プールにて、マンツーマン個別指導レッスンを受け付けております。\n\n▼ 詳細・お申し込みはこちら\n{{trial_url}}'
@@ -147,6 +152,7 @@ export const FILTER_AREA_PRESETS: Record<string, { title: string; body: string }
 const DEFAULT_AREAS = [
     '東京都',
     '港区・品川区',
+    '中央区・江東区',
     '渋谷・目黒',
     '世田谷・杉並',
     '神奈川県',

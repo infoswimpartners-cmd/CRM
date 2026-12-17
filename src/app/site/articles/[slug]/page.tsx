@@ -76,6 +76,9 @@ export default async function ArticleDetailPage({ params }: PageProps) {
     });
     const quickAreaLinks = [
         { label: '東京都内全域', href: '/personal_swim/tokyo' },
+        { label: '中央（勝どき・日本橋）', href: '/personal_swim/chuo' },
+        { label: '江東（豊洲・有明）', href: '/personal_swim/koto' },
+        { label: '港', href: '/personal_swim/minato' },
         { label: '目黒', href: '/personal_swim/meguro' },
         { label: '品川', href: '/personal_swim/shinagawa' },
         { label: '世田谷', href: '/personal_swim/setagaya' },

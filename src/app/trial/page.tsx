@@ -38,6 +38,11 @@ import {
   SHINAGAWA_AREA_STRENGTHS,
   SHINAGAWA_QUICK_STATION_OPTIONS,
 } from "@/lib/campaigns/shinagawa-campaign";
+import {
+  CHUO_KOTO_AREA_STRENGTHS,
+  CHUO_QUICK_STATION_OPTIONS,
+  KOTO_QUICK_STATION_OPTIONS,
+} from "@/lib/campaigns/chuo-koto-campaign";
 import { sendFormTrackingEvent } from "@/lib/form-tracking-client";
 import { pushDataLayer, pushFormStepEvent } from "@/lib/gtm";
 import { captureAndPersistClientAttribution } from "@/lib/ga4-attribution";
@@ -1403,6 +1408,11 @@ export default function BookingForm() {
                     品川エリア対応コーチ{SHINAGAWA_AREA_STRENGTHS.activeCoachCount}名が在籍・交通費0円・お近くの屋内温水プールをご案内します。
                   </span>
                 )}
+                {(lpContext.slug === "chuo" || lpContext.slug === "koto") && (
+                  <span className="text-[11px] text-emerald-700 font-semibold block mt-1">
+                    {lpContext.slug === "chuo" ? "中央区" : "江東区"}対応コーチ{CHUO_KOTO_AREA_STRENGTHS.activeCoachCount}名が在籍・交通費0円・近隣温水プールやマンション共用プールをご案内します。
+                  </span>
+                )}
               </div>
             </div>
             {lpContext.suggestedStation && formData.station.trim() !== lpContext.suggestedStation && (
@@ -2059,6 +2069,86 @@ export default function BookingForm() {
                       </p>
                       <div className="flex flex-wrap gap-1.5">
                         {SHINAGAWA_QUICK_STATION_OPTIONS.map((option) => {
+                          const isSelected = formData.station.trim() === option.stationValue;
+                          return (
+                            <button
+                              key={option.label}
+                              type="button"
+                              onClick={() =>
+                                setFormData((prev) => ({
+                                  ...prev,
+                                  station: option.stationValue,
+                                }))
+                              }
+                              className={`text-left text-[11px] px-3 py-1.5 rounded-full border transition-colors ${
+                                isSelected
+                                  ? "bg-[#0E4D64] text-white border-[#0E4D64] font-bold"
+                                  : "bg-white text-[#2D3748] border-[#CBE6F0] hover:border-[#0E4D64] hover:text-[#0E4D64]"
+                              }`}
+                            >
+                              {option.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                  {(lpContext?.slug === "chuo" ||
+                    formData.station.includes("中央") ||
+                    formData.station.includes("勝どき") ||
+                    formData.station.includes("晴海") ||
+                    formData.station.includes("月島") ||
+                    formData.station.includes("日本橋") ||
+                    formData.station.includes("銀座") ||
+                    formData.station.includes("築地") ||
+                    formData.station.includes("水天宮") ||
+                    formData.station.includes("人形町")) && (
+                    <div className="rounded-xl bg-[#F4FAFC] border border-[#CBE6F0] p-3 space-y-2">
+                      <p className="text-[11px] font-bold text-[#0E4D64]">
+                        中央区の希望最寄駅エリア・マンション共用プールをワンタップで選択できます
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {CHUO_QUICK_STATION_OPTIONS.map((option) => {
+                          const isSelected = formData.station.trim() === option.stationValue;
+                          return (
+                            <button
+                              key={option.label}
+                              type="button"
+                              onClick={() =>
+                                setFormData((prev) => ({
+                                  ...prev,
+                                  station: option.stationValue,
+                                }))
+                              }
+                              className={`text-left text-[11px] px-3 py-1.5 rounded-full border transition-colors ${
+                                isSelected
+                                  ? "bg-[#0E4D64] text-white border-[#0E4D64] font-bold"
+                                  : "bg-white text-[#2D3748] border-[#CBE6F0] hover:border-[#0E4D64] hover:text-[#0E4D64]"
+                              }`}
+                            >
+                              {option.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                  {(lpContext?.slug === "koto" ||
+                    formData.station.includes("江東") ||
+                    formData.station.includes("豊洲") ||
+                    formData.station.includes("有明") ||
+                    formData.station.includes("東雲") ||
+                    formData.station.includes("門前仲町") ||
+                    formData.station.includes("清澄白河") ||
+                    formData.station.includes("木場") ||
+                    formData.station.includes("東陽町") ||
+                    formData.station.includes("亀戸")) && (
+                    <div className="rounded-xl bg-[#F4FAFC] border border-[#CBE6F0] p-3 space-y-2">
+                      <p className="text-[11px] font-bold text-[#0E4D64]">
+                        江東区の希望最寄駅エリア・マンション共用プールをワンタップで選択できます
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {KOTO_QUICK_STATION_OPTIONS.map((option) => {
                           const isSelected = formData.station.trim() === option.stationValue;
                           return (
                             <button

@@ -1261,6 +1261,7 @@ export async function getLineMarketingMasterData(): Promise<{
     const areas = [
         '東京都',
         '港区・品川区',
+        '中央区・江東区',
         '渋谷・目黒',
         '世田谷・杉並',
         '新宿区',
