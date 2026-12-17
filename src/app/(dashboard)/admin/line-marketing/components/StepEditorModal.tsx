@@ -43,6 +43,11 @@ const AVAILABLE_VARIABLES = [
     { tag: '{{trial_date}}', label: '体験受講日' },
     { tag: '{{student_number}}', label: '会員番号' },
     { tag: '{{trial_url}}', label: '体験予約URL' },
+    { tag: '{{student_goal}}', label: '目標・泳力' },
+    { tag: '{{recommended_plan_name}}', label: 'おすすめプラン名' },
+    { tag: '{{recommended_lesson_guide}}', label: 'おすすめレッスン案内' },
+    { tag: '{{recommended_plan_guide}}', label: 'プラン内容＆おすすめ' },
+    { tag: '{{enroll_url}}', label: '入会手続きURL' },
 ];
 
 export function StepEditorModal({

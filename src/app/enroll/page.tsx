@@ -15,10 +15,14 @@ export const metadata = {
 export default async function EnrollPage({
   searchParams,
 }: {
-  searchParams: Promise<{ plan?: string; preview?: string; cancel?: string }>;
+  searchParams: Promise<{ plan?: string; duration?: string; preview?: string; cancel?: string }>;
 }) {
   const params = await searchParams;
   const defaultPlanId = params.plan || '';
+  const defaultDuration =
+    params.duration === '60' || params.duration === '90' || params.duration === '120'
+      ? params.duration
+      : undefined;
   const isPreview = params.preview === 'true';
   const isCanceled = params.cancel === 'true';
   const supabase = createAdminClient();
@@ -178,6 +182,7 @@ export default async function EnrollPage({
     <EnrollmentForm
       dbPlans={filteredPlans}
       defaultPlanId={defaultPlanId}
+      defaultDuration={defaultDuration}
       isPreview={isPreview}
       consentTermsJson={consentTermsJson}
       consentRulesJson={consentRulesJson}

@@ -10,6 +10,11 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { revalidatePath } from 'next/cache';
 import {
+    buildEnrollmentPlanCarouselMessage,
+    buildEnrollmentRecommendation,
+    DEFAULT_ENROLL_LIFF_URL,
+} from '@/lib/line-enrollment-recommendation';
+import {
     sendSingleLineMessage,
     TEST_TARO_STUDENT_NUMBER,
     TEST_TARO_LINE_USER_ID,
@@ -630,30 +635,30 @@ const DEFAULT_SEED_STEP_RULES: StepRuleItem[] = [
     {
         id: 'step-trial-1',
         stepOrder: 1,
-        title: '1日後 19:00: 体験受講のお礼と感想のお伺い',
+        title: '1日後 19:00: 体験受講のお礼と感想・ご不明点のお伺い',
         delayDays: 1,
         sendTime: '19:00',
-        messageText: '{{name}} 様、昨日はSwim Partnersの体験レッスンをご受講いただき誠にありがとうございました！🏊‍♂️✨\n\nお子様の泳ぎやレッスンのご様子はいかがでしたでしょうか？\n「楽しかった！」「また行きたい！」などのお声がございましたら大変嬉しく思います。\n\nご質問や気になる点がございましたら、いつでもこのLINEチャットへ直接ご返信くださいね😊',
+        messageText: '{{name}} 様、昨日はSwim Partnersの体験レッスンをご受講いただき誠にありがとうございました！🏊‍♂️✨\n\n体験レッスンでの泳ぎやご様子はいかがでしたでしょうか？\n「楽しかった！」「感覚がつかめてきた！」などのお声がございましたら大変嬉しく思います。\n\n昨日お送りしたおすすめプランやレッスン内容について、気になる点やご質問がございましたら、いつでもこのLINEチャットへ直接ご返信くださいね😊',
         isActive: true,
         targetTag: 'trial_done',
     },
     {
         id: 'step-trial-2',
         stepOrder: 2,
-        title: '3日後 12:00: 担当コーチからのフィードバック＆上達プラン',
+        title: '3日後 19:00: 目標達成に向けたおすすめレッスン＆プラン詳細ガイド',
         delayDays: 3,
-        sendTime: '12:00',
-        messageText: '{{name}} 様、こんにちは！Swim Partners事務局です✨\n\n体験レッスンでのお子様の泳ぎの癖や成長ポイントをもとに、今後の上達ステップをご案内いたします。\nマンツーマン個別指導だからこそ、一人ひとりのペースに合わせて最短距離で目標を達成できます！\n\n▼ 本会員へのご入会・プランのご確認はこちらから\nhttps://manager.swim-partners.com/enroll',
+        sendTime: '19:00',
+        messageText: '{{name}} 様、こんにちは！Swim Partners事務局です✨\n\n先日の体験レッスンをふまえ、目標達成に向けた「おすすめレッスン」と「プラン」をご案内します。\n\n■ おすすめのレッスン\n{{recommended_lesson_guide}}\n\n■ おすすめのプラン\n{{recommended_plan_guide}}\n\n下のカードからご希望の時間・プランを選んでお手続きいただけます👇\n{{enroll_url}}',
         isActive: true,
         targetTag: 'trial_done',
     },
     {
         id: 'step-trial-3',
         stepOrder: 3,
-        title: '7日後 19:00: 体験後のご様子確認・通い方のご相談',
+        title: '7日後 19:00: 体験後のご様子確認・通い方とプランのご相談',
         delayDays: 7,
         sendTime: '19:00',
-        messageText: '{{name}} 様、体験レッスンから1週間が経ちましたがいかがでしょうか？💡\n\n「普段の練習と両立できるかな」「まずは月2回や単発から始めてみたい」「希望の曜日で担当コーチと合う枠があるか知りたい」など、少しでも気になることがございましたら、このLINEへお気軽にご返信ください！\n\nご希望に合わせて最適な通い方をご案内させていただきます🏊‍♂️',
+        messageText: '{{name}} 様、体験レッスンから1週間が経ちましたがいかがでしょうか？💡\n\n「普段の予定と両立できるかな」「まずは月2回や単発から始めてみたい」「途中で月2回⇔月4回の変更はできる？」など、少しでも気になることがございましたら、このLINEへお気軽にご返信ください！\n\n・月2回・月4回プランは入会金・年会費0円\n・お休みしても振替は【2ヶ月間】有効\n・全プランともコーチの交通費＆施設利用料込み\n・入会後のプラン変更もマイページから柔軟に対応可能\n\nご希望に合わせて最適な通い方をご案内させていただきます🏊‍♂️',
         isActive: true,
         targetTag: 'trial_done',
     },
@@ -663,7 +668,7 @@ const DEFAULT_SEED_STEP_RULES: StepRuleItem[] = [
         title: '14日後 19:00: 【1回完結】前回の感覚を忘れないためのフォローレッスンご案内',
         delayDays: 14,
         sendTime: '19:00',
-        messageText: '{{name}} 様\n\nこんにちは！スイムパートナーズ事務局です🏊‍♂️✨\n先日の体験レッスンから少しお時間が経ちましたが、その後いかがお過ごしでしょうか？\n\n体験の際はお子様も一生懸命頑張っておられましたが、水泳は少し間が空くと、せっかく掴みかけた水中の呼吸やキックの感覚が抜けやすくなってしまいます。\n\n「まずは前回の感覚を忘れる前にもう1回だけ受けてみたい」\n「月謝制の入会を決める前に、もう一度試して様子を見たい」\n\nというお声にお応えして、入会前でも受講いただける【1回完結のフォローレッスン（単発受講）】をご案内しております😊\n\n・ご都合の良い日時・場所で1回だけ受講可能\n・前回の担当コーチやカルテを引き継いでレッスン\n・もちろん無理な勧誘は一切ございません\n\n「〇月〇日の午前中」「今週末の空き枠はある？」など、まずはお気軽にこのチャットに希望の日程やエリアをご返信くださいね✨',
+        messageText: '{{name}} 様\n\nこんにちは！スイムパートナーズ事務局です🏊‍♂️✨\n先日の体験レッスンから少しお時間が経ちましたが、その後いかがお過ごしでしょうか？\n\n水泳は少し間が空くと、せっかく掴みかけた水中の呼吸やキックの感覚が抜けやすくなってしまいます。\n\n「まずは前回の感覚を忘れる前にもう1回だけ受けてみたい」\n「月謝制の入会を決める前に、単発で様子を見たい」\n\nというお声にお応えして、月謝プランに入会前でも受講いただける【1回完結のフォローレッスン（単発受講）】をご案内しております😊\n\n・ご都合の良い日時・場所で1回だけ受講可能（60分 10,000円〜／交通費＆施設利用料込み）\n・前回の担当コーチやカルテを引き継いでレッスン\n・もちろん無理な勧誘は一切ございません\n\n「〇月〇日の午前中」「今週末の空き枠はある？」など、まずはお気軽にこのチャットに希望の日程やエリアをご返信くださいね✨',
         isActive: true,
         targetTag: 'trial_done',
     },
@@ -1013,6 +1018,12 @@ export async function sendTestPreviewMessage(
         const testLineUserId = TEST_TARO_LINE_USER_ID;       // 'U0e5a7654874369ca5e38deb47fd783aa'
         const testStudentName = TEST_TARO_STUDENT_NAME;       // 'テスト太郎'
 
+        const sampleRec = buildEnrollmentRecommendation({
+            studentName: testStudentName,
+            skillLevel: '水慣れ・顔つけ、クロールの息継ぎ、25mを完泳したい',
+            frequency: 'まずは体験してから決めたい',
+        }, DEFAULT_ENROLL_LIFF_URL);
+
         // プレビューテスト用サンプルの変数
         const defaultTestVariables: Record<string, string> = {
             name: testStudentName,
@@ -1021,6 +1032,13 @@ export async function sendTestPreviewMessage(
             area: '東京都港区',
             trial_date: '2026年9月30日',
             student_number: testStudentNumber,
+            enroll_url: DEFAULT_ENROLL_LIFF_URL,
+            recommended_enroll_url: sampleRec.recommendedEnrollUrl,
+            recommended_plan_name: sampleRec.recommendedPlanName,
+            student_goal: sampleRec.studentGoal,
+            recommended_lesson_guide: sampleRec.recommendedLessonGuide,
+            recommended_plan_guide: sampleRec.recommendedPlanGuide,
+            plan_comparison: sampleRec.planComparison,
         };
 
         const mergedVariables = {
@@ -1030,6 +1048,21 @@ export async function sendTestPreviewMessage(
 
         // プレビュー識別用ヘッダー
         const testFormattedMessage = `【プレビューテスト配信】\n\n${rawMessage}`;
+        const shouldAttachCarousel =
+            /recommended_plan_guide|plan_comparison|enroll_url|recommended_enroll_url|\/enroll|2009159689-Ugq1NLXe/.test(
+                rawMessage
+            );
+        const extraMessages = shouldAttachCarousel
+            ? [
+                buildEnrollmentPlanCarouselMessage({
+                    recommendedPlanId: sampleRec.recommendedPlanId,
+                    recommendedDuration: sampleRec.recommendedDuration,
+                    enrollBaseUrl: DEFAULT_ENROLL_LIFF_URL,
+                    recommendationReason: sampleRec.carouselBadgeReason,
+                    goalCategory: sampleRec.goalCategory,
+                }),
+            ]
+            : undefined;
 
         const result = await sendSingleLineMessage({
             studentNumber: testStudentNumber,
@@ -1039,6 +1072,7 @@ export async function sendTestPreviewMessage(
             variables: mergedVariables,
             deliveryType: 'test_preview',
             isTestPreview: true,
+            extraMessages,
         });
 
         return {

@@ -21,7 +21,14 @@ import {
     TRIAL_FOLLOWUP_ENABLED_KEY,
     TRIAL_FOLLOWUP_GCHAT_WEBHOOK_KEY,
     TEST_TARO_STUDENT_NUMBER,
+    buildIntroTextForFollowupCard,
 } from '@/lib/line-trial-followup';
+import {
+    buildEnrollmentPlanCarouselMessage,
+    buildEnrollmentRecommendation,
+    DEFAULT_ENROLL_LIFF_URL,
+    fetchStudentRecommendationContext,
+} from '@/lib/line-enrollment-recommendation';
 import {
     CONFIRM_30M_FOLLOWUP_ENABLED_KEY,
     CONFIRM_30M_FOLLOWUP_MODE_KEY,
@@ -182,6 +189,10 @@ export async function getAutomationScenariosAction(): Promise<{
                     { key: 'coach_name', label: '担当コーチ名', example: '山田コーチ' },
                     { key: 'lesson_date', label: '受講日時', example: '2026年11月4日(水)' },
                     { key: 'location', label: '受講プール場所', example: '東京体育館プール' },
+                    { key: 'recommended_lesson_guide', label: 'おすすめレッスン案内', example: '月2回×約1年ロードマップ等' },
+                    { key: 'recommended_plan_guide', label: 'プラン内容＆おすすめ', example: '月2回・月4回・単発比較' },
+                    { key: 'recommended_plan_name', label: 'おすすめプラン名', example: '月2回継続プラン（60分）' },
+                    { key: 'enroll_url', label: '入会手続きURL', example: DEFAULT_ENROLL_LIFF_URL },
                 ],
                 extraSettings: {
                     gchatWebhookUrl: trialFollowupGChat,
@@ -479,11 +490,17 @@ export async function testSendScenarioAction(params: {
             weekday: 'short',
         });
 
+        const recContext = await fetchStudentRecommendationContext(supabaseAdmin, testStudent.id);
+        const recommendation = buildEnrollmentRecommendation(recContext, DEFAULT_ENROLL_LIFF_URL);
+
+        const coachLabel = coachName.trim().endsWith('コーチ') ? coachName.trim() : `${coachName.trim()} コーチ`;
+
         const variables: Record<string, string> = {
             name: testStudent.full_name,
             student_name: testStudent.full_name,
             student_number: testStudent.student_number || '',
             coach_name: coachName,
+            coach_label: coachLabel,
             lesson_date: formattedDate,
             start_time: '14:00',
             location: '東京体育館プール（テスト）',
@@ -491,8 +508,14 @@ export async function testSendScenarioAction(params: {
             report_url: `https://manager.swim-partners.com/member/reports/test-preview`,
             form_url: `https://manager.swim-partners.com/trial?leadId=test-lead`,
             trial_url: `https://manager.swim-partners.com/trial?leadId=test-lead`,
-            enroll_url: 'https://liff.line.me/2009159689-Ugq1NLXe',
+            enroll_url: DEFAULT_ENROLL_LIFF_URL,
             survey_url: 'https://forms.gle/nNJMpU9TwQ4hkmPR7',
+            student_goal: recommendation.studentGoal,
+            recommended_plan_name: recommendation.recommendedPlanName,
+            recommended_lesson_guide: recommendation.recommendedLessonGuide,
+            recommended_plan_guide: recommendation.recommendedPlanGuide,
+            plan_comparison: recommendation.planComparison,
+            recommended_enroll_url: recommendation.recommendedEnrollUrl,
         };
 
         let rawTemplate = params.customTemplate || '';
@@ -511,17 +534,32 @@ export async function testSendScenarioAction(params: {
             rendered = rendered.replace(new RegExp(`[{｛]{1,2}\\s*${k}\\s*[}｝]{1,2}`, 'gi'), v);
         }
 
+        const isTrialFollowup = params.scenarioId === 'trial_followup';
+        const messageToSend = isTrialFollowup ? buildIntroTextForFollowupCard(rendered) : rawTemplate;
+        const extraMessages = isTrialFollowup
+            ? [
+                buildEnrollmentPlanCarouselMessage({
+                    recommendedPlanId: recommendation.recommendedPlanId,
+                    recommendedDuration: recommendation.recommendedDuration,
+                    enrollBaseUrl: DEFAULT_ENROLL_LIFF_URL,
+                    recommendationReason: recommendation.carouselBadgeReason,
+                    goalCategory: recommendation.goalCategory,
+                }),
+            ]
+            : undefined;
+
         const { sendSingleLineMessage } = await import('@/lib/line-marketing-service');
         const sendRes = await sendSingleLineMessage({
             studentId: testStudent.id,
             studentNumber: testStudent.student_number,
             studentName: testStudent.full_name,
             lineUserId: testStudent.line_user_id,
-            rawMessage: rawTemplate,
-            variables,
+            rawMessage: messageToSend,
+            variables: isTrialFollowup ? undefined : variables,
             deliveryType: 'test_preview',
             stepName: `シナリオテスト [${params.scenarioId}]`,
             isTestPreview: true,
+            extraMessages,
         });
 
         if (!sendRes.success) {

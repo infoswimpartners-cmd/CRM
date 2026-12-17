@@ -29,6 +29,12 @@ import {
     getAllUserTags,
 } from '@/lib/line-tracking-service';
 import { getStepLeadState, saveStepLeadState } from '@/lib/line-step-reminders';
+import {
+    buildEnrollmentPlanCarouselMessage,
+    buildEnrollmentRecommendation,
+    DEFAULT_ENROLL_LIFF_URL,
+    fetchStudentRecommendationContext,
+} from '@/lib/line-enrollment-recommendation';
 
 export type {
     SendMessageOptions,
@@ -47,15 +53,25 @@ export const TEST_TARO_LINE_USER_ID = 'U0e5a7654874369ca5e38deb47fd783aa';
 export const TEST_TARO_STUDENT_NAME = 'テスト太郎';
 export const TEST_TARO_STUDENT_ID = 'e0fcec0b-b5ae-47a9-ab50-632a206d8aff';
 
+const DEFAULT_FALLBACK_RECOMMENDATION = buildEnrollmentRecommendation({}, DEFAULT_ENROLL_LIFF_URL);
+
 export const DEFAULT_VARIABLE_FALLBACKS: Record<string, string> = {
     name: 'お客様',
     coach_name: '担当コーチ',
+    coach_label: '担当コーチ',
     plan_name: 'スイムパートナーズ',
     trial_date: '体験レッスン',
     area: 'ご希望エリア',
     student_number: '',
     trial_url: process.env.NEXT_PUBLIC_SITE_URL ? `${process.env.NEXT_PUBLIC_SITE_URL}/trial` : 'https://manager.swim-partners.com/trial',
     form_url: process.env.NEXT_PUBLIC_SITE_URL ? `${process.env.NEXT_PUBLIC_SITE_URL}/trial` : 'https://manager.swim-partners.com/trial',
+    enroll_url: DEFAULT_ENROLL_LIFF_URL,
+    recommended_enroll_url: DEFAULT_FALLBACK_RECOMMENDATION.recommendedEnrollUrl,
+    recommended_plan_name: DEFAULT_FALLBACK_RECOMMENDATION.recommendedPlanName,
+    student_goal: '',
+    recommended_lesson_guide: DEFAULT_FALLBACK_RECOMMENDATION.recommendedLessonGuide,
+    recommended_plan_guide: DEFAULT_FALLBACK_RECOMMENDATION.recommendedPlanGuide,
+    plan_comparison: DEFAULT_FALLBACK_RECOMMENDATION.planComparison,
 };
 
 // ==============================================================================
@@ -497,6 +513,7 @@ export async function sendTestPreviewMessage(params: {
     rawMessage?: string;
     targetLineUserId?: string;
     customVariables?: Record<string, string>;
+    extraMessages?: Record<string, any>[];
 }): Promise<{ success: boolean; messageId?: string; error?: string }> {
     const rawMessage = params.message || params.rawMessage || '【テスト配信】プレビュー確認です。';
     const targetLineUserId = params.targetLineUserId || TEST_TARO_LINE_USER_ID;
@@ -508,6 +525,12 @@ export async function sendTestPreviewMessage(params: {
         studentNumber: TEST_TARO_STUDENT_NUMBER,
     });
 
+    const sampleRec = buildEnrollmentRecommendation({
+        studentName: TEST_TARO_STUDENT_NAME,
+        skillLevel: '水慣れ・顔つけ、クロールの息継ぎ、25mを完泳したい',
+        frequency: 'まずは体験してから決めたい',
+    }, DEFAULT_ENROLL_LIFF_URL);
+
     const defaultVariables: Record<string, string> = {
         name: TEST_TARO_STUDENT_NAME,
         coach_name: '新吉航大 コーチ',
@@ -515,6 +538,13 @@ export async function sendTestPreviewMessage(params: {
         area: '東京都港区',
         trial_date: '2026年9月30日',
         student_number: TEST_TARO_STUDENT_NUMBER,
+        enroll_url: DEFAULT_ENROLL_LIFF_URL,
+        recommended_enroll_url: sampleRec.recommendedEnrollUrl,
+        recommended_plan_name: sampleRec.recommendedPlanName,
+        student_goal: sampleRec.studentGoal,
+        recommended_lesson_guide: sampleRec.recommendedLessonGuide,
+        recommended_plan_guide: sampleRec.recommendedPlanGuide,
+        plan_comparison: sampleRec.planComparison,
     };
 
     const result = await sendSingleLineMessage({
@@ -525,6 +555,7 @@ export async function sendTestPreviewMessage(params: {
         variables: { ...defaultVariables, ...(params.customVariables || {}) },
         deliveryType: 'test_preview',
         isTestPreview: true,
+        extraMessages: params.extraMessages,
     });
 
     return {
@@ -1622,6 +1653,10 @@ export async function processStepDeliveries(options: { dryRun?: boolean } = {}):
             continue;
         }
 
+        // 目標・希望頻度・年代に応じた個別おすすめレッスン＆プランの生成
+        const recContext = await fetchStudentRecommendationContext(supabase, student.id);
+        const recommendation = buildEnrollmentRecommendation(recContext, DEFAULT_ENROLL_LIFF_URL);
+
         // 変数準備
         const variables = {
             name: student.full_name,
@@ -1629,10 +1664,34 @@ export async function processStepDeliveries(options: { dryRun?: boolean } = {}):
             plan_name: student.membership_type?.name || '',
             student_number: student.student_number || '',
             trial_date: progress.trial_completed_at ? progress.trial_completed_at.substring(0, 10) : '',
+            enroll_url: DEFAULT_ENROLL_LIFF_URL,
+            recommended_enroll_url: recommendation.recommendedEnrollUrl,
+            recommended_plan_name: recommendation.recommendedPlanName,
+            student_goal: recommendation.studentGoal,
+            recommended_lesson_guide: recommendation.recommendedLessonGuide,
+            recommended_plan_guide: recommendation.recommendedPlanGuide,
+            plan_comparison: recommendation.planComparison,
         };
 
         // 生年月日（年齢）に応じて大人用／子ども用／汎用文面を自動出し分け
         const resolvedMessageText = resolveStepMessageForStudent(nextRule as any, student.birth_date);
+
+        // プラン案内または入会URLが含まれるステップでは3プラン比較Flexカルーセルを同時送信する
+        const shouldAttachPlanCarousel =
+            /recommended_plan_guide|plan_comparison|enroll_url|recommended_enroll_url|\/enroll|2009159689-Ugq1NLXe/.test(
+                resolvedMessageText
+            );
+        const extraMessages = shouldAttachPlanCarousel
+            ? [
+                buildEnrollmentPlanCarouselMessage({
+                    recommendedPlanId: recommendation.recommendedPlanId,
+                    recommendedDuration: recommendation.recommendedDuration,
+                    enrollBaseUrl: DEFAULT_ENROLL_LIFF_URL,
+                    recommendationReason: recommendation.carouselBadgeReason,
+                    goalCategory: recommendation.goalCategory,
+                }),
+            ]
+            : undefined;
 
         // LINE送信
         const result = await sendSingleLineMessage({
@@ -1645,6 +1704,7 @@ export async function processStepDeliveries(options: { dryRun?: boolean } = {}):
             deliveryType: 'step_message',
             stepId: nextRule.id,
             stepName: nextRule.title,
+            extraMessages,
         });
 
         if (result.success) {
