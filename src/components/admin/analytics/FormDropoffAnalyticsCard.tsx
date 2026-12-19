@@ -113,27 +113,50 @@ export function FormDropoffAnalyticsCard({ analytics }: FormDropoffAnalyticsCard
                             )}
                         </div>
 
-                        {/* 項目別フォーカス回数 */}
-                        <div className="rounded-xl border border-slate-200 p-4 space-y-2.5">
-                            <p className="text-xs font-bold text-slate-700">
-                                入力欄ごとの着手セッション数
-                            </p>
-                            {trial.fieldFocusCounts.length === 0 ? (
-                                <p className="text-xs text-slate-400">入力フォーカス履歴がまだありません。</p>
-                            ) : (
-                                <ul className="space-y-1.5">
-                                    {trial.fieldFocusCounts.map((item) => (
-                                        <li
-                                            key={item.field}
-                                            className="flex items-center justify-between text-xs gap-2 py-1 border-b border-slate-100 last:border-b-0"
-                                        >
-                                            <span className="text-slate-700">{item.label}</span>
-                                            <span className="font-bold tabular-nums text-[#0E4D64] shrink-0">
-                                                {item.count}件
-                                            </span>
-                                        </li>
-                                    ))}
-                                </ul>
+                        {/* 項目別フォーカス回数＆エラー遭遇項目 */}
+                        <div className="rounded-xl border border-slate-200 p-4 space-y-3">
+                            <div className="space-y-2">
+                                <p className="text-xs font-bold text-slate-700">
+                                    入力欄ごとの着手セッション数
+                                </p>
+                                {trial.fieldFocusCounts.length === 0 ? (
+                                    <p className="text-xs text-slate-400">入力フォーカス履歴がまだありません。</p>
+                                ) : (
+                                    <ul className="space-y-1.5">
+                                        {trial.fieldFocusCounts.map((item) => (
+                                            <li
+                                                key={item.field}
+                                                className="flex items-center justify-between text-xs gap-2 py-1 border-b border-slate-100 last:border-b-0"
+                                            >
+                                                <span className="text-slate-700">{item.label}</span>
+                                                <span className="font-bold tabular-nums text-[#0E4D64] shrink-0">
+                                                    {item.count}件
+                                                </span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
+                            </div>
+
+                            {trial.errorFieldCounts.length > 0 && (
+                                <div className="pt-2.5 border-t border-slate-100 space-y-1.5">
+                                    <p className="text-xs font-bold text-rose-700">
+                                        入力エラー（submit_error）が多い項目
+                                    </p>
+                                    <ul className="space-y-1">
+                                        {trial.errorFieldCounts.map((item) => (
+                                            <li
+                                                key={item.field}
+                                                className="flex items-center justify-between text-xs gap-2 py-0.5"
+                                            >
+                                                <span className="text-slate-700">{item.label}</span>
+                                                <span className="font-bold tabular-nums text-rose-700 shrink-0">
+                                                    {item.count}回
+                                                </span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
                             )}
                         </div>
                     </div>

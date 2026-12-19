@@ -36,6 +36,7 @@ export interface TrialDropoffSummary {
     reachedConfirm: number;
     completed: number;
     fieldFocusCounts: { field: string; label: string; count: number }[];
+    errorFieldCounts: { field: string; label: string; count: number }[];
     stopPointCounts: { step: string; label: string; count: number }[];
     recentSessions: TrialSessionRow[];
 }
@@ -187,7 +188,23 @@ export function buildFormDropoffAndCorporateAnalytics(
     );
 
     const fieldCountMap = new Map<string, number>();
+    const errorFieldCountMap = new Map<string, number>();
     const stopCountMap = new Map<string, number>();
+
+    // submit_error の metadata.errorFields / metadata.field からエラー項目を集計
+    for (const r of trialAsc) {
+        const meta = (r.metadata || {}) as Record<string, unknown>;
+        if (meta.step === 'submit_error') {
+            const rawList = typeof meta.errorFields === 'string' && meta.errorFields.trim()
+                ? meta.errorFields.split(',').map((s) => s.trim()).filter(Boolean)
+                : typeof meta.field === 'string' && meta.field.trim()
+                  ? [meta.field.trim()]
+                  : [];
+            for (const f of rawList) {
+                errorFieldCountMap.set(f, (errorFieldCountMap.get(f) || 0) + 1);
+            }
+        }
+    }
 
     let viewOnly = 0;
     let startedInput = 0;
@@ -215,6 +232,14 @@ export function buildFormDropoffAndCorporateAnalytics(
     }
 
     const fieldFocusCounts = Array.from(fieldCountMap.entries())
+        .map(([field, count]) => ({
+            field,
+            label: FIELD_LABEL_MAP[field] || field,
+            count,
+        }))
+        .sort((a, b) => b.count - a.count);
+
+    const errorFieldCounts = Array.from(errorFieldCountMap.entries())
         .map(([field, count]) => ({
             field,
             label: FIELD_LABEL_MAP[field] || field,
@@ -318,6 +343,7 @@ export function buildFormDropoffAndCorporateAnalytics(
             reachedConfirm,
             completed,
             fieldFocusCounts,
+            errorFieldCounts,
             stopPointCounts,
             recentSessions,
         },

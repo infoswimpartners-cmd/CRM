@@ -27,6 +27,7 @@ import {
 import { CtaSection } from '@/components/site/CtaSection';
 import { SiteHeroSection } from '@/components/site/SiteHeroSection';
 import { BrandMarqueeBand } from '@/components/site/BrandMarqueeBand';
+import { TopBelowFvChoiceSection } from '@/components/site/TopBelowFvChoiceSection';
 import { SiteSummaryBox } from '@/components/site/SiteSummaryBox';
 import { SiteVoicesSection } from '@/components/site/SiteVoicesSection';
 import { SitePricingSection } from '@/components/site/SitePricingSection';
@@ -372,11 +373,21 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
                 }
                 lineHref={lineHeroHref}
                 trialHref={trialBookingUrl}
+                lineCtaPos="area_hero_line"
+                trialCtaPos="area_hero_trial"
                 photoAlt={`${cleanAreaName}の水泳個人レッスンイメージ（ビート板を持ってプールで笑顔で泳ぐ子ども）`}
             />
 
             {/* 1.2 FV直下セクション区切り：SWIM PARTNERS 無限ループマーキー帯 */}
             <BrandMarqueeBand />
+
+            {/* 1.3 FV直下 2択誘導ブロック（体験申込 / LINE相談） */}
+            <TopBelowFvChoiceSection
+                trialHref={trialBookingUrl}
+                lineHref={lineHeroHref}
+                trialCtaPos="area_below_fv_trial"
+                lineCtaPos="area_below_fv_line"
+            />
 
             {/* 1.5. AIO要点サマリー（トップページ共通コンポーネント＋地域固有の最寄駅情報・リード文） */}
             <SiteSummaryBox
