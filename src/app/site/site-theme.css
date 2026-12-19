@@ -296,3 +296,234 @@ html.sp-intro-pending::before {
   background: linear-gradient(180deg, #EBF8FD 0%, #E4F4FA 55%, #D3EEF8 100%);
   animation: sp-curtain-failsafe 0.25s ease 2.8s forwards;
 }
+
+/* ============================================================================
+   公開記事本文専用スタイル（.sp-article-prose）
+   @tailwindcss/typography 未導入環境向け。
+   .not-prose およびその子孫要素は :not(.not-prose):not(.not-prose *) で厳格に除外する。
+   ============================================================================ */
+
+.sp-article-prose {
+  color: #334155;
+  overflow-wrap: anywhere;
+}
+
+/* 見出し（H2）：左ティールバー＋淡いアイス背景 */
+.sp-article-prose h2:not(.not-prose):not(.not-prose *) {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #1E293B;
+  line-height: 1.4;
+  margin-top: 2.75rem;
+  margin-bottom: 1.15rem;
+  border-left: 4px solid #0E4D64;
+  background: #F4FAFC;
+  border-radius: 0 10px 10px 0;
+  padding: 0.7rem 0.95rem;
+  scroll-margin-top: 92px;
+}
+
+.sp-article-prose > h2:first-child:not(.not-prose):not(.not-prose *) {
+  margin-top: 0;
+}
+
+@media (min-width: 640px) {
+  .sp-article-prose h2:not(.not-prose):not(.not-prose *) {
+    font-size: 1.4375rem;
+  }
+}
+
+/* 見出し（H3）：ティール文字＋下部境界線 */
+.sp-article-prose h3:not(.not-prose):not(.not-prose *) {
+  font-size: 1.0625rem;
+  font-weight: 700;
+  color: #0E4D64;
+  line-height: 1.45;
+  margin-top: 2rem;
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1.5px solid #D6EAF2;
+  scroll-margin-top: 92px;
+}
+
+@media (min-width: 640px) {
+  .sp-article-prose h3:not(.not-prose):not(.not-prose *) {
+    font-size: 1.1875rem;
+  }
+}
+
+/* 見出し（H4） */
+.sp-article-prose h4:not(.not-prose):not(.not-prose *) {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #2D3748;
+  line-height: 1.5;
+  margin-top: 1.5rem;
+  margin-bottom: 0.5rem;
+}
+
+/* 本文段落 */
+.sp-article-prose p:not(.not-prose):not(.not-prose *) {
+  font-size: 15.5px;
+  line-height: 1.9;
+  color: #334155;
+  margin-top: 0;
+  margin-bottom: 1.2rem;
+}
+
+@media (min-width: 640px) {
+  .sp-article-prose p:not(.not-prose):not(.not-prose *) {
+    font-size: 16px;
+  }
+}
+
+/* 強調（strong）：本文段落・リスト内のみ控えめな水色アンダーラインマーカー */
+.sp-article-prose strong:not(.not-prose):not(.not-prose *) {
+  font-weight: 700;
+  color: #1E293B;
+}
+
+.sp-article-prose p:not(.not-prose):not(.not-prose *) strong:not(.not-prose):not(.not-prose *),
+.sp-article-prose li:not(.not-prose):not(.not-prose *) strong:not(.not-prose):not(.not-prose *) {
+  background: linear-gradient(transparent 70%, #D9EFF7 70%);
+  padding: 0 2px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* 見出し・比較表・引用内のstrongはマーカー背景なし */
+.sp-article-prose h1:not(.not-prose):not(.not-prose *) strong:not(.not-prose):not(.not-prose *),
+.sp-article-prose h2:not(.not-prose):not(.not-prose *) strong:not(.not-prose):not(.not-prose *),
+.sp-article-prose h3:not(.not-prose):not(.not-prose *) strong:not(.not-prose):not(.not-prose *),
+.sp-article-prose h4:not(.not-prose):not(.not-prose *) strong:not(.not-prose):not(.not-prose *),
+.sp-article-prose table:not(.not-prose):not(.not-prose *) strong:not(.not-prose):not(.not-prose *),
+.sp-article-prose blockquote:not(.not-prose):not(.not-prose *) strong:not(.not-prose):not(.not-prose *) {
+  background: none;
+  padding: 0;
+}
+
+/* 箇条書き・番号付きリスト */
+.sp-article-prose ul:not(.not-prose):not(.not-prose *),
+.sp-article-prose ol:not(.not-prose):not(.not-prose *) {
+  padding-left: 1.35rem;
+  margin: 1.1rem 0 1.35rem;
+}
+
+.sp-article-prose ul:not(.not-prose):not(.not-prose *) {
+  list-style-type: disc;
+}
+
+.sp-article-prose ol:not(.not-prose):not(.not-prose *) {
+  list-style-type: decimal;
+}
+
+.sp-article-prose ul:not(.not-prose):not(.not-prose *) > li:not(.not-prose):not(.not-prose *)::marker {
+  color: #0E4D64;
+}
+
+.sp-article-prose ol:not(.not-prose):not(.not-prose *) > li:not(.not-prose):not(.not-prose *)::marker {
+  color: #0E4D64;
+  font-weight: 700;
+}
+
+.sp-article-prose li:not(.not-prose):not(.not-prose *) {
+  color: #334155;
+  font-size: 15.5px;
+  line-height: 1.85;
+}
+
+.sp-article-prose li:not(.not-prose):not(.not-prose *) + li:not(.not-prose):not(.not-prose *) {
+  margin-top: 0.55rem;
+}
+
+.sp-article-prose li:not(.not-prose):not(.not-prose *) > p:not(.not-prose):not(.not-prose *) {
+  margin-bottom: 0.25rem;
+}
+
+/* 比較表ラッパー・テーブル */
+.sp-article-prose .sp-table-scroll:not(.not-prose):not(.not-prose *) {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  margin: 1.5rem 0;
+  border: 1px solid #CBE6F0;
+  border-radius: 12px;
+  background: #FFFFFF;
+}
+
+.sp-article-prose table:not(.not-prose):not(.not-prose *) {
+  width: 100%;
+  min-width: 480px;
+  border-collapse: collapse;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.sp-article-prose thead:not(.not-prose):not(.not-prose *) th:not(.not-prose):not(.not-prose *) {
+  background: #E6F4F9;
+  color: #0E4D64;
+  font-weight: 700;
+  text-align: left;
+  padding: 0.75rem 0.9rem;
+  border-bottom: 1.5px solid #CBE6F0;
+  white-space: nowrap;
+}
+
+.sp-article-prose tbody:not(.not-prose):not(.not-prose *) td:not(.not-prose):not(.not-prose *) {
+  padding: 0.75rem 0.9rem;
+  border-bottom: 1px solid #E2EFF4;
+  vertical-align: top;
+  color: #334155;
+}
+
+.sp-article-prose tbody:not(.not-prose):not(.not-prose *) tr:nth-child(even):not(.not-prose):not(.not-prose *) {
+  background: #FAFDFE;
+}
+
+/* 1列目が2文字幅に潰れるのを防止 */
+.sp-article-prose tbody:not(.not-prose):not(.not-prose *) td:first-child:not(.not-prose):not(.not-prose *) {
+  font-weight: 700;
+  color: #1E293B;
+  min-width: 6.5rem;
+  background: #F8FCFE;
+}
+
+.sp-article-prose tbody:not(.not-prose):not(.not-prose *) tr:last-child:not(.not-prose):not(.not-prose *) td:not(.not-prose):not(.not-prose *) {
+  border-bottom: 0;
+}
+
+/* 引用ボックス */
+.sp-article-prose blockquote:not(.not-prose):not(.not-prose *) {
+  background: #F4FAFC;
+  border-left: 4px solid #0E4D64;
+  border-radius: 0 12px 12px 0;
+  padding: 1rem 1.25rem;
+  margin: 1.5rem 0;
+  color: #334155;
+}
+
+.sp-article-prose blockquote:not(.not-prose):not(.not-prose *) p:last-child:not(.not-prose):not(.not-prose *) {
+  margin-bottom: 0;
+}
+
+/* テキストリンク（.not-prose内ボタンを除外） */
+.sp-article-prose a:not(.not-prose):not(.not-prose *) {
+  color: #0E4D64;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: #8FC5D8;
+  text-underline-offset: 4px;
+  transition: color 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    text-decoration-color 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sp-article-prose a:not(.not-prose):not(.not-prose *):hover {
+  color: #093647;
+  text-decoration-color: #0E4D64;
+}
+
+/* 区切り線 */
+.sp-article-prose hr:not(.not-prose):not(.not-prose *) {
+  border: 0;
+  border-top: 1px solid #E2EFF4;
+  margin: 2.25rem 0;
+}

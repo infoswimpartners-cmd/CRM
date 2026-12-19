@@ -26,7 +26,7 @@ export const ENGLISH_SWIM_ARTICLES: EnglishSwimArticleSeed[] = [
     tags: ['english-swim', 'beginner', 'elementary', 'junior', 'private-lesson'],
     metaDescription:
       '品川・目黒・世田谷・港・湾岸・横浜で英語×水泳をお探しの保護者様へ。固定校舎のバイリンガル少人数教室と、専任講師による出張マンツーマンの違い・料金・キャンセル待ち不要の始め方を解説します。',
-    thumbnailUrl: '/images/site/articles/kids-water-confidence.png',
+    thumbnailUrl: '/images/site/articles/unique-tokyo-english-swimming-kids-guide.jpg',
     publishedAt: '2026-12-16T09:00:00+09:00',
     faqItems: [
       {
@@ -114,7 +114,7 @@ Swim Partners English Swim は、英語対応の専任インストラクター�
     tags: ['english-swim', 'beginner', 'water-phobia', 'elementary', 'private-lesson'],
     metaDescription:
       '「英語を話せない子どもでもついていける？」「親が英語を話せなくても大丈夫？」「水が怖い子でも平気？」という保護者様の疑問に対し、TPR（全身反応教授法）と完全マンツーマン×日本語事務局サポートの仕組みを解説します。',
-    thumbnailUrl: '/images/site/articles/junior-level-up.png',
+    thumbnailUrl: '/images/site/articles/unique-english-swim-beginners-tpr-guide.jpg',
     publishedAt: '2026-12-16T08:30:00+09:00',
     faqItems: [
       {
