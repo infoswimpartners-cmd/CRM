@@ -46,7 +46,10 @@ import {
   TRIAL_KANA_REGEX,
   formatTrialDateTime,
   isValidTrialPhoneInput,
+  normalizeTrialEmailInput,
+  normalizeTrialKanaInput,
   normalizeTrialPhoneInput,
+  resolveArticleSkillPreset,
   validateTrialFormInput,
   type TrialFormFieldError,
   type TrialFormFieldKey,
@@ -301,17 +304,27 @@ export default function BookingForm() {
 
     // URLパラメータ解析（LIFF有無・下書き破損に関わらず同期解析）
     let autoStation = "";
+    let autoSkillPreset = "";
     let refFromUrl = "";
     try {
       const urlParams = new URLSearchParams(window.location.search);
       const courseParam = urlParams.get("course")?.trim() || "";
       const areaParam = urlParams.get("area")?.trim() || "";
+      const fromParam = urlParams.get("from")?.trim() || "";
       const stationParam = (urlParams.get("station") || urlParams.get("facility") || "").trim();
       refFromUrl = (urlParams.get("ref") || urlParams.get("referrer") || "").trim();
       const fallbackUid = (urlParams.get("userId") || urlParams.get("line_user_id") || urlParams.get("uid") || "").trim();
 
       if (courseParam === "english_swim") {
         setIsEnglishSwimCourse(true);
+      }
+
+      // 記事経由（?from=<slug>）の場合は、未入力時にお悩みチップを自動プリセット
+      const matchedArticlePreset = resolveArticleSkillPreset(fromParam);
+      const restoredSkill =
+        typeof restoredFormData?.skillLevel === "string" ? restoredFormData.skillLevel : "";
+      if (matchedArticlePreset && !restoredSkill.trim()) {
+        autoSkillPreset = matchedArticlePreset.presetSkill;
       }
 
       // 既知商圏に一致する場合のみエリア名を確定（未知?area=単独での誤補完を防止）
@@ -353,6 +366,7 @@ export default function BookingForm() {
           ? restoredFormData.frequency
           : prev.frequency || "まずは体験してから決めたい",
       ...(autoStation ? { station: autoStation } : {}),
+      ...(autoSkillPreset ? { skillLevel: autoSkillPreset } : {}),
       ...(refFromUrl && !restoredReferrer.trim() ? { referrerName: refFromUrl } : {}),
     }));
 
@@ -754,27 +768,37 @@ export default function BookingForm() {
     }
   };
 
-  // フォーカスアウト（blur）時のやさしい形式チェック
+  // フォーカスアウト（blur）時の自動正規化＋やさしい形式チェック
   const handleFieldBlur = (field: "kana" | "email" | "phone") => {
     if (field === "kana") {
-      const val = formData.kana.trim();
-      if (val && !TRIAL_KANA_REGEX.test(val)) {
+      const normalized = normalizeTrialKanaInput(formData.kana);
+      if (normalized !== formData.kana) {
+        setFormData(prev => ({ ...prev, kana: normalized }));
+      }
+      if (normalized && !TRIAL_KANA_REGEX.test(normalized)) {
         setFieldErrors(prev => ({
           ...prev,
-          kana: val.includes("@")
+          kana: normalized.includes("@")
             ? "メールアドレスが入力されています。ひらがなまたはカタカナでご入力ください。"
-            : /[a-zA-Z]/.test(val)
+            : /[a-zA-Z]/.test(normalized)
               ? "英字（ローマ字）が含まれています。ひらがなまたはカタカナでご入力ください。"
               : "全角カタカナまたはひらがなでご入力ください。"
         }));
+      } else if (normalized) {
+        clearFieldError("kana");
       }
     } else if (field === "email") {
-      const val = formData.email.trim();
-      if (val && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) {
+      const normalized = normalizeTrialEmailInput(formData.email);
+      if (normalized !== formData.email) {
+        setFormData(prev => ({ ...prev, email: normalized }));
+      }
+      if (normalized && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
         setFieldErrors(prev => ({
           ...prev,
-          email: "メールアドレスの形式（例：example@mail.com）をご確認ください。".replace("くだ", "くだ")
+          email: "メールアドレスの形式（例：example@mail.com）をご確認ください。"
         }));
+      } else if (normalized) {
+        clearFieldError("email");
       }
     } else if (field === "phone") {
       const normalized = normalizePhoneInput(formData.phone);

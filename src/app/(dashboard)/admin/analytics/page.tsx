@@ -14,12 +14,14 @@ import { getCachedAppConfigs, getCachedCoaches } from '@/lib/master-cache'
 import { CustomerSalesSummary } from '@/components/admin/analytics/CustomerSalesSummary'
 import { WeeklySeoGrowthCard } from '@/components/admin/analytics/WeeklySeoGrowthCard'
 import { WeeklyFunnelAnalyticsCard } from '@/components/admin/analytics/WeeklyFunnelAnalyticsCard'
+import { FormDropoffAnalyticsCard } from '@/components/admin/analytics/FormDropoffAnalyticsCard'
 import { BusinessExpansionAnalyticsCard } from '@/components/admin/analytics/BusinessExpansionAnalyticsCard'
 import { AiAnalyticsHubCard } from '@/components/admin/analytics/AiAnalyticsHubCard'
 import { fetchGA4Analytics } from '@/lib/google-analytics'
 import { buildAiAnalyticsHubPayload } from '@/lib/analytics/ai-analytics-hub'
 import { getLatestWeeklySeoGrowthHistory } from '@/lib/site/weekly-seo-growth'
 import { fetchWeeklyFunnelAnalytics } from '@/lib/site/weekly-funnel-analytics'
+import { fetchFormDropoffAndCorporateAnalytics } from '@/lib/site/form-dropoff-analytics'
 import {
     fetchBusinessExpansionAnalytics,
     getLatestWeeklyBusinessExpansionHistory,
@@ -87,6 +89,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         { data: schedules },
         seoGrowthHistory,
         weeklyFunnelAnalytics,
+        formDropoffAnalytics,
         businessExpansionAnalytics,
         businessExpansionHistory,
         ga4Traffic,
@@ -126,6 +129,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
             .lte('start_time', yearEnd.toISOString()),
         getLatestWeeklySeoGrowthHistory(),
         fetchWeeklyFunnelAnalytics({ days: 7 }).catch(() => null),
+        fetchFormDropoffAndCorporateAnalytics(14).catch(() => null),
         fetchBusinessExpansionAnalytics(30).catch(() => null),
         getLatestWeeklyBusinessExpansionHistory().catch(() => null),
         fetchGA4Analytics().catch(() => null),
@@ -481,6 +485,9 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
 
             {/* 週次アクセス・導線ファネル分析（月曜会議用） */}
             <WeeklyFunnelAnalyticsCard analytics={weeklyFunnelAnalytics} />
+
+            {/* フォーム離脱ポイント・法人業種関心分析 */}
+            <FormDropoffAnalyticsCard analytics={formDropoffAnalytics} />
 
             {/* サイト別CVR・有望エリア発掘（事業拡大データ） */}
             <BusinessExpansionAnalyticsCard
