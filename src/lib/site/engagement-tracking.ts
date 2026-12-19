@@ -125,8 +125,9 @@ export function classifyCtaTarget(
     return null;
   }
 
+  const posParam = parsed.searchParams.get('pos')?.trim();
+
   if (path === '/go/line' || path.startsWith('/go/line/')) {
-    const posParam = parsed.searchParams.get('pos')?.trim();
     return {
       ctaType: 'line',
       destination: '/go/line',
@@ -135,13 +136,25 @@ export function classifyCtaTarget(
   }
 
   if (path === '/trial' || path.startsWith('/trial/')) {
-    return { ctaType: 'trial_form', destination: '/trial' };
+    return {
+      ctaType: 'trial_form',
+      destination: '/trial',
+      ...(posParam ? { posFromQuery: posParam } : {}),
+    };
   }
   if (path === '/enroll' || path.startsWith('/enroll/')) {
-    return { ctaType: 'enroll', destination: '/enroll' };
+    return {
+      ctaType: 'enroll',
+      destination: '/enroll',
+      ...(posParam ? { posFromQuery: posParam } : {}),
+    };
   }
   if (path === '/swim-step' || path.startsWith('/swim-step/')) {
-    return { ctaType: 'swim_step', destination: '/swim-step' };
+    return {
+      ctaType: 'swim_step',
+      destination: '/swim-step',
+      ...(posParam ? { posFromQuery: posParam } : {}),
+    };
   }
   if (path === '/course-price' || path.startsWith('/course-price/')) {
     return { ctaType: 'pricing', destination: '/course-price' };

@@ -10,9 +10,11 @@ import {
     getTagLabel,
 } from '@/lib/site/cms';
 import { PRICING_DATA, SITE_CONFIG, buildLineCtaHref } from '@/lib/site/site-data';
+import { splitArticleHtmlForMidCta } from '@/lib/site/article-html';
+import { ArticleTrialCtaBlock } from '@/components/site/ArticleTrialCtaBlock';
 import { FaqAccordion } from '@/components/site/FaqAccordion';
 import { CtaSection } from '@/components/site/CtaSection';
-import { EnrollmentStepsSection, LineIcon } from '@/components/site/SiteMotion';
+import { EnrollmentStepsSection } from '@/components/site/SiteMotion';
 
 export const revalidate = 300;
 
@@ -69,9 +71,17 @@ export default async function ArticleDetailPage({ params }: PageProps) {
     );
     const isEnglishSwimDedicatedArticle = article.tags.includes('english-swim');
     const isAdultRelatedArticle = article.tags.includes('adult');
-    const articleInlineLineHref = buildLineCtaHref({
+    const { firstHalfHtml, secondHalfHtml } = splitArticleHtmlForMidCta(article.contentHtml);
+    const articleTrialPrice = isEnglishSwimDedicatedArticle ? 8000 : PRICING_DATA.trial.price;
+    const articleMidTrialHref = isEnglishSwimDedicatedArticle
+        ? `/trial?course=english_swim&pos=article_mid_trial&from=${encodeURIComponent(article.slug)}`
+        : `/trial?pos=article_mid_trial&from=${encodeURIComponent(article.slug)}`;
+    const articleEndTrialHref = isEnglishSwimDedicatedArticle
+        ? `/trial?course=english_swim&pos=article_end_trial&from=${encodeURIComponent(article.slug)}`
+        : `/trial?pos=article_inline&from=${encodeURIComponent(article.slug)}`;
+    const articleEndLineHref = buildLineCtaHref({
         type: 'inquiry',
-        pos: 'article_inline',
+        pos: 'article_end_line',
         page: `/articles/${article.slug}`,
     });
     const quickAreaLinks = [
@@ -244,74 +254,69 @@ export default async function ArticleDetailPage({ params }: PageProps) {
                         <div className="bg-white/94 rounded-2xl border border-[#D6EAF2] p-5 sm:p-9">
                             <div
                                 className="prose prose-slate max-w-none prose-headings:font-bold prose-headings:text-[#2D3748] prose-h2:text-xl sm:prose-h2:text-2xl prose-h2:mt-10 prose-h2:mb-4 prose-h2:pb-2 prose-h2:border-b prose-h2:border-[#D6EAF2] prose-h3:text-lg prose-h3:mt-6 prose-h3:mb-2 prose-p:text-[15px] sm:prose-p:text-[16px] prose-p:text-[#475569] prose-p:leading-[1.85] prose-li:text-[15px] sm:prose-li:text-[16px] prose-li:text-[#475569] prose-strong:text-[#2D3748]"
-                                dangerouslySetInnerHTML={{ __html: article.contentHtml }}
+                                dangerouslySetInnerHTML={{ __html: firstHalfHtml }}
                             />
+
+                            {/* 記事本文中 体験誘導ブロック（本文HTML自体は書き換えずに途中挿入） */}
+                            {secondHalfHtml && (
+                                <>
+                                    <ArticleTrialCtaBlock
+                                        variant="mid"
+                                        trialHref={articleMidTrialHref}
+                                        trialCtaPos="article_mid_trial"
+                                        trialPrice={articleTrialPrice}
+                                    />
+                                    <div
+                                        className="prose prose-slate max-w-none prose-headings:font-bold prose-headings:text-[#2D3748] prose-h2:text-xl sm:prose-h2:text-2xl prose-h2:mt-10 prose-h2:mb-4 prose-h2:pb-2 prose-h2:border-b prose-h2:border-[#D6EAF2] prose-h3:text-lg prose-h3:mt-6 prose-h3:mb-2 prose-p:text-[15px] sm:prose-p:text-[16px] prose-p:text-[#475569] prose-p:leading-[1.85] prose-li:text-[15px] sm:prose-li:text-[16px] prose-li:text-[#475569] prose-strong:text-[#2D3748]"
+                                        dangerouslySetInnerHTML={{ __html: secondHalfHtml }}
+                                    />
+                                </>
+                            )}
                         </div>
 
-                        {/* 記事読了後のエリア別マンツーマン体験・LINE相談導線カード */}
-                        <section className="rounded-2xl border border-[#CBE6F0] bg-[#F4FAFC]/95 p-5 sm:p-7 space-y-4">
-                            <div className="space-y-1.5">
-                                <p className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#0E4D64] tracking-wider uppercase">
-                                    <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                                    <span>エリア別 マンツーマン体験レッスン</span>
-                                </p>
-                                <h2 className="text-lg sm:text-xl font-bold text-[#2D3748]">
-                                    お近くのプールで1対1の体験レッスン
-                                </h2>
-                                <p className="text-xs sm:text-sm text-[#475569] leading-relaxed">
-                                    東京・神奈川・千葉・埼玉・大阪の公営・共用プールに出張対応しています。入会金0円・初回体験60分
-                                    <span className="sp-num font-bold text-[#0E4D64] mx-1">
-                                        ¥{PRICING_DATA.trial.price.toLocaleString()}
-                                    </span>
-                                    で、現在の課題をプロコーチが診断します。
-                                </p>
-                            </div>
+                        {/* 記事本文末尾 体験誘導ブロック＋対応エリア・大人LP導線 */}
+                        <ArticleTrialCtaBlock
+                            variant="end"
+                            trialHref={articleEndTrialHref}
+                            trialCtaPos="article_end_trial"
+                            lineHref={articleEndLineHref}
+                            lineCtaPos="article_end_line"
+                            trialPrice={articleTrialPrice}
+                            footerSlot={
+                                <>
+                                    <div className="space-y-2">
+                                        <p className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#0E4D64] tracking-wider">
+                                            <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                            <span>対応エリア別の詳細を見る</span>
+                                        </p>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {quickAreaLinks.map((area) => (
+                                                <Link
+                                                    key={area.href}
+                                                    href={area.href}
+                                                    data-cta-pos="article_end_area"
+                                                    className="inline-flex items-center px-3 py-1.5 rounded-full bg-white border border-[#D6EAF2] hover:border-[#0E4D64] hover:text-[#0E4D64] text-xs font-medium text-[#2D3748] transition-colors whitespace-nowrap"
+                                                >
+                                                    {area.label}
+                                                </Link>
+                                            ))}
+                                        </div>
+                                    </div>
 
-                            <div className="flex flex-wrap gap-1.5">
-                                {quickAreaLinks.map((area) => (
-                                    <Link
-                                        key={area.href}
-                                        href={area.href}
-                                        className="inline-flex items-center px-3 py-1.5 rounded-full bg-white border border-[#D6EAF2] hover:border-[#0E4D64] hover:text-[#0E4D64] text-xs font-medium text-[#2D3748] transition-colors whitespace-nowrap"
-                                    >
-                                        {area.label}
-                                    </Link>
-                                ))}
-                            </div>
-
-                            {isAdultRelatedArticle && (
-                                <Link
-                                    href="/adult/tokyo-minato-shibuya-shinagawa-meguro"
-                                    className="group flex items-center justify-between gap-3 rounded-xl border border-[#CBE6F0] bg-white px-4 py-3 hover:border-[#0E4D64] transition-colors"
-                                >
-                                    <span className="text-xs sm:text-sm font-bold text-[#0E4D64] group-hover:text-[#2D3748] transition-colors">
-                                        大人向けマンツーマン水泳の詳細を見る
-                                    </span>
-                                    <ArrowRight className="w-4 h-4 shrink-0 text-[#0E4D64] group-hover:translate-x-0.5 transition-transform" aria-hidden="true" />
-                                </Link>
-                            )}
-
-                            <div className="grid grid-cols-1 sm:flex sm:flex-row items-stretch sm:items-center gap-2.5 pt-1 w-full sm:w-auto">
-                                <Link
-                                    href={`/trial?pos=article_inline&from=${encodeURIComponent(article.slug)}`}
-                                    className="w-full sm:w-auto px-5 py-3 rounded-full bg-[#0E4D64] hover:bg-[#093647] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
-                                >
-                                    <span className="sp-num">
-                                        体験レッスンを予約する（¥{PRICING_DATA.trial.price.toLocaleString()}）
-                                    </span>
-                                    <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-                                </Link>
-                                <a
-                                    href={articleInlineLineHref}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="w-full sm:w-auto px-5 py-3 rounded-full bg-[#06C755] hover:bg-[#05b34c] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
-                                >
-                                    <LineIcon className="w-4 h-4 shrink-0" />
-                                    <span>LINEで無料相談する</span>
-                                </a>
-                            </div>
-                        </section>
+                                    {isAdultRelatedArticle && (
+                                        <Link
+                                            href="/adult/tokyo-minato-shibuya-shinagawa-meguro"
+                                            className="group flex items-center justify-between gap-3 rounded-xl border border-[#CBE6F0] bg-white px-4 py-3 hover:border-[#0E4D64] transition-colors"
+                                        >
+                                            <span className="text-xs sm:text-sm font-bold text-[#0E4D64] group-hover:text-[#2D3748] transition-colors">
+                                                大人向けマンツーマン水泳の詳細を見る
+                                            </span>
+                                            <ArrowRight className="w-4 h-4 shrink-0 text-[#0E4D64] group-hover:translate-x-0.5 transition-transform" aria-hidden="true" />
+                                        </Link>
+                                    )}
+                                </>
+                            }
+                        />
 
                         {isEnglishSwimRelatedArticle && (
                             <Link
@@ -411,10 +416,11 @@ export default async function ArticleDetailPage({ params }: PageProps) {
 
             <CtaSection
                 pagePath={`/articles/${article.slug}`}
+                ctaPosPrefix="article_bottom"
                 trialHref={
                     isEnglishSwimDedicatedArticle
-                        ? '/trial?course=english_swim&pos=article_bottom'
-                        : '/trial'
+                        ? `/trial?course=english_swim&pos=article_bottom_trial&from=${encodeURIComponent(article.slug)}`
+                        : `/trial?pos=article_bottom_trial&from=${encodeURIComponent(article.slug)}`
                 }
             />
         </>

@@ -16,6 +16,7 @@ import {
 import { CtaSection } from '@/components/site/CtaSection';
 import { SiteHeroSection } from '@/components/site/SiteHeroSection';
 import { BrandMarqueeBand } from '@/components/site/BrandMarqueeBand';
+import { TopBelowFvChoiceSection } from '@/components/site/TopBelowFvChoiceSection';
 import { SiteSummaryBox } from '@/components/site/SiteSummaryBox';
 import { SiteVoicesSection } from '@/components/site/SiteVoicesSection';
 import { SitePricingSection } from '@/components/site/SitePricingSection';
@@ -168,12 +169,17 @@ export default async function PublicTopPage() {
 
     const lineApplyHeroHref = buildLineCtaHref({
         type: 'apply',
-        pos: 'hero',
+        pos: 'top_hero_line',
+        page: '/',
+    });
+    const lineBelowFvInquiryHref = buildLineCtaHref({
+        type: 'inquiry',
+        pos: 'top_below_fv_line',
         page: '/',
     });
     const lineApplyServiceHref = buildLineCtaHref({
         type: 'apply',
-        pos: 'service',
+        pos: 'top_service_line',
         page: '/',
     });
 
@@ -225,11 +231,21 @@ export default async function PublicTopPage() {
                     </>
                 }
                 lineHref={lineApplyHeroHref}
-                trialHref="/trial"
+                trialHref="/trial?pos=top_hero_trial"
+                lineCtaPos="top_hero_line"
+                trialCtaPos="top_hero_trial"
             />
 
             {/* 1.5 FV直下セクション区切り：SWIM PARTNERS 無限ループマーキー帯 */}
             <BrandMarqueeBand />
+
+            {/* 1.6 FV直下 2択誘導ブロック（体験申込 / LINE相談） */}
+            <TopBelowFvChoiceSection
+                trialHref="/trial?pos=top_below_fv_trial"
+                lineHref={lineBelowFvInquiryHref}
+                trialCtaPos="top_below_fv_trial"
+                lineCtaPos="top_below_fv_line"
+            />
 
             {/* 1.8 AIO向け 要点サマリー（共通コンポーネント） */}
             <SiteSummaryBox
@@ -506,6 +522,7 @@ export default async function PublicTopPage() {
                     <div className="text-center pt-2 space-y-2.5">
                         <a
                             href={lineApplyServiceHref}
+                            data-cta-pos="top_service_line"
                             target="_blank"
                             rel="nofollow noopener noreferrer"
                             className="group w-full sm:w-auto px-8 py-4 rounded-full bg-[#05A847] hover:bg-[#04913D] text-white text-xs sm:text-sm font-bold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-colors duration-200"
@@ -870,7 +887,11 @@ export default async function PublicTopPage() {
             </section>
 
             {/* 11. 最終CTA (澄んだ海深度) */}
-            <CtaSection pagePath="/" />
+            <CtaSection
+                pagePath="/"
+                trialHref="/trial?pos=top_bottom_trial"
+                ctaPosPrefix="top_bottom"
+            />
         </>
     );
 }

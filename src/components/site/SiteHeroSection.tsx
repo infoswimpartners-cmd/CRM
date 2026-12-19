@@ -21,6 +21,10 @@ export interface SiteHeroSectionProps {
     lineHref: string;
     /** Web体験申込フォーム URL（地域ページはエリア・最寄駅パラメータ付き） */
     trialHref: string;
+    /** GA4 cta_click 用のLINEボタン設置場所ID */
+    lineCtaPos?: string;
+    /** GA4 cta_click 用の体験申込ボタン設置場所ID */
+    trialCtaPos?: string;
     /** 背景写真のalt属性 */
     photoAlt?: string;
 }
@@ -37,6 +41,8 @@ export function SiteHeroSection({
     leadCopy,
     lineHref,
     trialHref,
+    lineCtaPos = 'hero_line',
+    trialCtaPos = 'hero_trial',
     photoAlt = 'ビート板を持ってプールで笑顔で泳ぐ子ども（スイムパートナーズの水泳個人レッスンイメージ）',
 }: SiteHeroSectionProps) {
     return (
@@ -109,6 +115,7 @@ export function SiteHeroSection({
                         <div className="w-full max-w-[340px] sm:max-w-none flex flex-col sm:flex-row items-center justify-center gap-2.5 sm:gap-4">
                             <a
                                 href={lineHref}
+                                data-cta-pos={lineCtaPos}
                                 target="_blank"
                                 rel="nofollow noopener noreferrer"
                                 className="group w-full sm:w-auto min-h-[52px] sm:min-h-[54px] px-6 sm:px-8 py-3.5 rounded-full bg-[#06C755] hover:bg-[#05B34C] active:scale-[0.99] text-white text-sm sm:text-[15px] font-bold whitespace-nowrap inline-flex items-center justify-center gap-2.5 ring-2 ring-white/45 shadow-[0_10px_28px_rgba(6,199,85,0.4)] transition-all duration-200"
@@ -123,6 +130,7 @@ export function SiteHeroSection({
 
                             <Link
                                 href={trialHref}
+                                data-cta-pos={trialCtaPos}
                                 className="group w-full sm:w-auto min-h-[48px] sm:min-h-[54px] px-6 sm:px-7 py-3 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/65 text-white text-xs sm:text-sm font-bold whitespace-nowrap inline-flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(5,24,36,0.22)] transition-all duration-200"
                             >
                                 <span>Webフォームから体験申込</span>
