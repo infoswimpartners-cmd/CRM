@@ -2,16 +2,19 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
 import { notFound } from 'next/navigation';
-import { ArrowLeft, ArrowRight, Calendar, MapPin, User } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Calendar, Clock, MapPin, User } from 'lucide-react';
 import {
     getAllArticleSlugs,
     getArticleBySlug,
     getPublishedArticles,
     getTagLabel,
 } from '@/lib/site/cms';
+import { selectRelatedArticles } from '@/lib/site/related-articles';
 import { PRICING_DATA, SITE_CONFIG, buildLineCtaHref } from '@/lib/site/site-data';
-import { splitArticleHtmlForMidCta } from '@/lib/site/article-html';
+import { prepareArticleForReading, splitArticleHtmlForMidCta } from '@/lib/site/article-html';
+import { ArticleToc } from '@/components/site/ArticleToc';
 import { ArticleTrialCtaBlock } from '@/components/site/ArticleTrialCtaBlock';
+import { ReadingProgressBar } from '@/components/site/ReadingProgressBar';
 import { FaqAccordion } from '@/components/site/FaqAccordion';
 import { CtaSection } from '@/components/site/CtaSection';
 import { EnrollmentStepsSection } from '@/components/site/SiteMotion';
@@ -61,17 +64,22 @@ export default async function ArticleDetailPage({ params }: PageProps) {
         notFound();
     }
 
-    const allArticles = await getPublishedArticles({ limit: 8 });
-    const relatedArticles = allArticles
-        .filter((a) => a.slug !== article.slug)
-        .slice(0, 3);
+    // 全公開記事（5分キャッシュ済み）から読者層・タグ・トピック関連度順かつサムネイル重複回避で3件を選出
+    const allArticles = await getPublishedArticles();
+    const relatedArticles = selectRelatedArticles(article, allArticles, 3);
 
     const isEnglishSwimRelatedArticle = article.tags.some((t) =>
         ['english-swim', 'elementary', 'junior', 'beginner', 'water-phobia'].includes(t)
     );
     const isEnglishSwimDedicatedArticle = article.tags.includes('english-swim');
     const isAdultRelatedArticle = article.tags.includes('adult');
-    const { firstHalfHtml, secondHalfHtml } = splitArticleHtmlForMidCta(article.contentHtml);
+    // 記事本文を読みやすく整形（静的目次・重複FAQ除去、H2へのid付与、tableラップ、読了時間算出）
+    const prepared = prepareArticleForReading(article.contentHtml, {
+        hasStructuredFaq: article.faqItems.length > 0,
+    });
+    const { firstHalfHtml, secondHalfHtml } = splitArticleHtmlForMidCta(prepared.html);
+    // 本文内に既存の中盤CTA（pos=article_mid）がある場合は自動挿入を抑止して二重表示を防ぐ
+    const showAutoMidCta = Boolean(secondHalfHtml && !prepared.hasInlineMidCta);
     const articleTrialPrice = isEnglishSwimDedicatedArticle ? 8000 : PRICING_DATA.trial.price;
     const articleMidTrialHref = isEnglishSwimDedicatedArticle
         ? `/trial?course=english_swim&pos=article_mid_trial&from=${encodeURIComponent(article.slug)}`
@@ -173,8 +181,10 @@ export default async function ArticleDetailPage({ params }: PageProps) {
                 dangerouslySetInnerHTML={{ __html: JSON.stringify(articleJsonLd) }}
             />
 
+            <ReadingProgressBar />
+
             <article className="bg-transparent">
-                <header className="bg-white/60 backdrop-blur-[2px] border-b border-[#CBE6F0]/80 py-12 sm:py-16">
+                <header className="bg-white/60 backdrop-blur-[2px] border-b border-[#CBE6F0]/80 py-8 sm:py-14">
                     <div className="max-w-3xl mx-auto px-4 sm:px-6 space-y-5">
                         <nav aria-label="パンくずリスト" className="text-xs text-[#475569] flex flex-wrap items-center gap-1.5">
                             <Link href="/" className="hover:text-[#0E4D64]">
@@ -210,6 +220,10 @@ export default async function ArticleDetailPage({ params }: PageProps) {
                                 <User className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                                 <span>{article.authorName}</span>
                             </span>
+                            <span className="inline-flex items-center gap-1 text-xs text-[#475569]">
+                                <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                <span className="sp-num tabular-nums">約{prepared.readingMinutes}分</span>
+                            </span>
                         </div>
 
                         <h1 className="text-2xl sm:text-4xl font-bold text-[#2D3748]">
@@ -239,7 +253,7 @@ export default async function ArticleDetailPage({ params }: PageProps) {
                 </header>
 
                 <div className="bg-white/50">
-                    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 sm:py-14 space-y-10">
+                    <div className="max-w-3xl mx-auto px-3 sm:px-6 py-8 sm:py-12 space-y-8">
                         <div className="relative aspect-[16/9] w-full overflow-hidden rounded-2xl border border-[#D6EAF2] bg-[#F4FAFC]">
                             <Image
                                 src={article.thumbnailUrl}
@@ -251,23 +265,27 @@ export default async function ArticleDetailPage({ params }: PageProps) {
                             />
                         </div>
 
-                        <div className="bg-white/94 rounded-2xl border border-[#D6EAF2] p-5 sm:p-9">
+                        <ArticleToc items={prepared.tocItems} />
+
+                        <div className="bg-white/95 rounded-2xl border border-[#D6EAF2] px-4 py-6 sm:p-10">
                             <div
-                                className="prose prose-slate max-w-none prose-headings:font-bold prose-headings:text-[#2D3748] prose-h2:text-xl sm:prose-h2:text-2xl prose-h2:mt-10 prose-h2:mb-4 prose-h2:pb-2 prose-h2:border-b prose-h2:border-[#D6EAF2] prose-h3:text-lg prose-h3:mt-6 prose-h3:mb-2 prose-p:text-[15px] sm:prose-p:text-[16px] prose-p:text-[#475569] prose-p:leading-[1.85] prose-li:text-[15px] sm:prose-li:text-[16px] prose-li:text-[#475569] prose-strong:text-[#2D3748]"
+                                className="sp-article-prose"
                                 dangerouslySetInnerHTML={{ __html: firstHalfHtml }}
                             />
 
                             {/* 記事本文中 体験誘導ブロック（本文HTML自体は書き換えずに途中挿入） */}
                             {secondHalfHtml && (
                                 <>
-                                    <ArticleTrialCtaBlock
-                                        variant="mid"
-                                        trialHref={articleMidTrialHref}
-                                        trialCtaPos="article_mid_trial"
-                                        trialPrice={articleTrialPrice}
-                                    />
+                                    {showAutoMidCta && (
+                                        <ArticleTrialCtaBlock
+                                            variant="mid"
+                                            trialHref={articleMidTrialHref}
+                                            trialCtaPos="article_mid_trial"
+                                            trialPrice={articleTrialPrice}
+                                        />
+                                    )}
                                     <div
-                                        className="prose prose-slate max-w-none prose-headings:font-bold prose-headings:text-[#2D3748] prose-h2:text-xl sm:prose-h2:text-2xl prose-h2:mt-10 prose-h2:mb-4 prose-h2:pb-2 prose-h2:border-b prose-h2:border-[#D6EAF2] prose-h3:text-lg prose-h3:mt-6 prose-h3:mb-2 prose-p:text-[15px] sm:prose-p:text-[16px] prose-p:text-[#475569] prose-p:leading-[1.85] prose-li:text-[15px] sm:prose-li:text-[16px] prose-li:text-[#475569] prose-strong:text-[#2D3748]"
+                                        className="sp-article-prose"
                                         dangerouslySetInnerHTML={{ __html: secondHalfHtml }}
                                     />
                                 </>
@@ -394,7 +412,7 @@ export default async function ArticleDetailPage({ params }: PageProps) {
                                             <span className="text-[11px] font-bold text-[#0E4D64]">
                                                 {rel.categoryLabel}
                                             </span>
-                                            <h3 className="text-sm sm:text-base font-bold text-[#2D3748] group-hover:text-[#0E4D64] line-clamp-2">
+                                            <h3 className="text-sm sm:text-base font-bold text-[#2D3748] group-hover:text-[#0E4D64] leading-[1.5] line-clamp-2">
                                                 {rel.title}
                                             </h3>
                                         </div>

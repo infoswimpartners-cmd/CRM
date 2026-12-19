@@ -336,6 +336,53 @@ export const ARTICLE_THUMBNAIL_POOL = [
 ] as const;
 
 /**
+ * 記事スラッグごとの固有サムネイル画像マップ（全公開記事1対1・サムネイル重複禁止ルール準拠）
+ * 本番DB未反映でもコード＋画像が原子的にデプロイされ404を起こさないよう管理
+ */
+export const UNIQUE_ARTICLE_THUMBNAIL_BY_SLUG: Record<string, string> = {
+    // 初期固有化6記事
+    swimming_tips_up: '/images/site/articles/unique-swimming_tips_up.jpg',
+    'swim-school-level-test-stuck': '/images/site/articles/unique-swim-school-level-test-stuck.jpg',
+    'crawl-breathing': '/images/site/articles/unique-crawl-breathing.jpg',
+    'swimming-test-failure-tips': '/images/site/articles/unique-swimming-test-failure-tips.jpg',
+    'junior-swimming-progress-plateau': '/images/site/articles/unique-junior-swimming-progress-plateau.jpg',
+    '2HTqQN-v': '/images/site/articles/unique-2HTqQN-v.jpg',
+    // 既存オリジナルイラスト6種（各1記事専用割り当て）
+    'breaststroke-kick': '/images/site/articles/breaststroke-kick.png',
+    'adult-private-swimming': '/images/site/articles/adult-private-swim.png',
+    swimming_tips3: '/images/site/articles/kids-water-confidence.png',
+    'private-swim-lesson-price-comparison': '/images/site/articles/pool-guide-pricing.png',
+    buAt_B3d: '/images/site/articles/junior-level-up.png',
+    'articlescrawl-25m-plateau-solution': '/images/site/articles/crawl-breathing.png',
+    // 追加固有化25記事（DB公開37記事すべて網羅）
+    'adult-swimming-breathing-tips': '/images/site/articles/unique-adult-swimming-breathing-tips.jpg',
+    'adult-water-phobia-beginner-class': '/images/site/articles/unique-adult-water-phobia-beginner-class.jpg',
+    'flutter-kick-technique-adult': '/images/site/articles/unique-flutter-kick-technique-adult.jpg',
+    'swimming-breathing-sinking-solution': '/images/site/articles/unique-swimming-breathing-sinking-solution.jpg',
+    'swimming-school-vs-private-lesson': '/images/site/articles/unique-swimming-school-vs-private-lesson.jpg',
+    'shinagawa-swim-personal-lesson': '/images/site/articles/unique-shinagawa-swim-personal-lesson.jpg',
+    GuSjskVc: '/images/site/articles/unique-GuSjskVc.jpg',
+    ydhiM3pG: '/images/site/articles/unique-ydhiM3pG.jpg',
+    'adult-swimming-lessons-tokyo-one-on-one': '/images/site/articles/unique-adult-swimming-lessons-tokyo-one-on-one.jpg',
+    '3mrnbb6d': '/images/site/articles/unique-3mrnbb6d.jpg',
+    'kids-swim-guarantee-package': '/images/site/articles/unique-kids-swim-guarantee-package.jpg',
+    '1C8UREIU': '/images/site/articles/unique-1C8UREIU.jpg',
+    'new-school-year-swimming-preparation': '/images/site/articles/unique-new-school-year-swimming-preparation.jpg',
+    'adult-swimming-diet-tips-winter': '/images/site/articles/unique-adult-swimming-diet-tips-winter.jpg',
+    'adult-swimming-diet-form-winter': '/images/site/articles/unique-adult-swimming-diet-form-winter.jpg',
+    swimming_tips_NG: '/images/site/articles/unique-swimming_tips_NG.jpg',
+    'A-QisU1o': '/images/site/articles/unique-A-QisU1o.jpg',
+    q22vi3lU: '/images/site/articles/unique-q22vi3lU.jpg',
+    VriTJmvD: '/images/site/articles/unique-VriTJmvD.jpg',
+    nbIMZv3u: '/images/site/articles/unique-nbIMZv3u.jpg',
+    x6QV4d8T: '/images/site/articles/unique-x6QV4d8T.jpg',
+    '8xsJcVEK': '/images/site/articles/unique-8xsJcVEK.jpg',
+    j4I1LmgL: '/images/site/articles/unique-j4I1LmgL.jpg',
+    '-JLAR9QH': '/images/site/articles/unique--JLAR9QH.jpg',
+    yhCGMmjW: '/images/site/articles/unique-yhCGMmjW.jpg',
+};
+
+/**
  * 文字列から決定論的な非負整数ハッシュを計算する（同じ記事に常に同じイラストを割り当てるため）
  */
 function stableSlugHash(text: string): number {
@@ -368,6 +415,12 @@ function resolveArticleThumbnail(input: {
 
     if (isAllowedCustomThumbnail) {
         return rawUrl;
+    }
+
+    // DB側thumbnail_url未設定時は、記事固有サムネイルマップを最優先で返す
+    const uniqueThumbnail = UNIQUE_ARTICLE_THUMBNAIL_BY_SLUG[input.slug];
+    if (uniqueThumbnail) {
+        return uniqueThumbnail;
     }
 
     const haystack = `${input.slug} ${input.keyword} ${input.title} ${input.tags.join(' ')}`.toLowerCase();
