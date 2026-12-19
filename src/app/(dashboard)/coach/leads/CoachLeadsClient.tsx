@@ -28,6 +28,7 @@ import {
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
+import { isUndecidedDateTime } from '@/lib/trial-form-utils'
 import {
     Select,
     SelectContent,
@@ -313,9 +314,9 @@ export function CoachLeadsClient({
     const initializeDialogForLead = (lead: CoachOpenLeadItem) => {
         setSelectedLead(lead)
         let defaultKey = 'datetime1'
-        if (!lead.datetime1) {
-            if (lead.datetime2) defaultKey = 'datetime2'
-            else if (lead.datetime3) defaultKey = 'datetime3'
+        if (!lead.datetime1 || isUndecidedDateTime(lead.datetime1)) {
+            if (lead.datetime2 && !isUndecidedDateTime(lead.datetime2)) defaultKey = 'datetime2'
+            else if (lead.datetime3 && !isUndecidedDateTime(lead.datetime3)) defaultKey = 'datetime3'
             else defaultKey = 'custom'
         }
         setSelectedDateKey(defaultKey)
@@ -985,6 +986,11 @@ function OpenLeadCard({
                                 <div>***</div>
                             ) : (
                                 <>
+                                    {isUndecidedDateTime(lead.datetime1) && (
+                                        <span className="inline-block mb-1 px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 font-sans font-bold text-[10px]">
+                                            日程未定（相談して決めたい）
+                                        </span>
+                                    )}
                                     <div>① {lead.datetime1 || '-'}</div>
                                     <div>② {lead.datetime2 || '-'}</div>
                                     <div>③ {lead.datetime3 || '-'}</div>

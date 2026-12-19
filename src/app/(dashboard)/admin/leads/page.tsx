@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { isUndecidedDateTime } from '@/lib/trial-form-utils'
 import { ChevronLeft, Send, MapPin, AlertCircle, Plus, Trash2, CheckCircle, Pencil, CreditCard, Copy, ExternalLink, Loader2, UserCheck, ChevronsUpDown, Check } from 'lucide-react'
 import Link from 'next/link'
 import {
@@ -2711,9 +2712,14 @@ export default function AdminLeadsPage() {
                                                             <span className="truncate">エリア: {lead.area || '未設定'}</span>
                                                         </div>
                                                         <div className="text-gray-500 font-mono leading-relaxed">
-                                                            ① {lead.datetime1 || '-'}<br />
-                                                            ② {lead.datetime2 || '-'}<br />
-                                                            ③ {lead.datetime3 || '-'}
+                                                            {isUndecidedDateTime(lead.datetime1) && (
+                                                                <span className="inline-block mb-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 font-sans font-bold text-[10px]">
+                                                                    日程未定
+                                                                </span>
+                                                            )}
+                                                            <div>① {lead.datetime1 || '-'}</div>
+                                                            <div>② {lead.datetime2 || '-'}</div>
+                                                            <div>③ {lead.datetime3 || '-'}</div>
                                                         </div>
                                                     </div>
                                                 </TableCell>

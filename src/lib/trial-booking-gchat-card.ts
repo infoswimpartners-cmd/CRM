@@ -3,6 +3,8 @@
  * テキストとカードの二重送信を防ぎ、1枚完結のボックスUIを構築する
  */
 
+import { isUndecidedDateTime } from '@/lib/trial-form-utils'
+
 export interface TrialBookingGChatCardParams {
     leadId?: string | null
     customerName: string
@@ -70,6 +72,7 @@ export function buildTrialBookingApprovalGChatCard(
     const testSpaceName = (params.testSpaceName || '').trim() || '承認通知先スペース'
 
     const hasFemaleCoachRequest = hasFemaleOrNominationRequest(notesContent)
+    const isDateUndecided = isUndecidedDateTime(dt1)
 
     // ヘッダータイトルとサブタイトル
     const headerTitle = isTest
@@ -108,6 +111,20 @@ export function buildTrialBookingApprovalGChatCard(
                 {
                     textParagraph: {
                         text: 'LINE未経由のWebフォームからのお申し込みです（完了画面・自動返信メールにて公式LINE登録をご案内済み）。<br><b>友だち追加後のメッセージ確認、またはメール／お電話でのLINE登録フォロー</b>をお願いします。',
+                    },
+                },
+            ],
+        })
+    }
+
+    // 日程未定（相談して決めたい）検知セクション
+    if (isDateUndecided) {
+        sections.push({
+            header: '📅 日程未定（相談して決めたい）',
+            widgets: [
+                {
+                    textParagraph: {
+                        text: 'お客様は<b>日程未定（相談して決めたい）</b>でお申し込みされました。<br>ご希望エリア・時間帯をもとに、日程候補のご提案・調整をお願いします。',
                     },
                 },
             ],

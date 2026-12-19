@@ -2,6 +2,8 @@
  * 体験レッスンお申し込み受付時 LINE Flex Message（水色調・ミニマル・スマホ1列表示）ビルダー
  */
 
+import { isUndecidedDateTime } from '@/lib/trial-form-utils'
+
 export interface TrialReceptionCardParams {
     customerName: string
     datetime1?: string | null
@@ -38,8 +40,18 @@ export function buildTrialReceptionLineMessages(params: TrialReceptionCardParams
     const headingSky = '#0C4A6E'
     const dividerColor = '#E0F2FE'
 
+    const isDateUndecided = isUndecidedDateTime(dt1)
+
     // 1通目：絵文字や装飾罫線を排した自然で落ち着いた日本語の導入テキスト
-    const introText = `${customerName} 様
+    const introText = isDateUndecided
+        ? `${customerName} 様
+
+体験レッスンへのお申し込みありがとうございます。
+ご希望内容を確認いたしましたので、日程は担当コーチとご相談のうえ調整してまいります。
+
+ご案内まで最大3日以内に、こちらのLINEより改めてご連絡いたします。
+ご希望の曜日・時間帯の追記やご不明点などがございましたら、このままご返信ください。`
+        : `${customerName} 様
 
 体験レッスンへのお申し込みありがとうございます。
 ご希望日程を承りましたので、担当コーチと日程の調整を進めてまいります。
