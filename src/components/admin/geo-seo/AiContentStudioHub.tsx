@@ -26,7 +26,7 @@ export interface AiContentStudioHubProps {
 /**
  * コンテンツ内製化スタジオ統合ハブ (AiContentStudioHub)
  * 企画提案（WeeklyArticleSuggestionsWidget）と生成記事一覧（GeneratedArticlesListView）を
- * 1画面に統合し、企画選定からAI執筆、STUDIO HTML貼り付けまでのワークフローを一体化する。
+ * 1画面に統合し、企画選定からAI執筆、公式サイトHTML反映までのワークフローを一体化する。
  */
 export function AiContentStudioHub({ onOpenGenerator }: AiContentStudioHubProps) {
     const [studioTab, setStudioTab] = useState<'both' | 'suggestions' | 'articles'>('both');
@@ -45,7 +45,7 @@ export function AiContentStudioHub({ onOpenGenerator }: AiContentStudioHubProps)
                                 AIコンテンツ内製化スタジオ
                             </h2>
                             <p className="text-xs text-zinc-500 mt-0.5">
-                                競合分析に基づく新規企画提案 ✕ Gemini 3.8 Flash自動執筆 ✕ STUDIO公開管理
+                                競合分析に基づく新規企画提案 ✕ Gemini 3.8 Flash自動執筆 ✕ 公式サイト公開管理
                             </p>
                         </div>
                     </div>
@@ -127,7 +127,7 @@ export function AiContentStudioHub({ onOpenGenerator }: AiContentStudioHubProps)
                     {studioTab === 'both' && (
                         <div className="flex items-center gap-2 text-xs font-mono font-bold text-indigo-900 px-1 pt-3">
                             <FileText className="w-3.5 h-3.5 text-indigo-600" />
-                            <span>STEP 2: 生成済み記事一覧・STUDIO貼り付け管理</span>
+                            <span>STEP 2: 生成済み記事一覧・サイト反映・公開管理</span>
                         </div>
                     )}
                     <GeneratedArticlesListView />

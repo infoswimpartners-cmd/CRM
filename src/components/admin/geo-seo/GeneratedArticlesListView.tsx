@@ -89,7 +89,7 @@ export function GeneratedArticlesListView() {
         try {
             await navigator.clipboard.writeText(html);
             setCopiedId(id);
-            toast.success('STUDIO用HTMLをコピーしました');
+            toast.success('サイト反映用HTMLをコピーしました');
             setTimeout(() => setCopiedId(null), 2000);
         } catch (e) {
             toast.error('コピーに失敗しました');
@@ -388,7 +388,7 @@ export function GeneratedArticlesListView() {
                                 className="px-4 py-2 rounded-xl bg-indigo-600 text-white font-bold text-xs flex items-center gap-1.5"
                             >
                                 <Copy className="w-3.5 h-3.5" />
-                                STUDIO用HTMLをコピー
+                                サイト反映用HTMLをコピー
                             </button>
                             <button
                                 onClick={() => setPreviewArticle(null)}

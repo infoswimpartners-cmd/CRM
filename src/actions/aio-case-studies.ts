@@ -113,7 +113,7 @@ export async function updateAioCaseStudyStudioUrlAction(
     .single();
 
   if (error || !data) {
-    return { success: false, error: error?.message || 'STUDIO公開URLの更新に失敗しました' };
+    return { success: false, error: error?.message || '公式サイト公開URLの更新に失敗しました' };
   }
 
   const updated = data as AioCaseStudyRecord;

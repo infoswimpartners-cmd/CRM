@@ -66,11 +66,14 @@ export default async function ArticleDetailPage({ params }: PageProps) {
         .filter((a) => a.slug !== article.slug)
         .slice(0, 3);
 
-    const isEnglishSwimRelatedArticle = article.tags.some((t) =>
-        ['english-swim', 'elementary', 'junior', 'beginner', 'water-phobia'].includes(t)
-    );
     const isEnglishSwimDedicatedArticle = article.tags.includes('english-swim');
     const isAdultRelatedArticle = article.tags.includes('adult');
+    const isEnglishSwimRelatedArticle =
+        isEnglishSwimDedicatedArticle ||
+        (!isAdultRelatedArticle &&
+            article.tags.some((t) =>
+                ['elementary', 'junior', 'beginner', 'water-phobia'].includes(t)
+            ));
     const { firstHalfHtml, secondHalfHtml } = splitArticleHtmlForMidCta(article.contentHtml);
     const articleTrialPrice = isEnglishSwimDedicatedArticle ? 8000 : PRICING_DATA.trial.price;
     const articleMidTrialHref = isEnglishSwimDedicatedArticle

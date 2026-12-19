@@ -160,7 +160,7 @@ export function parseHtmlAudit(html: string, targetPath: string, keyword: string
 
     const detectedPageType: SeoPageType = isCmsArticle ? 'studio_cms_article' : 'studio_landing_page';
     const pageTypeLabel = isCmsArticle
-        ? 'STUDIO CMS記事（ブログ・ノウハウコラム）'
+        ? '公式サイト記事（ブログ・ノウハウコラム）'
         : '集客ランディングページ（LP・通常デザイン）';
 
     // キーワード正規化ヘルパー
@@ -354,7 +354,7 @@ export async function getLivePageAudit(
         ldJsonTypes: [],
         detectedPageType: targetPath.includes('swimming_tips_up') ? 'studio_cms_article' : 'studio_landing_page',
         pageTypeLabel: targetPath.includes('swimming_tips_up')
-            ? 'STUDIO CMS記事（ブログ・ノウハウコラム）'
+            ? '公式サイト記事（ブログ・ノウハウコラム）'
             : '集客ランディングページ（LP・通常デザイン）',
         isOptimizedForKeyword: false,
         optimizationStatus: 'needs_optimization',

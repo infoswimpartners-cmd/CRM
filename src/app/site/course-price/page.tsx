@@ -85,7 +85,7 @@ export default function CoursePricePage() {
                         name: '25m完泳保証パッケージとはどのようなプランですか？',
                         acceptedAnswer: {
                             '@type': 'Answer',
-                            text: '全12回・120,000円（税込）の一括プログラムで、12回以内に25m完泳を達成できなかった場合でも完泳するまで追加指導料無料でサポートする保証付きプランです。まずは初回体験（6,000円）にて現在のお悩みや目標を確認したうえでご案内いたします。',
+                            text: '全12回・120,000円（税込）の一括プログラムで、万が一12回で達成できない場合でも、最終レッスンから1ヶ月以内に最大3回（30,000円相当）の補講を無償提供する保証付きプランです。まずは初回体験（6,000円）にて現在のお悩みや目標を確認したうえでご案内いたします。',
                         },
                     },
                     {
@@ -198,7 +198,7 @@ export default function CoursePricePage() {
                                     25m完泳パッケージ（全{PRICING_DATA.guaranteePackage.lessonsCount}回・¥{PRICING_DATA.guaranteePackage.price.toLocaleString()}）
                                 </p>
                                 <p className="text-xs text-[#475569] leading-relaxed">
-                                    1回あたり¥{PRICING_DATA.guaranteePackage.perLessonPrice.toLocaleString()}。万が一12回で達成できなくても完泳するまで追加指導料無料で伴走します。
+                                    1回あたり¥{PRICING_DATA.guaranteePackage.perLessonPrice.toLocaleString()}。万が一12回で達成できなくても、最終レッスンから1ヶ月以内に最大3回（30,000円相当）の補講を無償提供します。
                                 </p>
                             </div>
                             <Link
@@ -747,6 +747,67 @@ export default function CoursePricePage() {
                             </ul>
                         </div>
                     </div>
+
+                    {/* 正直比較：向いている人／向いていない人 */}
+                    <ScrollReveal className="space-y-6 pt-4">
+                        <div className="space-y-2">
+                            <p className="text-xs font-bold tracking-[0.2em] text-[#0E4D64] uppercase">
+                                FIT &amp; HONEST GUIDE
+                            </p>
+                            <h2 className="text-2xl sm:text-3xl font-bold text-[#2D3748]">
+                                正直にお伝えします：スイムパートナーズに向いている人・向いていない人
+                            </h2>
+                            <p className="text-xs sm:text-sm text-[#475569] leading-relaxed">
+                                マンツーマン指導がすべての方に最適とは限りません。お申し込み後のミスマッチを防ぐため、他社・別手段が向いているケースも正直にご案内しています。
+                            </p>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
+                            <div className="bg-white/94 border border-[#D6EAF2] rounded-2xl p-6 sm:p-8 space-y-4">
+                                <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#E6F4F9] text-[#0E4D64] text-xs font-bold">
+                                    スイムパートナーズが向いている方
+                                </span>
+                                <ul className="space-y-3 text-xs sm:text-sm text-[#475569] leading-relaxed">
+                                    <li className="flex items-start gap-2.5">
+                                        <Check className="w-4 h-4 text-[#0E4D64] shrink-0 mt-0.5" aria-hidden="true" />
+                                        <span>集団スクールで同じ級のまま停滞しているお子様</span>
+                                    </li>
+                                    <li className="flex items-start gap-2.5">
+                                        <Check className="w-4 h-4 text-[#0E4D64] shrink-0 mt-0.5" aria-hidden="true" />
+                                        <span>水が怖く、ゼロから優しいペースで始めたい方</span>
+                                    </li>
+                                    <li className="flex items-start gap-2.5">
+                                        <Check className="w-4 h-4 text-[#0E4D64] shrink-0 mt-0.5" aria-hidden="true" />
+                                        <span>人目を気にせず息継ぎや25m完泳を目指したい大人初心者の方</span>
+                                    </li>
+                                    <li className="flex items-start gap-2.5">
+                                        <Check className="w-4 h-4 text-[#0E4D64] shrink-0 mt-0.5" aria-hidden="true" />
+                                        <span>入会金・交通費・指名料なしの明朗会計で続けたい方</span>
+                                    </li>
+                                </ul>
+                            </div>
+
+                            <div className="bg-white/94 border border-[#D6EAF2] rounded-2xl p-6 sm:p-8 space-y-4">
+                                <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#F3F9FB] text-[#475569] border border-[#D6EAF2] text-xs font-bold">
+                                    他社・別手段が向いている方
+                                </span>
+                                <ul className="space-y-3 text-xs sm:text-sm text-[#475569] leading-relaxed">
+                                    <li className="flex items-start gap-2.5">
+                                        <span className="text-[#64748B] font-bold shrink-0 mt-0.5">•</span>
+                                        <span>選手コースや全国大会レベルの競技タイム短縮が最優先の方（競技専門チーム等をご検討ください）</span>
+                                    </li>
+                                    <li className="flex items-start gap-2.5">
+                                        <span className="text-[#64748B] font-bold shrink-0 mt-0.5">•</span>
+                                        <span>月額7,000〜8,000円台の集団スクール最安価格を重視される方（大手集団スクールの方が月額費用は抑えられます）</span>
+                                    </li>
+                                    <li className="flex items-start gap-2.5">
+                                        <span className="text-[#64748B] font-bold shrink-0 mt-0.5">•</span>
+                                        <span>常設の専用プール・完全貸切レーンでの受講が必須の方（公営温水プール等の活用で明朗会計を実現しています）</span>
+                                    </li>
+                                </ul>
+                            </div>
+                        </div>
+                    </ScrollReveal>
                 </div>
             </section>
 

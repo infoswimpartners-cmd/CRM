@@ -1,7 +1,7 @@
 /**
  * Notion API 連携サービス
- * 毎日自動生成されたSTUDIO CMS向けSEO記事を、Notionデータベースへ自動投稿します。
- * STUDIO CMSのNotion同期機能を通じて、STUDIO公式サイト（swim-partners.com）へ完全自動反映されます。
+ * 毎日自動生成された公式サイト向けSEO記事を、Notionデータベースへ自動投稿します。
+ * Notionデータベースの連携フローを通じて、Next.js公式サイト（swim-partners.com / Vercel）の記事管理へ反映されます。
  */
 
 import { StudioCmsArticle } from './studio-cms-types';
@@ -213,7 +213,7 @@ export async function syncArticleToNotionDatabase(article: StudioCmsArticle): Pr
             success: true,
             pageId: data.id,
             url: pageUrl,
-            message: `Notionデータベースへ正常に自動投稿しました（STUDIOへ自動同期されます）。`,
+            message: `Notionデータベースへ正常に自動投稿しました（公式サイト記事データ連携用）。`,
         };
     } catch (err: any) {
         console.error('[Notion API Sync Exception]:', err);

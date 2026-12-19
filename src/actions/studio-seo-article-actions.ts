@@ -46,7 +46,7 @@ export async function previewNextDailyKeywordAction() {
 }
 
 /**
- * 直近で生成された日次STUDIO CMS記事一覧を取得
+ * 直近で生成された日次公式サイト記事一覧を取得
  */
 export async function getLatestStudioArticlesAction(): Promise<StudioCmsArticle[]> {
     try {
@@ -88,7 +88,7 @@ export async function getLatestStudioArticlesAction(): Promise<StudioCmsArticle[
 }
 
 /**
- * 特定記事のSTUDIO用エクスポートバンドル（1クリックコピー用データ）を取得
+ * 特定記事のサイト反映用エクスポートバンドル（1クリックコピー用データ）を取得
  */
 export async function getStudioExportBundleAction(articleId: string): Promise<StudioExportBundle | null> {
     const articles = await getLatestStudioArticlesAction();
