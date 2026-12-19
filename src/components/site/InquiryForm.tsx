@@ -33,7 +33,7 @@ export function InquiryForm({ mode }: InquiryFormProps) {
     const [organizationName, setOrganizationName] = useState('');
     const [phone, setPhone] = useState('');
     const [contactPersonName, setContactPersonName] = useState('');
-    const [serviceType, setServiceType] = useState<'指導受託' | 'コーチ派遣' | 'まずは相談したい'>('指導受託');
+    const [serviceType, setServiceType] = useState<'指導受託' | 'コーチ派遣' | 'まずは相談したい' | ''>('');
     const [corporateMessage, setCorporateMessage] = useState('');
 
     useEffect(() => {
@@ -49,6 +49,10 @@ export function InquiryForm({ mode }: InquiryFormProps) {
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         setErrorMessage(null);
+        if (mode === 'corporate' && !serviceType) {
+            setErrorMessage('ご希望のサービスを選択してください。');
+            return;
+        }
         if (!agreedPrivacy) {
             setErrorMessage('個人情報の取り扱い（プライバシーポリシー）への同意が必要です。');
             return;
@@ -346,6 +350,7 @@ export function InquiryForm({ mode }: InquiryFormProps) {
                                         type="radio"
                                         name="serviceType"
                                         value={option}
+                                        required
                                         checked={serviceType === option}
                                         onChange={() => setServiceType(option)}
                                         className="accent-[#0E4D64]"

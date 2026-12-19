@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { Check } from 'lucide-react';
+import { ArrowDown, Check, Clock } from 'lucide-react';
 import { SITE_CONFIG } from '@/lib/site/site-data';
 import { InquiryForm } from '@/components/site/InquiryForm';
 
@@ -28,6 +28,18 @@ export default function CorporatePage() {
                     <p className="sp-body text-[#475569] max-w-2xl">
                         教員・施設スタッフ様の指導負担と安全管理リスクを軽減し、子どもたち一人ひとりの泳力向上と「水泳が楽しい」という体験を実現します。
                     </p>
+                    <div className="pt-2">
+                        <a
+                            href="#contact"
+                            className="group w-full sm:w-auto px-5 sm:px-8 py-3.5 min-h-[44px] rounded-full bg-[#0E4D64] hover:bg-[#0b3e50] active:scale-[0.98] text-white text-xs sm:text-sm font-bold whitespace-nowrap inline-flex items-center justify-center gap-2 transition-all duration-200"
+                        >
+                            <span>法人・学校のお問い合わせフォームへ</span>
+                            <ArrowDown
+                                className="w-4 h-4 shrink-0 group-hover:translate-y-0.5 transition-transform duration-200"
+                                aria-hidden="true"
+                            />
+                        </a>
+                    </div>
                 </div>
             </section>
 
@@ -155,6 +167,13 @@ export default function CorporatePage() {
                             </h2>
                             <p className="text-sm text-[#475569]">
                                 お見積り・実施可能時期・カリキュラムのご相談など、お気軽にお問い合わせください。
+                            </p>
+                        </div>
+                        <div className="flex items-start gap-2.5 rounded-xl border border-[#D6EAF2] bg-[#F3F9FB] px-4 py-3 text-xs sm:text-sm text-[#475569]">
+                            <Clock className="w-4 h-4 text-[#0E4D64] shrink-0 mt-0.5" aria-hidden="true" />
+                            <p className="leading-relaxed">
+                                <span className="font-bold text-[#2D3748]">返信目安：</span>
+                                お問い合わせ内容を確認のうえ、通常1〜3営業日以内に担当者よりメールにてご連絡いたします。
                             </p>
                         </div>
                         <InquiryForm mode="corporate" />
