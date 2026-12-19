@@ -127,6 +127,52 @@ export class LineService {
             return false
         }
     }
+
+    /**
+     * Reply Token を使って複数メッセージ（最大5通）を返信する（無料・通数消費なし）
+     */
+    async replyMessages(replyToken: string, messages: Record<string, any>[], customAccessToken?: string): Promise<boolean> {
+        const token = customAccessToken?.trim() || getOfficialLineAccessTokenSync()
+        if (!token) {
+            console.error('Cannot reply LINE messages: Access Token missing')
+            return false
+        }
+
+        if (!replyToken || !Array.isArray(messages) || messages.length === 0) {
+            return false
+        }
+
+        const sanitizedMessages = messages.slice(0, 5).map((m) =>
+            m?.type === 'text' && typeof m.text === 'string'
+                ? { ...m, text: formatLineMessage(m.text) }
+                : m
+        )
+
+        try {
+            const response = await fetch('https://api.line.me/v2/bot/message/reply', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                },
+                body: JSON.stringify({
+                    replyToken,
+                    messages: sanitizedMessages
+                })
+            })
+
+            if (!response.ok) {
+                const errorData = await response.json().catch(() => ({}))
+                console.error('LINE API Error (replyMessages):', errorData)
+                return false
+            }
+
+            return true
+        } catch (error) {
+            console.error('Network Error replying LINE messages:', error)
+            return false
+        }
+    }
 }
 
 export const lineService = new LineService()

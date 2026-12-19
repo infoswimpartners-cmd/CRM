@@ -100,6 +100,36 @@ export function SiteEngagementTracker() {
               page_path: pathname,
               page_category: pageCategory,
             });
+            // 万が一サイト内に lin.ee 等の直リンクが存在した場合のクリック記録補助（/go/line はサーバー側で記録するため除外）
+            if (cta.ctaType === 'line' && cta.destination !== '/go/line') {
+              try {
+                const sp = new URLSearchParams(window.location.search);
+                const payload = JSON.stringify({
+                  targetUrl: anchor.href || rawHref || '',
+                  pagePath: pathname,
+                  pageUrl: window.location.href || '',
+                  pageTitle: document.title || '',
+                  ctaType: anchor.getAttribute('data-line-type')?.trim() || undefined,
+                  ctaPosition:
+                    anchor.getAttribute('data-line-pos')?.trim() || ctaPosition,
+                  buttonLabel:
+                    anchor.getAttribute('data-line-label')?.trim() ||
+                    (anchor.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60),
+                  pageArea: anchor.getAttribute('data-line-area')?.trim() || '',
+                  utmSource: sp.get('utm_source') || '',
+                  utmMedium: sp.get('utm_medium') || '',
+                  utmCampaign: sp.get('utm_campaign') || '',
+                });
+                if (navigator.sendBeacon && typeof Blob !== 'undefined') {
+                  navigator.sendBeacon(
+                    '/api/line-click',
+                    new Blob([payload], { type: 'text/plain;charset=UTF-8' })
+                  );
+                }
+              } catch {
+                // 補助計測の失敗でUI操作を妨げない
+              }
+            }
             return;
           }
         }
