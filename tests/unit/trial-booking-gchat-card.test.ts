@@ -151,6 +151,31 @@ function runTests() {
     assert.ok(sourceWidget, '申込経路 / LINE連携ウィジェットが出力されること')
     assert.equal(sourceWidget.decoratedText.text, 'Web体験予約フォーム（⚠️ LINE未連携）')
 
+    // 7. 日程未定（相談して決めたい）ケースの判別セクション・第1希望表示テスト
+    const undecidedCards = buildTrialBookingApprovalGChatCard({
+        leadId: 'lead-undecided-0035',
+        customerName: 'テスト 太郎',
+        customerKana: 'テスト タロウ',
+        station: '恵比寿駅',
+        datetime1: '日程未定（相談して決めたい）',
+        skillLevel: 'クロールの息継ぎ',
+        adjustUrl: 'https://manager.swim-partners.com/admin/leads?adjust_lead=lead-undecided-0035',
+        approveUrl: 'https://manager.swim-partners.com/api/leads/approve?id=lead-undecided-0035',
+    })
+    const undecidedCard = undecidedCards[0].card
+    assert.equal(undecidedCard.sections[0].header, '📅 日程未定（相談して決めたい）')
+    assert.ok(
+        undecidedCard.sections[0].widgets[0].textParagraph.text.includes('日程未定（相談して決めたい）')
+    )
+    const undecidedConditionSection = undecidedCard.sections.find(
+        (s: any) => s.header === '希望レッスン条件'
+    )
+    assert.ok(undecidedConditionSection)
+    const undecidedDtWidget = undecidedConditionSection.widgets.find(
+        (w: any) => w.decoratedText?.topLabel === '希望日時'
+    )
+    assert.equal(undecidedDtWidget.decoratedText.text, '第1希望: 日程未定（相談して決めたい）')
+
     console.log('✅ All trial-booking-gchat-card unit tests passed!')
 }
 

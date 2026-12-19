@@ -26,6 +26,10 @@ import {
 import { buildStudentNotesFromApplication } from "@/lib/student-notes";
 import { TRIAL_REFERRAL_PRICE, TRIAL_REGULAR_PRICE } from "@/lib/constants/pricing";
 import {
+  TRIAL_DATE_UNDECIDED_VALUE,
+  isUndecidedDateTime,
+} from "@/lib/trial-form-utils";
+import {
   syncLineDisplayNameForLead,
   syncLineDisplayNameForStudent,
 } from "@/lib/line-display-name-service";
@@ -43,6 +47,13 @@ export async function POST(req: Request) {
     const referrer = (payload.referrerName || "").trim();
     const referrerNote = referrer ? `【ご紹介者様】${referrer} 様（お友達紹介キャンペーン対象: 特別価格3,500円）` : "";
     const combinedNotes = [referrerNote, payload.notes].filter(Boolean).join("\n\n") || null;
+
+    // 日程未定フラグおよび第1希望日時の正規化（未定時は全通知・CRMで統一判別できるよう文言を補完）
+    const isDateUndecided =
+      payload.date1Undecided === true || isUndecidedDateTime(payload.datetime1);
+    const resolvedDatetime1 =
+      (payload.datetime1 || "").trim() ||
+      (isDateUndecided ? TRIAL_DATE_UNDECIDED_VALUE : null);
 
     // 0. GA4 client_id / session_id / Google広告クリックID / UTM / ランディングページのアトリビューション解決
     const initialLineUserId = (payload.userId || '').trim();
@@ -174,7 +185,7 @@ export async function POST(req: Request) {
         phone: payload.phone ? payload.phone.trim() : null,
         area: payload.station || null,
         lesson_location: autoCandidateLocation,
-        datetime1: payload.datetime1 || null,
+        datetime1: resolvedDatetime1,
         datetime2: payload.datetime2 || null,
         datetime3: payload.datetime3 || null,
         available_times: payload.availableTimes || null,
@@ -555,7 +566,7 @@ export async function POST(req: Request) {
             const { buildTrialReceptionLineMessages } = await import('@/lib/line-trial-reception-card');
             const { messages: lineMessages, historyText } = buildTrialReceptionLineMessages({
               customerName: applicantName,
-              datetime1: payload.datetime1 || null,
+              datetime1: resolvedDatetime1,
               datetime2: payload.datetime2 || null,
               datetime3: payload.datetime3 || null,
               station: payload.station || null,
@@ -702,7 +713,7 @@ export async function POST(req: Request) {
               secondStudentAgeText: ageText2 || payload.dob2 || null,
               station: payload.station || null,
               autoCandidateLocation: autoCandidateLocation || null,
-              datetime1: payload.datetime1 || null,
+              datetime1: resolvedDatetime1,
               datetime2: payload.datetime2 || null,
               datetime3: payload.datetime3 || null,
               availableTimes: payload.availableTimes || null,
@@ -809,11 +820,11 @@ export async function POST(req: Request) {
               customerName: payload.name || '未入力',
               channel: referrer ? 'ご紹介' : (payload.channel || 'WEB申込'),
               searchIntent: payload.notes || '',
-              targetCategory: payload.gender || '小学生',
+              targetCategory: payload.gender || '未選択',
               concernPurpose: payload.skillLevel || '',
               preferredArea: payload.station || '',
               trialStatus: '申込済',
-              trialDate: payload.datetime1 || '',
+              trialDate: resolvedDatetime1 || '',
               enrollmentStatus: '検討中',
               notes: combinedNotes || '',
             });
@@ -832,9 +843,11 @@ export async function POST(req: Request) {
               kana2: payload.kana2 || '',
               birthDate2: payload.dob2 || '',
               station: payload.station || '',
-              date1: payload.date1 || (payload.datetime1 ? payload.datetime1.split(' ')[0] : ''),
-              time1Start: payload.time1Start || '',
-              time1End: payload.time1End || '',
+              date1: isDateUndecided
+                ? TRIAL_DATE_UNDECIDED_VALUE
+                : (payload.date1 || (resolvedDatetime1 ? resolvedDatetime1.split(' ')[0] : '')),
+              time1Start: isDateUndecided ? '' : (payload.time1Start || ''),
+              time1End: isDateUndecided ? '' : (payload.time1End || ''),
               date2: payload.date2 || (payload.datetime2 ? payload.datetime2.split(' ')[0] : ''),
               time2Start: payload.time2Start || '',
               time2End: payload.time2End || '',
@@ -865,10 +878,10 @@ export async function POST(req: Request) {
               email: payload.email,
               phone: payload.phone || '',
               area: payload.station || '',
-              datetime1: payload.datetime1 || '',
+              datetime1: resolvedDatetime1 || '',
               datetime2: payload.datetime2 || '',
               datetime3: payload.datetime3 || '',
-              第一希望: payload.datetime1 || '未指定',
+              第一希望: resolvedDatetime1 || '未指定',
               第二希望: payload.datetime2 || '未指定',
               第三希望: payload.datetime3 || '未指定',
               skill_level: payload.skillLevel || '',
@@ -922,6 +935,7 @@ export async function POST(req: Request) {
                 value: referrer ? TRIAL_REFERRAL_PRICE : TRIAL_REGULAR_PRICE,
                 booking_source: payload.source || 'LINE/LIFF体験予約フォーム',
                 lesson_area: payload.station || '',
+                date_undecided: isDateUndecided,
                 ...attributionParams,
               },
             });
