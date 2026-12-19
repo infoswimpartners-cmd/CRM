@@ -7,7 +7,7 @@ export interface BuildAioStudioHtmlOptions {
 }
 
 /**
- * HTML特殊文字をエスケープし、STUDIO貼り付け時の崩れ・XSSを防ぐ
+ * HTML特殊文字をエスケープし、公式サイト反映時の崩れ・XSSを防ぐ
  */
 export function escapeHtml(value: string): string {
   return String(value ?? '')
@@ -41,7 +41,7 @@ function normalizeOrigin(origin: string, fallback: string): string {
 }
 
 /**
- * STUDIO公式サイト貼り付け用の構造化HTML（30秒ファクトサマリー・逆ピラミッド本文・FAQ・CTA・JSON-LD）を生成する
+ * 公式サイト反映用の構造化HTML（30秒ファクトサマリー・逆ピラミッド本文・FAQ・CTA・JSON-LD）を生成する
  * クライアントコンポーネントから安全に呼び出せるよう、Node/Supabase依存を持たない純粋関数として実装している
  */
 export function buildAioCaseStudyStudioHtml(

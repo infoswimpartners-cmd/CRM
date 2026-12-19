@@ -407,7 +407,7 @@ export async function getSeoRankWatchState(supabase?: any): Promise<SeoRankWatch
             : kit.actionTitle;
 
         const actionDetail = isDeletedTarget
-            ? `旧LP（${cand.target_path}）は404削除済みです。キーワード「${cand.keyword}」の検索順位を活かすため、既存のトップページ（/）を改修するか、STUDIOで新規LPを作成してください。`
+            ? `旧LP（${cand.target_path}）は404削除済みです。キーワード「${cand.keyword}」の検索順位を活かすため、既存のトップページ（/）を改修するか、Next.js公式サイト（src/app/site）で新規LPを作成してください。`
             : kit.actionDetail;
 
         const pageTypeLabel = isDeletedTarget

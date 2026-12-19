@@ -123,6 +123,17 @@ const AGE_GROUP_PRESETS = [
   { label: "60代〜", defaultDob: "1961-01-01" },
 ];
 
+// スイムパートナーズを知ったきっかけ（AI検索・ゼロクリック流入計測用）
+const DISCOVERY_CHANNEL_OPTIONS = [
+  "Google検索",
+  "ChatGPT・GeminiなどのAI検索",
+  "Googleマップ（口コミ）",
+  "知人・お友達の紹介",
+  "Instagram・SNS",
+  "ジモティー・比較サイト",
+  "その他",
+] as const;
+
 // 入力途中データの一時保存用LocalStorageキー（予定確認や画面切り替えによるリセット防止）
 const TRIAL_FORM_DRAFT_KEY = "swim_partners_trial_form_draft_v1";
 const TRIAL_WEB_SESSION_KEY = "swim_partners_web_session_id";
@@ -207,6 +218,8 @@ export default function BookingForm() {
     frequency: "まずは体験してから決めたい",
     notes: "",
     referrerName: "",
+    discoveryChannel: "",
+    discoveryChannelDetail: "",
     agreed: false
   });
 
@@ -977,6 +990,9 @@ export default function BookingForm() {
         return trimmedNotes ? `${englishCourseLabel}\n${trimmedNotes}` : englishCourseLabel;
       })(),
       referrerName: formData.referrerName.trim(),
+      discoveryChannel: formData.discoveryChannel,
+      discoveryChannelDetail: formData.discoveryChannelDetail.trim(),
+      channel: formData.discoveryChannel || undefined,
       date1Undecided: formData.date1Undecided,
       datetime1: formatTrialDateTime({
         isUndecided: formData.date1Undecided,
@@ -1704,6 +1720,15 @@ export default function BookingForm() {
                         <span className="text-slate-400 block text-[11px] mb-1">ご質問・その他ご要望</span>
                         <div className="text-xs text-slate-600 whitespace-pre-wrap bg-slate-50 p-3 rounded-xl border border-slate-100">
                           {formData.notes}
+                        </div>
+                      </div>
+                    )}
+                    {(formData.discoveryChannel || formData.discoveryChannelDetail) && (
+                      <div className="pt-1">
+                        <span className="text-slate-400 block text-[11px] mb-1">知ったきっかけ</span>
+                        <div className="text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-100">
+                          {formData.discoveryChannel || "未選択"}
+                          {formData.discoveryChannelDetail ? `（${formData.discoveryChannelDetail}）` : ""}
                         </div>
                       </div>
                     )}
@@ -2892,6 +2917,62 @@ export default function BookingForm() {
                     </div>
                   )}
                 </div>
+              </div>
+
+              {/* セクション: 知ったきっかけ（任意・AI検索/ゼロクリック流入計測） */}
+              <div className="rounded-2xl border border-[#D6EAF2] bg-white/94 p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs sm:text-sm font-bold text-[#2D3748]">
+                    スイムパートナーズをどこで知りましたか？（任意）
+                  </span>
+                  <Badge variant="outline" className="border-[#CBE6F0] bg-[#F3F9FB] text-[#64748B] text-[10px] shrink-0">
+                    任意
+                  </Badge>
+                </div>
+                <p className="text-[11px] text-[#64748B]">
+                  よろしければ該当するものを1つタップして教えてください（再タップで解除できます）。
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {DISCOVERY_CHANNEL_OPTIONS.map((option) => {
+                    const isSelected = formData.discoveryChannel === option;
+                    return (
+                      <button
+                        key={option}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => {
+                          setFormData((prev) => ({
+                            ...prev,
+                            discoveryChannel: prev.discoveryChannel === option ? "" : option,
+                          }));
+                        }}
+                        className={`px-3 py-2 rounded-full text-xs border transition-colors text-left leading-snug ${
+                          isSelected
+                            ? "bg-[#0E4D64] border-[#0E4D64] text-white font-bold"
+                            : "bg-white border-[#D6EAF2] text-[#475569] hover:border-[#0E4D64] hover:bg-[#F3F9FB]"
+                        }`}
+                      >
+                        {isSelected ? `✓ ${option}` : option}
+                      </button>
+                    );
+                  })}
+                </div>
+                {formData.discoveryChannel && (
+                  <div className="pt-1 space-y-1">
+                    <Label htmlFor="discoveryChannelDetail" className="text-[11px] font-medium text-[#475569]">
+                      よろしければ詳細も教えてください（任意）
+                    </Label>
+                    <Input
+                      id="discoveryChannelDetail"
+                      type="text"
+                      name="discoveryChannelDetail"
+                      value={formData.discoveryChannelDetail}
+                      onChange={handleChange}
+                      placeholder="例：ChatGPTで「東京 水泳 個人レッスン」と検索、〇〇の記事を見た 等（任意）"
+                      className="h-10 text-base sm:text-xs rounded-xl border-[#D6EAF2] bg-white focus-visible:ring-[#0E4D64]"
+                    />
+                  </div>
+                )}
               </div>
 
               {/* セクション5: お友達紹介（任意・最下部トグル配置） */}

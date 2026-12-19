@@ -1,7 +1,7 @@
 /**
- * STUDIO（studio.design）CMS 連携用型定義
- * STUDIO CMSの記事モデル（Title, Slug, Body, MetaDescription, Category, CoverImage等）および
- * STUDIOエディタへのワンクリック反映用フォーマットを定義
+ * 公式サイト（Next.js / 記事CMS）連携用型定義
+ * 記事モデル（Title, Slug, Body, MetaDescription, Category, CoverImage等）および
+ * 公式サイト反映用フォーマットを定義
  */
 
 export interface StudioCmsArticle {
@@ -10,11 +10,11 @@ export interface StudioCmsArticle {
     slug: string;
     title: string;
     metaDescription: string;
-    /** STUDIO CMSのリッチテキストエディタに直接貼り付け可能なMarkdown/テキスト */
+    /** 公式サイト記事データに直接反映可能なMarkdown/テキスト */
     bodyMarkdown: string;
-    /** STUDIO CMSカスタムコードまたはHTML埋め込み用HTML */
+    /** 公式サイト記事埋め込み用HTML */
     bodyHtml: string;
-    /** STUDIOのカスタムコード用JSON-LD（FAQPage + Article + SportsClub） */
+    /** 公式サイトSSR埋め込み用JSON-LD（FAQPage + Article + SportsClub） */
     jsonLd: string;
     faqItems: { question: string; answer: string }[];
     /** 競合3社（Swimmy, ベースプラス, スイサポ）比較Markdownテーブル */

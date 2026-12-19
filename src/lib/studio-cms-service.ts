@@ -1,13 +1,13 @@
 /**
- * STUDIO（studio.design）CMS 連携・最適化サービス
- * STUDIO CMSの記事仕様（リッチテキストエディタ・カスタムコード・API/Webhook）に
+ * 公式サイト（Next.js / 記事CMS）連携・最適化サービス
+ * 記事データ仕様（Markdown・HTML・JSON-LD・API/Webhook）に
  * 完全適合したフォーマット生成および送信処理を提供
  */
 
 import { StudioCmsArticle, StudioExportBundle } from './studio-cms-types';
 
 /**
- * STUDIO CMSのリッチテキストエディタに直接ペーストして美しい記事になるよう本文を整形
+ * 公式サイト記事用に読みやすいレイアウトになるよう本文を整形
  */
 export function buildStudioOptimizedBody(article: {
     title: string;
@@ -34,7 +34,7 @@ export function buildStudioOptimizedBody(article: {
         content += `\n\n## 🏊‍♂️ 【徹底比較】大手スイミング・他社個人レッスンとの違い\n\n${article.comparisonTableMarkdown}\n`;
     }
 
-    // FAQセクションが本文末尾にない場合はSTUDIO用に見やすくフォーマットして追記
+    // FAQセクションが本文末尾にない場合は見やすくフォーマットして追記
     if (article.faqItems && article.faqItems.length > 0 && !content.includes('よくある質問')) {
         content += `\n\n## ❓ 「${article.keyword}」に関するよくある質問（FAQ）\n\n`;
         article.faqItems.forEach((faq, index) => {
@@ -43,7 +43,7 @@ export function buildStudioOptimizedBody(article: {
         });
     }
 
-    // STUDIO CMS用 体験レッスン案内CTAボックス（記事末尾）
+    // 公式サイト記事用 体験レッスン案内CTAボックス（記事末尾）
     const ctaTitle = article.ctaHeadline || `「${article.keyword}」でお悩みなら、まずは60分の個別指導を体験`;
     const ctaSub = article.ctaSubheadline || '完全専任プロコーチが身近な公営温水プールへ出張。入会金0円・1対1の丁寧なフォーム解説で驚きの上達を実感できます。';
 
@@ -70,7 +70,7 @@ ${ctaSub}
 }
 
 /**
- * STUDIO CMSの動的ページ「カスタムコード」またはHTML埋め込み用 JSON-LD 構造化データ
+ * 公式サイト記事ページ（Next.js SSR）埋め込み用 JSON-LD 構造化データ
  */
 export function buildStudioJsonLd(article: {
     title: string;
@@ -132,11 +132,11 @@ export function buildStudioJsonLd(article: {
 }
 
 /**
- * STUDIO CMS管理画面でワンクリックで貼り付けられる「完全エクスポートバンドル」を構築
+ * 公式サイト記事データへワンクリックで反映できる「完全エクスポートバンドル」を構築
  */
 export function buildStudioExportBundle(article: StudioCmsArticle): StudioExportBundle {
     const fullStudioClipboardText = `
-【STUDIO CMS 登録用テキスト】
+【公式サイト記事 登録用テキスト】
 --------------------------------------------------
 ■ タイトル:
 ${article.title}
@@ -150,7 +150,7 @@ ${article.metaDescription}
 ■ カテゴリ:
 ${article.categoryLabel}
 --------------------------------------------------
-■ 記事本文（以下の内容をSTUDIO記事エディタにそのまま貼り付け）:
+■ 記事本文（以下の内容を公式サイト記事データにそのまま反映）:
 
 ${article.bodyMarkdown}
 --------------------------------------------------
@@ -162,12 +162,12 @@ ${article.bodyMarkdown}
         metaDescription: article.metaDescription,
         fullStudioClipboardText,
         jsonLdScript: article.jsonLd,
-        studioEditorUrl: 'https://studio.design',
+        studioEditorUrl: 'https://swim-partners.com/articles',
     };
 }
 
 /**
- * STUDIO CMS API または Webhook への自動送信（環境変数がある場合に自動実行）
+ * 外部CMS API または Webhook への自動送信（環境変数がある場合に自動実行）
  */
 export async function syncArticleToStudioCms(article: StudioCmsArticle): Promise<{ success: boolean; message: string }> {
     const studioApiToken = process.env.STUDIO_API_TOKEN;
@@ -195,14 +195,14 @@ export async function syncArticleToStudioCms(article: StudioCmsArticle): Promise
             });
 
             if (res.ok) {
-                return { success: true, message: 'STUDIO Webhook経由で記事データを自動送信しました。' };
+                return { success: true, message: '外部CMS Webhook経由で記事データを自動送信しました。' };
             }
         } catch (err: any) {
             console.warn('[Studio CMS] Webhook sync failed:', err);
         }
     }
 
-    // STUDIO API Token が設定されている場合（公式STUDIO API）
+    // レガシー互換: STUDIO_API_TOKEN が設定されている場合のみ送信
     if (studioApiToken) {
         try {
             const endpoint = 'https://api.studio.design/v1/cms/items';
@@ -222,7 +222,7 @@ export async function syncArticleToStudioCms(article: StudioCmsArticle): Promise
             });
 
             if (res.ok) {
-                return { success: true, message: 'STUDIO CMS API経由で記事を下書き保存しました。' };
+                return { success: true, message: 'レガシーCMS API経由で記事を下書き保存しました。' };
             }
         } catch (err: any) {
             console.warn('[Studio CMS] API sync failed:', err);
@@ -231,6 +231,6 @@ export async function syncArticleToStudioCms(article: StudioCmsArticle): Promise
 
     return {
         success: true,
-        message: 'STUDIO CMS連携用データを準備しました（管理画面からワンクリックコピー可能）。',
+        message: '公式サイト記事連携用データを準備しました（管理画面からワンクリックコピー可能）。',
     };
 }

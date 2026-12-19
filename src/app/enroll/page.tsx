@@ -102,7 +102,7 @@ export default async function EnrollPage({
     {
       id: "rule-package-guarantee",
       label: "完泳保証 (パッケージ用)",
-      text: "プロの完泳保証付き（万が一12回で泳げなかった場合、最大4回分の補講レッスンを無償提供）。",
+      text: "プロの完泳保証付き（万が一12回で泳げなかった場合、最大3回分の補講レッスンを無償提供）。",
       target: "package"
     }
   ];

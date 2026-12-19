@@ -462,8 +462,8 @@ export default function EnrollmentForm({
     if (matchedPkg || selectedParentPlan === 'package-25m') {
       const dbPlan = matchedPkg || dbPlans.find((p) => p.is_package || p.name.includes('25m') || p.name.includes('パッケージ'));
       const defaultPkgRules = [
-        'プロの完泳保証付き（万が一12回で泳げなかった場合、最大4回分の補講レッスンを無償提供）。',
-        '1回あたり8,500円（月4回コースと同等の特別価格）で受講可能です。',
+        'プロの完泳保証付き（万が一12回で泳げなかった場合、最大3回分の補講レッスンを無償提供）。',
+        '1回あたり10,000円（税込・全12回で120,000円）で受講可能です。',
         'コーチの交通費・施設利用料がすべて含まれています。',
       ];
       return {
