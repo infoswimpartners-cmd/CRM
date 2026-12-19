@@ -5,9 +5,11 @@ import {
     handleOfficialLineFollow, 
     handleOfficialLineUnfollow, 
     handleOfficialLineMessage,
+    handleOfficialLineAreaSelected,
     getStepLeadState,
     stopStepReminderForUser
 } from '@/lib/line-step-reminders'
+import { parseAreaSelectionPostback } from '@/lib/line-follow-attribution'
 import { scheduleLazyConfirm30MinFollowup, stopTrialStepProgressForUser } from '@/lib/line-marketing-service'
 import { getOfficialLineAccessTokenSync } from '@/lib/line-official-token'
 import {
@@ -214,7 +216,9 @@ export async function POST(req: NextRequest) {
                     })
 
                     if (isOfficialBot) {
-                        await handleOfficialLineFollow(lineUserId, displayName)
+                        await handleOfficialLineFollow(lineUserId, displayName, {
+                            replyToken: event.replyToken || null
+                        })
                     }
                 } catch (followErr) {
                     console.error('[LINE Webhook] Error in follow monitoring handler:', followErr)
@@ -267,6 +271,15 @@ export async function POST(req: NextRequest) {
                     const displayName = await getLineUserProfile(lineUserId, activeAccessToken)
 
                     console.log(`[LINE Webhook] Postback event: ${postbackData} from ${lineUserId}`)
+
+                    // 1タップ・エリア選択の回答は専用ハンドラで処理（汎用ログとの二重記録を防止）
+                    const parsedArea = parseAreaSelectionPostback(postbackData)
+                    if (isOfficialBot && parsedArea.isAreaSelection && parsedArea.area) {
+                        await handleOfficialLineAreaSelected(lineUserId, parsedArea.area, displayName, {
+                            replyToken: event.replyToken || null
+                        })
+                        continue
+                    }
 
                     // 1. 行動アクティビティログへ記録
                     const { recordUserActivity } = await import('@/lib/line-tracking-service')

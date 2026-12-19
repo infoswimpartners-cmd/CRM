@@ -1,6 +1,12 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { sendGoogleChatMessage } from '@/lib/google-chat'
 import { getOfficialLineAccessTokenSync } from '@/lib/line-official-token'
+import { lineService } from '@/lib/line'
+import {
+    buildAreaPromptMessage,
+    buildAreaSelectedReplyMessage,
+    matchRecentLineClickForFollow,
+} from '@/lib/line-follow-attribution'
 
 const OFFICIAL_BOT_USER_ID = 'U97d99b9c221da2a8232e81e79f1b1bd9'
 const OFFICIAL_BOT_BASIC_ID = '@607ekntf'
@@ -15,6 +21,16 @@ export interface StepLeadState {
     last_sent_at: string | null
     is_blocked: boolean
     notes?: string
+    // 流入元・エリア情報
+    source_page?: string | null
+    source_position?: string | null
+    source_type?: string | null
+    source_button_label?: string | null
+    source_utm?: string | null
+    source_confidence?: 'high' | 'ambiguous' | 'none' | null
+    estimated_area?: string | null
+    selected_area?: string | null
+    area_selected_at?: string | null
 }
 
 export interface StepMessageTemplate {
@@ -273,9 +289,54 @@ export async function saveStepLeadState(state: StepLeadState): Promise<void> {
 }
 
 /**
+ * 管理者専用「公式ラインチャットグループ」のGoogle Chat Webhook URLを解決する共通ヘルパー
+ */
+async function resolveOfficialLineGoogleChatWebhook(supabase: any): Promise<string | null> {
+    // 1. 管理者設定（email_triggers: line_schedule_detected）を第一優先で参照
+    const { data: adminTrigger } = await supabase
+        .from('email_triggers')
+        .select('google_chat_webhook_url, google_chat_enabled')
+        .eq('id', 'line_schedule_detected')
+        .maybeSingle()
+
+    if (adminTrigger && adminTrigger.google_chat_enabled !== false && adminTrigger.google_chat_webhook_url) {
+        return adminTrigger.google_chat_webhook_url
+    }
+
+    // 2. 未設定の場合、google_chat_webhooksの「公式ラインチャットグループ」をフォールバック検索
+    const { data: defaultWebhook } = await supabase
+        .from('google_chat_webhooks')
+        .select('webhook_url')
+        .or('space_name.ilike.%公式ライン%,space_name.ilike.%日程調整%')
+        .eq('active', true)
+        .limit(1)
+        .maybeSingle()
+
+    if (defaultWebhook?.webhook_url) {
+        return defaultWebhook.webhook_url
+    }
+
+    // 3. 環境変数を最終フォールバック
+    return process.env.GOOGLE_CHAT_WEBHOOK_URL || null
+}
+
+/**
+ * 体験申込フォーム（LIFF優先）のURLを取得するヘルパー
+ */
+function getTrialFormUrl(): string {
+    const appUrl = process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://manager.swim-partners.com'
+    const trialLiffId = process.env.NEXT_PUBLIC_TRIAL_LIFF_ID || process.env.NEXT_PUBLIC_LIFF_ID || '2009159689-dWjvcfS7'
+    return trialLiffId ? `https://liff.line.me/${trialLiffId}` : `${appUrl}/trial`
+}
+
+/**
  * 事務局公式LINEのフォロー（友だち追加）イベントを処理
  */
-export async function handleOfficialLineFollow(lineUserId: string, displayName?: string | null): Promise<void> {
+export async function handleOfficialLineFollow(
+    lineUserId: string,
+    displayName?: string | null,
+    options?: { replyToken?: string | null }
+): Promise<void> {
     const supabase = createAdminClient()
 
     // 1. 既存の生徒データがあるか確認
@@ -305,7 +366,16 @@ export async function handleOfficialLineFollow(lineUserId: string, displayName?:
         return
     }
 
-    // 新規未申込リードの場合（Day 1: 追加翌日 19:00 にStep 1配信をセット）
+    // 2. /go/line および /api/line-click の直近未マッチクリックと時間照合（5分以内）
+    const attribution = await matchRecentLineClickForFollow(lineUserId, 5)
+    const matchedClick = attribution.click
+    const utmParts: string[] = []
+    if (matchedClick?.utm_source) utmParts.push(`source=${matchedClick.utm_source}`)
+    if (matchedClick?.utm_medium) utmParts.push(`medium=${matchedClick.utm_medium}`)
+    if (matchedClick?.utm_campaign) utmParts.push(`campaign=${matchedClick.utm_campaign}`)
+    const sourceUtm = utmParts.length > 0 ? utmParts.join(', ') : null
+
+    // 新規未申込リードの場合（Day 1: 追加翌日 18:00 にStep 1配信をセット）
     const nextSendAt = calculateTargetSendTime(followedAt, 1)
     const state: StepLeadState = {
         line_user_id: lineUserId,
@@ -315,11 +385,30 @@ export async function handleOfficialLineFollow(lineUserId: string, displayName?:
         followed_at: followedAt,
         next_send_at: nextSendAt,
         last_sent_at: null,
-        is_blocked: false
+        is_blocked: false,
+        source_page: matchedClick?.page_path || null,
+        source_position: matchedClick?.cta_position || null,
+        source_type: matchedClick?.cta_type || null,
+        source_button_label: matchedClick?.button_label || null,
+        source_utm: sourceUtm,
+        source_confidence: attribution.confidence,
+        estimated_area: attribution.estimatedArea,
     }
     await saveStepLeadState(state)
 
     // CRMの students テーブルにも「LINE友だち追加のみ」として連携登録
+    const initialNoteLines = ['公式LINE友だち追加（未申込）']
+    if (attribution.matched) {
+        initialNoteLines.push(`【流入元】${attribution.sourceSummary}`)
+    }
+    if (sourceUtm) {
+        initialNoteLines.push(`【流入UTM】${sourceUtm}`)
+    }
+    if (attribution.estimatedArea) {
+        initialNoteLines.push(`【推定エリア】${attribution.estimatedArea}`)
+    }
+    const initialNotes = initialNoteLines.join('\n')
+
     if (!existingStudent) {
         const { error: insertErr } = await supabase
             .from('students')
@@ -327,7 +416,7 @@ export async function handleOfficialLineFollow(lineUserId: string, displayName?:
                 full_name: displayName || '公式LINE友だち',
                 line_user_id: lineUserId,
                 status: 'friend_only',
-                notes: '公式LINE友だち追加（未申込）'
+                notes: initialNotes
             })
         if (insertErr) {
             console.error('[Official LINE Step] Failed to insert student as friend_only:', insertErr)
@@ -341,47 +430,65 @@ export async function handleOfficialLineFollow(lineUserId: string, displayName?:
             .eq('id', existingStudent.id)
     }
 
-    // 管理者専用「公式ラインチャットグループ」へ友だち追加通知
-    let webhookUrl: string | null = null
-
-    // 1. 管理者設定（email_triggers: line_schedule_detected）を第一優先で参照
-    const { data: adminTrigger } = await supabase
-        .from('email_triggers')
-        .select('google_chat_webhook_url, google_chat_enabled')
-        .eq('id', 'line_schedule_detected')
-        .maybeSingle()
-
-    if (adminTrigger && adminTrigger.google_chat_enabled !== false && adminTrigger.google_chat_webhook_url) {
-        webhookUrl = adminTrigger.google_chat_webhook_url
-    }
-
-    // 2. 未設定の場合、google_chat_webhooksの「公式ラインチャットグループ」をフォールバック検索
-    if (!webhookUrl) {
-        const { data: defaultWebhook } = await supabase
-            .from('google_chat_webhooks')
-            .select('webhook_url')
-            .or('space_name.ilike.%公式ライン%,space_name.ilike.%日程調整%')
-            .eq('active', true)
-            .limit(1)
+    // 3. 友だち追加直後の「1タップ・エリア選択」QuickReply を自動送信（Reply API優先・失敗時Pushフォールバック）
+    let areaPromptSent = false
+    try {
+        const { data: promptConfig } = await supabase
+            .from('app_configs')
+            .select('value')
+            .eq('key', 'line_area_prompt_enabled')
             .maybeSingle()
 
-        if (defaultWebhook?.webhook_url) {
-            webhookUrl = defaultWebhook.webhook_url
+        const isPromptEnabled = promptConfig?.value !== 'false'
+        if (isPromptEnabled) {
+            const officialToken = getOfficialLineAccessTokenSync()
+            const promptMessage = buildAreaPromptMessage(displayName)
+            let sent = false
+            if (options?.replyToken) {
+                sent = await lineService.replyMessages(options.replyToken, [promptMessage], officialToken)
+            }
+            if (!sent) {
+                sent = await lineService.pushMessages(lineUserId, [promptMessage], officialToken)
+            }
+            areaPromptSent = sent
+
+            if (sent) {
+                const { recordLineChatMessage } = await import('@/lib/line-chat-service')
+                await recordLineChatMessage({
+                    lineUserId,
+                    displayName: displayName || '公式LINEユーザー',
+                    direction: 'outbound',
+                    senderType: 'system_auto',
+                    messageType: 'text',
+                    messageText: promptMessage.text,
+                    senderLabel: 'エリア確認自動送信',
+                    isRead: true,
+                    status: 'sent',
+                })
+            }
         }
+    } catch (promptErr) {
+        console.error('[Official LINE Step] Failed to send 1-tap area prompt:', promptErr)
     }
 
-    // 3. 環境変数を最終フォールバック
-    if (!webhookUrl) {
-        webhookUrl = process.env.GOOGLE_CHAT_WEBHOOK_URL || null
-    }
+    // 4. 管理者専用「公式ラインチャットグループ」へ友だち追加通知
+    const webhookUrl = await resolveOfficialLineGoogleChatWebhook(supabase)
 
     if (webhookUrl) {
+        const areaDisplay = attribution.estimatedArea
+            ? attribution.estimatedArea
+            : (areaPromptSent ? '不明（1タップ確認を自動送信済み）' : '不明')
+        const utmLine = sourceUtm ? `・流入UTM: ${sourceUtm}\n` : ''
+
         const chatMessage = `🤝 *【公式LINE 友だち追加通知】新しい友だちが追加されました*\n` +
                             `・お名前 / LINE表示名: ${displayName || '公式LINEユーザー'} 様\n` +
                             `・LINE ID: \`${lineUserId}\`\n` +
                             `・追加日時: ${new Date().toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}\n` +
+                            `・流入ページ・ボタン: ${attribution.sourceSummary}\n` +
+                            utmLine +
+                            `・推定エリア: ${areaDisplay}\n` +
                             `・ステータス: LINE友だち追加のみ（未申込）\n` +
-                            `・ステップ配信: 24時間後にStep 1（出張プール案内）を自動配信予定\n` +
+                            `・ステップ配信: 翌日18:00にStep 1（出張プール案内）を自動配信予定\n` +
                             `\n` +
                             `▼ 管理画面で確認:\n` +
                             `https://manager.swim-partners.com/admin/line-monitoring`
@@ -390,6 +497,147 @@ export async function handleOfficialLineFollow(lineUserId: string, displayName?:
             console.log(`[Official LINE Step] Follow notification sent to Google Chat for ${displayName || lineUserId}`)
         } catch (e) {
             console.error('[Official LINE Step] Failed to notify Google Chat on follow:', e)
+        }
+    }
+}
+
+/**
+ * 1タップ・エリア選択（postback: action=select_area）の回答を処理
+ * ※エリア選択のみでは未申込のためステップ配信は停止しない
+ */
+export async function handleOfficialLineAreaSelected(
+    lineUserId: string,
+    area: string,
+    displayName?: string | null,
+    options?: { replyToken?: string | null }
+): Promise<void> {
+    const supabase = createAdminClient()
+    const nowIso = new Date().toISOString()
+
+    // 1. StepLeadState に確定エリアを保存
+    const state = await getStepLeadState(lineUserId)
+    if (state) {
+        state.selected_area = area
+        state.area_selected_at = nowIso
+        if (displayName && !state.display_name) {
+            state.display_name = displayName
+        }
+        await saveStepLeadState(state)
+    }
+
+    // 2. students テーブルの notes に【希望エリア】を追記または既存行を置換
+    const { data: student } = await supabase
+        .from('students')
+        .select('id, notes, full_name')
+        .eq('line_user_id', lineUserId)
+        .maybeSingle()
+
+    if (student) {
+        const currentNotes = student.notes || ''
+        const areaLine = `【希望エリア】${area}`
+        const updatedNotes = /【希望エリア】[^\n]*/.test(currentNotes)
+            ? currentNotes.replace(/【希望エリア】[^\n]*/, areaLine)
+            : (currentNotes ? `${currentNotes}\n${areaLine}` : areaLine)
+
+        const { error: updateErr } = await supabase
+            .from('students')
+            .update({ notes: updatedNotes })
+            .eq('id', student.id)
+
+        if (updateErr) {
+            console.error('[Official LINE Step] Failed to update student notes with selected area:', updateErr)
+        }
+    }
+
+    // 3. LINEタグ（area:...）付与と行動監視ログ記録
+    // ※line_user_tags の CHECK 制約に適合するよう category は 'custom' を指定
+    try {
+        const { addTagToUser, recordUserActivity } = await import('@/lib/line-tracking-service')
+        await addTagToUser(lineUserId, `area:${area}`, {
+            category: 'custom',
+            displayName: displayName || student?.full_name || undefined,
+            studentId: student?.id || undefined,
+            metadata: { area, selected_at: nowIso },
+        })
+        await recordUserActivity({
+            lineUserId,
+            displayName: displayName || student?.full_name || undefined,
+            activityType: 'postback',
+            activityTitle: '希望エリアを選択しました',
+            activityDetail: area,
+            metadata: { action: 'select_area', area },
+        })
+    } catch (trackErr) {
+        console.error('[Official LINE Step] Failed to record area selection tag/activity:', trackErr)
+    }
+
+    // 4. 個別チャット履歴に受信記録
+    try {
+        const { recordLineChatMessage } = await import('@/lib/line-chat-service')
+        await recordLineChatMessage({
+            lineUserId,
+            displayName: displayName || student?.full_name || null,
+            direction: 'inbound',
+            senderType: 'user',
+            messageType: 'text',
+            messageText: `【希望エリア選択】${area}`,
+            senderLabel: displayName ? `${displayName} (エリア回答)` : '希望エリア回答',
+            isRead: true,
+            status: 'received',
+        })
+    } catch (chatInErr) {
+        console.error('[Official LINE Step] Failed to record inbound area selection message:', chatInErr)
+    }
+
+    // 5. お礼＆最寄り駅/体験予約案内を返信（Reply API優先・失敗時Pushフォールバック）
+    try {
+        const officialToken = getOfficialLineAccessTokenSync()
+        const replyMsg = buildAreaSelectedReplyMessage(area, getTrialFormUrl())
+        let replied = false
+        if (options?.replyToken) {
+            replied = await lineService.replyMessages(options.replyToken, [replyMsg], officialToken)
+        }
+        if (!replied) {
+            replied = await lineService.pushMessages(lineUserId, [replyMsg], officialToken)
+        }
+        if (replied) {
+            const { recordLineChatMessage } = await import('@/lib/line-chat-service')
+            await recordLineChatMessage({
+                lineUserId,
+                displayName: displayName || student?.full_name || null,
+                direction: 'outbound',
+                senderType: 'system_auto',
+                messageType: 'text',
+                messageText: replyMsg.text,
+                senderLabel: 'エリア回答お礼（自動返信）',
+                isRead: true,
+                status: 'sent',
+            })
+        }
+    } catch (replyErr) {
+        console.error('[Official LINE Step] Failed to send area selected reply:', replyErr)
+    }
+
+    // 6. 管理者専用 Google Chat へ確定エリア通知を送信
+    const webhookUrl = await resolveOfficialLineGoogleChatWebhook(supabase)
+    if (webhookUrl) {
+        const sourceLine = state?.source_page
+            ? `・流入元: ${state.source_page}${state.source_position ? ` (${state.source_position})` : ''}\n`
+            : ''
+        const chatMessage = `📍 *【公式LINE 希望エリア回答】お客様がエリアを選択しました*\n` +
+                            `・お名前 / LINE表示名: ${displayName || student?.full_name || '公式LINEユーザー'} 様\n` +
+                            `・LINE ID: \`${lineUserId}\`\n` +
+                            `・回答エリア: *${area}*\n` +
+                            sourceLine +
+                            `・回答日時: ${new Date().toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}\n` +
+                            `\n` +
+                            `▼ 管理画面で確認:\n` +
+                            `https://manager.swim-partners.com/admin/line-monitoring`
+        try {
+            await sendGoogleChatMessage(webhookUrl, chatMessage)
+            console.log(`[Official LINE Step] Area selection notification sent to Google Chat for ${displayName || lineUserId}: ${area}`)
+        } catch (notifyErr) {
+            console.error('[Official LINE Step] Failed to notify Google Chat on area selection:', notifyErr)
         }
     }
 }
@@ -474,38 +722,7 @@ export async function handleOfficialLineMessage(lineUserId: string, messageText:
     }
 
     // 管理者専用「公式ラインチャットグループ」へ相談検知通知
-    let webhookUrl: string | null = null
-
-    // 1. 管理者設定（email_triggers: line_schedule_detected）を第一優先で参照
-    const { data: adminTrigger } = await supabase
-        .from('email_triggers')
-        .select('google_chat_webhook_url, google_chat_enabled')
-        .eq('id', 'line_schedule_detected')
-        .maybeSingle()
-
-    if (adminTrigger && adminTrigger.google_chat_enabled !== false && adminTrigger.google_chat_webhook_url) {
-        webhookUrl = adminTrigger.google_chat_webhook_url
-    }
-
-    // 2. 未設定の場合、google_chat_webhooksの「公式ラインチャットグループ」をフォールバック検索
-    if (!webhookUrl) {
-        const { data: defaultWebhook } = await supabase
-            .from('google_chat_webhooks')
-            .select('webhook_url')
-            .or('space_name.ilike.%公式ライン%,space_name.ilike.%日程調整%')
-            .eq('active', true)
-            .limit(1)
-            .maybeSingle()
-
-        if (defaultWebhook?.webhook_url) {
-            webhookUrl = defaultWebhook.webhook_url
-        }
-    }
-
-    // 3. 環境変数を最終フォールバック
-    if (!webhookUrl) {
-        webhookUrl = process.env.GOOGLE_CHAT_WEBHOOK_URL || null
-    }
+    const webhookUrl = await resolveOfficialLineGoogleChatWebhook(supabase)
 
     if (webhookUrl) {
         const chatMessage = `💬 *【公式ラインチャットグループ通知】見込み客からメッセージを受信しました*\n` +

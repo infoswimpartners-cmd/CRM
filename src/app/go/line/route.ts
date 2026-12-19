@@ -19,6 +19,10 @@ import {
   isLikelyStealthBotNavigationRequest,
   isPrefetchOrBotRequest,
 } from '@/lib/bot-detection';
+import {
+  inferAreaFromPagePath,
+  recordLineClickLog,
+} from '@/lib/line-follow-attribution';
 
 export const dynamic = 'force-dynamic';
 
@@ -203,6 +207,40 @@ export async function GET(request: NextRequest) {
       });
     } catch (logErr) {
       console.warn('[LINE Redirect] Failed to persist attribution log (non-blocking):', logErr);
+    }
+
+    // 処理1.6（友だち追加通知照合用）：実ユーザー（ボット除外済）のクリック情報とエリア推定を保存
+    try {
+      const areaParam = searchParams.get('area')?.trim() ?? '';
+      const buttonLabel =
+        searchParams.get('label')?.trim() || searchParams.get('btn')?.trim() || '';
+      const resolvedPageArea =
+        areaParam ||
+        inferAreaFromPagePath(safePagePath || resolvedAttribution.landingPage) ||
+        null;
+
+      await recordLineClickLog({
+        ctaType: type || null,
+        ctaPosition: pos || null,
+        pagePath: safePagePath || null,
+        pageUrl: resolvedAttribution.landingPage || refererHeader || null,
+        buttonLabel: buttonLabel || null,
+        pageArea: resolvedPageArea,
+        ipCountry: request.headers.get('x-vercel-ip-country')?.trim() || null,
+        ipRegion: request.headers.get('x-vercel-ip-country-region')?.trim() || null,
+        ipCity: request.headers.get('x-vercel-ip-city')?.trim() || null,
+        utmSource: resolvedAttribution.utmSource || null,
+        utmMedium: resolvedAttribution.utmMedium || null,
+        utmCampaign: resolvedAttribution.utmCampaign || null,
+        userAgent: request.headers.get('user-agent') || null,
+        metadata: {
+          capture_mode: 'go_line_redirect',
+          target_url: targetUrl,
+          area_source: areaParam ? 'query' : resolvedPageArea ? 'path' : null,
+        },
+      });
+    } catch (clickLogErr) {
+      console.warn('[LINE Redirect] Failed to persist line click log (non-blocking):', clickLogErr);
     }
   } catch (err) {
     console.error('[LINE Redirect] Unexpected error before redirect:', err);

@@ -2007,6 +2007,7 @@ export default function LineMonitoringPage() {
                                 <TableHeader className="bg-slate-50/50">
                                     <TableRow>
                                         <TableHead>生徒名 / LINE表示名</TableHead>
+                                        <TableHead>エリア / 流入元</TableHead>
                                         <TableHead>ステータス（CRM）</TableHead>
                                         <TableHead>ステップ配信進捗</TableHead>
                                         <TableHead>次回配信予定</TableHead>
@@ -2042,6 +2043,27 @@ export default function LineMonitoringPage() {
                                                             <span className="font-mono text-[10px] text-slate-400 truncate max-w-[180px]">
                                                                 {lead.line_user_id}
                                                             </span>
+                                                        </div>
+                                                    </TableCell>
+                                                    <TableCell>
+                                                        <div className="flex flex-col gap-1 max-w-[220px]">
+                                                            {lead.selected_area ? (
+                                                                <Badge variant="outline" className="w-fit bg-emerald-50 text-emerald-700 border-emerald-200 text-[11px] font-medium">
+                                                                    確定: {lead.selected_area}
+                                                                </Badge>
+                                                            ) : lead.estimated_area ? (
+                                                                <Badge variant="outline" className="w-fit bg-slate-100 text-slate-700 border-slate-200 text-[11px] font-normal">
+                                                                    推定: {lead.estimated_area}
+                                                                </Badge>
+                                                            ) : null}
+                                                            {(lead.source_page || lead.source_position) ? (
+                                                                <span className="text-[11px] text-slate-500 break-all leading-tight">
+                                                                    {lead.source_page || 'ページ不明'}
+                                                                    {lead.source_position ? ` (${lead.source_position})` : ''}
+                                                                </span>
+                                                            ) : (!lead.selected_area && !lead.estimated_area) ? (
+                                                                <span className="text-xs text-slate-400">―</span>
+                                                            ) : null}
                                                         </div>
                                                     </TableCell>
                                                     <TableCell>
