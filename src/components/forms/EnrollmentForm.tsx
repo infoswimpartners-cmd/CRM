@@ -516,11 +516,12 @@ export default function EnrollmentForm({
     const defaultDesc = isMonthly4
       ? `着実にステップアップしたい方へ。定期的にお得に通えるおすすめの月4回（${selectedDuration}分）プランです。`
       : `ご自身のペースで無理なく、コツコツと継続していきたい方向けの月2回（${selectedDuration}分）プランです。`;
+    const extraLessonPrice = selectedDuration === '90'
+      ? (isMonthly4 ? 13000 : 13500)
+      : (isMonthly4 ? 9000 : 9500);
     const defaultMonthlyRules = [
       'コーチの交通費・施設利用料がすべて含まれています。',
-      isMonthly4
-        ? 'レッスンの追加・先行利用は「8,500円/回」で可能です。'
-        : 'レッスンの追加・先行利用は「8,700円/回」で可能です。',
+      `レッスンの追加・先行利用は「${extraLessonPrice.toLocaleString()}円/回」で可能です。`,
       '振替の有効期間は【2ヶ月間】となります。',
       '入会金・年会費は一切かかりません。',
     ];
