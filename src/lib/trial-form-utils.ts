@@ -26,6 +26,66 @@ export function normalizeTrialPhoneInput(raw: string): string {
 }
 
 /**
+ * メールアドレスの自動正規化（全角英数・＠・．を半角化し、前後の空白・全角スペースを除去）
+ */
+export function normalizeTrialEmailInput(raw: string): string {
+  return raw
+    .trim()
+    .replace(/[Ａ-Ｚａ-ｚ０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+    .replace(/＠/g, "@")
+    .replace(/[．。]/g, ".")
+    .replace(/[\s　]+/g, "");
+}
+
+/**
+ * フリガナの自動正規化（ひらがなを全角カタカナへ統一し、連続スペースを整理）
+ */
+export function normalizeTrialKanaInput(raw: string): string {
+  const trimmed = raw.trim().replace(/\s+/g, " ");
+  // ひらがな（ぁ〜ん・ゔ）を全角カタカナへ変換
+  return trimmed.replace(/[ぁ-んゔ]/g, (ch) => {
+    if (ch === "ゔ") return "ヴ";
+    return String.fromCharCode(ch.charCodeAt(0) + 0x60);
+  });
+}
+
+/**
+ * 記事スラッグ（?from=<slug>）から /trial の初期お悩みチップと安心バナー文言を推定する
+ */
+export function resolveArticleSkillPreset(
+  fromSlug: string | null | undefined
+): { presetSkill: string; bannerLabel: string } | null {
+  const slug = (fromSlug || "").trim().toLowerCase();
+  if (!slug) return null;
+
+  if (slug.includes("crawl-breathing")) {
+    return {
+      presetSkill: "クロールの息継ぎ",
+      bannerLabel: "クロール息継ぎ記事をご覧の方へ",
+    };
+  }
+  if (slug.includes("25m") || slug.includes("crawl")) {
+    return {
+      presetSkill: "25mを完泳したい",
+      bannerLabel: "クロール・25m完泳記事をご覧の方へ",
+    };
+  }
+  if (slug.includes("breaststroke")) {
+    return {
+      presetSkill: "平泳ぎのキック",
+      bannerLabel: "平泳ぎ記事をご覧の方へ",
+    };
+  }
+  if (slug.includes("water-phobia") || slug.includes("t7wmepe8")) {
+    return {
+      presetSkill: "水慣れ・顔つけ",
+      bannerLabel: "水慣れ・顔つけ記事をご覧の方へ",
+    };
+  }
+  return null;
+}
+
+/**
  * 電話番号の妥当性検証（半角数字とハイフンのみ、数字10〜11桁）
  */
 export function isValidTrialPhoneInput(raw: string): boolean {

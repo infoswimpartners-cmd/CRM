@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { ArrowDown, Check, Clock } from 'lucide-react';
 import { SITE_CONFIG } from '@/lib/site/site-data';
+import { CorporateAudienceSelector } from '@/components/site/CorporateAudienceSelector';
 import { InquiryForm } from '@/components/site/InquiryForm';
 
 export const metadata: Metadata = {
@@ -42,6 +43,9 @@ export default function CorporatePage() {
                     </div>
                 </div>
             </section>
+
+            {/* 対象・業種別のご案内タブ（閲覧者の法人属性・関心を計測＆下部フォームへ連動） */}
+            <CorporateAudienceSelector />
 
             <div className="bg-white/50">
                 <div className="max-w-5xl mx-auto px-4 sm:px-6 py-14 sm:py-20 space-y-16">
