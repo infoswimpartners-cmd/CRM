@@ -60,7 +60,8 @@ export function DesktopSidebar({ role, canSwitchToCoach = false, canReturnToAdmi
         router.prefetch(href)
     }
 
-    const roleKey = role === 'admin' ? 'admin' : 'coach'
+    // admin と owner の両ロールを管理者向けサイドバーとして扱う
+    const roleKey = role === 'admin' || role === 'owner' ? 'admin' : 'coach'
     const config = navigationConfig[roleKey] || navigationConfig.coach
 
     const checkIsActive = (item: NavItemType) => {
