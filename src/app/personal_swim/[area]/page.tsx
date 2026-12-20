@@ -409,7 +409,7 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
                             {cleanAreaName}内の出張対応 最寄駅エリア
                         </h2>
                         <p className="text-sm sm:text-base text-[#475569] leading-[1.85]">
-                            ご自宅や学校・職場から通いやすい駅周辺のお近くの公営プールや、マンション共用プール・ホテルのプール等のご指定施設へ伺います。
+                            ご自宅や学校・職場から通いやすい駅周辺のお近くの公営プールや、マンション共用プール・ホテルのプール等のご指定施設へ伺う出張プライベートレッスンです。
                             <br className="hidden sm:inline" />
                             ご希望の最寄駅を選んでそのまま体験レッスンをご予約いただけます。
                         </p>
@@ -681,7 +681,7 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
                             お悩み・レベル別の選べる個別指導コース
                         </h2>
                         <p className="text-sm sm:text-base text-[#475569]">
-                            {cleanAreaName}のニーズに合わせて、年齢・泳力を問わずオーダーメイドで指導します。
+                            {cleanAreaName}のニーズに合わせて、年齢・泳力を問わずオーダーメイドで指導するマンツーマンレッスンです。
                         </p>
                     </div>
 

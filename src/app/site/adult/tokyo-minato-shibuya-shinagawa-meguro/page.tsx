@@ -185,7 +185,7 @@ export default async function AdultTokyoLpPage() {
                                 </span>
                             </h1>
                             <p className="text-[12.5px] sm:text-sm text-white/95 leading-[1.75] tracking-[0.04em]">
-                                人目を気にせず、自分のペースで。
+                                周囲の目を気にせず自分のペースで泳げる、大人のための水泳プライベートレッスン。
                                 <br className="hidden sm:inline" />
                                 公営・マンション・ホテルのプールへ出張します。
                             </p>
@@ -312,6 +312,9 @@ export default async function AdultTokyoLpPage() {
                         <h2 className="text-lg font-bold text-[#2D3748]">
                             重点対応エリア（都心・城南エリア）
                         </h2>
+                        <p className="text-sm text-[#475569] leading-relaxed">
+                            渋谷区・品川区・目黒区・世田谷区・港区の主要駅周辺にて、初心者の方の泳ぎ直しからフォーム改善まで対応する水泳の個人レッスン・マンツーマンレッスンを実施しています。
+                        </p>
                         <div className="flex flex-wrap gap-2.5">
                             {targetAreas.map((a) => (
                                 <Link
