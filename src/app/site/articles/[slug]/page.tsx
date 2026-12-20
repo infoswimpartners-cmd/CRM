@@ -68,11 +68,14 @@ export default async function ArticleDetailPage({ params }: PageProps) {
     const allArticles = await getPublishedArticles();
     const relatedArticles = selectRelatedArticles(article, allArticles, 3);
 
-    const isEnglishSwimRelatedArticle = article.tags.some((t) =>
-        ['english-swim', 'elementary', 'junior', 'beginner', 'water-phobia'].includes(t)
-    );
     const isEnglishSwimDedicatedArticle = article.tags.includes('english-swim');
     const isAdultRelatedArticle = article.tags.includes('adult');
+    const isEnglishSwimRelatedArticle =
+        isEnglishSwimDedicatedArticle ||
+        (!isAdultRelatedArticle &&
+            article.tags.some((t) =>
+                ['elementary', 'junior', 'beginner', 'water-phobia'].includes(t)
+            ));
     // 記事本文を読みやすく整形（静的目次・重複FAQ除去、H2へのid付与、tableラップ、読了時間算出）
     const prepared = prepareArticleForReading(article.contentHtml, {
         hasStructuredFaq: article.faqItems.length > 0,

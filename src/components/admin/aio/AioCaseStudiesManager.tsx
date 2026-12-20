@@ -145,7 +145,7 @@ export function AioCaseStudiesManager({
   }, []);
 
   /**
-   * 選択した事例のSTUDIO貼り付け用HTMLをクリップボードへコピーする
+   * 選択した事例の公式サイト反映用HTMLをクリップボードへコピーする
    */
   const handleCopyStudioHtml = async (item: AioCaseStudyRecord) => {
     const html = buildAioCaseStudyStudioHtml(item);
@@ -190,7 +190,7 @@ export function AioCaseStudiesManager({
     copyTimerRef.current = setTimeout(() => {
       setCopiedId((current) => (current === item.id ? null : current));
     }, 2000);
-    toast.success('STUDIO用HTMLをコピーしました');
+    toast.success('サイト反映用HTMLをコピーしました');
   };
 
   // 外部生成済み記事の直接登録フォーム状態（Gemini API課金なし）
@@ -281,7 +281,7 @@ export function AioCaseStudiesManager({
     try {
       const res = await updateAioCaseStudyStudioUrlAction(id, draftUrl.trim() || null);
       if (!res.success || !res.caseStudy) {
-        toast.error(res.error || 'STUDIO公開URLの保存に失敗しました');
+        toast.error(res.error || '公式サイト公開URLの保存に失敗しました');
         return;
       }
       const updated = res.caseStudy;
@@ -290,8 +290,8 @@ export function AioCaseStudiesManager({
       setPreviewTarget((prev) => (prev?.id === id ? updated : prev));
       toast.success(
         updated.studio_url
-          ? 'STUDIO公開URLを保存しました'
-          : 'STUDIO公開URLをクリアしました'
+          ? '公式サイト公開URLを保存しました'
+          : '公式サイト公開URLをクリアしました'
       );
     } finally {
       setSavingStudioUrlId(null);
@@ -355,7 +355,7 @@ export function AioCaseStudiesManager({
             一次情報 AIO指導事例管理
           </h1>
           <p className="text-sm text-slate-600 mt-1">
-            Gemini Ultra / うみで生成した記事を登録・管理し、STUDIO公式サイトへ公開（HTMLコピー・公開URL保存）できます。
+            Gemini Ultra / うみで生成した記事を登録・管理し、公式サイト（Next.js）へ公開（HTMLコピー・公開URL保存）できます。
           </p>
         </div>
         <Link
@@ -469,7 +469,7 @@ export function AioCaseStudiesManager({
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="aio-studio-url">STUDIO公開URL（任意）</Label>
+                <Label htmlFor="aio-studio-url">公式サイト公開URL（任意）</Label>
                 <Input
                   id="aio-studio-url"
                   type="url"
@@ -567,7 +567,7 @@ export function AioCaseStudiesManager({
                               className="bg-sky-50 text-[#0284c7] border-sky-200"
                             >
                               <Globe className="w-3 h-3 mr-1 shrink-0" />
-                              STUDIO公開済み
+                              公式サイト公開済み
                             </Badge>
                           )}
                           <Badge variant="secondary">{item.area_label}</Badge>
@@ -609,7 +609,7 @@ export function AioCaseStudiesManager({
                           ) : (
                             <>
                               <Copy className="w-4 h-4 mr-1 shrink-0" />
-                              STUDIO用HTMLコピー
+                              サイト反映用HTMLコピー
                             </>
                           )}
                         </Button>
@@ -697,13 +697,13 @@ export function AioCaseStudiesManager({
                       </div>
                     </div>
 
-                    {/* STUDIO公開URLの編集・保存欄 */}
+                    {/* 公式サイト公開URLの編集・保存欄 */}
                     <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-slate-100">
                       <Label
                         htmlFor={`studio-url-${item.id}`}
                         className="text-xs font-bold text-slate-600 whitespace-nowrap shrink-0"
                       >
-                        STUDIO公開URL
+                        公式サイト公開URL
                       </Label>
                       <div className="flex flex-1 items-center gap-2 min-w-0">
                         <Input
@@ -741,7 +741,7 @@ export function AioCaseStudiesManager({
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 h-8 px-2.5 rounded-md text-xs font-bold border border-sky-200 text-[#0284c7] hover:bg-sky-50 whitespace-nowrap shrink-0"
                           >
-                            <span>STUDIO記事を開く</span>
+                            <span>公開記事を開く</span>
                             <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                           </a>
                         )}
@@ -777,7 +777,7 @@ export function AioCaseStudiesManager({
               </DialogHeader>
               <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
                 <span className="text-xs text-slate-500">
-                  ポータル側プレビューは noindex 設定済みです（正規公開先：STUDIO公式サイト）
+                  ポータル側プレビューは noindex 設定済みです（正規公開先：公式サイト）
                 </span>
                 <Button
                   type="button"
@@ -794,7 +794,7 @@ export function AioCaseStudiesManager({
                   ) : (
                     <>
                       <Copy className="w-4 h-4 mr-1 shrink-0" />
-                      STUDIO用HTMLコピー
+                      サイト反映用HTMLコピー
                     </>
                   )}
                 </Button>

@@ -204,14 +204,14 @@ export function StudioDailySeoArticleCard() {
         }
     };
 
-    // STUDIO CMS用 一括テキストコピー
+    // 公式サイト記事用 一括テキストコピー
     const handleCopyBundle = async (article: StudioCmsArticle) => {
         try {
             const bundle: StudioExportBundle | null = await getStudioExportBundleAction(article.id);
             if (!bundle) throw new Error('データが見つかりませんでした');
 
             await navigator.clipboard.writeText(bundle.fullStudioClipboardText);
-            toast.success('STUDIO用テキストを一括コピーしました！');
+            toast.success('公式サイト反映用テキストを一括コピーしました！');
         } catch {
             toast.error('コピーに失敗しました');
         }

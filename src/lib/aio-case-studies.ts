@@ -793,11 +793,11 @@ ${cleanInput.anonymizedMemo}`;
 }
 
 // ==============================================================================
-// 外部生成済み（Gemini Ultra / うみ）記事テキストの登録・STUDIO URL検証ヘルパー
+// 外部生成済み（Gemini Ultra / うみ）記事テキストの登録・公式サイト公開URL検証ヘルパー
 // ==============================================================================
 
 /**
- * STUDIO公開URLの正規化・バリデーションを行う
+ * 公式サイト公開URLの正規化・バリデーションを行う
  */
 export function normalizeStudioUrl(raw?: string | null): {
   url: string | null;
@@ -813,7 +813,7 @@ export function normalizeStudioUrl(raw?: string | null): {
   if (!/^https?:\/\//i.test(trimmed)) {
     return {
       url: null,
-      error: 'STUDIO公開URLは http:// または https:// から始まる有効なURLを指定してください',
+      error: '公式サイト公開URLは http:// または https:// から始まる有効なURLを指定してください',
     };
   }
   try {
@@ -822,7 +822,7 @@ export function normalizeStudioUrl(raw?: string | null): {
   } catch {
     return {
       url: null,
-      error: 'STUDIO公開URLは http:// または https:// から始まる有効なURLを指定してください',
+      error: '公式サイト公開URLは http:// または https:// から始まる有効なURLを指定してください',
     };
   }
 }

@@ -123,6 +123,11 @@ export function resolveLegacyStudioRedirect(pathname: string): string | null {
         case '/QandA':
         case '/qanda':
             return '/faq';
+        case '/price':
+        case '/plan':
+            return '/course-price';
+        case '/area':
+            return '/';
         case '/search':
             return '/articles';
         case '/privacy-1':

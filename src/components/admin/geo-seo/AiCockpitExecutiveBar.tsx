@@ -166,7 +166,7 @@ export function AiCockpitExecutiveBar({
                                 }
                             }}
                             className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5"
-                            title="最優先キーワードのSTUDIO改善キットを開く"
+                            title="最優先キーワードのサイト改善キットを開く"
                         >
                             <Zap className="w-3.5 h-3.5 text-amber-300 fill-amber-300" />
                             <span>本日の改善を実行</span>

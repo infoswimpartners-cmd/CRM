@@ -345,7 +345,7 @@ export default function WithdrawalForm({ initialLineUserId = '', studentName = '
                 <p>プラン変更のご提案</p>
               </div>
               <p className="leading-relaxed text-blue-700">
-                毎週通うのが難しくなった方には、マイペースに続けられる<strong>「月2回継続プラン（17,400円）」</strong>への変更も承っております。これまで積み上げてきた泳力を維持するためにも、回数を減らして継続してみませんか？
+                毎週通うのが難しくなった方には、マイペースに続けられる<strong>「月2回継続プラン（19,000円）」</strong>への変更も承っております。これまで積み上げてきた泳力を維持するためにも、回数を減らして継続してみませんか？
               </p>
               <p className="text-blue-600 font-bold pt-2 border-t border-blue-100/50 mt-2 text-xs leading-normal">
                 ※プラン変更をご希望の場合は、このまま退会フォームは送信せず、LINEチャットにて「プラン変更希望」と直接メッセージをお送りください。

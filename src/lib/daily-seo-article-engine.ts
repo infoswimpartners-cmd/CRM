@@ -1,11 +1,11 @@
 /**
- * 毎日キーワード分析＆STUDIO CMS最適化記事自動生成エンジン
+ * 毎日キーワード分析＆公式サイト（Next.js / Vercel）向け最適化記事自動生成エンジン
  * 
  * 1. 日次キーワード分析: GSC順位、24商圏SEO診断、戦略的高CVRキーワードから未対策クエリをスコアリング
  * 2. 本日の最優先キーワード決定（Top 1）
- * 3. Gemini 3.8 Flash（または高品質ローカルエンジン）でSTUDIO CMSに最適化した記事を自動執筆
- * 4. STUDIO CMSのリッチテキストエディタ・カスタムコード（JSON-LD）用に整形・保存
- * 5. Google Chat / STUDIO Webhook への自動連携
+ * 3. Gemini 3.8 Flash（または高品質ローカルエンジン）で公式サイト記事に最適化した記事を自動執筆
+ * 4. 記事データおよび構造化データ（JSON-LD）用に整形・保存
+ * 5. Google Chat / 外部CMS Webhook への自動連携
  */
 
 import { StudioCmsArticle } from './studio-cms-types';
@@ -186,7 +186,7 @@ export async function analyzeDailyKeywordOpportunities(): Promise<KeywordCandida
 }
 
 /**
- * 毎日キーワード分析を実施し、STUDIO CMSに最適化したSEO記事を1本自動生成して保存・連携するメイン関数
+ * 毎日キーワード分析を実施し、公式サイト記事に最適化したSEO記事を1本自動生成して保存・連携するメイン関数
  */
 export async function executeDailySeoArticlePipeline(): Promise<{
     success: boolean;
@@ -195,7 +195,7 @@ export async function executeDailySeoArticlePipeline(): Promise<{
     details?: any;
 }> {
     const startTime = Date.now();
-    console.log('[Daily SEO Engine] Starting daily keyword analysis and STUDIO CMS article generation...');
+    console.log('[Daily SEO Engine] Starting daily keyword analysis and website article generation...');
 
     try {
         // ステップ 1: 本日の最優先キーワードを自律分析・選定
@@ -212,8 +212,8 @@ export async function executeDailySeoArticlePipeline(): Promise<{
             articleType: 'seo' as const,
             targetPath: `/articles/${selectedCandidate.slug}`,
             customPrompt: `
-【STUDIO CMS記事 執筆指示】
-- 本記事はSTUDIO（studio.design）で制作された公式サイト「スイムパートナーズ（swim-partners.com）」のCMSブログ記事として公開されます。
+【公式サイト記事 執筆指示】
+- 本記事はNext.js（Vercel）で構築・運用されている公式サイト「スイムパートナーズ（swim-partners.com）」のブログ記事（/articles）として公開されます。
 - 対象読者: ${selectedCandidate.targetAudience}
 - 検索意図: ${selectedCandidate.searchIntent}
 - 競合の弱点打破: ${selectedCandidate.competitorWeakness}
@@ -246,7 +246,7 @@ export async function executeDailySeoArticlePipeline(): Promise<{
             }
         }
 
-        // ステップ 4: STUDIO CMS 仕様に合わせた本文および構造化データの最適化整形
+        // ステップ 4: 公式サイト記事仕様に合わせた本文および構造化データの最適化整形
         const studioBody = buildStudioOptimizedBody({
             title: baseArticle.title,
             keyword: selectedCandidate.keyword,
@@ -342,7 +342,7 @@ export async function executeDailySeoArticlePipeline(): Promise<{
             console.warn('[Daily SEO Engine] Spreadsheet append failed gracefully:', sheetErr);
         }
 
-        // ステップ 9: STUDIO CMS Webhook または API への自動同期（設定されている場合）
+        // ステップ 9: 外部CMS Webhook または レガシーAPI への自動同期（設定されている場合）
         let studioSyncResult = { success: false, message: '未同期' };
         try {
             studioSyncResult = await syncArticleToStudioCms(studioArticle);
@@ -393,13 +393,13 @@ ${sheetStatusLine}
         console.log(`[Daily SEO Engine] Successfully completed daily article pipeline in ${durationMs}ms`);
 
         const syncMessage = notionResult.success
-            ? 'Notionデータベースへ自動投稿完了（STUDIOへ同期）'
+            ? 'Notionデータベースへ自動投稿完了（公式サイト記事データ連携）'
             : studioSyncResult.message;
 
         return {
             success: true,
             article: studioArticle,
-            message: `「${selectedCandidate.keyword}」に対するSTUDIO CMS最適化記事を正常に自動生成・保存しました。(${syncMessage})`,
+            message: `「${selectedCandidate.keyword}」に対する公式サイト向けSEO最適化記事を正常に自動生成・保存しました。(${syncMessage})`,
             details: {
                 keyword: selectedCandidate.keyword,
                 slug: selectedCandidate.slug,

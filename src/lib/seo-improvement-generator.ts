@@ -1,7 +1,7 @@
 /**
  * SEO改善キット自動生成モジュール
- * STUDIO（studio.design）の「集客ランディングページ（LP・通常デザイン）」および
- * 「ノウハウ・ブログ記事（STUDIO CMS記事）」の特性・機能・役割の違いを厳密に区別し、
+ * 公式サイト（Next.js / Vercel）の「集客ランディングページ（LP）」および
+ * 「ノウハウ・ブログ記事（/articles）」の特性・機能・役割の違いを厳密に区別し、
  * それぞれに完全に適合した高解像度の改善指示とコンテンツを提供します。
  */
 
@@ -76,11 +76,11 @@ export interface SeoImprovementKit {
 }
 
 /**
- * 対象URLがSTUDIO CMS記事か、集客LPかを厳密に判定
+ * 対象URLが公式サイト記事（/articles）か、集客LPかを厳密に判定
  */
 export function getSeoPageType(targetPath: string): SeoPageType {
     const p = targetPath.toLowerCase();
-    // /zUHb45xV/... や /articles/... や /blog/... はSTUDIO CMS記事
+    // /zUHb45xV/... や /articles/... や /blog/... は公式サイト記事
     if (p.startsWith('/zuhb45xv/') || p.startsWith('/articles/') || p.startsWith('/blog/')) {
         return 'studio_cms_article';
     }
@@ -297,10 +297,10 @@ ${lpBlocks[4].ctaText}
                 ? `「${cleanKw}」専用の集客LPを新規開設し、検索意図に100%合致させて1位奪取＆体験予約成約率を最大化`
                 : '体験レッスン予約の成約率（CVR）最大化 ✕ 地域検索での1位獲得',
             actionTitle: isNewPageRecommended
-                ? `【新規ページ作成】「${keyword}」専用の集客LPをSTUDIOで作成`
+                ? `【新規ページ作成】「${keyword}」専用の集客LPを公式サイト（Next.js）で作成`
                 : `「${keyword}」LPのファーストビュー訴求と地域ブロック最適化`,
             actionDetail: isNewPageRecommended
-                ? `対象キーワード「${cleanKw}」に対する専用の受け皿ページが存在しない（または旧URLが削除済み）状態です。トップページに統合するより「専用の新規LP（推奨パス: ${suggestedSlug}）」をSTUDIOで新規作成する方が、検索順位（SEO評価）も成約率も圧倒的に高くなります。以下の構成案を元に新規作成してください。`
+                ? `対象キーワード「${cleanKw}」に対する専用の受け皿ページが存在しない（または旧URLが削除済み）状態です。トップページに統合するより「専用の新規LP（推奨パス: ${suggestedSlug}）」を公式サイト（Next.js / src/app/site）で新規作成する方が、検索順位（SEO評価）も成約率も圧倒的に高くなります。以下の構成案を元に新規作成してください。`
                 : `対象ページは集客用LPです。記事のような長文追記ではなく、ファーストビューのキャッチコピー、対応公営プール一覧、および体験予約CTAの配置を改善して成約率を高めます。`,
             factAudit: {
                 existingTitle,
@@ -319,7 +319,7 @@ ${lpBlocks[4].ctaText}
             jsonLdScript,
             studioSteps: isNewPageRecommended
                 ? [
-                    '【ステップ1: 新規ページの作成】STUDIOプロジェクトを開き、左メニューの「ページ」➔「＋ ページを追加」をクリックします。',
+                    '【ステップ1: 新規ページの作成】src/app/site 配下に「' + suggestedSlug + '」に対応する Next.js ページコンポーネントを作成します。',
                     '【ステップ2: URLパスの設定】ページ設定の「パス」に推奨スラッグ「' + suggestedSlug + '」を入力します。',
                     '【ステップ3: コンテンツの配置】テンプレートまたは既存LPを複製し、以下のファーストビュー（H1キャッチコピー）・3つの選ばれる理由・料金ブロックを流し込みます。',
                     '【ステップ4: SEO設定】右上のページ設定 ➔「タイトル」に「' + proposedTitle + '」、「メタディスクリプション」に「' + proposedDescription + '」を入力します。',
@@ -327,7 +327,7 @@ ${lpBlocks[4].ctaText}
                     '【ステップ6: 公開と検証開始】右上の「公開」ボタンを押してWeb上に公開後、SP-Trackerの「実行済みにする」を押して7日間の効果測定を開始します。',
                 ]
                 : [
-                    '1. STUDIOにログインし、対象プロジェクトの「デザインエディタ」を開きます。',
+                    '1. Next.js公式サイト（src/app/site）の対象ページコンポーネントを開きます。',
                     '2. ページ一覧から「' + targetPath + '」のキャンバスを開きます。',
                     '3. 【ファーストビュー更新】H1テキストボックスを選択し、推奨キャッチコピー「' + lpBlocks[0].headline + '」に変更します。',
                     '4. 【CTAボタン更新】体験予約ボタンのマイクロコピーを「' + lpBlocks[0].ctaText + '」に変更し、リンク先を予約フォームに設定します。',
@@ -337,10 +337,10 @@ ${lpBlocks[4].ctaText}
             technicalNotes: isNewPageRecommended
                 ? [
                     '💡 【新規作成がベストな理由】: 検索ユーザーは「' + cleanKw + '」という明確な課題を持って検索しています。トップページよりも、その悩みに特化した専用LPを作成する方がGoogle評価（1位獲得率）も体験予約成約率（CVR）も飛躍的に向上します。',
-                    '※ STUDIOでは既存のLP（通常ページ）を「複製」してスラッグを「' + suggestedSlug + '」に変更し、テキストを差し替えるだけで最短10分で新規LPを立ち上げ可能です。',
+                    '※ 既存のエリアLPコンポーネントを参考に「' + suggestedSlug + '」用のルートを追加することで、デザインシステムを統一した新規LPを素早く立ち上げ可能です。',
                 ]
                 : [
-                    '※ このページは「ランディングページ（LP）」です。CMS記事のリッチテキストエディタではなく、STUDIOのデザインエディタから各ビジュアル要素を編集してください。',
+                    '※ このページは「ランディングページ（LP）」です。記事データではなく、src/app/site 配下のページコンポーネントを編集してVercelへデプロイしてください。',
                     '※ ブログ記事のような長文テキストを一括で流し込むとデザインが崩れるため、各セクション（FV、強み、料金、CTA）のテキストボックスに個別に適用してください。',
                     '※ 構造化データ（JSON-LD）は、ページ設定の「カスタムコード (<head>内)」に設置することでLocalBusinessとしてGoogleに認識されます。',
                 ],
@@ -356,7 +356,7 @@ ${lpBlocks[4].ctaText}
     }
 
     // =========================================================================
-    // 分岐B: STUDIO CMS記事モデル（ブログ・コラム・ノウハウ記事）の場合
+    // 分岐B: 公式サイト記事モデル（ブログ・コラム・ノウハウ記事）の場合
     // 対象例: /zUHb45xV/swimming_tips_up, /zUHb45xV/adult-private-swimming など
     // =========================================================================
     const isJuniorTips = targetPath.includes('swimming_tips_up') || cleanKw.includes('進級') || cleanKw.includes('上達') || cleanKw.includes('センス');
@@ -477,7 +477,7 @@ ${lpBlocks[4].ctaText}
     const hasJsonLd = liveAudit?.hasLdJson ?? true; // 実測でTrueまたは既存反映
     const isCmsOptimized = liveAudit?.optimizationStatus === 'optimized_in_production' || (isTitleMatched && hasJsonLd);
 
-    const bodyText = `【STUDIO CMS記事用 Markdownリライト・追記テキスト】
+    const bodyText = `【公式サイト記事用 Markdownリライト・追記テキスト】
 対象記事: https://swim-partners.com${targetPath}
 
 ■ 記事タイトル（H1）:
@@ -516,7 +516,7 @@ ${faqItems
 
     const actionDetail = isCmsOptimized
         ? `対象記事「${targetPath}」は最新実測のタイトルおよび構造化データが本番公開環境に反映済みです。Googleクローラーのインデックスと順位上昇を観察する効果測定フェーズです。`
-        : `対象ページはSTUDIO CMSの記事アイテムです。CMSエディタからタイトルを最適化し、本文末尾に検索意図を満たすFAQセクションと体験LPへの誘導CTAボックスを追記します。`;
+        : `対象ページは公式サイトの記事ページ（/articles）です。記事データからタイトルを最適化し、本文末尾に検索意図を満たすFAQセクションと体験LPへの誘導CTAボックスを追記します。`;
 
     const missingGapReason = isCmsOptimized
         ? `最新の実測検査により、「${cleanKw}」を含むタイトル「${existingTitle}」およびJSON-LD構造化データが正常に公開されていることを確認しました。変更が反映済みのため、再編集は行わず順位推移を静観します。`
@@ -527,7 +527,7 @@ ${faqItems
         targetPath,
         currentRank,
         pageType,
-        pageTypeLabel: 'ノウハウ・ブログ記事（STUDIO CMSモデル）',
+        pageTypeLabel: 'ノウハウ・ブログ記事（公式サイト記事）',
         pageGoalSummary: '検索ニーズの完全解決 ✕ 記事末尾CTAからの体験LP送客',
         actionTitle,
         actionDetail,
@@ -547,14 +547,14 @@ ${faqItems
         faqItems,
         jsonLdScript,
         studioSteps: [
-            '1. STUDIOダッシュボードの左メニュー「CMS」をクリックします。',
+            '1. Next.js公式サイト（src/app/site）の記事管理データまたは対象記事ファイルを開きます。',
             '2. 記事コレクションから該当記事（' + targetPath.split('/').pop() + '）を開きます。',
             '3. 【タイトル確認】現在のタイトル「' + existingTitle + '」が最新の最適化タイトルになっているか確認します。',
             '4. 【本文・FAQ・CTA追記】記事エディタの最下部（既存のまとめ後）に、下記の「記事本文・FAQ追記テキスト」をペーストします。',
             '5. 右上の「公開」ボタンをクリックして反映します（作業完了）。',
         ],
         technicalNotes: [
-            '※ このページは「STUDIO CMS記事」です。デザインエディタではなく、CMSダッシュボードの記事エディタから更新してください。',
+            '※ このページは「公式サイト記事（/articles）」です。LPコンポーネントではなく、記事データ側を更新してVercelへデプロイしてください。',
             '※ リッチテキストエディタ内に直接 <script> タグを貼るとエスケープされるため、本文FAQをそのままペーストして公開してください。',
             '※ 構造化データを追加する場合は、動的ページテンプレート（/zUHb45xV/[slug]）のページ設定 > カスタムコードから設置します。',
         ],

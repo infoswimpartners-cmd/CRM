@@ -462,8 +462,8 @@ export default function EnrollmentForm({
     if (matchedPkg || selectedParentPlan === 'package-25m') {
       const dbPlan = matchedPkg || dbPlans.find((p) => p.is_package || p.name.includes('25m') || p.name.includes('パッケージ'));
       const defaultPkgRules = [
-        'プロの完泳保証付き（万が一12回で泳げなかった場合、最大4回分の補講レッスンを無償提供）。',
-        '1回あたり8,500円（月4回コースと同等の特別価格）で受講可能です。',
+        'プロの完泳保証付き（万が一12回で泳げなかった場合、最大3回分の補講レッスンを無償提供）。',
+        '1回あたり10,000円（税込・全12回で120,000円）で受講可能です。',
         'コーチの交通費・施設利用料がすべて含まれています。',
       ];
       return {
@@ -516,11 +516,12 @@ export default function EnrollmentForm({
     const defaultDesc = isMonthly4
       ? `着実にステップアップしたい方へ。定期的にお得に通えるおすすめの月4回（${selectedDuration}分）プランです。`
       : `ご自身のペースで無理なく、コツコツと継続していきたい方向けの月2回（${selectedDuration}分）プランです。`;
+    const extraLessonPrice = selectedDuration === '90'
+      ? (isMonthly4 ? 13000 : 13500)
+      : (isMonthly4 ? 9000 : 9500);
     const defaultMonthlyRules = [
       'コーチの交通費・施設利用料がすべて含まれています。',
-      isMonthly4
-        ? 'レッスンの追加・先行利用は「8,500円/回」で可能です。'
-        : 'レッスンの追加・先行利用は「8,700円/回」で可能です。',
+      `レッスンの追加・先行利用は「${extraLessonPrice.toLocaleString()}円/回」で可能です。`,
       '振替の有効期間は【2ヶ月間】となります。',
       '入会金・年会費は一切かかりません。',
     ];

@@ -246,7 +246,7 @@ ${customPrompt ? `- ユーザーからの追加リクエスト: ${customPrompt}`
   "title": "読者の目を惹きSEO完全一致キーワードを含む魅力的なタイトル（32〜45文字）",
   "meta_description": "検索結果スニペットに表示されるクリック率の高い説明文（110〜140文字）",
   "content_md": "Markdown形式の本格記事本文（見出しH2, H3、箇条書き、4社徹底比較表、具体的アドバイス、自宅練習法、体験レッスンへの誘導CTAを含む。2,500〜3,500文字以上の圧倒的な情報量）",
-  "content_html": "STUDIOやWebサイトにそのまま貼り付け可能なセマンティックHTML（<article>, <h2>, <h3>, <p>, <ul>, <table>, CTAブロック等。洗練されたTailwindクラスまたはインラインスタイル付き）",
+  "content_html": "公式サイト（Next.js）にそのまま反映可能なセマンティックHTML（<article>, <h2>, <h3>, <p>, <ul>, <table>, CTAブロック等。洗練されたTailwindクラスまたはインラインスタイル付き）",
   "faq_items": [
     { "question": "よくある質問1", "answer": "親身で説得力のある回答" },
     { "question": "よくある質問2", "answer": "親身で説得力のある回答" },

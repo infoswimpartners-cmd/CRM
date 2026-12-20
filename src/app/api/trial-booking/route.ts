@@ -46,7 +46,12 @@ export async function POST(req: Request) {
 
     const referrer = (payload.referrerName || "").trim();
     const referrerNote = referrer ? `【ご紹介者様】${referrer} 様（お友達紹介キャンペーン対象: 特別価格3,500円）` : "";
-    const combinedNotes = [referrerNote, payload.notes].filter(Boolean).join("\n\n") || null;
+    const discoveryChannel = (payload.discoveryChannel || "").trim();
+    const discoveryDetail = (payload.discoveryChannelDetail || "").trim();
+    const discoveryNote = discoveryChannel || discoveryDetail
+      ? `【知ったきっかけ】${discoveryChannel || "未選択"}${discoveryDetail ? `（${discoveryDetail}）` : ""}`
+      : "";
+    const combinedNotes = [referrerNote, discoveryNote, payload.notes].filter(Boolean).join("\n\n") || null;
 
     // 日程未定フラグおよび第1希望日時の正規化（未定時は全通知・CRMで統一判別できるよう文言を補完）
     const isDateUndecided =
@@ -818,8 +823,8 @@ export async function POST(req: Request) {
           try {
             await appendTrialBookingToSpreadsheet({
               customerName: payload.name || '未入力',
-              channel: referrer ? 'ご紹介' : (payload.channel || 'WEB申込'),
-              searchIntent: payload.notes || '',
+              channel: referrer ? 'ご紹介' : (discoveryChannel || payload.channel || 'WEB申込'),
+              searchIntent: discoveryDetail || discoveryChannel || payload.notes || '',
               targetCategory: payload.gender || '未選択',
               concernPurpose: payload.skillLevel || '',
               preferredArea: payload.station || '',
@@ -934,6 +939,7 @@ export async function POST(req: Request) {
                 currency: 'JPY',
                 value: referrer ? TRIAL_REFERRAL_PRICE : TRIAL_REGULAR_PRICE,
                 booking_source: payload.source || 'LINE/LIFF体験予約フォーム',
+                discovery_channel: discoveryChannel || '未選択',
                 lesson_area: payload.station || '',
                 date_undecided: isDateUndecided,
                 ...attributionParams,

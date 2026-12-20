@@ -335,11 +335,11 @@ export function SeoArticleGeneratorModal({
                                             タイトルコピー
                                         </button>
                                         <button
-                                            onClick={() => handleCopy(generatedArticle.content_html, 'STUDIO用HTML')}
+                                            onClick={() => handleCopy(generatedArticle.content_html, 'サイト反映用HTML')}
                                             className="px-3 py-1 text-xs rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold flex items-center gap-1 transition-colors"
                                         >
-                                            {copiedField === 'STUDIO用HTML' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5 text-indigo-600" />}
-                                            STUDIO用HTMLを一括コピー
+                                            {copiedField === 'サイト反映用HTML' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5 text-indigo-600" />}
+                                            サイト反映用HTMLを一括コピー
                                         </button>
                                     </div>
                                 </div>
@@ -377,7 +377,7 @@ export function SeoArticleGeneratorModal({
                                     }`}
                                 >
                                     <Code className="w-3.5 h-3.5" />
-                                    STUDIO貼り付け用 HTML
+                                    サイト反映用 HTML
                                 </button>
                                 <button
                                     onClick={() => setActiveTab('faq')}
@@ -413,7 +413,7 @@ export function SeoArticleGeneratorModal({
                             {activeTab === 'html' && (
                                 <div className="bg-zinc-900 rounded-2xl p-5 space-y-3">
                                     <div className="flex items-center justify-between text-zinc-400 text-xs">
-                                        <span>STUDIOのCMS本文（HTMLブロック）にそのままペーストできます</span>
+                                        <span>公式サイト（Next.js / 記事管理データ）へそのまま反映できます</span>
                                         <button
                                             onClick={() => handleCopy(generatedArticle.content_html, 'HTMLコード')}
                                             className="px-3 py-1.5 text-xs rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white font-bold flex items-center gap-1.5 transition-all"

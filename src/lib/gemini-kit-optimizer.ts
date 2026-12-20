@@ -1,5 +1,5 @@
 /**
- * Gemini 3.8 Flash を用いた STUDIO SEO改善キット リアルタイムAI最適化モジュール
+ * Gemini 3.8 Flash を用いた 公式サイトSEO改善キット リアルタイムAI最適化モジュール
  * 対象キーワード、URL、実測Auditデータ（既存H1/H2/タイトル）、競合情報（スイサポ等）を
  * Gemini 3.8 Flash に送信し、プロマーケター視点での最高精度のLP改善案を動的生成します。
  */
@@ -20,7 +20,7 @@ export interface OptimizeKitParams {
 }
 
 /**
- * Gemini 3.8 Flash APIを呼び出してSTUDIO改善キットを動的生成・最適化
+ * Gemini 3.8 Flash APIを呼び出して公式サイト改善キットを動的生成・最適化
  */
 export async function optimizeImprovementKitWithGemini(
     params: OptimizeKitParams,
@@ -89,7 +89,7 @@ ${competitorContext}
 【入力データ】
 - 狙撃キーワード: 「${cleanKw}」
 - 対象パス: ${targetPath}
-- ページ種別: ${isLandingPage ? '集客ランディングページ（LP・通常デザイン）' : 'ノウハウ・ブログ記事（STUDIO CMS記事）'}
+- ページ種別: ${isLandingPage ? '集客ランディングページ（LP）' : 'ノウハウ・ブログ記事（公式サイト記事）'}
 - 現在順位: ${currentRank}位（目標: 1位）
 - 公開サイト実測タイトル: ${existingTitle || '（未取得または新規）'}
 - 公開サイト実測H1: ${existingH1 || '（未設定）'}
@@ -382,7 +382,7 @@ ${lpBlocks[4]?.ctaText || ''}
 ## 3. よくあるご質問（FAQ）
 ` + faqItems.map((f, i) => `### Q${i + 1}. ${f.question}\n\n${f.answer}`).join('\n\n') + `\n\n${articleCtaBox}`;
 
-        bodyText = `【STUDIO CMS記事用 Markdownリライト・追記テキスト】
+        bodyText = `【公式サイト記事用 Markdownリライト・追記テキスト】
 対象記事: https://swim-partners.com${targetPath}
 
 ■ 記事タイトル（H1）:
@@ -474,7 +474,7 @@ ${faqItems
             ? '体験レッスン予約の成約率（CVR）最大化 ✕ 地域検索での1位獲得'
             : '検索ニーズの完全解決 ✕ 記事末尾CTAからの体験LP送客',
         actionTitle: `【Gemini 3.8 Flash 最適化】「${cleanKw}」1位獲得LP改善`,
-        actionDetail: `Gemini 3.8 Flash が競合分析と実測Auditデータから導き出した最高精度のFVコピー・差別化3つの理由・公営プール一覧・CTA文面をSTUDIOに反映します。`,
+        actionDetail: `Gemini 3.8 Flash が競合分析と実測Auditデータから導き出した最高精度のFVコピー・差別化3つの理由・公営プール一覧・CTA文面を公式サイト（Next.js）に反映します。`,
         factAudit: {
             existingTitle: existingTitle || '（未設定または取得中）',
             existingHeadingsSummary: existingH1 ? `H1: ${existingH1} / H2: ${existingH2List.slice(0, 3).join(', ')}` : 'H1/H2のキーワード最適化余地あり',
@@ -488,14 +488,14 @@ ${faqItems
         jsonLdScript,
         studioSteps: isLandingPage
             ? [
-                '1. STUDIOにログインし、対象プロジェクトの「デザインエディタ」を開きます。',
+                '1. Next.js公式サイト（src/app/site）の対象LPコンポーネントを開きます。',
                 '2. ページ一覧から「' + targetPath + '」のキャンバスを開きます。',
                 '3. 【FV更新】メイン見出しを「' + (lpBlocks[0]?.headline || '') + '」に設定し、ボタン文面を「' + (lpBlocks[0]?.ctaText || '') + '」に更新します。',
                 '4. 【選ばれる理由更新】3つの差別化ポイント（待ち時間ゼロ、生体力学に基づく言語化指導、公営プール明朗会計）を配置します。',
                 '5. 【ページ設定】右上のページ設定 ➔ タイトルに「' + proposedTitle + '」、ディスクリプションに「' + proposedDescription + '」を入力し、カスタムコードにJSON-LDを配置して公開します。',
             ]
             : [
-                '1. STUDIOダッシュボードの左メニュー「CMS」をクリックします。',
+                '1. Next.js公式サイト（src/app/site）の記事管理データまたは対象記事ファイルを開きます。',
                 '2. 記事コレクションから該当記事（' + targetPath.split('/').pop() + '）を開きます。',
                 '3. 【タイトル確認】記事タイトルを「' + proposedTitle + '」に更新します。',
                 '4. 【本文・FAQ追記】記事エディタ末尾にGeminiが生成したFAQセクションと体験LP案内CTAを貼り付けます。',
@@ -503,7 +503,7 @@ ${faqItems
             ],
         technicalNotes: [
             '⚡ Gemini 3.8 Flash によるリアルタイム最適化済み: プロマーケター視点で競合比較（スイサポ等）と公営プール利便性を最大化しています。',
-            '※ ワンクリックコピーボタンを使ってSTUDIOの各入力箇所にそのままペーストしてください。',
+            '※ ワンクリックコピーボタンを使って公式サイト（src/app/site）の各反映箇所にそのままペーストしてください。',
         ],
         liveAudit,
         isAlreadyOptimized: false,
