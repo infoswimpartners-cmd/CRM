@@ -16,7 +16,6 @@ import {
     PlusCircle,
     Receipt,
     Database,
-    Share2,
     UserCog,
     FileText,
     type LucideIcon,
@@ -147,13 +146,6 @@ export const navigationConfig: NavigationConfig = {
                         icon: FileText,
                         badge: 'CMS',
                         description: '記事の作成・編集・公開・SEO設定',
-                    },
-                    {
-                        title: 'SNS一括配信 (swimmers device)',
-                        href: '/admin/swimmers-device',
-                        icon: Share2,
-                        badge: 'New',
-                        description: 'Instagram/TikTok/YouTube/X 一括同時投稿・予約',
                     },
                     {
                         title: 'AIO指導事例管理',

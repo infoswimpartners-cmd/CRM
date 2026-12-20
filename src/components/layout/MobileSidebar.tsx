@@ -57,7 +57,8 @@ export function MobileSidebar({
         router.prefetch(href)
     }
 
-    const roleKey = userProfile?.role === 'admin' ? 'admin' : 'coach'
+    // admin と owner の両ロールを管理者向けサイドバーとして扱う
+    const roleKey = userProfile?.role === 'admin' || userProfile?.role === 'owner' ? 'admin' : 'coach'
     const config = navigationConfig[roleKey] || navigationConfig.coach
 
     const checkIsActive = (item: NavItemType) => {
