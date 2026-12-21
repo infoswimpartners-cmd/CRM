@@ -509,7 +509,7 @@ export default function FirstTimeGuidePage() {
                 <ul className="space-y-1.5 text-xs text-[#64748B] leading-relaxed list-disc pl-4">
                   <li>振替日時の再変更・再延期はできません。</li>
                   <li>振替は翌月も継続して会員在籍中のみ有効です。</li>
-                  <li>月額プランの休会・退会・プラン変更は、変更希望月の前月10日までに公式LINEよりお申し出ください。</li>
+                  <li>月額プランの退会は最終受講月の20日まで、休会・プラン変更は変更希望月の前月20日までに退会フォームまたは公式LINEよりお申し出ください。</li>
                 </ul>
               </div>
             </div>

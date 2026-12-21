@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { submitWithdrawal, getStudentNameByLineId } from '@/actions/withdrawal';
+import { calculateScheduledWithdrawalDateJst } from '@/lib/withdrawal';
 import { Loader2, CheckCircle2, AlertCircle, Info, ArrowLeft, Star, Calendar, X } from 'lucide-react';
 import Link from 'next/link';
 import liff from '@line/liff';
@@ -43,16 +44,15 @@ export default function WithdrawalForm({ initialLineUserId = '', studentName = '
   
   const [isPending, setIsPending] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [submittedWithdrawalDateLabel, setSubmittedWithdrawalDateLabel] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [isRedirecting, setIsRedirecting] = useState(false);
 
-  // 退会予定日（10日締め切りルールに基づく自動算出）
-  const today = new Date();
-  const isAfter10th = today.getDate() > 10;
-  const withdrawalMonth = isAfter10th
-    ? new Date(today.getFullYear(), today.getMonth() + 2, 0)
-    : new Date(today.getFullYear(), today.getMonth() + 1, 0);
-  const withdrawalDateStr = `${withdrawalMonth.getFullYear()}年${withdrawalMonth.getMonth() + 1}月末日`;
+  // 退会予定日（20日締め切りルールに基づく自動算出・JST基準）
+  const {
+    withdrawalDateLabel: withdrawalDateStr,
+    isAfterDeadline: isAfter20th,
+  } = calculateScheduledWithdrawalDateJst();
 
   // クエリパラメータやPropsが変化した際の自動同期
   useEffect(() => {
@@ -156,6 +156,7 @@ export default function WithdrawalForm({ initialLineUserId = '', studentName = '
       });
 
       if (res.success) {
+        setSubmittedWithdrawalDateLabel(res.withdrawalDateLabel || withdrawalDateStr);
         setIsSubmitted(true);
       } else {
         setErrorMsg(res.error || '送信に失敗しました。');
@@ -192,10 +193,10 @@ export default function WithdrawalForm({ initialLineUserId = '', studentName = '
           <div className="w-20 h-20 bg-emerald-50 text-emerald-500 rounded-full flex items-center justify-center mx-auto mb-6 shadow-inner animate-bounce">
             <CheckCircle2 className="w-12 h-12" />
           </div>
-          <h2 className="text-2xl font-black text-slate-800 tracking-tight">退会手続きを受付ました</h2>
+          <h2 className="text-2xl font-black text-slate-800 tracking-tight">退会予約を受付ました</h2>
           <p className="text-sm text-slate-500 mt-4 leading-relaxed">
-            ご入力いただいた内容で退会（Stripeサブスクリプションの自動停止予約）の処理を進めます。<br />
-            手続き完了の通知メール、またはLINEメッセージをご確認ください。
+            退会適用予定日（<strong className="text-slate-700">{submittedWithdrawalDateLabel || withdrawalDateStr}</strong>）をもって退会・Stripeサブスクリプションの自動停止が行われます。<br />
+            退会日までは引き続き通常通りレッスンをご受講いただけます。
           </p>
           
           <div className="mt-8 pt-6 border-t border-slate-100 space-y-4">
@@ -345,7 +346,7 @@ export default function WithdrawalForm({ initialLineUserId = '', studentName = '
                 <p>プラン変更のご提案</p>
               </div>
               <p className="leading-relaxed text-blue-700">
-                毎週通うのが難しくなった方には、マイペースに続けられる<strong>「月2回継続プラン（17,400円）」</strong>への変更も承っております。これまで積み上げてきた泳力を維持するためにも、回数を減らして継続してみませんか？
+                毎週通うのが難しくなった方には、マイペースに続けられる<strong>「月2回継続プラン（60分 19,000円〜）」</strong>や、一時的にお休みできる<strong>「休会」・「単発利用プラン」</strong>への変更も承っております。これまで積み上げてきた泳力を維持するためにも、ペースを落として継続してみませんか？
               </p>
               <p className="text-blue-600 font-bold pt-2 border-t border-blue-100/50 mt-2 text-xs leading-normal">
                 ※プラン変更をご希望の場合は、このまま退会フォームは送信せず、LINEチャットにて「プラン変更希望」と直接メッセージをお送りください。
@@ -451,9 +452,9 @@ export default function WithdrawalForm({ initialLineUserId = '', studentName = '
               退会適用予定日: <span className="underline decoration-amber-500 underline-offset-2 font-mono">{withdrawalDateStr}</span>
             </p>
             <p className="text-amber-800/80 leading-relaxed text-[11px]">
-              {isAfter10th
-                ? '本日（11日以降）のお手続きのため、翌月末での退会適用となります。'
-                : '本日（10日まで）のお手続きのため、当月末での退会適用となります。'}
+              {isAfter20th
+                ? '本日（21日以降）のお手続きのため、翌月末での退会適用となります。'
+                : '本日（20日まで）のお手続きのため、当月末での退会適用となります。'}
             </p>
           </div>
         </div>
@@ -476,7 +477,7 @@ export default function WithdrawalForm({ initialLineUserId = '', studentName = '
                 />
               </div>
               <span className="ml-3 text-xs text-slate-600 leading-relaxed">
-                退会希望月（最後に受講する月）の<strong>【10日まで】</strong>の申請に該当していることを確認しました。（11日以降の申請の場合、翌々月末での退会となることに同意します）
+                退会希望月（最後に受講する月）の<strong>【20日まで】</strong>の申請に該当していることを確認しました。（21日以降の申請の場合、翌月末での退会となることに同意します）
               </span>
             </label>
 
@@ -490,7 +491,7 @@ export default function WithdrawalForm({ initialLineUserId = '', studentName = '
                 />
               </div>
               <span className="ml-3 text-xs text-slate-600 leading-relaxed">
-                毎月1日に自動決済される当月分の月謝について、月の途中で受講を停止された場合でも、<strong>日割り返金は一切行われない</strong>ことに同意します。
+                毎月5日前後に自動決済される当月分の月謝について、月の途中で受講を停止された場合でも、<strong>日割り返金は一切行われない</strong>ことに同意します。
               </span>
             </label>
 
@@ -504,7 +505,7 @@ export default function WithdrawalForm({ initialLineUserId = '', studentName = '
                 />
               </div>
               <span className="ml-3 text-xs text-slate-600 leading-relaxed">
-                退会月の末日をもって、現在保有しているすべての<strong>未消化レッスンおよび振替の権利が自動的に完全失効する</strong>ことに同意します。
+                退会月の末日をもって、現在保有しているすべての<strong>未消化レッスンおよび振替の権利が自動的に完全失効する</strong>ことに同意します。（※コーチ・施設都合による中止分を除く）
               </span>
             </label>
           </div>

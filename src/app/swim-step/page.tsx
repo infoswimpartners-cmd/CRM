@@ -7,6 +7,11 @@ import liff from '@line/liff';
 import { createSwimStepCheckoutSession, getSwimStepSlotAvailability } from '@/actions/swim_step';
 import { SWIM_STEP_PLANS } from '@/types/swim_step';
 import type { SwimStepSlotSelection } from '@/types/swim_step';
+import {
+  filterUpcomingSwimStepSchedules,
+  isPastSwimStepDate,
+  type SwimStepScheduleOption,
+} from '@/lib/swim-step-schedule';
 import { sendFormTrackingEvent } from '@/lib/form-tracking-client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -154,6 +159,10 @@ export default function SwimStepBookingPage() {
   const [isCanceledBanner, setIsCanceledBanner] = useState(false);
   const [slotCounts, setSlotCounts] = useState<Record<string, number>>({});
   const [slotCapacities, setSlotCapacities] = useState<Record<string, number>>({});
+  const [upcomingSchedules, setUpcomingSchedules] = useState<SwimStepScheduleOption[]>(() =>
+    filterUpcomingSwimStepSchedules(SCHEDULE_OPTIONS)
+  );
+  const [isLoadingSchedules, setIsLoadingSchedules] = useState(true);
   const hasTrackedViewRef = useRef(false);
   const hasSubmittedRef = useRef(false);
 
@@ -196,8 +205,11 @@ export default function SwimStepBookingPage() {
             setPlanType(parsed.planType);
           }
           if (Array.isArray(parsed.selectedSlots)) {
-            restoredSlots = parsed.selectedSlots;
-            setSelectedSlots(parsed.selectedSlots);
+            const validDraftSlots = (parsed.selectedSlots as SwimStepSlotSelection[]).filter(
+              (slot) => slot && !isPastSwimStepDate(slot.date)
+            );
+            restoredSlots = validDraftSlots;
+            setSelectedSlots(validDraftSlots);
           }
           if (typeof parsed.swimmingExperience === 'string') {
             setSwimmingExperience(parsed.swimmingExperience);
@@ -224,22 +236,38 @@ export default function SwimStepBookingPage() {
     }
 
     getSwimStepSlotAvailability()
-      .then(({ slotCounts: counts, capacities: caps }) => {
+      .then(({ slotCounts: counts, capacities: caps, schedules }) => {
         setSlotCounts(counts || {});
         setSlotCapacities(caps || {});
+        const safeSchedules = Array.isArray(schedules)
+          ? filterUpcomingSwimStepSchedules(schedules)
+          : [];
+        setUpcomingSchedules(safeSchedules);
         setSelectedSlots((prev) => {
+          const validKeys = new Set(
+            safeSchedules.flatMap((sess) =>
+              sess.slots.map((slot) => `${sess.sessionNumber}_${slot.classType}_${sess.date}`)
+            )
+          );
           const filtered = prev.filter((s) => {
+            if (isPastSwimStepDate(s.date)) return false;
             const key = `${s.sessionNumber}_${s.classType}`;
+            if (!validKeys.has(`${key}_${s.date}`)) return false;
             const cap = caps[key] ?? 3;
             return (counts[key] ?? 0) < cap;
           });
           if (filtered.length < prev.length) {
-            toast.warning('下書きで選択されていた枠の中に満席となった日程があったため、選択を解除しました。');
+            toast.warning('下書きで選択されていた枠の中に終了または満席の日程があったため、選択を解除しました。');
           }
           return filtered;
         });
       })
-      .catch(() => {});
+      .catch(() => {
+        setUpcomingSchedules([]);
+      })
+      .finally(() => {
+        setIsLoadingSchedules(false);
+      });
   }, []);
 
   // 入力内容変更時: 端末内へ自動下書き保存（決済キャンセル戻り時の再入力防止）
@@ -959,7 +987,39 @@ export default function SwimStepBookingPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4 pt-4">
-              {SCHEDULE_OPTIONS.map((opt) => (
+              {isLoadingSchedules ? (
+                <div className="p-6 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin text-blue-600 shrink-0" />
+                  <span>最新の開催日程を確認しています...</span>
+                </div>
+              ) : upcomingSchedules.length === 0 ? (
+                <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-5 sm:p-6 text-center space-y-4">
+                  <div className="space-y-1.5">
+                    <h3 className="text-base sm:text-lg font-bold text-slate-900">
+                      現在、次回開催日程を調整中です
+                    </h3>
+                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed break-words">
+                      直近の少人数クラスは受付を終了しています。次回開催の先行案内は公式LINEでお受け取りいただけます。お急ぎの方は1対1の個別体験レッスンをご利用ください。
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2.5 pt-1">
+                    <a
+                      href="/go/line?type=inquiry&pos=swim_step_waitlist&page=/swim-step"
+                      target="_blank"
+                      rel="nofollow noopener noreferrer"
+                      className="w-full min-h-[44px] inline-flex items-center justify-center py-3 px-4 rounded-xl text-sm font-bold text-white bg-[#06C755] hover:bg-[#05b34c] transition-colors break-words text-center"
+                    >
+                      公式LINEで次回開催の先行案内を受け取る
+                    </a>
+                    <a
+                      href="/trial?pos=swim_step_fallback&utm_source=site&utm_medium=swim_step&utm_campaign=waitlist"
+                      className="w-full min-h-[44px] inline-flex items-center justify-center py-3 px-4 rounded-xl text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 transition-colors break-words text-center"
+                    >
+                      今すぐ1対1マンツーマン体験を予約する
+                    </a>
+                  </div>
+                </div>
+              ) : upcomingSchedules.map((opt) => (
                 <div key={opt.sessionNumber} className="border border-slate-200 rounded-xl p-3.5 sm:p-4 bg-slate-50/40">
                   <div className="flex items-center gap-2 font-bold text-slate-800 text-sm sm:text-base mb-2.5 pb-2 border-b border-slate-200">
                     <Calendar className="w-4 h-4 text-blue-600" />
@@ -1149,7 +1209,12 @@ export default function SwimStepBookingPage() {
 
             <Button
               type="submit"
-              disabled={isSubmitting || selectedSlots.length !== targetSlotCount || !termsAgreed}
+              disabled={
+                isSubmitting ||
+                upcomingSchedules.length === 0 ||
+                selectedSlots.length !== targetSlotCount ||
+                !termsAgreed
+              }
               className="w-full py-6 text-sm sm:text-base font-bold bg-gradient-to-r from-blue-600 to-sky-600 hover:from-blue-700 hover:to-sky-700 shadow-md transition-all rounded-xl"
             >
               {isSubmitting ? (

@@ -6,7 +6,11 @@ import { sendGoogleChatMessage } from '@/lib/google-chat';
 import { stopStepReminderForUser } from '@/lib/line-step-reminders';
 import { revalidatePath } from 'next/cache';
 import { StudentWithdrawalSetting, SaveStudentWithdrawalParams } from '@/types/withdrawal';
-import { buildWithdrawalResumeReminderMessage } from '@/lib/withdrawal';
+import {
+  buildWithdrawalResumeReminderMessage,
+  buildWithdrawalScheduledConfirmationMessage,
+  calculateScheduledWithdrawalDateJst,
+} from '@/lib/withdrawal';
 import { emailService } from '@/lib/email';
 import { lineService } from '@/lib/line';
 import { getJstDateString } from '@/lib/leave';
@@ -68,6 +72,11 @@ export async function submitWithdrawal(data: SubmitWithdrawalInput) {
     const stars = data.satisfaction_score ? '★'.repeat(data.satisfaction_score) + '☆'.repeat(5 - data.satisfaction_score) : '';
     const now = new Date();
     const nowJstStr = now.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' });
+    const {
+      withdrawalDate,
+      withdrawalYearMonth,
+      withdrawalDateLabel,
+    } = calculateScheduledWithdrawalDateJst(now);
 
     // 2. studentsテーブルから受講生を特定
     const { data: student } = await supabaseAdmin
@@ -80,65 +89,116 @@ export async function submitWithdrawal(data: SubmitWithdrawalInput) {
     const studentName = student?.full_name || data.student_name || '公式LINE受講生';
     const studentNumber = student?.student_number || '未設定';
 
-    // 3. 受講生データが存在する場合：CRMステータス自動更新、メモ追記、Stripe解約
+    // 3. 受講生データが存在する場合：20日締めルールに基づく退会予約（月末自動解約）を登録
     if (student) {
-      // 3-1. メモ欄（notes）に退会アンケートデータを追記
+      // 3-0. すでに退会済み・同一退会日で予約済みの場合の二重処理ガード
+      if (student.status === 'withdrawn') {
+        return {
+          success: false,
+          error: 'すでに退会お手続きが完了しております。ご不明な点がございましたら公式LINEよりお問い合わせください。',
+        };
+      }
+
+      const existingSetting = await getStudentWithdrawalSetting(student.id);
+      if (existingSetting?.status === 'scheduled' && existingSetting.withdrawal_date === withdrawalDate) {
+        return {
+          success: true,
+          studentName: studentName !== '公式LINE受講生' ? studentName : null,
+          withdrawalDate,
+          withdrawalDateLabel,
+        };
+      }
+
+      // 3-1. メモ欄（notes）に退会予約およびアンケートデータを追記
       const surveyNote = 
-`【退会受付: ${nowJstStr}】
+`【退会予約受付: ${nowJstStr}】
+・退会予定日: ${withdrawalDate}（${withdrawalDateLabel}）
 ・退会理由: ${reasonLabel}
 ・満足度: ${stars} (${satisfaction})
 ・ご意見・ご要望: ${data.feedback_comment?.trim() || '（なし）'}
+※ 退会予定日までは会員ステータス（active）が維持され、退会日に自動解約・退会となります。
 --------------------------------------------------`;
       const updatedNotes = student.notes ? `${surveyNote}\n\n${student.notes}` : surveyNote;
 
-      // 3-2. Stripeサブスクリプションの課金停止
+      // 3-2. Stripeサブスクリプションを退会予定月末日（JST 23:59:59）で自動解約予約（cancel_at）
       if (student.stripe_subscription_id) {
         try {
-          await stripe.subscriptions.cancel(student.stripe_subscription_id);
-          console.log(`[Withdrawal] Cancelled Stripe subscription: ${student.stripe_subscription_id}`);
+          const cancelAtTimestamp = Math.floor(new Date(`${withdrawalDate}T23:59:59+09:00`).getTime() / 1000);
+          await stripe.subscriptions.update(student.stripe_subscription_id, {
+            cancel_at: cancelAtTimestamp,
+          });
+          console.log(`[Withdrawal] Scheduled Stripe subscription cancel_at: ${student.stripe_subscription_id} at ${withdrawalDate} 23:59:59+09:00`);
         } catch (stripeErr: any) {
-          console.error('[Withdrawal] Stripe subscription cancel error:', stripeErr?.message);
+          console.error('[Withdrawal] Stripe subscription schedule cancel error:', stripeErr?.message);
         }
       }
 
-      // 3-3. students テーブルのステータスを 'withdrawn'（退会済み）へ自動更新（退会日時も記録）
+      // 3-3. 退会予定日までは会員ステータスを維持し、メモのみ追記
       const { error: updateErr } = await supabaseAdmin
         .from('students')
         .update({
-          status: 'withdrawn',
-          withdrawn_at: now.toISOString(),
           notes: updatedNotes,
-          stripe_subscription_id: null,
-          membership_type_id: null,
         })
         .eq('id', student.id);
 
       if (updateErr) {
-        console.error('[Withdrawal] Failed to update student status to withdrawn:', updateErr);
+        console.error('[Withdrawal] Failed to update student notes for withdrawal reservation:', updateErr);
       } else {
-        console.log(`[Withdrawal] Successfully updated student (${student.id}: ${studentName}) status to 'withdrawn'`);
-        await syncLineDisplayNameForStudent({
-          studentId: student.id,
-          prev: {
-            name: student.full_name,
-            lineUserId,
-            status: student.status,
-            coachId: student.coach_id || null,
-          },
-          next: {
-            name: student.full_name,
-            lineUserId,
-            status: 'withdrawn',
-            coachId: student.coach_id || null,
-          },
-        });
+        console.log(`[Withdrawal] Scheduled withdrawal for student (${student.id}: ${studentName}) on ${withdrawalDate}`);
       }
 
-      // 3-4. 公式LINEステップリマインド配信を停止
-      try {
-        await stopStepReminderForUser(lineUserId, 'withdrawn');
-      } catch (stepErr) {
-        console.error('[Withdrawal] Failed to stop step reminder:', stepErr);
+      // 3-4. app_configs に退会予約（status: 'scheduled'）を保存し、管理画面・日次Cronと連動させる
+      const setting: StudentWithdrawalSetting = {
+        student_id: student.id,
+        withdrawal_date: withdrawalDate,
+        withdrawal_year_month: withdrawalYearMonth,
+        reason: `${reasonLabel}${data.feedback_comment?.trim() ? `\n${data.feedback_comment.trim()}` : ''}`,
+        resume_target_month: existingSetting?.resume_target_month || undefined,
+        resume_reminder_sent_at: existingSetting?.resume_reminder_sent_at || null,
+        status: 'scheduled',
+        created_at: existingSetting?.created_at || now.toISOString(),
+        updated_at: now.toISOString(),
+      };
+
+      await supabaseAdmin.from('app_configs').upsert({
+        key: `student_withdrawal:${student.id}`,
+        value: JSON.stringify(setting),
+        description: `生徒退会予約: ${student.full_name} 様 (退会予定日: ${withdrawalDate})`,
+        updated_at: now.toISOString(),
+      });
+
+      safeRevalidatePath(`/customers/${student.id}`);
+      safeRevalidatePath('/customers');
+      safeRevalidatePath('/customers/withdrawn');
+
+      // 3-5. 生徒本人へ退会予約受付完了の自動通知（LINE / メール）を送信
+      const { subject: confirmSubject, body: confirmBody } =
+        buildWithdrawalScheduledConfirmationMessage({
+          studentName,
+          withdrawalDateLabel,
+          withdrawalYearMonth,
+        });
+
+      if (lineUserId) {
+        try {
+          await lineService.pushMessage(lineUserId, confirmBody);
+          console.log(`[Withdrawal] Sent confirmation LINE message to ${studentName}`);
+        } catch (lineErr) {
+          console.error('[Withdrawal] Failed to send confirmation LINE message:', lineErr);
+        }
+      }
+
+      if (student.contact_email) {
+        try {
+          await emailService.sendEmail({
+            to: student.contact_email,
+            subject: confirmSubject,
+            text: confirmBody,
+          });
+          console.log(`[Withdrawal] Sent confirmation Email to ${student.contact_email}`);
+        } catch (emailErr) {
+          console.error('[Withdrawal] Failed to send confirmation Email:', emailErr);
+        }
       }
     } else {
       console.warn(`[Withdrawal] No student found with line_user_id: ${lineUserId}. Recording survey anyway.`);
@@ -154,6 +214,7 @@ export async function submitWithdrawal(data: SubmitWithdrawalInput) {
       reason_label: reasonLabel,
       satisfaction_score: data.satisfaction_score || null,
       feedback_comment: data.feedback_comment?.trim() || null,
+      withdrawal_date: withdrawalDate,
       submitted_at: now.toISOString(),
       submitted_at_jst: nowJstStr,
     };
@@ -191,14 +252,15 @@ export async function submitWithdrawal(data: SubmitWithdrawalInput) {
 
     if (webhookUrl) {
       const chatMessage = 
-`🚨 *【退会申請を受付ました】*
+`🚨 *【退会予約を受付ました】*
 ・受講生: ${studentName} 様（会員番号: ${studentNumber}）
 ・LINE ID: \`${lineUserId}\`
+・退会予定日: *${withdrawalDate}（${withdrawalDateLabel}）*
 ・退会理由: *${reasonLabel}*
 ・総合満足度: *${stars} (${satisfaction})*
 ・ご意見・ご要望:
 「${data.feedback_comment?.trim() || '（特になし）'}」
-・対応状況: *CRMステータスを「退会済み」に自動更新し、サブスクリプション課金を停止しました。*
+・対応状況: *退会予約（scheduled）を登録し、Stripeサブスクリプションの自動解約予約（cancel_at）を設定しました。退会日まで会員ステータスは維持されます。*
 ・受付日時: ${nowJstStr}`;
 
       try {
@@ -233,7 +295,9 @@ export async function submitWithdrawal(data: SubmitWithdrawalInput) {
 
     return { 
       success: true, 
-      studentName: studentName !== '公式LINE受講生' ? studentName : null 
+      studentName: studentName !== '公式LINE受講生' ? studentName : null,
+      withdrawalDate,
+      withdrawalDateLabel,
     };
 
   } catch (error: any) {
@@ -690,8 +754,8 @@ export async function processWithdrawalManagement(options: {
       continue;
     }
 
-    // 退会予約中（scheduled）かつ、今日が退会日以降の場合
-    if (setting.status === 'scheduled' && todayJst >= setting.withdrawal_date) {
+    // 退会予約中（scheduled）かつ、退会予定日を過ぎた場合（例: 12/31退会なら1/1 00:15に完了処理）
+    if (setting.status === 'scheduled' && todayJst > setting.withdrawal_date) {
       if (!dryRun) {
         const { data: student } = await supabaseAdmin
           .from('students')
