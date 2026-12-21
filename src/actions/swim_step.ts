@@ -7,6 +7,62 @@ import type {
   SwimStepSlotSelection, 
   SwimStepBookingPayload 
 } from '@/types/swim_step';
+import {
+  SWIM_STEP_SCHEDULES_CONFIG_KEY,
+  filterUpcomingSwimStepSchedules,
+  isPastSwimStepDate,
+  parseSwimStepSchedulesConfig,
+  type SwimStepScheduleOption,
+} from '@/lib/swim-step-schedule';
+
+/**
+ * 規定定数 SWIM_STEP_SLOTS_DEF を UI 共通の開催日程形式へ変換する
+ */
+function buildFallbackSchedulesFromDef(): SwimStepScheduleOption[] {
+  return SWIM_STEP_SLOTS_DEF.map((sess) => ({
+    sessionNumber: sess.sessionNumber,
+    date: sess.date,
+    dateLabel: sess.dateLabel,
+    slots: sess.classes.map((cls) => ({
+      classType: cls.type,
+      timeRange:
+        cls.type === 'water_familiarity' ? '17:00〜17:50' : '18:00〜18:50',
+      className:
+        cls.type === 'water_familiarity'
+          ? '水慣れ〜キック基礎'
+          : 'クロール息継ぎ・25m挑戦',
+      description:
+        cls.type === 'water_familiarity'
+          ? '水が苦手、顔つけや潜り・バタ足の基礎を楽しく習得'
+          : '息継ぎのコツを掴み、25m完泳を目指すステップアップ',
+      capacity: cls.capacity,
+    })),
+  }));
+}
+
+/**
+ * app_configs（swim_step_schedules_v1）優先で今後の開催日程のみを取得する
+ */
+async function fetchActiveSwimStepSchedules(): Promise<SwimStepScheduleOption[]> {
+  let rawSchedules: SwimStepScheduleOption[] | null = null;
+  try {
+    const supabaseAdmin = createAdminClient();
+    const { data, error } = await supabaseAdmin
+      .from('app_configs')
+      .select('value')
+      .eq('key', SWIM_STEP_SCHEDULES_CONFIG_KEY)
+      .maybeSingle();
+
+    if (!error && data?.value) {
+      rawSchedules = parseSwimStepSchedulesConfig(String(data.value));
+    }
+  } catch (err) {
+    console.warn('[SwimStep] Schedule config fetch warning:', err);
+  }
+
+  const baseSchedules = rawSchedules ?? buildFallbackSchedulesFromDef();
+  return filterUpcomingSwimStepSchedules(baseSchedules);
+}
 
 /**
  * スイムステップ各日程・クラス枠の定員マップを構築
@@ -62,15 +118,26 @@ async function fetchPaidSwimStepSlotCounts(): Promise<{
 }
 
 /**
- * 公開フォーム用のスイムステップ各枠予約数・定員数を取得
+ * 公開フォーム用のスイムステップ各枠予約数・定員数・開催予定日程を取得
  */
 export async function getSwimStepSlotAvailability(): Promise<{
   slotCounts: Record<string, number>;
   capacities: Record<string, number>;
+  schedules: SwimStepScheduleOption[];
 }> {
+  const [schedules, { slotCounts }] = await Promise.all([
+    fetchActiveSwimStepSchedules(),
+    fetchPaidSwimStepSlotCounts(),
+  ]);
   const capacities = buildSwimStepCapacitiesMap();
-  const { slotCounts } = await fetchPaidSwimStepSlotCounts();
-  return { slotCounts, capacities };
+  for (const sess of schedules) {
+    for (const slot of sess.slots) {
+      if (typeof slot.capacity === 'number' && slot.capacity > 0) {
+        capacities[`${sess.sessionNumber}_${slot.classType}`] = slot.capacity;
+      }
+    }
+  }
+  return { slotCounts, capacities, schedules };
 }
 
 /**
@@ -91,6 +158,14 @@ export async function createSwimStepCheckoutSession(payload: SwimStepBookingPayl
       return {
         success: false,
         error: `選択されたチケット（${plan.name}）では、希望日程・クラスを${plan.slotsCount}枠選択してください。（現在${payload.selectedSlots.length}枠選択されています）`,
+      };
+    }
+
+    // 過去日程・不正日付での誤決済をサーバー側で物理防止
+    if (payload.selectedSlots.some((s) => isPastSwimStepDate(s.date))) {
+      return {
+        success: false,
+        error: '選択された日程の中にすでに終了した日程が含まれています。開催予定の最新日程をご選択ください。',
       };
     }
 
