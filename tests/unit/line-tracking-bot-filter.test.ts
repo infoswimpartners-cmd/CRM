@@ -5,7 +5,9 @@ import {
   isBotUserAgent,
   isLikelyStealthBotNavigationRequest,
   isPrefetchOrBotRequest,
+  isSuspectedSpoofedBotUserAgent,
 } from '../../src/lib/bot-detection';
+import { isNoiseAccessLog } from '../../src/lib/site/weekly-funnel-analytics';
 import {
   isDisplayableTrackingLog,
   selectBestLineCtaClickForFollow,
@@ -26,6 +28,7 @@ function runTests() {
     'Mozilla/5.0 (compatible; mail-outreach-check/1.0)',
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.7977.167 Safari/537.36 Antigravity/2.39.0',
     'Mozilla/5.0 (compatible; Line-Poker/1.0; +https://line.me)',
+    'AteveSearchSourceUrlDiscovery/0.1',
     'curl/8.7.1',
     'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/125.0.0.0 Safari/537.36',
   ];
@@ -200,11 +203,103 @@ function runTests() {
           'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36',
         'sec-fetch-mode': 'navigate',
         'sec-fetch-dest': 'document',
+        'sec-fetch-site': 'same-site',
+        referer: 'https://swim-partners.com/',
         accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
       })
     ),
     false,
-    'Fetch Metadata 整合性のある実 Chrome ナビゲーションは許可'
+    'Fetch Metadata および自社遷移整合性のある実 Chrome ナビゲーションは許可'
+  );
+  assert.equal(
+    isLikelyStealthBotNavigationRequest(
+      new Headers({
+        'user-agent':
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36',
+        'sec-fetch-mode': 'navigate',
+        'sec-fetch-dest': 'document',
+        accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      })
+    ),
+    true,
+    'Cookie・UTM・自社リファラ・same-origin/same-site のいずれも欠如するデスクトップ直接叩きは除外'
+  );
+  assert.equal(
+    isLikelyStealthBotNavigationRequest(
+      new Headers({
+        'user-agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36',
+        'sec-fetch-mode': 'navigate',
+        'sec-fetch-dest': 'document',
+        'sec-fetch-site': 'same-site',
+        referer: 'https://swim-partners.com/',
+        accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      })
+    ),
+    true,
+    '非実在の将来Chrome/157偽装UA（Cookie/UTMなし）は除外'
+  );
+  assert.equal(
+    isSuspectedSpoofedBotUserAgent(
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36'
+    ),
+    true,
+    'Chrome/156+ は偽装ボット疑いUAとして検知'
+  );
+  assert.equal(
+    isSuspectedSpoofedBotUserAgent(
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36'
+    ),
+    false,
+    '通常Chrome/142は偽装ボット疑いUAではない'
+  );
+  assert.equal(
+    isLikelyStealthBotNavigationRequest(
+      new Headers({
+        'user-agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36',
+        'sec-fetch-mode': 'navigate',
+        'sec-fetch-dest': 'document',
+      }),
+      { hasUtm: true }
+    ),
+    false,
+    'UTM付きのデスクトップ広告/検索遷移は許可'
+  );
+  assert.equal(
+    isNoiseAccessLog({
+      id: 'noise-ateve',
+      created_at: '2026-12-20T00:00:00Z',
+      form_type: 'line_cta',
+      user_agent: 'AteveSearchSourceUrlDiscovery/0.1',
+      metadata: {},
+    }),
+    true,
+    'AteveSearchSourceUrlDiscovery の line_cta はノイズ除外'
+  );
+  assert.equal(
+    isNoiseAccessLog({
+      id: 'noise-chrome157',
+      created_at: '2026-12-20T00:00:00Z',
+      form_type: 'line_cta',
+      user_agent:
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36',
+      metadata: {},
+    }),
+    true,
+    '識別情報なしの Chrome/157 line_cta はノイズ除外'
+  );
+  assert.equal(
+    isNoiseAccessLog({
+      id: 'real-chrome157-with-cid',
+      created_at: '2026-12-20T00:00:00Z',
+      form_type: 'line_cta',
+      user_agent:
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36',
+      metadata: { ga_client_id: '123456.1733300000' },
+    }),
+    false,
+    'ga_client_id 付きの line_cta はノイズ除外しない'
   );
   assert.equal(
     isLikelyStealthBotNavigationRequest(

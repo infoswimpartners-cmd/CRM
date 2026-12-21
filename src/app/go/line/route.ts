@@ -119,6 +119,12 @@ export async function GET(request: NextRequest) {
       isLikelyStealthBotNavigationRequest(request.headers, {
         hasGaClientId: Boolean(resolvedAttribution.gaClientId),
         hasAttributionCookie: Boolean(cookieMap.get(SP_ATTRIBUTION_COOKIE_NAME)),
+        hasUtm: Boolean(
+          resolvedAttribution.utmSource ||
+            resolvedAttribution.gclid ||
+            resolvedAttribution.wbraid ||
+            resolvedAttribution.gbraid
+        ),
       })
     ) {
       return NextResponse.redirect(targetUrl, {

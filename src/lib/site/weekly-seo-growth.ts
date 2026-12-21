@@ -17,6 +17,7 @@ import {
     getRegisteredSeoExperiments,
     type SeoExperimentEvaluation,
 } from '@/lib/site/seo-experiments';
+import { isTestLead, type FunnelLeadInput } from '@/lib/site/weekly-funnel-analytics';
 
 export const WEEKLY_SEO_GROWTH_CONFIG_KEY = 'weekly_seo_growth_history_v1';
 const MAX_HISTORY_WEEKS = 52;
@@ -435,13 +436,13 @@ export async function runWeeklySeoGrowthPipeline(): Promise<WeeklySeoGrowthPipel
         supabase
             ? supabase
                   .from('leads')
-                  .select('id', { count: 'exact', head: true })
+                  .select('id, created_at, name, email, line_user_id, status')
                   .gte('created_at', sevenDaysAgoIso)
-            : Promise.resolve({ count: 0, error: null }),
+            : Promise.resolve({ data: [], error: null }),
         supabase
             ? supabase
                   .from('lessons')
-                  .select('price, final_reward_amount, status, cancelled_at, profiles(role)')
+                  .select('price, final_reward_amount, status, cancelled_at, profiles(role), students(student_number, full_name)')
                   .gte('lesson_date', thirtyDaysAgoIso)
                   .lte('lesson_date', nowIso)
             : Promise.resolve({ data: [], error: null }),
@@ -456,7 +457,7 @@ export async function runWeeklySeoGrowthPipeline(): Promise<WeeklySeoGrowthPipel
         supabase
             ? supabase
                   .from('leads')
-                  .select('utm_source, landing_page')
+                  .select('id, created_at, name, email, line_user_id, status, utm_source, landing_page')
                   .gte('created_at', thirtyDaysAgoIso)
             : Promise.resolve({ data: [], error: null }),
     ]);
@@ -468,10 +469,10 @@ export async function runWeeklySeoGrowthPipeline(): Promise<WeeklySeoGrowthPipel
         ga4Error = 'GA4 データが取得できませんでした（認証または設定不足）';
     }
 
-    const weeklyTrialLeads =
-        typeof leadsCountResult?.count === 'number' ? leadsCountResult.count : 0;
+    const rawWeeklyLeads = (leadsCountResult?.data ?? []) as FunnelLeadInput[];
+    const weeklyTrialLeads = rawWeeklyLeads.filter((row) => !isTestLead(row)).length;
 
-    // 直近30日売上・粗利・レッスン回数を集計
+    // 直近30日売上・粗利・レッスン回数を集計（テスト顧客0035・テスト表記を除外）
     let trailing30dRevenueYen = 0;
     let trailing30dGrossProfitYen = 0;
     let trailing30dLessonCount = 0;
@@ -481,10 +482,20 @@ export async function runWeeklySeoGrowthPipeline(): Promise<WeeklySeoGrowthPipel
         status?: string | null;
         cancelled_at?: string | null;
         profiles?: { role?: string | null } | Array<{ role?: string | null }> | null;
+        students?:
+            | { student_number?: string | null; full_name?: string | null }
+            | Array<{ student_number?: string | null; full_name?: string | null }>
+            | null;
     }>;
 
     for (const lesson of rawLessons) {
         if (lesson.cancelled_at || lesson.status === 'cancelled') continue;
+        const student = Array.isArray(lesson.students) ? lesson.students[0] : lesson.students;
+        const studentNumber = (student?.student_number || '').trim();
+        const studentName = (student?.full_name || '').trim();
+        if (studentNumber === '0035' || (studentName && studentName.includes('テスト'))) {
+            continue;
+        }
         const price = Math.max(0, Number(lesson.price || 0));
         const profile = Array.isArray(lesson.profiles) ? lesson.profiles[0] : lesson.profiles;
         const role = profile?.role;
@@ -516,11 +527,13 @@ export async function runWeeklySeoGrowthPipeline(): Promise<WeeklySeoGrowthPipel
         monthlyTargets2027,
     });
 
-    // 直近30日の体験リードにおける UTM/LP 帰属計測率を算出
-    const recentLeadRows = (recentLeadsAttrResult?.data ?? []) as Array<{
-        utm_source?: string | null;
-        landing_page?: string | null;
-    }>;
+    // 直近30日の体験リードにおける UTM/LP 帰属計測率を算出（テストリード除外）
+    const recentLeadRows = ((recentLeadsAttrResult?.data ?? []) as Array<
+        FunnelLeadInput & {
+            utm_source?: string | null;
+            landing_page?: string | null;
+        }
+    >).filter((row) => !isTestLead(row));
     let attributedLeadsRatePercent = 0;
     if (recentLeadRows.length > 0) {
         const attributedCount = recentLeadRows.filter((row) => {

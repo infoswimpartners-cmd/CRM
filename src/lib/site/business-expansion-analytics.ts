@@ -1028,6 +1028,42 @@ export function buildBusinessExpansionAnalytics(
   };
 }
 
+const LINE_ACCESS_LOGS_PAGE_SIZE = 1000;
+
+/**
+ * PostgREST のデフォルト1,000行上限を回避するため、line_cta アクセスログを range ページングで全件取得する
+ */
+export async function fetchLineCtaAccessLogsPaginated(
+  supabase: ReturnType<typeof createAdminClient>,
+  startIso: string,
+  maxRows = 5000
+): Promise<FunnelAccessLogInput[]> {
+  const results: FunnelAccessLogInput[] = [];
+  const safeMaxRows = Math.max(LINE_ACCESS_LOGS_PAGE_SIZE, maxRows);
+
+  for (let from = 0; from < safeMaxRows; from += LINE_ACCESS_LOGS_PAGE_SIZE) {
+    const to = Math.min(from + LINE_ACCESS_LOGS_PAGE_SIZE - 1, safeMaxRows - 1);
+    const { data, error } = await supabase
+      .from('line_access_logs')
+      .select('id, created_at, line_user_id, form_type, page_url, user_agent, metadata')
+      .eq('form_type', 'line_cta')
+      .gte('created_at', startIso)
+      .order('created_at', { ascending: false })
+      .range(from, to);
+
+    if (error || !data || data.length === 0) {
+      break;
+    }
+
+    results.push(...(data as FunnelAccessLogInput[]));
+    if (data.length < to - from + 1) {
+      break;
+    }
+  }
+
+  return results;
+}
+
 /**
  * Supabase・GA4・Search Console から直近N日間の実データを取得し、事業拡大・ページ別CVR分析を組み立てる
  */
@@ -1044,7 +1080,7 @@ export async function fetchBusinessExpansionAnalytics(
     ga4Pages,
     ga4Cities,
     gscData,
-    accessLogsRes,
+    accessLogs,
     leadsRes,
     coachesRes,
     availabilitiesRes,
@@ -1052,13 +1088,7 @@ export async function fetchBusinessExpansionAnalytics(
     fetchGA4PageConversionAnalytics(safeDays).catch(() => null),
     fetchGA4DetailedCityAnalytics(safeDays).catch(() => null),
     fetchSearchConsoleAnalytics().catch(() => null),
-    supabase
-      .from('line_access_logs')
-      .select('id, created_at, line_user_id, form_type, page_url, user_agent, metadata')
-      .eq('form_type', 'line_cta')
-      .gte('created_at', startIso)
-      .order('created_at', { ascending: false })
-      .limit(5000),
+    fetchLineCtaAccessLogsPaginated(supabase, startIso, 5000),
     supabase
       .from('leads')
       .select(
@@ -1091,7 +1121,7 @@ export async function fetchBusinessExpansionAnalytics(
     ga4Pages,
     ga4Cities,
     gscData,
-    accessLogs: (accessLogsRes.data || []) as FunnelAccessLogInput[],
+    accessLogs,
     leads: (leadsRes.data || []) as ExpansionLeadInput[],
     coaches: (coachesRes.data || []) as ExpansionCoachInput[],
     availabilities: (availabilitiesRes.data || []) as ExpansionAvailabilityInput[],
