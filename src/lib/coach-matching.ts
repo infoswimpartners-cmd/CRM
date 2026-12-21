@@ -3,6 +3,8 @@ import { getCoachGoogleChatWebhookUrl } from '@/lib/coach-notifications'
 import { sendGoogleChatMessage } from '@/lib/google-chat'
 import { autoDetectLocationForLead } from '@/lib/location-matcher'
 import { formatFlexibleLocationChatNotice } from '@/lib/lead-location-proposal'
+import { formatScarceScheduleChatNotice } from '@/lib/lead-schedule-proposal'
+import { buildCoachQuickProposeUrl } from '@/lib/proposal-token'
 import { PREFECTURES } from '@/lib/constants/area-stations'
 
 export interface MatchCandidate {
@@ -1294,7 +1296,9 @@ export async function dispatchNewLeadToMatchingCoaches(
                 .replace(/\{\{available_times\}\}/g, lead.available_times || '未設定')
 
             const flexibleNotice = formatFlexibleLocationChatNotice(lead)
-            const message = renderedTemplate + flexibleNotice
+            const quickProposeUrl = buildCoachQuickProposeUrl(lead.id, candidate.coachId, siteUrl)
+            const scheduleProposalNotice = formatScarceScheduleChatNotice(lead, quickProposeUrl)
+            const message = renderedTemplate + flexibleNotice + scheduleProposalNotice
 
             try {
                 const sent = await sendGoogleChatMessage(candidate.webhookUrl, message)

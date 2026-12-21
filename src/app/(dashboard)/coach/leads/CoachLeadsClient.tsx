@@ -50,6 +50,7 @@ import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 
 import { assignLeadAction } from '@/actions/leads'
+import { CoachProposeScheduleDialog } from '@/components/coach/CoachProposeScheduleDialog'
 import {
     LessonDurationMinutes,
     parseLeadDateTime,
@@ -667,6 +668,7 @@ export function CoachLeadsClient({
                                     onStartHourChange={(val) => handleStartHourChange(val, lead)}
                                     onStartMinuteChange={(val) => handleStartMinuteChange(val, lead)}
                                     onAssign={handleAssign}
+                                    onProposalCompleted={handleRefresh}
                                 />
                             ))}
                         </div>
@@ -769,6 +771,7 @@ interface OpenLeadCardProps {
     onStartHourChange: (val: number) => void
     onStartMinuteChange: (val: number) => void
     onAssign: () => void
+    onProposalCompleted: () => void
 }
 
 function OpenLeadCard({
@@ -804,6 +807,7 @@ function OpenLeadCard({
     onStartHourChange,
     onStartMinuteChange,
     onAssign,
+    onProposalCompleted,
 }: OpenLeadCardProps) {
     const genderMode = displaySettings.gender || 'show'
     const ageMode = displaySettings.age || 'show'
@@ -912,6 +916,15 @@ function OpenLeadCard({
                                     <MapPin className="h-3 w-3 shrink-0" />
                                 )}
                                 <span>{flexInfo.badgeLabel}</span>
+                            </Badge>
+                        )}
+                        {lead.scarceSchedule?.isScarce && lead.scarceSchedule.badgeLabel && (
+                            <Badge
+                                variant="outline"
+                                className="text-[11px] font-bold bg-sky-50 text-sky-800 border-sky-200 gap-1 whitespace-normal break-words"
+                            >
+                                <Calendar className="h-3 w-3 shrink-0" />
+                                <span>{lead.scarceSchedule.badgeLabel}</span>
                             </Badge>
                         )}
                     </div>
@@ -1112,9 +1125,28 @@ function OpenLeadCard({
                         </span>
                     </div>
                 )}
+                {lead.myActiveProposals && lead.myActiveProposals.length > 0 && (
+                    <div className="bg-emerald-50/80 border border-emerald-200 rounded-lg p-2.5 text-xs text-emerald-900 space-y-1">
+                        <div className="font-bold flex items-center gap-1.5">
+                            <Calendar className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+                            <span>あなたが別日程を提案中（{lead.myActiveProposals.length}枠）</span>
+                        </div>
+                        {lead.myActiveProposals.slice(0, 2).map((p) => (
+                            <div key={p.id} className="text-[11px] text-emerald-800 tabular-nums">
+                                ・{p.formatted_datetime}（{p.location}）
+                            </div>
+                        ))}
+                    </div>
+                )}
             </CardContent>
 
-            <CardFooter className="bg-slate-50 border-t border-slate-100 p-4 flex justify-end">
+            <CardFooter className="bg-slate-50 border-t border-slate-100 p-4 grid grid-cols-1 sm:flex sm:flex-row sm:items-center sm:justify-end gap-2">
+                <CoachProposeScheduleDialog
+                    lead={lead}
+                    coachFacilities={coachFacilities}
+                    allFacilities={allFacilities}
+                    onCompleted={onProposalCompleted}
+                />
                 <Dialog open={dialogOpen} onOpenChange={onDialogOpenChange}>
                     <DialogTrigger asChild>
                         <Button

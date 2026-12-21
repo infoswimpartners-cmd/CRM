@@ -2369,6 +2369,51 @@ export default function BookingForm() {
                   )}
                 </div>
 
+                {/* 第1希望のみ／日程未定時に代替候補のご提案精度を高めるワンタップ時間帯チップ（任意・CVR非阻害） */}
+                {(formData.date1Undecided || (!formData.date2 && !formData.date3)) && (
+                  <div className="rounded-xl bg-[#F4FAFC] border border-[#CBE6F0] p-3.5 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="text-xs font-bold text-[#0E4D64] flex items-center gap-1.5">
+                        <Clock className="h-3.5 w-3.5 shrink-0 text-[#0E4D64]" />
+                        <span>
+                          {activeLocale === "en"
+                            ? "Flexible Days & Time Slots (Optional)"
+                            : "調整しやすい曜日・時間帯（任意・複数選択可）"}
+                        </span>
+                      </span>
+                      <span className="text-[10px] font-semibold text-[#0E4D64] bg-white border border-[#CBE6F0] px-2 py-0.5 rounded-full whitespace-nowrap">
+                        {activeLocale === "en" ? "Faster Matching" : "1タップで案内がスムーズに"}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#475569] leading-relaxed">
+                      {activeLocale === "en"
+                        ? "If your 1st preference is full or undecided, selecting flexible slots helps our coaches propose suitable times right away."
+                        : "第1希望で調整が難しい場合でも、ご都合のつきやすい時間帯を選んでおくと担当コーチから候補日程をご案内しやすくなります。"}
+                    </p>
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                      {GENERAL_TIME_SLOT_OPTIONS_I18N.map((slotOpt) => {
+                        const isChecked = selectedTimeSlots.includes(slotOpt.value);
+                        const label = activeLocale === "en" ? slotOpt.en : slotOpt.ja;
+                        return (
+                          <button
+                            key={`quick-slot-${slotOpt.value}`}
+                            type="button"
+                            aria-pressed={isChecked}
+                            onClick={() => handleTimeSlotCheckboxToggle(slotOpt.value)}
+                            className={`text-xs px-3 py-2 min-h-[38px] rounded-full border font-medium transition-colors whitespace-nowrap ${
+                              isChecked
+                                ? "bg-[#0E4D64] border-[#0E4D64] text-white font-bold"
+                                : "bg-white border-[#CBE6F0] text-[#2D3748] hover:border-[#0E4D64] hover:text-[#0E4D64]"
+                            }`}
+                          >
+                            {isChecked ? `✓ ${label}` : `＋ ${label}`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {/* 第2・第3希望日時トグル */}
                 <button
                   type="button"
