@@ -37,12 +37,13 @@ export async function isAuthorizedAioApiRequest(request: NextRequest): Promise<b
 }
 
 /**
- * 事例関連ページのキャッシュを再検証する（/cases は sitemap 除外済みのため再検証対象外）
+ * 事例関連ページおよび動的サイトマップのキャッシュを再検証する
  */
 export function revalidateAioCaseStudyPaths(record: { slug: string; area_slug: string }): void {
   revalidatePath('/admin/aio-cases');
   revalidatePath('/cases');
   revalidatePath(`/cases/${record.slug}`);
+  revalidatePath('/sitemap.xml');
   const lpPath = resolveAreaLpPath(record.area_slug);
   if (lpPath) {
     revalidatePath(lpPath);

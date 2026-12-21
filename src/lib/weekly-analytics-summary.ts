@@ -40,12 +40,6 @@ const AREA_DEFINITIONS: WeeklyAnalyticsAreaDefinition[] = [
     monthly_search_volume: item.monthlySearchVolume,
   })),
   {
-    area_slug: 'edogawa',
-    area_label: '江戸川・江東',
-    has_dedicated_lp: false,
-    monthly_search_volume: 320,
-  },
-  {
     area_slug: 'other',
     area_label: 'その他・未分類',
     has_dedicated_lp: false,
@@ -54,26 +48,37 @@ const AREA_DEFINITIONS: WeeklyAnalyticsAreaDefinition[] = [
 ];
 
 const AREA_KEYWORD_RULES: Array<{ slug: string; pattern: RegExp }> = [
-  { slug: 'meguro', pattern: /目黒|中目黒|自由が丘|学芸大学|都立大学|祐天寺|港|芝浦|田町|麻布|六本木|青山|白金|表参道|浜松町/ },
+  { slug: 'meguro', pattern: /目黒|中目黒|自由が丘|学芸大学|都立大学|祐天寺|不動前|洗足/ },
+  { slug: 'minato', pattern: /港|芝浦|田町|麻布|六本木|青山|白金|表参道|浜松町|赤坂|港南|高輪/ },
+  { slug: 'chuo', pattern: /中央区|勝どき|晴海|月島|日本橋|水天宮前|人形町|銀座|築地|八丁堀|茅場町/ },
   { slug: 'shinagawa', pattern: /品川|大崎|五反田|大井町|武蔵小山|戸越|荏原|新馬場/ },
-  { slug: 'setagaya', pattern: /世田谷|三軒茶屋|池尻|二子玉川|成城|駒場|用賀|渋谷|新宿|代々木|恵比寿|荻窪|杉並|練馬|中野|高円寺/ },
-  { slug: 'edogawa', pattern: /江戸川|葛西|西葛西|小岩|船堀|平井|江東|豊洲|清澄|門前仲町|亀戸|錦糸町|墨田/ },
+  { slug: 'setagaya', pattern: /世田谷|三軒茶屋|池尻|二子玉川|成城|駒場|用賀|等々力|駒沢|桜新町|祖師ヶ谷大蔵|千歳船橋/ },
+  { slug: 'shibuya', pattern: /渋谷|代々木|恵比寿|千駄ヶ谷|原宿|広尾|初台|笹塚/ },
+  { slug: 'shinjuku', pattern: /新宿|高田馬場|四ツ谷|神楽坂|落合|早稲田|飯田橋|市ヶ谷/ },
+  { slug: 'suginami', pattern: /荻窪|杉並|阿佐ヶ谷|高井戸|高円寺|上井草|西荻窪|方南町|永福町/ },
+  { slug: 'chiyoda', pattern: /千代田|麹町|九段下|神田|秋葉原|大手町|永田町|半蔵門/ },
+  { slug: 'arakawa', pattern: /荒川|日暮里|西日暮里|町屋|南千住|三河島/ },
+  { slug: 'edogawa', pattern: /江戸川|葛西|西葛西|小岩|船堀|平井|一之江|瑞江/ },
+  { slug: 'koto', pattern: /江東|豊洲|有明|東雲|清澄|門前仲町|亀戸|木場|東陽町|大島|森下/ },
   { slug: 'urayasu', pattern: /浦安|新浦安|舞浜/ },
   { slug: 'ichikawa', pattern: /市川|本八幡|行徳|妙典|下総中山/ },
+  { slug: 'matsudo', pattern: /松戸|新松戸|北松戸|東松戸|馬橋/ },
   { slug: 'funabashi', pattern: /船橋|西船橋|津田沼|八千代/ },
   { slug: 'chiba', pattern: /千葉|幕張|稲毛|美浜|花見川|若葉/ },
-  { slug: 'yokohama', pattern: /横浜|港北|都筑|青葉|青葉台|長津田|日吉|センター北|新横浜|たまプラーザ/ },
-  { slug: 'kawasaki', pattern: /川崎|武蔵小杉|中原|溝の口|高津|幸区/ },
-  { slug: 'hakkei', pattern: /八景|金沢|磯子|横須賀/ },
+  { slug: 'yokohama', pattern: /横浜|港北|都筑|青葉|青葉台|長津田|日吉|センター北|新横浜|たまプラーザ|北山田|あざみ野/ },
+  { slug: 'kawasaki', pattern: /川崎|武蔵小杉|中原|溝の口|高津|幸区|久地|武蔵中原/ },
+  { slug: 'hakkei', pattern: /八景|金沢|磯子|横須賀|新杉田|金沢文庫/ },
   { slug: 'hachioji', pattern: /八王子|町田|多摩|調布|府中|国分寺|立川|三鷹|吉祥寺|西東京/ },
   { slug: 'saitama', pattern: /さいたま|埼玉|大宮|浦和|川口|草加|越谷|三郷|八潮/ },
   { slug: 'ome-hamura', pattern: /青梅|羽村|福生|あきる野/ },
-  { slug: 'suita', pattern: /吹田|江坂|千里山|万博/ },
+  { slug: 'suita', pattern: /吹田|江坂|千里山|万博|北千里/ },
   { slug: 'toyonaka', pattern: /豊中|千里中央|庄内|曽根/ },
   { slug: 'takatsuki', pattern: /高槻|富田/ },
+  { slug: 'ibaraki', pattern: /茨木|南茨木|彩都西/ },
   { slug: 'ikeda', pattern: /池田|石橋阪大/ },
   { slug: 'settsu', pattern: /摂津|千里丘|正雀/ },
   { slug: 'osaka', pattern: /大阪|梅田|難波|なんば|天王寺|新大阪|京橋|淀屋橋/ },
+  { slug: 'kobe', pattern: /神戸|三宮|元町|六甲道|岡本|住吉|灘|東灘/ },
 ];
 
 /**
@@ -121,8 +126,16 @@ export function extractCoveredAreaSlugsFromText(rawText?: string | null): string
 
   if (/東京23区|23区/.test(text)) {
     matched.add('meguro');
+    matched.add('minato');
+    matched.add('chuo');
     matched.add('shinagawa');
     matched.add('setagaya');
+    matched.add('shibuya');
+    matched.add('shinjuku');
+    matched.add('suginami');
+    matched.add('chiyoda');
+    matched.add('arakawa');
+    matched.add('koto');
     matched.add('edogawa');
   }
 
