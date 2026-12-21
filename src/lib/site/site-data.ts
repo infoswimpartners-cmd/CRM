@@ -92,6 +92,16 @@ export const PRICING_DATA = {
     },
     monthlyPlans: [
         {
+            id: 'monthly-60-1',
+            durationLabel: '60分コース',
+            frequencyLabel: '月1回',
+            monthlyPrice: 10000,
+            perLessonPrice: 10000,
+            extraLessonPrice: 10000,
+            transferRule: '翌月末まで1回振替可',
+            description: '月1回ペースで無理なく続けたい方向け（入会金・年会費0円／システム管理費なし）',
+        },
+        {
             id: 'monthly-60-2',
             durationLabel: '60分コース',
             frequencyLabel: '月2回',
@@ -170,7 +180,7 @@ export const PRICING_DATA = {
         '体験レッスンは日程・コーチ確定後に事前決済、月会費プランは毎月5日前後に自動決済、単発利用プランはご利用翌月の5日前後に決済いたします。',
         '月額プランの退会・休会・プラン変更は、変更希望月の前月10日までにご連絡ください（最低契約期間の縛りや解約違約金はありません）。',
         `キャンセル・日時変更は${CANCEL_DEADLINE_LABEL}まで無料（振替対応）。それ以降のキャンセルは100%消化扱いとなります。`,
-        '振替有効期限は翌月末まで（月2回プランは月1回まで、月4回プランは月2回まで）。振替確定後の再変更はできません（在籍中のみ有効）。',
+        '振替有効期限は翌月末まで（月1回・月2回プランは月1回まで、月4回プランは月2回まで）。振替確定後の再変更はできません（在籍中のみ有効）。',
     ],
     competitorComparison: [
         { item: '入会金', self: '0円', compA: '11,000円', compB: '5,500円', highlight: false },
@@ -870,7 +880,7 @@ export const TOKUSHOHO_ITEMS: { label: string; value: string }[] = [
     { label: 'ホームページURL', value: 'https://swim-partners.com/' },
     {
         label: '販売価格',
-        value: '初回体験 6,000円 / 月会費プラン 19,000円〜52,000円 / 単発スポット 10,000円〜18,000円 / 25m完泳パッケージ 120,000円（すべて税込・詳細は料金プランページ /course-price をご参照ください）。',
+        value: '初回体験 6,000円 / 月会費プラン 10,000円〜52,000円 / 単発スポット 10,000円〜18,000円 / 25m完泳パッケージ 120,000円（すべて税込・詳細は料金プランページ /course-price をご参照ください）。',
     },
     {
         label: '役務の提供時期',

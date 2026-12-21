@@ -208,6 +208,7 @@ export default async function EnrollPage({
       loggedInStudent={loggedInStudent}
       authenticatedWebEmail={authenticatedWebEmail}
       isCanceled={isCanceled}
+      isNonProduction={process.env.NODE_ENV !== 'production'}
     />
   );
 }

@@ -488,7 +488,17 @@ ${slotsListText}
                     const checkoutName = (session.customer_details?.name || (session.metadata as any)?.name || '').trim()
                     const checkoutEmail = (session.customer_details?.email || (session.metadata as any)?.email || '').trim()
                     const checkoutPhone = (session.customer_details?.phone || (session.metadata as any)?.phone || '').trim()
-                    const planId = membership_type_id || session.metadata?.membership_type_id
+                    let planId = membership_type_id || session.metadata?.membership_type_id
+                    // Payment Link経由（plan_code: 'monthly_1_60'）の場合は月1回プラン（60分）をDBから解決
+                    if (!planId && session.metadata?.plan_code === 'monthly_1_60') {
+                        const { data: m1Plan } = await supabaseAdmin
+                            .from('membership_types')
+                            .select('id')
+                            .eq('name', '月1回プラン（60分）')
+                            .eq('active', true)
+                            .maybeSingle()
+                        planId = m1Plan?.id
+                    }
                     console.log(`[Stripe Webhook] Processing Membership Enrollment. studentId: ${studentId}, authUserId: ${authUserId}, LINE User: ${lineUserId}, Plan: ${planId}`)
 
                     if ((studentId || lineUserId || authUserId || checkoutEmail) && planId) {

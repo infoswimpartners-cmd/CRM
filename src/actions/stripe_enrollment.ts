@@ -47,6 +47,12 @@ const PRICE_ID_MAP: Record<string, string> = {
     'price_1UnYpTP0UQGtpYXmKT1Hjvix': 'price_1TSX3TP0UQGtpYXmAfC6TLIO', // 英語水泳 ペア月4回プラン（60分・72,000円）
 }
 
+// 月1回・60分（¥10,000/月）Stripeテスト環境用価格ID（本番反映はオーナー承認後）
+const MONTHLY_1_TEST_PRICE_ID =
+    process.env.STRIPE_PRICE_ID_MONTHLY_1_60_TEST || 'price_1Uoz5LP0UQGtpYXmmMzg2XkY'
+const MONTHLY_1_PAIR_TEST_PRICE_ID =
+    process.env.STRIPE_PRICE_ID_MONTHLY_1_60_PAIR_TEST || 'price_1Uoz5NP0UQGtpYXmUnpVj87z'
+
 /**
  * オンライン入会手続き用の Stripe Checkout セッションを作成する
  */
@@ -120,21 +126,39 @@ export async function createEnrollmentCheckoutSession(
         let planName = ''
         let plan: any = null
 
-        // DBからプランを取得（月次・パッケージ共通）
-        const { data: fetchedPlan, error: planError } = await supabase
-            .from('membership_types')
-            .select('*')
-            .eq('id', planId)
-            .single()
+        const isNonProdTestMonthly1 =
+            process.env.NODE_ENV !== 'production' && planId === 'monthly-1-60-test'
 
-        if (planError || !fetchedPlan) {
-            console.error('Plan fetch error:', planError)
-            return { success: false, error: '選択されたプランが見つかりませんでした。' }
+        if (isNonProdTestMonthly1) {
+            // 本番DBマイグレーション適用前のローカル／テスト環境での月1回プラン疎通検証用（テストモード限定）
+            plan = {
+                id: 'monthly-1-60-test',
+                name: '月1回プラン（60分）',
+                fee: 10000,
+                pair_fee: 15000,
+                is_package: false,
+                stripe_price_id: MONTHLY_1_TEST_PRICE_ID,
+                stripe_pair_price_id: MONTHLY_1_PAIR_TEST_PRICE_ID,
+            }
+            priceId = MONTHLY_1_TEST_PRICE_ID
+            planName = plan.name
+        } else {
+            // DBからプランを取得（月次・パッケージ共通）
+            const { data: fetchedPlan, error: planError } = await supabase
+                .from('membership_types')
+                .select('*')
+                .eq('id', planId)
+                .single()
+
+            if (planError || !fetchedPlan) {
+                console.error('Plan fetch error:', planError)
+                return { success: false, error: '選択されたプランが見つかりませんでした。' }
+            }
+
+            plan = fetchedPlan
+            priceId = plan.stripe_price_id
+            planName = plan.name
         }
-
-        plan = fetchedPlan
-        priceId = plan.stripe_price_id
-        planName = plan.name
         const isPackage = !!plan.is_package
 
         // --- 既存生徒の特定（ログイン済み会員を最優先し、未ログイン時は正規化完全一致のみ許可） ---
@@ -243,13 +267,28 @@ export async function createEnrollmentCheckoutSession(
         // 堅牢なテストモード判定（ローカル環境、またはテスト用の価格ID）
         // ※「テスト太郎」や管理者メールアドレスでの強制テストモード切り替え機能を一時的に無効化し、本番の決済テストができるようにします。
         const isTestStudent = student?.full_name?.includes('テスト太郎') || student?.contact_email === 'shinshin980312kodai@gmail.com'
-        const isTestPrice = targetPriceId.startsWith('price_1Tc4') || targetPriceId.startsWith('price_1TSX')
+        const isTestPrice =
+            targetPriceId.startsWith('price_1Tc4') ||
+            targetPriceId.startsWith('price_1TSX') ||
+            targetPriceId === MONTHLY_1_TEST_PRICE_ID ||
+            targetPriceId === MONTHLY_1_PAIR_TEST_PRICE_ID
         const isTestMode = process.env.NODE_ENV !== 'production' || isStripeTestKey || isTestPrice
         
         if (isTestMode) {
             if (PRICE_ID_MAP[targetPriceId]) {
                 console.log(`[Stripe Checkout] Mapping Live Price -> Test Price: ${targetPriceId} -> ${PRICE_ID_MAP[targetPriceId]}`)
                 targetPriceId = PRICE_ID_MAP[targetPriceId]
+            } else if (
+                plan?.name?.includes('月1回') &&
+                targetPriceId !== MONTHLY_1_TEST_PRICE_ID &&
+                targetPriceId !== MONTHLY_1_PAIR_TEST_PRICE_ID
+            ) {
+                // 月1回プランの本番価格IDはテスト環境では月1回専用テスト価格（¥10,000/月）へ安全マッピング
+                const mappedMonthly1 = planName.includes('ペア')
+                    ? MONTHLY_1_PAIR_TEST_PRICE_ID
+                    : MONTHLY_1_TEST_PRICE_ID
+                console.log(`[Stripe Checkout] Mapping Monthly-1 Live Price -> Test Price: ${targetPriceId} -> ${mappedMonthly1}`)
+                targetPriceId = mappedMonthly1
             }
         }
 

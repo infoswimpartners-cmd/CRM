@@ -288,14 +288,26 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
                     },
                     {
                         '@type': 'Offer',
-                        name: '通常単発レッスン（60分）',
+                        name: '月1回・60分',
                         price: 10000,
+                        priceCurrency: 'JPY',
+                    },
+                    {
+                        '@type': 'Offer',
+                        name: '月2回プラン（60分）',
+                        price: 19000,
                         priceCurrency: 'JPY',
                     },
                     {
                         '@type': 'Offer',
                         name: '月4回プラン（60分）',
                         price: 36000,
+                        priceCurrency: 'JPY',
+                    },
+                    {
+                        '@type': 'Offer',
+                        name: '通常単発レッスン（60分）',
+                        price: 10000,
                         priceCurrency: 'JPY',
                     },
                 ],

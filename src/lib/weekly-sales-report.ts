@@ -193,20 +193,23 @@ export function getPreviousWeekRangeJst(referenceDate: Date = new Date()): WeekD
 }
 
 /**
- * Determines whether a MembershipTypeMaster represents a monthly recurring stock plan (月2回 / 月4回).
+ * Determines whether a MembershipTypeMaster represents a monthly recurring stock plan (月1回 / 月2回 / 月4回).
  */
 export function isStockMembershipType(mt: MembershipTypeMaster): boolean {
     if (mt.is_package) return false
     const normName = normalizeText(mt.name)
     if (normName.includes('単発') || normName.includes('パッケージ')) return false
-    if (mt.monthly_lesson_limit === 2 || mt.monthly_lesson_limit === 4) {
+    if (mt.monthly_lesson_limit === 1 || mt.monthly_lesson_limit === 2 || mt.monthly_lesson_limit === 4) {
         return true
     }
     if (
-        (normName.includes('月2回') || normName.includes('月4回')) &&
+        (normName.includes('月1回') || normName.includes('月2回') || normName.includes('月4回')) &&
+        !normName.includes('11回') &&
         !normName.includes('12回') &&
         !normName.includes('14回') &&
+        !normName.includes('21回') &&
         !normName.includes('24回') &&
+        !normName.includes('31回') &&
         !normName.includes('32回')
     ) {
         return true

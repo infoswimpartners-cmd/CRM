@@ -50,6 +50,7 @@ interface EnrollmentFormProps {
   } | null;
   authenticatedWebEmail?: string | null;
   isCanceled?: boolean;
+  isNonProduction?: boolean;
 }
 
 // 許可する同意・ルール項目の対象プラン種別
@@ -141,6 +142,7 @@ export default function EnrollmentForm({
   loggedInStudent = null,
   authenticatedWebEmail = null,
   isCanceled = false,
+  isNonProduction = false,
 }: EnrollmentFormProps) {
   const [selectedParentPlan, setSelectedParentPlan] = useState('');
   const [selectedDuration, setSelectedDuration] = useState<'60' | '90' | '120'>('60');
@@ -211,11 +213,24 @@ export default function EnrollmentForm({
       return;
     }
 
-    // monthly-2-90 / monthly-4-90 等のハイフン付き指定にも対応
-    const durationSuffixMatch = effectivePlanId.match(/^(monthly-[24])-(60|90|120)$/);
+    // monthly-1-60 / monthly-2-90 / monthly-4-90 等のハイフン付き指定にも対応
+    if (
+      effectivePlanId === 'monthly-1' ||
+      effectivePlanId === 'monthly-1-60' ||
+      effectivePlanId === 'monthly-1-60-test' ||
+      effectivePlanId === 'monthly-1-60-preview'
+    ) {
+      setSelectedParentPlan('monthly-1');
+      setSelectedDuration('60');
+      return;
+    }
+
+    const durationSuffixMatch = effectivePlanId.match(/^(monthly-[124])-(60|90|120)$/);
     if (durationSuffixMatch) {
       setSelectedParentPlan(durationSuffixMatch[1]);
-      if (!resolvedDuration) {
+      if (durationSuffixMatch[1] === 'monthly-1') {
+        setSelectedDuration('60');
+      } else if (!resolvedDuration) {
         setSelectedDuration(durationSuffixMatch[2] as '60' | '90' | '120');
       }
       return;
@@ -231,6 +246,10 @@ export default function EnrollmentForm({
         setSelectedParentPlan('monthly-4');
       } else if (matchedDbPlan.name.includes('月2回')) {
         setSelectedParentPlan('monthly-2');
+      } else if (matchedDbPlan.name.includes('月1回') && !matchedDbPlan.name.includes('特例')) {
+        setSelectedParentPlan('monthly-1');
+        setSelectedDuration('60');
+        return;
       }
       if (!resolvedDuration) {
         if (matchedDbPlan.name.includes('120分')) setSelectedDuration('120');
@@ -391,6 +410,17 @@ export default function EnrollmentForm({
         })(),
       },
       {
+        id: 'monthly-1',
+        name: '月1回・60分プラン',
+        priceLabel: (() => {
+          const monthly1Db = dbPlans.find(
+            (p) => !p.is_package && p.name.includes('月1回') && !p.name.includes('特例')
+          );
+          const fee = monthly1Db?.fee ?? 10000;
+          return `月1回・60分 ¥${fee.toLocaleString()}/月`;
+        })(),
+      },
+      {
         id: 'single',
         name: '単発プラン',
         priceLabel: (() => {
@@ -513,6 +543,44 @@ export default function EnrollmentForm({
       };
     }
 
+    // 月1回（60分固定）
+    if (selectedParentPlan === 'monthly-1') {
+      const dbPlan = dbPlans.find(
+        (p) =>
+          !p.is_package &&
+          p.name.includes('月1回') &&
+          !p.name.includes('特例') &&
+          !p.name.includes('90分') &&
+          !p.name.includes('120分')
+      );
+      const fee = dbPlan?.fee ?? 10000;
+      const defaultMonthly1Rules = [
+        `月1回・60分 ¥${fee.toLocaleString()}/月（税込）。入会金・年会費・システム管理費はすべて0円です。`,
+        '振替は翌月末まで1回ご利用いただけます。',
+        'コーチの交通費・通常施設利用料込み（1,000円超は超過分実費、ご自身の入場料は別途）。',
+        'キャンセル・日程変更は前日正午（12:00）まで無料です。',
+      ];
+      const customRules =
+        dbPlan?.rules && dbPlan.rules.trim().length > 0
+          ? dbPlan.rules.split('\n').map((s) => s.trim()).filter(Boolean)
+          : defaultMonthly1Rules;
+
+      return {
+        id: dbPlan?.id || (activePreview ? 'monthly-1-60-preview' : isNonProduction ? 'monthly-1-60-test' : ''),
+        stripePriceId: dbPlan?.stripe_price_id || '',
+        name: dbPlan?.name || '月1回・60分 ¥10,000',
+        price: fee,
+        period: '月',
+        isPackage: false,
+        isSingle: false,
+        ticketCount: undefined,
+        description:
+          dbPlan?.description ||
+          '月1回ペースで無理なく継続したい方向けの「月1回・60分 ¥10,000/月」プランです。入会金・年会費・システム管理費はすべて0円です。',
+        rules: customRules,
+      };
+    }
+
     // 月2回 / 月4回
     const isMonthly4 = selectedParentPlan === 'monthly-4';
 
@@ -548,7 +616,7 @@ export default function EnrollmentForm({
       description: dbPlan?.description || defaultDesc,
       rules: getDynamicRules('monthly', dbPlan?.rules, defaultMonthlyRules),
     };
-  }, [selectedParentPlan, selectedDuration, dbPlans, packagePlans, parsedConsentRules]);
+  }, [selectedParentPlan, selectedDuration, dbPlans, packagePlans, parsedConsentRules, activePreview, isNonProduction]);
 
   // 選択中プランに応じた動的同意チェックリストを構築
   const activeConsentItems = useMemo((): ConsentItem[] => {
@@ -1007,6 +1075,9 @@ export default function EnrollmentForm({
                           checked={selectedParentPlan === plan.id}
                           onChange={() => {
                             setSelectedParentPlan(plan.id);
+                            if (plan.id === 'monthly-1') {
+                              setSelectedDuration('60');
+                            }
                           }}
                           className="h-4 w-4 shrink-0 text-blue-600 border-slate-300 focus:ring-blue-500"
                         />
@@ -1037,6 +1108,18 @@ export default function EnrollmentForm({
                           </button>
                         ))}
                       </div>
+                    </div>
+                  )}
+
+                  {/* 月1回プランのコース固定案内（60分固定・¥10,000/月） */}
+                  {selectedParentPlan === plan.id && plan.id === 'monthly-1' && (
+                    <div className="ml-4 sm:ml-7 p-3 bg-sky-50/80 rounded-xl border border-sky-200/80 animate-fadeIn space-y-1">
+                      <p className="text-xs font-bold text-sky-900">
+                        月1回・60分 ¥10,000（税込・60分コース固定）
+                      </p>
+                      <p className="text-[11px] text-slate-600 leading-relaxed">
+                        入会金・年会費・システム管理費0円／振替は翌月末まで1回／キャンセル前日正午まで無料
+                      </p>
                     </div>
                   )}
 

@@ -4,10 +4,16 @@
 // Monthly Subscriptions (Synced to membership_types table)
 export const STRIPE_PRICES = {
     SUBSCRIPTIONS: {
+        M1_60_TEST: 'price_1Uoz5LP0UQGtpYXmmMzg2XkY',
+        M1_60_PAIR_TEST: 'price_1Uoz5NP0UQGtpYXmUnpVj87z',
         M2_60: 'price_1SsZbBP0UQGtpYXmqRQpFexd',
         M4_60: 'price_1SsZbCP0UQGtpYXm4OQmrzC7',
         M2_90: 'price_1SsZbEP0UQGtpYXm1FkQkR8h',
         M4_90: 'price_1SsZbFP0UQGtpYXmCsHxCGnR',
+    },
+    PAYMENT_LINKS: {
+        // 月1回・60分 ¥10,000/月（テスト環境・本番リンクはオーナー承認後に環境変数で設定）
+        M1_60_TEST: 'https://buy.stripe.com/test_5kQaEZ9PS6DQaSS1e11B600',
     },
     TICKETS: {
         // Ticket-M2-60: Additional lesson for M2-60 member
@@ -36,7 +42,10 @@ export const getTicketPriceIdFromMembershipName = (membershipName: string | null
     // Map DB Name to Key
     // Simple logic: Check inclusion
     let key = '';
-    if (membershipName.includes('月2回') && membershipName.includes('60分')) key = 'M2_60';
+    if (membershipName.includes('月1回') && membershipName.includes('60分')) {
+        // 月1回・60分の追加単価は¥10,000（60分通常単発と同等）
+        return STRIPE_PRICES.TICKETS.VISITOR_60;
+    } else if (membershipName.includes('月2回') && membershipName.includes('60分')) key = 'M2_60';
     else if (membershipName.includes('月4回') && membershipName.includes('60分')) key = 'M4_60';
     else if (membershipName.includes('月2回') && membershipName.includes('90分')) key = 'M2_90';
     else if (membershipName.includes('月4回') && membershipName.includes('90分')) key = 'M4_90';

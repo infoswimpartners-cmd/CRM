@@ -122,7 +122,7 @@ export default async function PublicTopPage() {
                     },
                     {
                         '@type': 'Offer',
-                        name: '単発スポットレッスン（60分）',
+                        name: '月1回・60分',
                         price: 10000,
                         priceCurrency: 'JPY',
                     },
@@ -136,6 +136,12 @@ export default async function PublicTopPage() {
                         '@type': 'Offer',
                         name: '月4回プラン（60分・1回あたり9,000円）',
                         price: 36000,
+                        priceCurrency: 'JPY',
+                    },
+                    {
+                        '@type': 'Offer',
+                        name: '単発スポットレッスン（60分）',
+                        price: 10000,
                         priceCurrency: 'JPY',
                     },
                 ],

@@ -30,8 +30,11 @@ export async function GET(request: Request) {
                 students (
                     stripe_customer_id,
                     membership_types:membership_type_id (
+                        name,
                         fee,
-                        monthly_lesson_limit
+                        monthly_lesson_limit,
+                        max_rollover_limit,
+                        is_package
                     )
                 )
             `)

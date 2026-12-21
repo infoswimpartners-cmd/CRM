@@ -55,8 +55,15 @@ export default function CoursePricePage() {
                     },
                     {
                         '@type': 'Offer',
-                        name: PRICING_DATA.guaranteePackage.title,
-                        price: PRICING_DATA.guaranteePackage.price,
+                        name: '月1回・60分',
+                        price: 10000,
+                        priceCurrency: 'JPY',
+                        url: `${SITE_CONFIG.siteUrl}/course-price`,
+                    },
+                    {
+                        '@type': 'Offer',
+                        name: '月2回コース（60分）',
+                        price: 19000,
                         priceCurrency: 'JPY',
                         url: `${SITE_CONFIG.siteUrl}/course-price`,
                     },
@@ -64,6 +71,20 @@ export default function CoursePricePage() {
                         '@type': 'Offer',
                         name: '月4回コース（60分）',
                         price: 36000,
+                        priceCurrency: 'JPY',
+                        url: `${SITE_CONFIG.siteUrl}/course-price`,
+                    },
+                    {
+                        '@type': 'Offer',
+                        name: '単発スポット（60分）',
+                        price: 10000,
+                        priceCurrency: 'JPY',
+                        url: `${SITE_CONFIG.siteUrl}/course-price`,
+                    },
+                    {
+                        '@type': 'Offer',
+                        name: PRICING_DATA.guaranteePackage.title,
+                        price: PRICING_DATA.guaranteePackage.price,
                         priceCurrency: 'JPY',
                         url: `${SITE_CONFIG.siteUrl}/course-price`,
                     },
@@ -219,10 +240,10 @@ export default function CoursePricePage() {
                                     着実にフォームを定着させたい
                                 </h3>
                                 <p className="sp-num text-sm font-bold text-[#0E4D64]">
-                                    月4回・60分（¥36,000） / 90分・月2回（¥27,000）
+                                    月1回・60分 ¥10,000 / 月2回 ¥19,000 / 月4回 ¥36,000
                                 </p>
                                 <p className="text-xs text-[#475569] leading-relaxed">
-                                    定期的な習慣化には月4回（60分）、複数泳法や大人の本格修正には1回の練習量をしっかり取れる90分コースが選ばれています。
+                                    まずは月1回・60分 ¥10,000から気軽にスタートでき、隔週の月2回（60分 ¥19,000 / 90分 ¥27,000）や週1の月4回（60分 ¥36,000）へ無理なくステップアップできます。
                                 </p>
                             </div>
                             <Link
@@ -386,13 +407,16 @@ export default function CoursePricePage() {
             {/* 3. 月会費プラン (bg-transparent)：背面の海深度・泡が透ける */}
             <section className="bg-transparent border-b border-[#CBE6F0]/80 py-16 sm:py-24">
                 <div className="max-w-5xl mx-auto px-4 sm:px-6 space-y-6">
-                    <ScrollReveal className="border-b border-[#D6EAF2] pb-3">
+                    <ScrollReveal className="border-b border-[#D6EAF2] pb-3 space-y-1.5">
                         <p className="sp-num text-xs font-bold tracking-[0.16em] text-[#0E4D64]">
                             03｜MONTHLY
                         </p>
-                        <h2 className="text-xl sm:text-2xl font-bold text-[#2D3748] mt-1">
-                            月会費プラン（定期レッスン）
+                        <h2 className="text-xl sm:text-2xl font-bold text-[#2D3748]">
+                            月会費プラン（月1回 / 月2回 / 月4回）
                         </h2>
+                        <p className="sp-num text-xs sm:text-sm text-[#475569]">
+                            継続ステップ目安：体験 ¥6,000 → 月1回・60分 ¥10,000 → 月2回 ¥19,000 → 月4回 ¥36,000（入会金・年会費・システム管理費0円）
+                        </p>
                     </ScrollReveal>
 
                     {/* スマホ用：積み上げ型料金カード */}
@@ -409,8 +433,8 @@ export default function CoursePricePage() {
                                 <div className="flex items-start justify-between gap-2 border-b border-[#D6EAF2] pb-3">
                                     <div className="space-y-1 min-w-0">
                                         <div className="flex flex-wrap items-center gap-2">
-                                            <span className="text-base font-bold text-[#2D3748]">
-                                                {plan.durationLabel}・{plan.frequencyLabel}
+                                            <span className="sp-num text-base font-bold text-[#2D3748]">
+                                                {plan.frequencyLabel}・{plan.durationLabel.replace('コース', '')} ¥{plan.monthlyPrice.toLocaleString()}
                                             </span>
                                             {plan.isPopular && (
                                                 <span className="px-2.5 py-0.5 rounded-full bg-[#0E4D64] text-white text-[10px] font-bold whitespace-nowrap">
@@ -450,14 +474,19 @@ export default function CoursePricePage() {
                     </div>
 
                     {/* PC・タブレット用：一覧比較テーブル */}
-                    <div className="hidden md:block overflow-x-auto bg-white/94 border border-[#D6EAF2] rounded-2xl">
+                    <div
+                        className="hidden md:block overflow-x-auto bg-white/94 border border-[#D6EAF2] rounded-2xl"
+                        tabIndex={0}
+                        role="region"
+                        aria-label="月会費プラン一覧"
+                    >
                         <table className="w-full text-left border-collapse text-xs sm:text-sm">
                             <thead>
                                 <tr className="border-b border-[#D6EAF2] bg-[#F4FAFC] text-[#475569]">
-                                    <th className="py-3.5 px-4 sm:px-6 font-bold">コース・回数</th>
-                                    <th className="py-3.5 px-4 sm:px-6 font-bold">月額（税込）</th>
-                                    <th className="py-3.5 px-4 sm:px-6 font-bold">1回・追加単価</th>
-                                    <th className="py-3.5 px-4 sm:px-6 font-bold">振替規定</th>
+                                    <th scope="col" className="py-3.5 px-4 sm:px-6 font-bold">コース・回数</th>
+                                    <th scope="col" className="py-3.5 px-4 sm:px-6 font-bold">月額（税込）</th>
+                                    <th scope="col" className="py-3.5 px-4 sm:px-6 font-bold">1回・追加単価</th>
+                                    <th scope="col" className="py-3.5 px-4 sm:px-6 font-bold">振替規定</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-[#D6EAF2]">
@@ -466,10 +495,10 @@ export default function CoursePricePage() {
                                         key={plan.id}
                                         className={plan.isPopular ? 'bg-[#F4FAFC]' : 'bg-white/94'}
                                     >
-                                        <td className="py-4 px-4 sm:px-6 font-bold text-[#2D3748]">
+                                        <th scope="row" className="py-4 px-4 sm:px-6 font-bold text-[#2D3748] text-left">
                                             <div className="flex flex-wrap items-center gap-2">
-                                                <span>
-                                                    {plan.durationLabel}・{plan.frequencyLabel}
+                                                <span className="sp-num">
+                                                    {plan.frequencyLabel}・{plan.durationLabel.replace('コース', '')} ¥{plan.monthlyPrice.toLocaleString()}
                                                 </span>
                                                 {plan.isPopular && (
                                                     <span className="px-2.5 py-0.5 rounded-full bg-[#0E4D64] text-white text-[10px] font-bold">
@@ -480,7 +509,7 @@ export default function CoursePricePage() {
                                             <p className="text-xs font-normal text-[#475569] mt-0.5">
                                                 {plan.description}
                                             </p>
-                                        </td>
+                                        </th>
                                         <td className="py-4 px-4 sm:px-6 sp-num font-bold text-base sm:text-lg text-[#0E4D64] whitespace-nowrap">
                                             ¥{plan.monthlyPrice.toLocaleString()}
                                         </td>

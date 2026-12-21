@@ -99,12 +99,15 @@ async function calculateMonthlyUsage(
 
     // 3. Previous Month Rollover calculation
     let rollover = 0
-    // 繰越枠上限の計算（月2回プランは最大1回、月4回プランは最大2回）
+    // 繰越枠上限の計算（月1回・月2回プランは翌月末まで最大1回、月4回プランは最大2回）
     let appliedMaxRollover = maxRollover
     if (monthlyLimit === 4) {
         appliedMaxRollover = maxRollover > 0 ? Math.min(maxRollover, 2) : 2
     } else if (monthlyLimit === 2) {
         appliedMaxRollover = maxRollover > 0 ? Math.min(maxRollover, 1) : 1
+    } else if (monthlyLimit === 1) {
+        // 特例プラン（maxRollover === 0）を保護しつつ、通常月1回プラン（maxRollover >= 1）は最大1回に制限
+        appliedMaxRollover = maxRollover > 0 ? Math.min(maxRollover, 1) : 0
     }
 
     if (monthlyLimit > 0 && appliedMaxRollover > 0) {
