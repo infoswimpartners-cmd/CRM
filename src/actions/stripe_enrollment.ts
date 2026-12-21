@@ -64,11 +64,16 @@ export async function createEnrollmentCheckoutSession(
         }
 
         // ログイン済みWeb会員セッションの確認（非LIFFブラウザからの安全な入会手続き対応）
+        let authenticatedAuthUser: { id: string; email: string | null } | null = null
         let authenticatedStudent: { id: string; line_user_id: string | null } | null = null
         try {
             const supabaseServer = await createClient()
             const { data: { user: authUser } } = await supabaseServer.auth.getUser()
             if (authUser) {
+                authenticatedAuthUser = {
+                    id: authUser.id,
+                    email: authUser.email || null,
+                }
                 const { data: authStd } = await supabase
                     .from('students')
                     .select('id, line_user_id')
@@ -76,6 +81,26 @@ export async function createEnrollmentCheckoutSession(
                     .maybeSingle()
                 if (authStd) {
                     authenticatedStudent = authStd
+                } else if (authUser.email) {
+                    // Supabase Auth で所有確認済みのメールアドレスで既存生徒を照合
+                    const { data: matchedByEmail } = await supabase
+                        .from('students')
+                        .select('id, line_user_id, auth_user_id')
+                        .ilike('contact_email', authUser.email.trim())
+                        .limit(2)
+                    if (matchedByEmail && matchedByEmail.length === 1) {
+                        const matched = matchedByEmail[0]
+                        authenticatedStudent = {
+                            id: matched.id,
+                            line_user_id: matched.line_user_id,
+                        }
+                        if (!matched.auth_user_id) {
+                            await supabase
+                                .from('students')
+                                .update({ auth_user_id: authUser.id })
+                                .eq('id', matched.id)
+                        }
+                    }
                 }
             }
         } catch (authErr) {
@@ -84,10 +109,10 @@ export async function createEnrollmentCheckoutSession(
 
         const effectiveLineUserId = (lineUserId || '').trim() || authenticatedStudent?.line_user_id || ''
 
-        if (!effectiveLineUserId && !authenticatedStudent) {
+        if (!effectiveLineUserId && !authenticatedStudent && !authenticatedAuthUser) {
             return {
                 success: false,
-                error: '本人確認情報が取得できませんでした。LINEアプリから開くか、会員ログイン後に再度お試しください。',
+                error: '本人確認情報が取得できませんでした。LINEアプリから開くか、メール認証・会員ログイン後に再度お試しください。',
             }
         }
 
@@ -258,6 +283,8 @@ export async function createEnrollmentCheckoutSession(
             metadata: {
                 type: 'membership_enrollment',
                 line_user_id: effectiveLineUserId,
+                auth_user_id: authenticatedAuthUser?.id || '',
+                email: authenticatedAuthUser?.email || student?.contact_email || '',
                 membership_type_id: planId,  // 月次・パッケージ共通でDBのIDを使用
                 studentId: student?.id || '',
             },
@@ -282,6 +309,9 @@ export async function createEnrollmentCheckoutSession(
         } else if (student?.contact_email) {
             // なければメールアドレスをプレフィル
             sessionConfig.customer_email = student.contact_email
+        } else if (authenticatedAuthUser?.email) {
+            // 非LIFFメール認証済みユーザーのメールアドレスをプレフィル
+            sessionConfig.customer_email = authenticatedAuthUser.email.trim()
         } else if (email) {
             // またはフォームで入力されたメールアドレスを利用
             sessionConfig.customer_email = email.trim()
@@ -306,6 +336,8 @@ export async function createEnrollmentCheckoutSession(
                     metadata: {
                         type: 'membership_enrollment',
                         line_user_id: effectiveLineUserId,
+                        auth_user_id: authenticatedAuthUser?.id || '',
+                        email: authenticatedAuthUser?.email || student?.contact_email || '',
                         membership_type_id: planId,
                         studentId: student?.id || '',
                     },
@@ -341,6 +373,8 @@ export async function createEnrollmentCheckoutSession(
                     metadata: {
                         type: 'membership_enrollment',
                         line_user_id: effectiveLineUserId,
+                        auth_user_id: authenticatedAuthUser?.id || '',
+                        email: authenticatedAuthUser?.email || student?.contact_email || '',
                         membership_type_id: planId,
                         studentId: student?.id || '',
                     },

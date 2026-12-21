@@ -48,6 +48,9 @@ const BOT_USER_AGENT_PATTERN = new RegExp(
     'exabot',
     'rogerbot',
     'screaming frog',
+    'atevesearch',
+    'sourceurldiscovery',
+    'urldiscovery',
     // AI クローラー
     'gptbot',
     'chatgpt-user',
@@ -135,15 +138,32 @@ export function isPrefetchOrBotRequest(headers: Headers): boolean {
 export interface StealthBotCheckOptions {
   hasGaClientId?: boolean;
   hasAttributionCookie?: boolean;
+  hasUtm?: boolean;
 }
 
 const IN_APP_OR_IOS_WEBVIEW_UA_PATTERN = /Line\/|LIFF|CriOS|FxiOS|EdgiOS|GSA\/|FBAN|FBAV|Instagram|\bwv\b/i;
+const MOBILE_UA_PATTERN = /Mobile|Android|iPhone|iPad|iPod/i;
+
+/**
+ * 既知クローラーUA、または非実在の将来Chromeバージョン偽装UA（Chrome/150+）を判定する
+ */
+export function isSuspectedSpoofedBotUserAgent(userAgent?: string | null): boolean {
+  if (!userAgent) return false;
+  const trimmed = userAgent.trim();
+  if (!trimmed) return false;
+  if (isBotUserAgent(trimmed)) {
+    return true;
+  }
+  const chromeMatch = trimmed.match(/Chrome\/(\d+)/i);
+  const chromeMajor = chromeMatch ? Number.parseInt(chromeMatch[1], 10) : 0;
+  return chromeMajor >= 150;
+}
 
 /**
  * 通常のブラウザ UA に偽装したステルスボット／リンクチェッカーのナビゲーションか判定する
  *
  * GA4 の `_ga` Cookie やアトリビューション Cookie が確認できる場合は実ブラウザとして許可し、
- * 未保持かつ Fetch Metadata・Accept・既知エミュレータ UA に不整合があるアクセスを除外する。
+ * 未保持かつ Fetch Metadata・Accept・将来Chrome偽装・デスクトップ直接叩き等に不整合があるアクセスを除外する。
  */
 export function isLikelyStealthBotNavigationRequest(
   headers: Headers,
@@ -163,9 +183,12 @@ export function isLikelyStealthBotNavigationRequest(
     return false;
   }
 
+  const hasUtm = Boolean(options?.hasUtm);
+
   // Fetch Metadata 整合性チェック
   const secFetchMode = (headers.get('sec-fetch-mode') || '').trim().toLowerCase();
   const secFetchDest = (headers.get('sec-fetch-dest') || '').trim().toLowerCase();
+  const secFetchSite = (headers.get('sec-fetch-site') || '').trim().toLowerCase();
 
   if (secFetchMode && secFetchMode !== 'navigate') {
     return true;
@@ -186,14 +209,33 @@ export function isLikelyStealthBotNavigationRequest(
     return true;
   }
 
+  // 非実在の将来Chromeバージョン偽装（例: Chrome/156・Chrome/157）かつ Cookie/UTM なしはボット扱い
+  if (chromeMajor >= 150 && !hasUtm) {
+    return true;
+  }
+
   // HTML ナビゲーションを期待しない Accept ヘッダはクローラー／スクリプト扱い
   const accept = (headers.get('accept') || '').trim().toLowerCase();
   if (accept && !accept.includes('text/html') && !accept.includes('*/*')) {
     return true;
   }
 
-  // Puppeteer / Playwright の既知エミュレータ既定 iPhone UA かつ自社リファラなしは除外
+  // デスクトップUAで Cookie・UTM・自社リファラ・same-origin/same-site のいずれも欠如する直接叩きを除外
   const referer = (headers.get('referer') || '').toLowerCase();
+  const isMobileOrInApp =
+    IN_APP_OR_IOS_WEBVIEW_UA_PATTERN.test(userAgent) ||
+    MOBILE_UA_PATTERN.test(userAgent);
+  if (
+    !isMobileOrInApp &&
+    !hasUtm &&
+    !referer.includes('swim-partners.com') &&
+    secFetchSite !== 'same-origin' &&
+    secFetchSite !== 'same-site'
+  ) {
+    return true;
+  }
+
+  // Puppeteer / Playwright の既知エミュレータ既定 iPhone UA かつ自社リファラなしは除外
   if (
     userAgent.includes('iPhone OS 13_2_3') &&
     userAgent.includes('Version/13.0.3') &&

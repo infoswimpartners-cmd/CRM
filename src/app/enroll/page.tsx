@@ -29,10 +29,12 @@ export default async function EnrollPage({
 
   // ログイン済みWeb会員セッションの確認（非LIFFブラウザでの入会手続き用）
   let loggedInStudent: { id: string; fullName: string; lineUserId: string | null } | null = null;
+  let authenticatedWebEmail: string | null = null;
   try {
     const supabaseServer = await createClient();
     const { data: { user } } = await supabaseServer.auth.getUser();
     if (user) {
+      authenticatedWebEmail = user.email || null;
       const { data: std } = await supabase
         .from('students')
         .select('id, full_name, line_user_id')
@@ -44,6 +46,21 @@ export default async function EnrollPage({
           fullName: std.full_name || '会員',
           lineUserId: std.line_user_id || null,
         };
+      } else if (user.email) {
+        // メール所有が Supabase Auth で確認済みの既存生徒を照合
+        const { data: matchedStudents } = await supabase
+          .from('students')
+          .select('id, full_name, line_user_id')
+          .ilike('contact_email', user.email.trim())
+          .limit(2);
+        if (matchedStudents && matchedStudents.length === 1) {
+          const matched = matchedStudents[0];
+          loggedInStudent = {
+            id: matched.id,
+            fullName: matched.full_name || '会員',
+            lineUserId: matched.line_user_id || null,
+          };
+        }
       }
     }
   } catch (authErr) {
@@ -189,6 +206,7 @@ export default async function EnrollPage({
       singleLessons={singleLessons || []}
       showSinglePrices={showSinglePrices === 'true'}
       loggedInStudent={loggedInStudent}
+      authenticatedWebEmail={authenticatedWebEmail}
       isCanceled={isCanceled}
     />
   );

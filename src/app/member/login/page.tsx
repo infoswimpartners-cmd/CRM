@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { MemberBrandLogo, LineOfficialIcon } from '@/components/member/MemberBrandLogo';
+import { sanitizeMemberNextPath } from '@/lib/member-redirect';
 import { login } from './actions';
 
 const initialState = {
@@ -23,6 +24,17 @@ export default function MemberLoginPage() {
     const [state, formAction, isPending] = useActionState(login, initialState);
     const [lineLoading, setLineLoading] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
+    const [nextParam, setNextParam] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (typeof window !== 'undefined') {
+            const params = new URLSearchParams(window.location.search);
+            const rawNext = params.get('next');
+            if (rawNext) {
+                setNextParam(sanitizeMemberNextPath(rawNext));
+            }
+        }
+    }, []);
 
     useEffect(() => {
         if (state?.error) {
@@ -52,7 +64,7 @@ export default function MemberLoginPage() {
             const callbackInput = document.createElement('input');
             callbackInput.type = 'hidden';
             callbackInput.name = 'callbackUrl';
-            callbackInput.value = '/member/dashboard';
+            callbackInput.value = nextParam ? sanitizeMemberNextPath(nextParam) : '/trio/dashboard';
 
             form.appendChild(csrfInput);
             form.appendChild(callbackInput);
@@ -117,6 +129,9 @@ export default function MemberLoginPage() {
 
                 {/* メールアドレス・パスワードフォーム */}
                 <form action={formAction} className="space-y-5">
+                    {nextParam && (
+                        <input type="hidden" name="next" value={sanitizeMemberNextPath(nextParam)} />
+                    )}
                     <div className="space-y-2">
                         <Label
                             htmlFor="email"

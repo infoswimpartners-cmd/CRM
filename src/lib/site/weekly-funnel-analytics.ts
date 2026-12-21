@@ -1,4 +1,4 @@
-import { isBotUserAgent } from '@/lib/bot-detection';
+import { isBotUserAgent, isSuspectedSpoofedBotUserAgent } from '@/lib/bot-detection';
 import { extractLandingPagePath } from '@/lib/ga4-attribution';
 import { createAdminClient } from '@/lib/supabase/admin';
 
@@ -188,6 +188,17 @@ export function isNoiseAccessLog(log: FunnelAccessLogInput): boolean {
   }
 
   if (!getStringField(log.line_user_id) && isBotUserAgent(log.user_agent)) {
+    return true;
+  }
+
+  // line_cta で識別情報（line_user_id / ga_client_id / utm_source）がすべて空かつ偽装UA疑いは除外
+  if (
+    getStringField(log.form_type) === 'line_cta' &&
+    !getStringField(log.line_user_id) &&
+    !getStringField(meta.ga_client_id) &&
+    !getStringField(meta.utm_source) &&
+    isSuspectedSpoofedBotUserAgent(log.user_agent)
+  ) {
     return true;
   }
 

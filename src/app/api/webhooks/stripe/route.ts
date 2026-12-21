@@ -484,10 +484,14 @@ ${slotsListText}
                 } else if (type === 'membership_enrollment') {
                     const studentId = session.metadata?.studentId
                     const lineUserId = line_user_id || session.metadata?.line_user_id
+                    const authUserId = (session.metadata?.auth_user_id || '').trim()
+                    const checkoutName = (session.customer_details?.name || (session.metadata as any)?.name || '').trim()
+                    const checkoutEmail = (session.customer_details?.email || (session.metadata as any)?.email || '').trim()
+                    const checkoutPhone = (session.customer_details?.phone || (session.metadata as any)?.phone || '').trim()
                     const planId = membership_type_id || session.metadata?.membership_type_id
-                    console.log(`[Stripe Webhook] Processing Membership Enrollment. studentId: ${studentId}, LINE User: ${lineUserId}, Plan: ${planId}`)
+                    console.log(`[Stripe Webhook] Processing Membership Enrollment. studentId: ${studentId}, authUserId: ${authUserId}, LINE User: ${lineUserId}, Plan: ${planId}`)
 
-                    if ((studentId || lineUserId) && planId) {
+                    if ((studentId || lineUserId || authUserId || checkoutEmail) && planId) {
                         // DBからプランのis_package / ticket_count / feeを取得
                         const { data: planData } = await supabaseAdmin
                             .from('membership_types')
@@ -525,8 +529,18 @@ ${slotsListText}
                             student = fetchedStudent
                         }
 
+                        if (!student && authUserId) {
+                            console.log(`[Stripe Webhook] Student not found by studentId. Searching by authUserId: ${authUserId}`)
+                            const { data: fetchedStudent } = await supabaseAdmin
+                                .from('students')
+                                .select('*')
+                                .eq('auth_user_id', authUserId)
+                                .maybeSingle()
+                            student = fetchedStudent
+                        }
+
                         if (!student && lineUserId) {
-                            console.log(`[Stripe Webhook] Student not found by studentId. Searching by lineUserId: ${lineUserId}`)
+                            console.log(`[Stripe Webhook] Student not found by authUserId. Searching by lineUserId: ${lineUserId}`)
                             const { data: fetchedStudent } = await supabaseAdmin
                                 .from('students')
                                 .select('*')
@@ -535,11 +549,19 @@ ${slotsListText}
                             student = fetchedStudent
                         }
 
-                        const nowStr = new Date().toISOString()
+                        if (!student && authUserId && checkoutEmail) {
+                            // メールOTP等で所有確認済みのauthUserIdがある場合のみメール完全一致で既存生徒を統合
+                            const { data: matchedStudents } = await supabaseAdmin
+                                .from('students')
+                                .select('*')
+                                .ilike('contact_email', checkoutEmail)
+                                .limit(2)
+                            if (matchedStudents && matchedStudents.length === 1) {
+                                student = matchedStudents[0]
+                            }
+                        }
 
-                        const checkoutName = (session.customer_details?.name || (session.metadata as any)?.name || '').trim()
-                        const checkoutEmail = (session.customer_details?.email || (session.metadata as any)?.email || '').trim()
-                        const checkoutPhone = (session.customer_details?.phone || (session.metadata as any)?.phone || '').trim()
+                        const nowStr = new Date().toISOString()
 
                         const updateData: any = {
                             status: 'active',
@@ -555,8 +577,11 @@ ${slotsListText}
                         if (student) {
                             console.log(`[Stripe Webhook] Found existing student: ${student.id} (${student.full_name}). Updating to active...`)
 
+                            if (authUserId && !student.auth_user_id) {
+                                updateData.auth_user_id = authUserId
+                            }
                             // 既存生徒の名前が '公式LINE友だち' や '新規LINEユーザー' や friend_only だった場合、またはチェックアウト名がある場合は正式氏名に更新
-                            if (checkoutName && (student.status === 'friend_only' || student.full_name === '公式LINE友だち' || student.full_name === '新規LINEユーザー' || !student.full_name)) {
+                            if (checkoutName && (student.status === 'friend_only' || student.full_name === '公式LINE友だち' || student.full_name === '新規LINEユーザー' || student.full_name === '新規Web会員' || !student.full_name)) {
                                 updateData.full_name = checkoutName
                             }
                             if (checkoutEmail && !student.contact_email) {
@@ -657,11 +682,11 @@ ${slotsListText}
                                 }
                             }
                         } else {
-                            console.log(`[Stripe Webhook] Student not found for LINE User: ${lineUserId}. Creating a new student record...`)
-                            const customerName = session.customer_details?.name || '新規LINEユーザー'
-                            const customerEmail = session.customer_details?.email || ''
-                            const customerPhone = session.customer_details?.phone || ''
-                            const tempStudentNumber = 'L' + Math.floor(1000 + Math.random() * 9000).toString()
+                            console.log(`[Stripe Webhook] Student not found (LINE: ${lineUserId || 'none'}, Auth: ${authUserId || 'none'}). Creating a new student record...`)
+                            const customerName = checkoutName || (lineUserId ? '新規LINEユーザー' : '新規Web会員')
+                            const customerEmail = checkoutEmail
+                            const customerPhone = checkoutPhone
+                            const tempStudentNumber = (lineUserId ? 'L' : 'W') + Math.floor(1000 + Math.random() * 9000).toString()
 
                             // パッケージの場合は初期チケット付与
                             if (isPackage && ticketCount > 0) {
@@ -674,7 +699,8 @@ ${slotsListText}
                                     full_name: customerName,
                                     contact_email: customerEmail,
                                     contact_phone: customerPhone,
-                                    line_user_id: lineUserId,
+                                    line_user_id: lineUserId || null,
+                                    auth_user_id: authUserId || null,
                                     student_number: tempStudentNumber,
                                     ...updateData
                                 })

@@ -396,6 +396,52 @@ export async function markConversionForUser(
     return true;
 }
 
+/**
+ * 非LIFF一般Webセッションの体験申込完了をアクセスログに反映する
+ */
+export async function markConversionForWebSession(
+    webSessionId: string,
+    studentId?: string
+): Promise<boolean> {
+    const trimmedSessionId = (webSessionId || '').trim();
+    if (!trimmedSessionId) return false;
+
+    const supabase = createAdminClient();
+    const now = new Date().toISOString();
+
+    try {
+        const { data: latestLogs, error: searchError } = await supabase
+            .from('line_access_logs')
+            .select('id')
+            .in('form_type', ['trial', 'trial_confirm'])
+            .filter('metadata->>web_session_id', 'eq', trimmedSessionId)
+            .order('created_at', { ascending: false })
+            .limit(1);
+
+        if (searchError || !latestLogs || latestLogs.length === 0) {
+            return false;
+        }
+
+        const { error: updateError } = await supabase
+            .from('line_access_logs')
+            .update({
+                is_converted: true,
+                converted_at: now,
+                student_id: studentId || null,
+            })
+            .eq('id', latestLogs[0].id);
+
+        if (updateError) {
+            console.warn('[LineTrackingService] Failed to update web session conversion:', updateError.message);
+            return false;
+        }
+        return true;
+    } catch (err) {
+        console.warn('[LineTrackingService] Web session conversion update exception:', err);
+        return false;
+    }
+}
+
 // ==============================================================================
 // 3. ユーザータグの付与・削除・取得
 // ==============================================================================

@@ -4,7 +4,11 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { stopStepReminderForUser } from "@/lib/line-step-reminders";
 import { sendGoogleChatMessage } from "@/lib/google-chat";
 import { buildTrialBookingApprovalGChatCard } from "@/lib/trial-booking-gchat-card";
-import { markConversionForUser, getLatestAttributionForLineUser } from "@/lib/line-tracking-service";
+import {
+  markConversionForUser,
+  markConversionForWebSession,
+  getLatestAttributionForLineUser,
+} from "@/lib/line-tracking-service";
 import { appendTrialBookingToSpreadsheet, appendTrialBookingToMasterSpreadsheet } from "@/lib/google-sheets";
 import { emailService } from "@/lib/email";
 import { lineService } from "@/lib/line";
@@ -611,6 +615,13 @@ export async function POST(req: Request) {
             }
           } catch (lineErr) {
             console.error('[Trial Booking] Exception sending reception LINE message:', lineErr);
+          }
+        } else if (!effectiveLineUserId && payload.webSessionId) {
+          // 非LIFF一般Webブラウザからの体験申込完了を line_access_logs へ反映
+          try {
+            await markConversionForWebSession(String(payload.webSessionId), targetStudent?.id);
+          } catch (webConvErr) {
+            console.warn('[Trial Booking] Failed to mark web session conversion:', webConvErr);
           }
         }
       })(),

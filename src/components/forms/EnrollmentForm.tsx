@@ -5,6 +5,7 @@ import Link from 'next/link';
 import liff from '@line/liff';
 import { createEnrollmentCheckoutSession } from '@/actions/stripe_enrollment';
 import { sendFormTrackingEvent } from '@/lib/form-tracking-client';
+import { createClient } from '@/lib/supabase/client';
 
 interface DBPlan {
   id: string;
@@ -47,6 +48,7 @@ interface EnrollmentFormProps {
     fullName: string;
     lineUserId: string | null;
   } | null;
+  authenticatedWebEmail?: string | null;
   isCanceled?: boolean;
 }
 
@@ -137,6 +139,7 @@ export default function EnrollmentForm({
   singleLessons = [],
   showSinglePrices = true,
   loggedInStudent = null,
+  authenticatedWebEmail = null,
   isCanceled = false,
 }: EnrollmentFormProps) {
   const [selectedParentPlan, setSelectedParentPlan] = useState('');
@@ -154,6 +157,14 @@ export default function EnrollmentForm({
   const [liffError, setLiffError] = useState<string | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // 非LIFF一般Webユーザー向けメールOTP本人確認ステート
+  const [verifiedWebEmail, setVerifiedWebEmail] = useState<string | null>(authenticatedWebEmail);
+  const [otpEmail, setOtpEmail] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpLoading, setOtpLoading] = useState(false);
+  const [otpError, setOtpError] = useState<string | null>(null);
+  const [otpMessage, setOtpMessage] = useState<string | null>(null);
   const hasTrackedViewRef = useRef(false);
   const hasSubmittedRef = useRef(false);
 
@@ -265,12 +276,11 @@ export default function EnrollmentForm({
     };
   }, [isLiffReady, activePreview, userId, selectedParentPlan]);
 
-  // LIFF初期化とLINEユーザーID / Web会員セッションの確立
+  // LIFF初期化とLINEユーザーID / Web会員セッションの確立（無検証のURLクエリ?userId=は使用しない）
   useEffect(() => {
     const initLiff = async () => {
       try {
         const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-        const queryUserId = urlParams?.get('userId');
         const previewMode = isPreview || urlParams?.get('preview') === 'true';
         if (previewMode) {
           setActivePreview(true);
@@ -279,7 +289,7 @@ export default function EnrollmentForm({
           setShowCanceledBanner(true);
         }
 
-        if (previewMode && !queryUserId && !loggedInStudent) {
+        if (previewMode && !loggedInStudent && !authenticatedWebEmail) {
           setUserId("preview_user_mode");
           setIsLiffReady(true);
           return;
@@ -288,17 +298,18 @@ export default function EnrollmentForm({
         const liffId = process.env.NEXT_PUBLIC_ENROLL_LIFF_ID || process.env.NEXT_PUBLIC_LIFF_ID;
         if (!liffId) {
           if (loggedInStudent) {
-            setUserId(queryUserId || loggedInStudent.lineUserId || null);
+            setUserId(loggedInStudent.lineUserId || null);
             setLiffError(null);
             setIsLiffReady(true);
             return;
           }
-          if (queryUserId) {
-            setUserId(queryUserId);
+          if (authenticatedWebEmail) {
+            setVerifiedWebEmail(authenticatedWebEmail);
+            setLiffError(null);
             setIsLiffReady(true);
             return;
           }
-          throw new Error("LINE環境外からアクセスされています。会員ログインまたは公式LINEからお手続きください。");
+          throw new Error("LINE環境外からアクセスされています。メール認証または会員ログインからお手続きください。");
         }
 
         if (liff.id === null) {
@@ -307,17 +318,18 @@ export default function EnrollmentForm({
 
         if (liff.isLoggedIn()) {
           const profile = await liff.getProfile();
-          setUserId(queryUserId || profile.userId);
+          setUserId(profile.userId);
           setIsLiffReady(true);
         } else {
           if (loggedInStudent) {
-            setUserId(queryUserId || loggedInStudent.lineUserId || null);
+            setUserId(loggedInStudent.lineUserId || null);
             setLiffError(null);
             setIsLiffReady(true);
             return;
           }
-          if (queryUserId) {
-            setUserId(queryUserId);
+          if (authenticatedWebEmail) {
+            setVerifiedWebEmail(authenticatedWebEmail);
+            setLiffError(null);
             setIsLiffReady(true);
             return;
           }
@@ -328,21 +340,20 @@ export default function EnrollmentForm({
             liff.login({ redirectUri });
             return;
           }
-          setLiffError("通常のWebブラウザからアクセスされているため、本人確認（会員ログインまたは公式LINEからのアクセス）が必要です。");
+          setLiffError("通常のWebブラウザからアクセスされているため、本人確認（メール認証・会員ログイン・公式LINE）が必要です。");
           setIsLiffReady(true);
         }
       } catch (error: any) {
         console.error("LIFF初期化エラー:", error);
-        const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-        const queryUserId = urlParams?.get('userId');
         if (loggedInStudent) {
-          setUserId(queryUserId || loggedInStudent.lineUserId || null);
+          setUserId(loggedInStudent.lineUserId || null);
           setLiffError(null);
           setIsLiffReady(true);
           return;
         }
-        if (queryUserId) {
-          setUserId(queryUserId);
+        if (authenticatedWebEmail) {
+          setVerifiedWebEmail(authenticatedWebEmail);
+          setLiffError(null);
           setIsLiffReady(true);
           return;
         }
@@ -352,7 +363,7 @@ export default function EnrollmentForm({
     };
 
     initLiff();
-  }, [isPreview, isCanceled, loggedInStudent]);
+  }, [isPreview, isCanceled, loggedInStudent, authenticatedWebEmail]);
 
   // プラン選択肢（DBパッケージを動的反映、未登録時はフォールバック）
   const PARENT_PLANS = useMemo(() => {
@@ -657,7 +668,70 @@ export default function EnrollmentForm({
     [activeConsentItems, agreedTermIds]
   );
 
-  const canSubmitAuth = Boolean(userId || loggedInStudent?.id);
+  const canSubmitAuth = Boolean(userId || loggedInStudent?.id || verifiedWebEmail);
+
+  // 非LIFF Webユーザー向けメールOTP送信
+  const handleSendWebOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedEmail = otpEmail.trim();
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setOtpError('有効なメールアドレスを入力してください。');
+      return;
+    }
+    setOtpError(null);
+    setOtpMessage(null);
+    setOtpLoading(true);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.signInWithOtp({
+        email: trimmedEmail,
+        options: { shouldCreateUser: true },
+      });
+      if (error) {
+        setOtpError(error.message || '確認コードの送信に失敗しました。');
+        return;
+      }
+      setOtpSent(true);
+      setOtpMessage(`${trimmedEmail} 宛に確認コードを送信しました。メールをご確認ください。`);
+    } catch (err: any) {
+      setOtpError(err?.message || '通信エラーが発生しました。時間をおいて再度お試しください。');
+    } finally {
+      setOtpLoading(false);
+    }
+  };
+
+  // 非LIFF Webユーザー向けメールOTP検証
+  const handleVerifyWebOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedEmail = otpEmail.trim();
+    const trimmedCode = otpCode.trim();
+    if (!trimmedCode || trimmedCode.length < 6) {
+      setOtpError('メールに届いた6桁の確認コードをご入力ください。');
+      return;
+    }
+    setOtpError(null);
+    setOtpMessage(null);
+    setOtpLoading(true);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.verifyOtp({
+        email: trimmedEmail,
+        token: trimmedCode,
+        type: 'email',
+      });
+      if (error) {
+        setOtpError('確認コードが正しくないか、有効期限が切れています。');
+        return;
+      }
+      setVerifiedWebEmail(trimmedEmail);
+      setLiffError(null);
+      setOtpMessage(null);
+    } catch (err: any) {
+      setOtpError(err?.message || '本人確認中にエラーが発生しました。');
+    } finally {
+      setOtpLoading(false);
+    }
+  };
 
   // ボタンの活性化条件と不足理由メッセージ
   const isSubmitDisabled =
@@ -738,24 +812,95 @@ export default function EnrollmentForm({
     );
   }
 
-  // 未ログイン・LINE環境外時の案内表示（Web会員ログインまたは公式LINEへ明確に誘導）
+  // 未ログイン・LINE環境外時の案内表示（インラインメールOTP認証・会員ログイン・公式LINE）
   if (liffError && !canSubmitAuth) {
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
-        <div className="max-w-md w-full bg-white rounded-2xl shadow-xl border border-slate-100 p-7 sm:p-8 space-y-5 text-center">
+        <div className="max-w-md w-full bg-white rounded-2xl shadow-xl border border-slate-100 p-6 sm:p-8 space-y-5 text-center">
           <div className="w-12 h-12 bg-sky-50 text-sky-600 rounded-full flex items-center justify-center mx-auto text-lg font-bold border border-sky-100">
             🔐
           </div>
           <div className="space-y-1.5">
             <h2 className="text-base sm:text-lg font-bold text-slate-900">お手続きの開始方法</h2>
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              入会・プラン決済にはご本人様確認が必要です。以下のいずれかからお手続きにお進みください。
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed break-words">
+              入会・プラン決済にはご本人様確認が必要です。Webブラウザからそのままメール認証で進めるほか、会員ログインや公式LINEからもお手続きいただけます。
             </p>
           </div>
+
+          {/* 非LIFF Webユーザー向け：インラインメールOTP本人確認 */}
+          <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-4 text-left space-y-3">
+            <p className="text-xs font-bold text-sky-900 break-words">
+              Webからそのまま入会（メールで6桁コード確認）
+            </p>
+            {otpError && (
+              <p role="alert" className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 break-words">
+                {otpError}
+              </p>
+            )}
+            {otpMessage && (
+              <p className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 break-words">
+                {otpMessage}
+              </p>
+            )}
+            {!otpSent ? (
+              <form onSubmit={handleSendWebOtp} className="space-y-2.5">
+                <input
+                  type="email"
+                  value={otpEmail}
+                  onChange={(e) => setOtpEmail(e.target.value)}
+                  placeholder="メールアドレス（例：example@mail.com）"
+                  autoComplete="email"
+                  required
+                  className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                />
+                <button
+                  type="submit"
+                  disabled={otpLoading}
+                  className="w-full min-h-[44px] py-2.5 px-4 rounded-xl text-sm font-bold text-white bg-sky-600 hover:bg-sky-700 disabled:opacity-60 transition-colors"
+                >
+                  {otpLoading ? '送信中...' : '確認コードを送って進む'}
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleVerifyWebOtp} className="space-y-2.5">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="6桁の確認コードを入力"
+                  maxLength={6}
+                  required
+                  className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm tracking-widest text-center font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                />
+                <button
+                  type="submit"
+                  disabled={otpLoading}
+                  className="w-full min-h-[44px] py-2.5 px-4 rounded-xl text-sm font-bold text-white bg-sky-600 hover:bg-sky-700 disabled:opacity-60 transition-colors"
+                >
+                  {otpLoading ? '確認中...' : '確認してプラン選択へ進む'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOtpSent(false);
+                    setOtpCode('');
+                    setOtpError(null);
+                    setOtpMessage(null);
+                  }}
+                  className="w-full text-xs text-slate-500 hover:text-slate-700 underline py-1"
+                >
+                  メールアドレスを変更する
+                </button>
+              </form>
+            )}
+          </div>
+
           <div className="space-y-3 pt-1">
             <Link
               href="/member/login?next=/enroll"
-              className="w-full inline-flex items-center justify-center py-3 px-4 rounded-xl text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition-colors"
+              className="w-full min-h-[44px] inline-flex items-center justify-center py-3 px-4 rounded-xl text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition-colors"
             >
               会員アカウントでログインして進む
             </Link>
@@ -763,12 +908,12 @@ export default function EnrollmentForm({
               href="/go/line?type=inquiry&pos=enroll_auth&page=/enroll"
               target="_blank"
               rel="nofollow noopener noreferrer"
-              className="w-full inline-flex items-center justify-center py-3 px-4 rounded-xl text-sm font-bold text-[#059640] bg-[#06C755]/10 hover:bg-[#06C755]/20 border border-[#06C755]/30 transition-colors"
+              className="w-full min-h-[44px] inline-flex items-center justify-center py-3 px-4 rounded-xl text-sm font-bold text-[#059640] bg-[#06C755]/10 hover:bg-[#06C755]/20 border border-[#06C755]/30 transition-colors"
             >
               公式LINEからお手続き・ご相談
             </a>
           </div>
-          <p className="text-[11px] text-slate-400 leading-relaxed">
+          <p className="text-[11px] text-slate-400 leading-relaxed break-words">
             ※体験レッスン受講済みの方は、公式LINEに届いた「オンライン入会URL」から開くとログイン不要でスムーズにお手続きいただけます。
           </p>
         </div>
@@ -801,12 +946,16 @@ export default function EnrollmentForm({
           </div>
         )}
 
-        {/* 会員ログイン済み本人確認バッジ */}
-        {loggedInStudent && (
-          <div className="bg-emerald-50/80 border-b border-emerald-200 px-4 py-2.5 text-xs text-emerald-900 font-medium text-center">
+        {/* 会員ログイン済み／メール認証済み本人確認バッジ */}
+        {loggedInStudent ? (
+          <div className="bg-emerald-50/80 border-b border-emerald-200 px-4 py-2.5 text-xs text-emerald-900 font-medium text-center break-words">
             ✓ 会員アカウント（{loggedInStudent.fullName} 様）で本人確認済み
           </div>
-        )}
+        ) : verifiedWebEmail ? (
+          <div className="bg-emerald-50/80 border-b border-emerald-200 px-4 py-2.5 text-xs text-emerald-900 font-medium text-center break-words">
+            ✓ メール認証済み（{verifiedWebEmail}）で本人確認済み
+          </div>
+        ) : null}
 
         <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-6">
 

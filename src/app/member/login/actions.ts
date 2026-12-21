@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { sanitizeMemberNextPath } from '@/lib/member-redirect'
 import { z } from 'zod'
 
 const loginSchema = z.object({
@@ -53,7 +54,11 @@ export async function login(prevState: any, formData: FormData) {
     const planName = student?.membership_types?.name || '';
     const isTrioMember = planName.toLowerCase().includes('trio');
 
+    // ログイン後の戻り先パスを安全に検証（未指定・不正値は /member/dashboard）
+    const nextRaw = formData.get('next')
+    const redirectTarget = sanitizeMemberNextPath(typeof nextRaw === 'string' ? nextRaw : null)
+
     // Clear cache specifically for layouts to ensure fresh data
     revalidatePath('/member', 'layout')
-    redirect('/member/dashboard')
+    redirect(redirectTarget)
 }

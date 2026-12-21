@@ -1054,6 +1054,7 @@ export default function BookingForm() {
 
     const payload = {
       userId: userId || null, // Webブラウザ時はnull許容
+      webSessionId: getOrCreateWebSessionId() || undefined,
       name: formData.name.trim(),
       kana: formData.kana.trim(),
       dob: formData.dob,
