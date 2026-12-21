@@ -7,9 +7,9 @@ import { CtaSection } from '@/components/site/CtaSection';
 import { EnrollmentStepsSection, LineIcon, ScrollReveal, StaggerItem, StaggerList } from '@/components/site/SiteMotion';
 
 export const metadata: Metadata = {
-    title: 'コーチのご紹介',
+    title: 'プロ水泳コーチのご紹介（指導歴10年〜34年・初回体験6,000円）',
     description:
-        'Swim Partners（スイムパートナーズ）在籍の専任水泳コーチ一覧。指導歴10年〜34年の経験豊富なプロコーチ陣が、東京・神奈川・千葉・埼玉・大阪の公営プールへ出張指導します。',
+        'Swim Partners（スイムパートナーズ）在籍の専任水泳コーチ一覧。指導歴10年〜34年の経験豊富なプロコーチ陣が、東京・神奈川・千葉・埼玉・大阪・兵庫の公営温水プールへ出張指導。入会金0円・初回体験60分6,000円・日程未定からのご相談もOKです。',
     alternates: {
         canonical: `${SITE_CONFIG.siteUrl}/swimmingcoach`,
     },
@@ -39,7 +39,7 @@ export default function SwimmingCoachPage() {
                     </p>
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                         <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#E6F4F9] border border-[#CBE6F0] text-xs font-bold text-[#0E4D64] whitespace-nowrap">
-                            東京・神奈川・千葉・埼玉・大阪 出張対応
+                            東京・神奈川・千葉・埼玉・大阪・兵庫 出張対応
                         </span>
                         <span className="sp-num inline-flex items-center px-3 py-1 rounded-full bg-white/94 border border-[#D6EAF2] text-xs font-medium text-[#2D3748] whitespace-nowrap">
                             初回体験60分 ¥{PRICING_DATA.trial.price.toLocaleString()}・入会金0円

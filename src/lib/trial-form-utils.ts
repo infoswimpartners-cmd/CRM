@@ -88,6 +88,33 @@ export function resolveArticleSkillPreset(
       bannerLabel: "水慣れ・顔つけ記事をご覧の方へ",
     };
   }
+  if (
+    slug.includes("level-test") ||
+    slug.includes("test-failure") ||
+    slug.includes("guarantee") ||
+    slug.includes("plateau")
+  ) {
+    return {
+      presetSkill: "25mを完泳したい",
+      bannerLabel: "進級テスト・泳力アップ記事をご覧の方へ",
+    };
+  }
+  if (
+    slug.includes("flutter-kick") ||
+    slug.includes("adult-private") ||
+    slug.includes("adult-swimming")
+  ) {
+    return {
+      presetSkill: "大人・健康維持・マスターズ",
+      bannerLabel: "大人向け水泳レッスン記事をご覧の方へ",
+    };
+  }
+  if (slug.includes("swimming_tips") || slug.includes("form")) {
+    return {
+      presetSkill: "フォーム改善・楽に泳ぐ",
+      bannerLabel: "水泳上達・フォーム改善記事をご覧の方へ",
+    };
+  }
   return null;
 }
 
