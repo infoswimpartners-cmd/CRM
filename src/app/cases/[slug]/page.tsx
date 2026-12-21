@@ -53,8 +53,8 @@ export async function generateMetadata({ params }: CaseDetailPageProps): Promise
     title: `${record.title}｜Swim Partners 指導事例`,
     description: record.meta_description,
     robots: {
-      index: false,
-      follow: false,
+      index: true,
+      follow: true,
     },
     alternates: {
       canonical: canonicalUrl,
@@ -334,7 +334,7 @@ export default async function CaseStudyDetailPage({ params }: CaseDetailPageProp
                 同じお悩みをお持ちの方も、まずは60分の体験レッスンから
               </h2>
               <p className="text-xs sm:text-sm text-sky-100 leading-relaxed">
-                専任コーチが現在の泳力を動画・動作で分析し、目標達成までの最適プランをご提案します。
+                専任コーチが現在の泳力とフォームを丁寧に分析し、目標達成までの最適プランをご提案します。
               </p>
             </div>
 

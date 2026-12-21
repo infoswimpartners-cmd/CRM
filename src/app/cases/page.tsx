@@ -6,27 +6,33 @@ import { CasesFilterBar } from '@/components/cases/CasesFilterBar';
 
 export const revalidate = 3600;
 
-export const metadata: Metadata = {
-  title: '水泳マンツーマン指導事例・上達実績一覧｜Swim Partners',
-  description:
-    'Swim Partnersの専任コーチが公営温水プールへの出張マンツーマン指導で導いた一次情報の指導事例集。受講回数・期間・フォーム改善のアプローチを定量データで公開しています。',
-  robots: {
-    index: false,
-    follow: false,
-  },
-  alternates: {
-    canonical: 'https://swim-partners.com/cases',
-  },
-  openGraph: {
+export async function generateMetadata(): Promise<Metadata> {
+  // 公開事例が1件以上存在する場合のみ検索・AI検索インデックスを許可する（0件時のソフト404防止）
+  const published = await getPublishedCaseStudies({ limit: 1 });
+  const hasPublishedCases = published.length > 0;
+
+  return {
     title: '水泳マンツーマン指導事例・上達実績一覧｜Swim Partners',
     description:
-      '顔つけ・水慣れからクロール25m完泳、大人の泳ぎ直しまで。回数・期間・修正ポイントを明記した指導事例一覧。',
-    url: 'https://swim-partners.com/cases',
-    siteName: 'Swim Partners（スイムパートナーズ）',
-    locale: 'ja_JP',
-    type: 'website',
-  },
-};
+      'Swim Partnersの専任コーチが公営温水プールへの出張マンツーマン指導で導いた一次情報の指導事例集。受講回数・期間・フォーム改善のアプローチを定量データで公開しています。',
+    robots: {
+      index: hasPublishedCases,
+      follow: true,
+    },
+    alternates: {
+      canonical: 'https://swim-partners.com/cases',
+    },
+    openGraph: {
+      title: '水泳マンツーマン指導事例・上達実績一覧｜Swim Partners',
+      description:
+        '顔つけ・水慣れからクロール25m完泳、大人の泳ぎ直しまで。回数・期間・修正ポイントを明記した指導事例一覧。',
+      url: 'https://swim-partners.com/cases',
+      siteName: 'Swim Partners（スイムパートナーズ）',
+      locale: 'ja_JP',
+      type: 'website',
+    },
+  };
+}
 
 interface CasesPageProps {
   searchParams: Promise<{ area?: string }>;

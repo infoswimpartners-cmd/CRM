@@ -1,5 +1,6 @@
 import { MetadataRoute } from 'next';
 import { AREA_SEO_AUDIT_DATA } from '@/lib/area-seo-audit';
+import { getPublishedCaseStudies } from '@/lib/aio-case-studies';
 import { getAllArticleSlugs, getPublishedVoices } from '@/lib/site/cms';
 import { ARTICLE_CATEGORIES, SITE_CONFIG } from '@/lib/site/site-data';
 
@@ -71,11 +72,32 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         priority: 0.7,
     }));
 
+    // 6. 公開済みAIO指導事例 (/cases, /cases/[slug]) — 1件以上公開されている場合のみ出力
+    const caseStudies = await getPublishedCaseStudies({ limit: 500 });
+    const caseRoutes: MetadataRoute.Sitemap =
+        caseStudies.length > 0
+            ? [
+                  {
+                      url: `${baseUrl}/cases`,
+                      lastModified: now,
+                      changeFrequency: 'weekly',
+                      priority: 0.85,
+                  },
+                  ...caseStudies.map((c) => ({
+                      url: `${baseUrl}/cases/${c.slug}`,
+                      lastModified: new Date(c.updated_at || c.published_at || c.created_at),
+                      changeFrequency: 'monthly' as const,
+                      priority: 0.8,
+                  })),
+              ]
+            : [];
+
     return [
         ...staticRoutes,
         ...areaRoutes,
         ...categoryRoutes,
         ...articleRoutes,
         ...voiceRoutes,
+        ...caseRoutes,
     ];
 }

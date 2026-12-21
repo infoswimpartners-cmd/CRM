@@ -61,12 +61,14 @@ export async function proxy(request: NextRequest) {
                 })
             }
 
-            // エリアLPや英語水泳LP・サイトマップ・llms.txt・LINE中継等はセッション検証をスキップして高速応答
+            // エリアLPや英語水泳LP・指導事例・サイトマップ・llms.txt・LINE中継等はセッション検証をスキップして高速応答
             if (
                 pathname === '/personal_swim' ||
                 pathname.startsWith('/personal_swim/') ||
                 pathname === '/english-swim' ||
                 pathname.startsWith('/english-swim/') ||
+                pathname === '/cases' ||
+                pathname.startsWith('/cases/') ||
                 pathname === '/sitemap.xml' ||
                 pathname === '/robots.txt' ||
                 pathname === '/llms.txt' ||

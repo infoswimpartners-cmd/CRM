@@ -1,6 +1,12 @@
 import crypto from 'node:crypto';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { AREA_SEO_AUDIT_DATA, getAreaBySlugOrId } from '@/lib/area-seo-audit';
+import {
+  AREA_SEO_AUDIT_DATA,
+  containsConcretePoolName,
+  getAreaBySlugOrId,
+  sanitizeConcretePoolNames,
+  sanitizeFalseVideoClaims,
+} from '@/lib/area-seo-audit';
 import { TRIAL_REGULAR_PRICE } from '@/lib/constants/pricing';
 
 export type AioCaseStudyStatus = 'draft' | 'published' | 'archived';
@@ -52,23 +58,11 @@ export const AREA_SLUG_OPTIONS: Array<{
   slug: string;
   label: string;
   lpSlug: string;
-}> = [
-  { slug: 'minato', label: '港区', lpSlug: 'meguro' },
-  { slug: 'meguro', label: '目黒区', lpSlug: 'meguro' },
-  { slug: 'shinagawa', label: '品川区', lpSlug: 'shinagawa' },
-  { slug: 'setagaya', label: '世田谷区', lpSlug: 'setagaya' },
-  { slug: 'shibuya', label: '渋谷区', lpSlug: 'setagaya' },
-  { slug: 'edogawa', label: '江戸川区', lpSlug: 'ichikawa' },
-  { slug: 'chiba', label: '千葉市', lpSlug: 'chiba' },
-  { slug: 'urayasu', label: '浦安市', lpSlug: 'urayasu' },
-  { slug: 'ichikawa', label: '市川市', lpSlug: 'ichikawa' },
-  { slug: 'funabashi', label: '船橋市', lpSlug: 'funabashi' },
-  { slug: 'yokohama', label: '横浜市', lpSlug: 'yokohama' },
-  { slug: 'kawasaki', label: '川崎市', lpSlug: 'kawasaki' },
-  { slug: 'hakkei', label: '金沢八景・磯子', lpSlug: 'hakkei' },
-  { slug: 'hachioji', label: '八王子・町田・多摩', lpSlug: 'hachioji' },
-  { slug: 'saitama', label: 'さいたま・川口', lpSlug: 'saitama' },
-];
+}> = AREA_SEO_AUDIT_DATA.map((item) => ({
+  slug: item.slug,
+  label: item.areaName.split('（')[0],
+  lpSlug: item.slug,
+}));
 
 export const CASE_CHALLENGE_CATEGORIES = [
   { id: 'all', label: 'すべて' },
@@ -82,45 +76,39 @@ export const CASE_CHALLENGE_CATEGORIES = [
 
 export type CaseChallengeCategoryId = (typeof CASE_CHALLENGE_CATEGORIES)[number]['id'];
 
-const LP_TO_MATCHING_AREA_SLUGS: Record<string, string[]> = {
-  meguro: ['meguro', 'minato', 'meguro_minato'],
-  shinagawa: ['shinagawa'],
-  setagaya: ['setagaya', 'shibuya', 'shinjuku', 'setagaya_shibuya'],
-  yokohama: ['yokohama'],
-  hakkei: ['hakkei', 'hakkei_kanazawa'],
-  kawasaki: ['kawasaki', 'kawasaki_kosugi'],
-  hachioji: ['hachioji', 'hachioji_machida'],
-  chiba: ['chiba', 'chiba_city'],
-  funabashi: ['funabashi'],
-  ichikawa: ['ichikawa', 'edogawa'],
-  urayasu: ['urayasu'],
-  saitama: ['saitama', 'saitama_kawaguchi'],
+// 旧統合エリアスラッグの後方互換エイリアス
+const LEGACY_AREA_ALIAS_TO_LP_SLUG: Record<string, string> = {
+  meguro_minato: 'meguro',
+  setagaya_shibuya: 'setagaya',
+  chiba_city: 'chiba',
+  hakkei_kanazawa: 'hakkei',
+  kawasaki_kosugi: 'kawasaki',
+  hachioji_machida: 'hachioji',
+  saitama_kawaguchi: 'saitama',
 };
 
+const LP_TO_MATCHING_AREA_SLUGS: Record<string, string[]> = AREA_SEO_AUDIT_DATA.reduce<
+  Record<string, string[]>
+>((acc, item) => {
+  acc[item.slug] = [item.slug];
+  return acc;
+}, {});
+
+for (const [alias, lpSlug] of Object.entries(LEGACY_AREA_ALIAS_TO_LP_SLUG)) {
+  if (!LP_TO_MATCHING_AREA_SLUGS[lpSlug]) {
+    LP_TO_MATCHING_AREA_SLUGS[lpSlug] = [lpSlug];
+  }
+  if (!LP_TO_MATCHING_AREA_SLUGS[lpSlug].includes(alias)) {
+    LP_TO_MATCHING_AREA_SLUGS[lpSlug].push(alias);
+  }
+}
+
 const AREA_TO_LP_SLUG: Record<string, string> = {
-  minato: 'meguro',
-  meguro: 'meguro',
-  meguro_minato: 'meguro',
-  shinagawa: 'shinagawa',
-  setagaya: 'setagaya',
-  shibuya: 'setagaya',
-  shinjuku: 'setagaya',
-  setagaya_shibuya: 'setagaya',
-  yokohama: 'yokohama',
-  hakkei: 'hakkei',
-  hakkei_kanazawa: 'hakkei',
-  kawasaki: 'kawasaki',
-  kawasaki_kosugi: 'kawasaki',
-  hachioji: 'hachioji',
-  hachioji_machida: 'hachioji',
-  chiba: 'chiba',
-  chiba_city: 'chiba',
-  funabashi: 'funabashi',
-  ichikawa: 'ichikawa',
-  edogawa: 'ichikawa',
-  urayasu: 'urayasu',
-  saitama: 'saitama',
-  saitama_kawaguchi: 'saitama',
+  ...AREA_SEO_AUDIT_DATA.reduce<Record<string, string>>((acc, item) => {
+    acc[item.slug] = item.slug;
+    return acc;
+  }, {}),
+  ...LEGACY_AREA_ALIAS_TO_LP_SLUG,
 };
 
 /**
@@ -448,6 +436,10 @@ export function detectAbstractExpressions(draft: AioGeneratedDraft): string[] {
       }
       pattern.lastIndex = 0;
     }
+    const poolNames = containsConcretePoolName(text);
+    for (const name of poolNames) {
+      warnings.push(`${field}: 具体的なプール施設名「${name}」が含まれています（公開禁止）`);
+    }
   }
 
   if (!/\d/.test(draft.fact_summary.sessions_count || '')) {
@@ -468,7 +460,9 @@ function sanitizeGeneratedDraft(
   forbiddenNames: string[] = []
 ): AioGeneratedDraft {
   const cleanText = (val: string) =>
-    scrubPiiFromInput(val, forbiddenNames)
+    sanitizeFalseVideoClaims(
+      sanitizeConcretePoolNames(scrubPiiFromInput(val, forbiddenNames))
+    )
       .replace(/すぐに/g, '段階的に')
       .replace(/短期間で/g, '計画的な指導回数で')
       .replace(/あっという間に/g, '回数を重ねる中で')
@@ -554,7 +548,7 @@ function buildFallbackDraft(input: GenerateCaseStudyInput): AioGeneratedDraft {
     body_sections: {
       before_challenge: `指導開始時点の課題として、以下の状況が確認されました。\n${input.anonymizedMemo}`,
       coach_analysis_and_approach:
-        '専任コーチが水中での姿勢・重心位置・呼吸時の頭部角度を動画と目視で分解し、1回60分のマンツーマン環境で「無理に腕を回す前のストリームライン形成」と「水中での息吐きリズム」を段階的に反復練習しました。',
+        '専任コーチが水中での姿勢・重心位置・呼吸時の頭部角度を目視と動作観察で分解し、1回60分のマンツーマン環境で「無理に腕を回す前のストリームライン形成」と「水中での息吐きリズム」を段階的に反復練習しました。',
       after_change:
         `${sessionsCount}（${period}）の継続により、下半身の沈み込みが解消され、呼吸動作を入れても体幹がぶれない安定した泳ぎへ改善しました。`,
       parent_voice:
@@ -688,7 +682,9 @@ export async function generateAioCaseStudyDraft(
    - meta_description: 100〜120文字目安
    - slug: 小文字英数字とハイフンのみ（例: minato-shibaura-grade3-crawl-25m）
 5. faq_items: 検索ユーザーやAIが参照しやすい一問一答形式のQ&Aを3〜4件生成すること。
-6. area_slug は可能な限り次の標準スラッグから選定すること: ${AREA_SLUG_OPTIONS.map((a) => a.slug).join(', ')}`;
+6. area_slug は可能な限り次の標準スラッグから選定すること: ${AREA_SLUG_OPTIONS.map((a) => a.slug).join(', ')}
+7. 施設名コンプライアンス：具体的な公営・商業プール施設名を記載せず、「区内の公営温水プール」「最寄駅周辺の温水プール」等の一般表現に留めること。
+8. 動画撮影表現の正確性：公営プールは撮影不可の施設が多いため、標準で動画撮影や動画カルテを提供するような記載をしないこと。`;
 
   const userPrompt = `以下の匿名化済み指導メモ・条件をもとに、AIO指導事例JSONを作成してください。
 

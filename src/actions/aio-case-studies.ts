@@ -38,6 +38,7 @@ function revalidateCasePaths(record: { slug: string; area_slug: string }) {
   revalidatePath('/admin/aio-cases');
   revalidatePath('/cases');
   revalidatePath(`/cases/${record.slug}`);
+  revalidatePath('/sitemap.xml');
   const lpPath = resolveAreaLpPath(record.area_slug);
   if (lpPath) {
     revalidatePath(lpPath);

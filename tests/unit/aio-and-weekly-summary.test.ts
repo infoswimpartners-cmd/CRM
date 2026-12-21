@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { AREA_SEO_AUDIT_DATA, containsConcretePoolName } from '../../src/lib/area-seo-audit';
 import {
+  AREA_SLUG_OPTIONS,
   buildAioCaseStudyJsonLd,
   detectAbstractExpressions,
   detectPiiViolations,
@@ -77,13 +79,63 @@ function runTests() {
       assert.ok(abstractWarnings.some((w) => w.includes('短期間で')));
       assert.ok(abstractWarnings.some((w) => w.includes('sessions_count')));
       assert.ok(abstractWarnings.some((w) => w.includes('period')));
+
+      // 具体的プール施設名の検出および自動無害化ガード
+      const poolDraft: AioGeneratedDraft = {
+        ...badDraft,
+        fact_summary: {
+          ...badDraft.fact_summary,
+          facility_type: '港区スポーツセンター',
+          sessions_count: '全4回',
+          period: '約1ヶ月',
+        },
+        body_sections: {
+          ...badDraft.body_sections,
+          before_challenge: '港区スポーツセンターで練習していました。',
+        },
+      };
+      const poolWarnings = detectAbstractExpressions(poolDraft);
+      assert.ok(
+        poolWarnings.some((w) => w.includes('具体的なプール施設名') && w.includes('港区スポーツセンター')),
+        '具体的プール施設名が警告検出されること'
+      );
+      const sanitizedPoolParsed = parseExternalAioCaseStudyInput({
+        rawText: JSON.stringify(poolDraft),
+        areaSlug: 'minato',
+      });
+      assert.equal(
+        containsConcretePoolName(sanitizedPoolParsed.draft.fact_summary.facility_type).length,
+        0,
+        'サニタイズ後に具体的プール施設名が除去されること'
+      );
+      assert.equal(
+        containsConcretePoolName(sanitizedPoolParsed.draft.body_sections.before_challenge).length,
+        0,
+        '本文からも具体的プール施設名が除去されること'
+      );
     }
 
-    // 2. スラッグ正規化・エリア紐付け・JSON-LD生成
+    // 2. スラッグ正規化・全32商圏エリア紐付け・JSON-LD生成
     {
       assert.equal(sanitizeSlug('Minato Shibaura / Grade3!'), 'minato-shibaura-grade3');
-      assert.deepEqual(getMatchingAreaSlugsForLp('meguro'), ['meguro', 'minato', 'meguro_minato']);
-      assert.equal(resolveAreaLpPath('minato'), '/personal_swim/meguro');
+      assert.equal(
+        AREA_SLUG_OPTIONS.length,
+        AREA_SEO_AUDIT_DATA.length,
+        'AREA_SLUG_OPTIONS が全32商圏と同期していること'
+      );
+      for (const area of AREA_SEO_AUDIT_DATA) {
+        assert.ok(
+          AREA_SLUG_OPTIONS.some((opt) => opt.slug === area.slug),
+          `商圏 ${area.slug} が AREA_SLUG_OPTIONS に含まれること`
+        );
+      }
+      const meguroSlugs = getMatchingAreaSlugsForLp('meguro');
+      assert.ok(meguroSlugs.includes('meguro'));
+      assert.ok(meguroSlugs.includes('meguro_minato'));
+      assert.deepEqual(getMatchingAreaSlugsForLp('minato'), ['minato']);
+      assert.equal(resolveAreaLpPath('minato'), '/personal_swim/minato');
+      assert.equal(resolveAreaLpPath('kobe'), '/personal_swim/kobe');
+      assert.equal(resolveAreaLpPath('meguro_minato'), '/personal_swim/meguro');
       assert.equal(resolveAreaLpPath('setagaya'), '/personal_swim/setagaya');
 
       const record: AioCaseStudyRecord = {
@@ -146,12 +198,13 @@ function runTests() {
 
     // 4. 週次3軸分析サマリー（KPI / エリア需給 / LP別CV / AIO資産）
     {
-      assert.equal(classifyAreaSlugFromText('港区芝浦'), 'meguro');
+      assert.equal(classifyAreaSlugFromText('港区芝浦'), 'minato');
       assert.equal(classifyAreaSlugFromText('新浦安'), 'urayasu');
+      assert.equal(classifyAreaSlugFromText('神戸市三宮'), 'kobe');
       assert.deepEqual(extractCoveredAreaSlugsFromText('渋谷、品川、港'), [
-        'meguro',
+        'minato',
         'shinagawa',
-        'setagaya',
+        'shibuya',
       ]);
 
       const now = new Date('2026-12-08T12:00:00.000Z');
@@ -239,11 +292,11 @@ function runTests() {
       assert.equal(summary.kpi_summary.monthly_contracts_count, 1);
       assert.equal(summary.kpi_summary.trial_to_member_conversion_rate_percent, 50);
 
-      const meguroArea = summary.area_demand_supply.find((a) => a.area_slug === 'meguro');
-      assert.ok(meguroArea);
-      assert.equal(meguroArea.active_coaches_count, 1);
-      assert.equal(meguroArea.published_aio_cases_count, 1);
-      assert.equal(meguroArea.applications_count, 1);
+      const minatoArea = summary.area_demand_supply.find((a) => a.area_slug === 'minato');
+      assert.ok(minatoArea);
+      assert.equal(minatoArea.active_coaches_count, 1);
+      assert.equal(minatoArea.published_aio_cases_count, 1);
+      assert.equal(minatoArea.applications_count, 1);
 
       const caseLp = summary.landing_page_cv.by_landing_page_and_utm.find(
         (x) => x.landing_page === '/cases/urayasu-case'
@@ -344,7 +397,7 @@ function runTests() {
       );
     }
 
-    // 7. /cases の noindex 設定および sitemap.ts からの除外検証
+    // 7. /cases の動的インデックス制御・sitemap.ts 連携・proxy.ts 高速パス検証
     {
       const repoRoot = path.resolve(__dirname, '../..');
       const casesIndexSrc = fs.readFileSync(path.join(repoRoot, 'src/app/cases/page.tsx'), 'utf8');
@@ -353,18 +406,46 @@ function runTests() {
         'utf8'
       );
       const sitemapSrc = fs.readFileSync(path.join(repoRoot, 'src/app/sitemap.ts'), 'utf8');
+      const proxySrc = fs.readFileSync(path.join(repoRoot, 'src/proxy.ts'), 'utf8');
+      const llmsSrc = fs.readFileSync(path.join(repoRoot, 'public/llms.txt'), 'utf8');
 
-      assert.match(casesIndexSrc, /robots:\s*\{\s*index:\s*false,\s*follow:\s*false/, '/cases に noindex/nofollow が設定されていること');
+      assert.match(
+        casesIndexSrc,
+        /export async function generateMetadata/,
+        '/cases が動的 generateMetadata を使用していること'
+      );
+      assert.match(
+        casesIndexSrc,
+        /index:\s*hasPublishedCases/,
+        '/cases の robots.index が公開事例有無に連動していること'
+      );
+      assert.match(
+        casesIndexSrc,
+        /follow:\s*true/,
+        '/cases の robots.follow が true であること'
+      );
 
+      const indexTrueMatches = casesSlugSrc.match(/index:\s*true/g) || [];
+      const followTrueMatches = casesSlugSrc.match(/follow:\s*true/g) || [];
       const indexFalseMatches = casesSlugSrc.match(/index:\s*false/g) || [];
       const followFalseMatches = casesSlugSrc.match(/follow:\s*false/g) || [];
-      assert.equal(indexFalseMatches.length, 2, '/cases/[slug] の両方の metadata 返却箇所に index: false があること');
-      assert.equal(followFalseMatches.length, 2, '/cases/[slug] の両方の metadata 返却箇所に follow: false があること');
+      assert.equal(indexTrueMatches.length, 1, '/cases/[slug] の公開時に index: true であること');
+      assert.equal(followTrueMatches.length, 1, '/cases/[slug] の公開時に follow: true であること');
+      assert.equal(indexFalseMatches.length, 1, '/cases/[slug] の未存在時に index: false であること');
+      assert.equal(followFalseMatches.length, 1, '/cases/[slug] の未存在時に follow: false であること');
 
-      assert.ok(!sitemapSrc.includes('/cases'), 'sitemap.ts に /cases が含まれないこと');
+      assert.ok(sitemapSrc.includes('/cases'), 'sitemap.ts に /cases が含まれること');
       assert.ok(
-        !sitemapSrc.includes('getPublishedCaseStudies'),
-        'sitemap.ts が getPublishedCaseStudies を参照しないこと'
+        sitemapSrc.includes('getPublishedCaseStudies'),
+        'sitemap.ts が getPublishedCaseStudies を参照すること'
+      );
+      assert.ok(
+        proxySrc.includes("pathname === '/cases'") && proxySrc.includes("pathname.startsWith('/cases/')"),
+        'proxy.ts で /cases 配下が高速パスに登録されていること'
+      );
+      assert.ok(
+        llmsSrc.includes('https://swim-partners.com/cases'),
+        'public/llms.txt に /cases への導線が含まれること'
       );
     }
 
