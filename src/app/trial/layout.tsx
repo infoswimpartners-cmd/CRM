@@ -5,6 +5,7 @@ import { UnderwaterAmbientLayer } from "@/components/site/UnderwaterAmbientLayer
 import { GoogleAnalytics } from "@/components/analytics/GoogleAnalytics";
 import { GoogleTagManager } from "@/components/analytics/GoogleTagManager";
 import { MicrosoftClarity } from "@/components/analytics/MicrosoftClarity";
+import { TRIAL_REGULAR_PRICE } from "@/lib/constants/pricing";
 
 export const metadata: Metadata = {
   title: "体験予約フォーム｜Swim Partners",
@@ -37,11 +38,67 @@ export default function TrialLayout({
 }: {
   children: React.ReactNode;
 }) {
+  // AI検索・検索エンジン向け構造化データ（JSON-LD: WebPage + Service + ReserveAction）
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebPage",
+        "@id": "https://swim-partners.com/trial#webpage",
+        url: "https://swim-partners.com/trial",
+        name: "体験レッスンお申し込み｜Swim Partners",
+        description:
+          "認証・LINEログイン不要でWebから24時間申し込める、出張マンツーマン水泳体験レッスン（60分）予約フォーム。",
+        inLanguage: "ja",
+      },
+      {
+        "@type": "Service",
+        "@id": "https://swim-partners.com/trial#service",
+        name: "Swim Partners 出張マンツーマン水泳体験レッスン（60分）",
+        serviceType: "水泳個人レッスン・マンツーマン指導（体験）",
+        provider: {
+          "@type": "SportsClub",
+          name: "Swim Partners（スイムパートナーズ）",
+          url: "https://swim-partners.com/",
+        },
+        offers: {
+          "@type": "Offer",
+          price: TRIAL_REGULAR_PRICE,
+          priceCurrency: "JPY",
+          url: "https://swim-partners.com/trial",
+          availability: "https://schema.org/InStock",
+          description:
+            "通常体験料金（税込）。お友達紹介は3,500円（税込）。入会金・年会費0円。",
+        },
+        potentialAction: {
+          "@type": "ReserveAction",
+          name: "体験レッスンを申し込む",
+          target: {
+            "@type": "EntryPoint",
+            urlTemplate: "https://swim-partners.com/trial",
+            actionPlatform: [
+              "http://schema.org/DesktopWebPlatform",
+              "http://schema.org/MobileWebPlatform",
+            ],
+          },
+          result: {
+            "@type": "Reservation",
+            name: "Swim Partners 体験レッスン予約受付",
+          },
+        },
+      },
+    ],
+  };
+
   return (
     <div
       style={TRIAL_FONT_STYLE}
       className="sp-site-root relative min-h-screen bg-[#F2F9FC] text-[#2D3748] overflow-x-clip"
     >
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
       <GoogleTagManager />
       <GoogleAnalytics />
       <MicrosoftClarity />

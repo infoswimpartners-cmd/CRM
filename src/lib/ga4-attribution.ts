@@ -1,3 +1,5 @@
+import { detectAiSearchProvider } from '@/lib/ai-search-attribution';
+
 /**
  * GA4 Measurement Protocol 用の client_id / session_id / UTM / ランディングページ
  * 抽出・正規化・PII除外ユーティリティ（クライアント・サーバー共用）
@@ -494,6 +496,21 @@ export function inferSourceMediumFromReferrer(
     if (refHost === 'claude.ai' || refHost.endsWith('.claude.ai')) {
       return { utmSource: 'claude', utmMedium: 'ai_search' };
     }
+    if (refHost === 'copilot.microsoft.com' || refHost.endsWith('.copilot.microsoft.com')) {
+      return { utmSource: 'copilot', utmMedium: 'ai_search' };
+    }
+    if (refHost === 'genspark.ai' || refHost.endsWith('.genspark.ai')) {
+      return { utmSource: 'genspark', utmMedium: 'ai_search' };
+    }
+    if (refHost === 'felo.ai' || refHost.endsWith('.felo.ai')) {
+      return { utmSource: 'felo', utmMedium: 'ai_search' };
+    }
+    if (refHost === 'you.com' || refHost.endsWith('.you.com')) {
+      return { utmSource: 'you.com', utmMedium: 'ai_search' };
+    }
+    if (refHost === 'phind.com' || refHost.endsWith('.phind.com')) {
+      return { utmSource: 'phind', utmMedium: 'ai_search' };
+    }
     if (refHost === 'instagram.com' || refHost.endsWith('.instagram.com') || refHost === 'l.instagram.com') {
       return { utmSource: 'instagram', utmMedium: 'social' };
     }
@@ -583,6 +600,13 @@ export function captureAndPersistClientAttribution(): GA4AttributionData {
     } else if (!merged.utmSource && inferredFromReferrer.utmSource) {
       merged.utmSource = inferredFromReferrer.utmSource;
       merged.utmMedium = merged.utmMedium || inferredFromReferrer.utmMedium;
+    }
+
+    // utm_source のみ付与された AI検索流入（例: ?utm_source=chatgpt.com）にも medium=ai_search を自動補完
+    if (merged.utmSource && !merged.utmMedium) {
+      if (detectAiSearchProvider({ utmSource: merged.utmSource }).isAiSearch) {
+        merged.utmMedium = 'ai_search';
+      }
     }
 
     const hasNewQueryCampaignOrClick = Boolean(

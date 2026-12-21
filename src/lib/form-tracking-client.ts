@@ -1,6 +1,8 @@
 'use client';
 
 import { pushFormStepEvent } from '@/lib/gtm';
+import { captureAndPersistClientAttribution } from '@/lib/ga4-attribution';
+import { resolveAcquisitionChannel } from '@/lib/ai-search-attribution';
 
 export const FORM_WEB_SESSION_KEY = 'swim_partners_web_session_id';
 
@@ -46,6 +48,21 @@ export function sendFormTrackingEvent(params: FormTrackingEventParams): void {
     });
 
     const sessionId = getOrCreateFormWebSessionId();
+    const attribution = captureAndPersistClientAttribution();
+    const resolvedChannel = resolveAcquisitionChannel({
+      utmSource: attribution.utmSource || null,
+      utmMedium: attribution.utmMedium || null,
+      isLiff: Boolean(params.lineUserId),
+    });
+    const mergedMetadata = {
+      ...(attribution.utmSource || resolvedChannel.isAiSearch
+        ? {
+            acquisition_channel: resolvedChannel.channel,
+            ai_search_provider: resolvedChannel.aiProvider,
+          }
+        : {}),
+      ...(params.metadata || {}),
+    };
     const payload = JSON.stringify({
       userId: params.lineUserId || undefined,
       sessionId: sessionId || undefined,
@@ -53,7 +70,10 @@ export function sendFormTrackingEvent(params: FormTrackingEventParams): void {
       step: params.step,
       displayName: params.displayName || undefined,
       pageUrl: window.location.href,
-      metadata: params.metadata || undefined,
+      utmSource: attribution.utmSource || undefined,
+      utmMedium: attribution.utmMedium || undefined,
+      utmCampaign: attribution.utmCampaign || undefined,
+      metadata: Object.keys(mergedMetadata).length > 0 ? mergedMetadata : undefined,
     });
 
     if (params.useBeacon && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {

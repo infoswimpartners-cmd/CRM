@@ -37,6 +37,7 @@ import { ShinagawaCampaignBand } from '@/components/personal-swim/ShinagawaCampa
 import { SHINAGAWA_CAMPAIGN_ID } from '@/lib/campaigns/shinagawa-campaign';
 import { ChuoKotoCampaignBand } from '@/components/personal-swim/ChuoKotoCampaignSections';
 import { CHUO_CAMPAIGN_ID, KOTO_CAMPAIGN_ID } from '@/lib/campaigns/chuo-koto-campaign';
+import { TRIAL_REGULAR_PRICE } from '@/lib/constants/pricing';
 
 export const revalidate = 3600;
 
@@ -243,6 +244,30 @@ export default async function AreaPersonalSwimPage({ params }: PageProps) {
                     addressCountry: 'JP',
                 },
                 areaServed: structuredAreaServed,
+                makesOffer: {
+                    '@type': 'Offer',
+                    name: `${cleanAreaName} 体験レッスン（60分）`,
+                    price: TRIAL_REGULAR_PRICE,
+                    priceCurrency: 'JPY',
+                    url: `${SITE_CONFIG.siteUrl}/trial?area=${encodeURIComponent(areaData.slug)}`,
+                    availability: 'https://schema.org/InStock',
+                },
+                potentialAction: {
+                    '@type': 'ReserveAction',
+                    name: `${cleanAreaName}の体験レッスンを申し込む`,
+                    target: {
+                        '@type': 'EntryPoint',
+                        urlTemplate: `${SITE_CONFIG.siteUrl}/trial?area=${encodeURIComponent(areaData.slug)}`,
+                        actionPlatform: [
+                            'http://schema.org/DesktopWebPlatform',
+                            'http://schema.org/MobileWebPlatform',
+                        ],
+                    },
+                    result: {
+                        '@type': 'Reservation',
+                        name: `${cleanAreaName} 体験レッスン予約受付`,
+                    },
+                },
             },
             {
                 '@type': 'Service',
