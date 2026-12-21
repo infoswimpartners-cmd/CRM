@@ -1457,6 +1457,20 @@ export async function assignLeadAction(
             paymentLink
         })
 
+        // 6.5. 同一案件に仮押さえ中の日程提案があれば一括クローズ＆他コーチ仮押さえ解除
+        try {
+            const { closePendingProposalsOnExternalAssign } = await import('@/lib/lead-assignment-core')
+            await closePendingProposalsOnExternalAssign({
+                supabaseAdmin,
+                leadId: lead.id,
+                leadName: lead.name || 'お客様',
+                assignedCoachId: profile.id,
+                reasonLabel: 'お客様の希望日程にて担当コーチが確定いたしました。',
+            })
+        } catch (proposalCloseErr) {
+            console.warn('[assignLeadAction] Non-blocking proposal close warning:', proposalCloseErr)
+        }
+
         revalidatePath('/coach/leads')
         revalidatePath('/admin/leads')
         return { success: true, coachName: profile.full_name }
@@ -1978,6 +1992,20 @@ export async function adminAssignLeadAction(
 
         // 全ての通知を並列に待機（最長処理時間のみに短縮）
         await Promise.allSettled(notificationPromises)
+
+        // 4.5. 同一案件に仮押さえ中の日程提案があれば一括クローズ＆他コーチ仮押さえ解除
+        try {
+            const { closePendingProposalsOnExternalAssign } = await import('@/lib/lead-assignment-core')
+            await closePendingProposalsOnExternalAssign({
+                supabaseAdmin,
+                leadId: lead.id,
+                leadName: lead.name || 'お客様',
+                assignedCoachId: targetCoach.id,
+                reasonLabel: '事務局の調整により担当コーチ・日程が確定いたしました。',
+            })
+        } catch (proposalCloseErr) {
+            console.warn('[adminAssignLeadAction] Non-blocking proposal close warning:', proposalCloseErr)
+        }
 
         revalidatePath('/coach/leads')
         revalidatePath('/admin/leads')

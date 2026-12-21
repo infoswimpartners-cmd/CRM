@@ -19,6 +19,7 @@ import {
     recordAndNotifyCoachLineMessage,
     type CoachMessageMonitoringDeps,
 } from '@/lib/line-webhook-monitoring'
+import { markProposalCustomerLineReplied } from '@/lib/lead-proposal-dispatcher'
 
 /**
  * LINEユーザーの表示名を取得する関数
@@ -343,8 +344,13 @@ export async function POST(req: NextRequest) {
                         },
                     })
 
-                    // 公式LINE宛にスタンプ・画像等が送られた場合もやり取り開始とみなしステップ配信を即時停止する
+                    // 公式LINE宛にスタンプ・画像等が送られた場合もやり取り開始とみなしステップ配信および日程提案リマインドを即時停止する
                     if (isOfficialBot) {
+                        try {
+                            await markProposalCustomerLineReplied(lineUserId, supabase)
+                        } catch (propStopErr) {
+                            console.warn('[LINE Webhook] Failed to stop proposal reminder on non-text message:', propStopErr)
+                        }
                         try {
                             await stopTrialStepProgressForUser({
                                 lineUserId,
@@ -408,8 +414,11 @@ export async function POST(req: NextRequest) {
                     }
                 }
 
-                // 事務局公式LINE宛てのメッセージの場合、ステップ配信を即時停止＆管理者通知（内部でチャット履歴にも保存）
+                // 事務局公式LINE宛てのメッセージの場合、ステップ配信および日程提案リマインドを即時停止＆管理者通知（内部でチャット履歴にも保存）
                 if (isOfficialBot && lineUserId && direction === 'customer_to_coach') {
+                    await markProposalCustomerLineReplied(lineUserId, supabase).catch((propStopErr) => {
+                        console.warn('[LINE Webhook] Failed to stop proposal reminder on text message:', propStopErr)
+                    })
                     await handleOfficialLineMessage(lineUserId, messageText, displayName)
                 } else if (lineUserId && direction === 'customer_to_coach') {
                     // 公式ボット以外の顧客メッセージも1対1チャット履歴へ保存

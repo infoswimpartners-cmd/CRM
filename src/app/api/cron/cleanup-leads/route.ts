@@ -63,10 +63,12 @@ export async function GET(request: NextRequest) {
         }
 
         // 2. アサインされずに放置されて作成から30日以上経過したリードの削除
+        // ※ 日程提案調整中（collecting / pending_admin / sent_to_customer）のリードは保護する
         const { count: count2, error: error2 } = await supabase
             .from('leads')
             .delete({ count: 'exact' })
             .is('assigned_coach_id', null)
+            .not('proposal_status', 'in', '(collecting,pending_admin,sent_to_customer)')
             .lte('created_at', thirtyDaysAgo)
 
         if (error2) {

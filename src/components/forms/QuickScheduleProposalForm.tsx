@@ -1,0 +1,736 @@
+'use client'
+
+import { useState } from 'react'
+import {
+    AlertCircle,
+    Building2,
+    Calendar,
+    CheckCircle2,
+    Clock,
+    Loader2,
+    MapPin,
+    Plus,
+    Trash2,
+} from 'lucide-react'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Badge } from '@/components/ui/badge'
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select'
+import {
+    PROPOSAL_PRESET_TAGS,
+    formatProposalDeadlineJst,
+    type ProposalPresetTagId,
+} from '@/lib/lead-schedule-proposal'
+import {
+    START_HOUR_OPTIONS,
+    START_MINUTE_OPTIONS,
+    minutesToTime,
+} from '@/lib/lead-datetime'
+
+interface ExistingProposalItem {
+    id: string
+    formatted_datetime: string
+    location: string
+    status: string
+    expires_at: string
+    preset_tags?: string[] | null
+    is_location_proposal?: boolean
+}
+
+export interface QuickProposalLeadSummary {
+    id: string
+    displayName: string
+    gender: string | null
+    ageLabel: string | null
+    area: string | null
+    lessonLocation: string | null
+    datetime1: string | null
+    datetime2: string | null
+    datetime3: string | null
+    availableTimes: string | null
+    skillLevel: string | null
+    notes: string | null
+    isNinetyMinutes: boolean
+    hasSecondStudent: boolean
+    candidateLocations: string[]
+    isFlexibleLocation: boolean
+    scarceBadgeLabel: string | null
+}
+
+interface QuickScheduleProposalFormProps {
+    token: string
+    coachName: string
+    hasGoogleCalendarConnected: boolean
+    leadSummary: QuickProposalLeadSummary
+    coachFacilities: string[]
+    allFacilities: Array<{ id: string; name: string }>
+    existingProposals: ExistingProposalItem[]
+}
+
+interface DraftSlot {
+    dateStr: string
+    startHour: number
+    startMinute: number
+    location: string
+    isLocationProposal: boolean
+    splitIndividual: boolean
+    presetTags: ProposalPresetTagId[]
+}
+
+function getJstDateOffsetStr(daysOffset: number): string {
+    return new Intl.DateTimeFormat('sv-SE', {
+        timeZone: 'Asia/Tokyo',
+    }).format(new Date(Date.now() + daysOffset * 24 * 60 * 60 * 1000))
+}
+
+/**
+ * コーチ用・ログイン不要10秒入力の日程提案フォーム
+ * - 品質事故防止のため自由記述を廃止し、定型タグチップ選択のみ採用
+ * - Googleカレンダー連携済みコーチへは仮押さえ自動登録＆自動削除の安心案内を表示
+ */
+export function QuickScheduleProposalForm({
+    token,
+    hasGoogleCalendarConnected,
+    leadSummary,
+    coachFacilities,
+    allFacilities,
+    existingProposals: initialExisting,
+}: QuickScheduleProposalFormProps) {
+    const defaultLocation =
+        leadSummary.candidateLocations[0] || coachFacilities[0] || ''
+
+    const createInitialDraft = (daysOffset = 2): DraftSlot => ({
+        dateStr: getJstDateOffsetStr(daysOffset),
+        startHour: 16,
+        startMinute: 0,
+        location: defaultLocation,
+        isLocationProposal: leadSummary.candidateLocations.length === 0,
+        splitIndividual: true,
+        presetTags: [],
+    })
+
+    const [draftSlots, setDraftSlots] = useState<DraftSlot[]>([createInitialDraft(2)])
+    const [existingProposals, setExistingProposals] =
+        useState<ExistingProposalItem[]>(initialExisting)
+    const [submitting, setSubmitting] = useState(false)
+    const [withdrawingId, setWithdrawingId] = useState<string | null>(null)
+    const [errorMsg, setErrorMsg] = useState<string | null>(null)
+    const [successInfo, setSuccessInfo] = useState<{
+        count: number
+        requiresAdminApproval: boolean
+        warnings: string[]
+    } | null>(null)
+
+    const updateSlot = (idx: number, patch: Partial<DraftSlot>) => {
+        setDraftSlots((prev) =>
+            prev.map((slot, i) => (i === idx ? { ...slot, ...patch } : slot))
+        )
+    }
+
+    const toggleTag = (idx: number, tagId: ProposalPresetTagId) => {
+        setDraftSlots((prev) =>
+            prev.map((slot, i) => {
+                if (i !== idx) return slot
+                const exists = slot.presetTags.includes(tagId)
+                return {
+                    ...slot,
+                    presetTags: exists
+                        ? slot.presetTags.filter((t) => t !== tagId)
+                        : [...slot.presetTags, tagId],
+                }
+            })
+        )
+    }
+
+    const addSlot = () => {
+        if (draftSlots.length >= 5) return
+        const last = draftSlots[draftSlots.length - 1]
+        setDraftSlots((prev) => [
+            ...prev,
+            {
+                ...createInitialDraft(prev.length + 2),
+                location: last?.location || defaultLocation,
+                isLocationProposal: last?.isLocationProposal ?? false,
+                presetTags: [...(last?.presetTags || [])],
+            },
+        ])
+    }
+
+    const removeSlot = (idx: number) => {
+        if (draftSlots.length <= 1) return
+        setDraftSlots((prev) => prev.filter((_, i) => i !== idx))
+    }
+
+    const handleSubmit = async (e: React.FormEvent) => {
+        e.preventDefault()
+        if (submitting) return
+        setErrorMsg(null)
+        setSuccessInfo(null)
+
+        for (let i = 0; i < draftSlots.length; i++) {
+            if (!draftSlots[i].dateStr) {
+                setErrorMsg(`候補${i + 1}の日付を選択してください。`)
+                return
+            }
+            if (!draftSlots[i].location.trim()) {
+                setErrorMsg(`候補${i + 1}の会場を選択または入力してください。`)
+                return
+            }
+        }
+
+        setSubmitting(true)
+        try {
+            const res = await fetch('/api/proposals/coach-quick', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    token,
+                    slots: draftSlots.map((s) => ({
+                        dateStr: s.dateStr,
+                        startHour: s.startHour,
+                        startMinute: s.startMinute,
+                        location: s.location.trim(),
+                        isLocationProposal: s.isLocationProposal,
+                        splitIndividual: s.splitIndividual,
+                        presetTags: s.presetTags,
+                    })),
+                }),
+            })
+            const data = await res.json()
+
+            if (!res.ok || !data.success) {
+                setErrorMsg(data.error || '日程提案の登録に失敗しました。')
+                return
+            }
+
+            const newItems: ExistingProposalItem[] = (data.createdProposals || []).map(
+                (p: any) => ({
+                    id: p.id,
+                    formatted_datetime: p.formattedDatetime,
+                    location: p.location,
+                    status: data.requiresAdminApproval ? 'pending_admin' : 'open',
+                    expires_at: p.expiresAt,
+                })
+            )
+            setExistingProposals((prev) => [...prev, ...newItems])
+            const warningTexts = (data.bufferWarnings || []).flatMap((w: any) =>
+                (w.warnings || []).map(
+                    (detail: any) => `候補${w.slotIndex + 1}：${detail.summary}`
+                )
+            )
+            setSuccessInfo({
+                count: data.createdCount || newItems.length,
+                requiresAdminApproval: Boolean(data.requiresAdminApproval),
+                warnings: warningTexts,
+            })
+            setDraftSlots([createInitialDraft(3)])
+        } catch {
+            setErrorMsg('通信エラーが発生しました。時間をおいて再度お試しください。')
+        } finally {
+            setSubmitting(false)
+        }
+    }
+
+    const handleWithdraw = async (proposalId: string) => {
+        if (withdrawingId) return
+        setWithdrawingId(proposalId)
+        setErrorMsg(null)
+        try {
+            const res = await fetch('/api/proposals/coach-quick', {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token, proposalId }),
+            })
+            const data = await res.json()
+            if (res.ok && data.success) {
+                setExistingProposals((prev) => prev.filter((p) => p.id !== proposalId))
+            } else {
+                setErrorMsg(data.error || '取り下げに失敗しました。')
+            }
+        } catch {
+            setErrorMsg('通信エラーが発生しました。')
+        } finally {
+            setWithdrawingId(null)
+        }
+    }
+
+    const durationPreview = (splitIndividual: boolean) =>
+        leadSummary.hasSecondStudent && splitIndividual
+            ? 120
+            : leadSummary.isNinetyMinutes
+              ? 90
+              : 60
+
+    return (
+        <div className="space-y-4">
+            {/* 案件サマリーカード */}
+            <Card className="overflow-hidden border-slate-200">
+                <CardHeader className="bg-sky-50/60 border-b border-sky-100 py-3.5 px-4 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <CardTitle className="text-base font-bold text-slate-900">
+                            {leadSummary.displayName}
+                        </CardTitle>
+                        <div className="flex flex-wrap gap-1.5">
+                            {leadSummary.scarceBadgeLabel && (
+                                <Badge
+                                    variant="outline"
+                                    className="bg-amber-50 text-amber-800 border-amber-200 text-[11px]"
+                                >
+                                    {leadSummary.scarceBadgeLabel}
+                                </Badge>
+                            )}
+                            {leadSummary.isNinetyMinutes && (
+                                <Badge
+                                    variant="outline"
+                                    className="bg-amber-50 text-amber-800 border-amber-200 text-[11px]"
+                                >
+                                    90分体験希望
+                                </Badge>
+                            )}
+                            {leadSummary.hasSecondStudent && (
+                                <Badge
+                                    variant="outline"
+                                    className="bg-sky-50 text-sky-800 border-sky-200 text-[11px]"
+                                >
+                                    2名受講
+                                </Badge>
+                            )}
+                        </div>
+                    </div>
+                    <CardDescription className="text-xs text-slate-600 flex flex-wrap gap-x-3 gap-y-1">
+                        {leadSummary.gender && <span>性別：{leadSummary.gender}</span>}
+                        {leadSummary.ageLabel && <span>年齢：{leadSummary.ageLabel}</span>}
+                        {leadSummary.area && <span>エリア：{leadSummary.area}</span>}
+                    </CardDescription>
+                </CardHeader>
+                <CardContent className="p-4 space-y-3 text-xs">
+                    <div className="rounded-lg bg-slate-50 border border-slate-200/80 p-3 space-y-1">
+                        <div className="font-semibold text-slate-700 flex items-center gap-1">
+                            <Calendar className="h-3.5 w-3.5 text-sky-600 shrink-0" />
+                            <span>お客様の元希望日時・可能な時間帯</span>
+                        </div>
+                        <div className="font-mono text-slate-700 space-y-0.5">
+                            <div>① {leadSummary.datetime1 || '未指定'}</div>
+                            {leadSummary.datetime2 && <div>② {leadSummary.datetime2}</div>}
+                            {leadSummary.datetime3 && <div>③ {leadSummary.datetime3}</div>}
+                        </div>
+                        {leadSummary.availableTimes && (
+                            <div className="pt-1 border-t border-slate-200/70 text-slate-700 whitespace-pre-wrap">
+                                <span className="font-semibold">調整可能な曜日・時間：</span>
+                                {leadSummary.availableTimes}
+                            </div>
+                        )}
+                    </div>
+
+                    {leadSummary.skillLevel && (
+                        <div className="text-slate-700 leading-relaxed">
+                            <span className="font-semibold text-slate-500">泳力・目標：</span>
+                            {leadSummary.skillLevel}
+                        </div>
+                    )}
+                    {leadSummary.notes && (
+                        <div className="text-slate-700 leading-relaxed whitespace-pre-wrap bg-slate-50 rounded-lg p-2.5 border border-slate-100">
+                            <span className="font-semibold text-slate-500 block mb-0.5">ご要望・備考：</span>
+                            {leadSummary.notes}
+                        </div>
+                    )}
+                </CardContent>
+            </Card>
+
+            {/* 登録済みの自分の提案枠（仮押さえ中） */}
+            {existingProposals.length > 0 && (
+                <Card className="border-emerald-200 bg-emerald-50/40">
+                    <CardHeader className="py-3 px-4">
+                        <CardTitle className="text-sm font-bold text-emerald-900 flex items-center gap-1.5">
+                            <Clock className="h-4 w-4 text-emerald-700 shrink-0" />
+                            <span>あなたが現在提案中（仮押さえ中）の候補枠（{existingProposals.length}件）</span>
+                        </CardTitle>
+                    </CardHeader>
+                    <CardContent className="px-4 pb-4 pt-0 space-y-2">
+                        {existingProposals.map((prop) => (
+                            <div
+                                key={prop.id}
+                                className="rounded-xl bg-white border border-emerald-200/80 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                            >
+                                <div className="space-y-0.5 min-w-0 flex-1">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="font-bold text-slate-900 tabular-nums">
+                                            {prop.formatted_datetime}
+                                        </span>
+                                        <Badge
+                                            variant="outline"
+                                            className={
+                                                prop.status === 'pending_admin'
+                                                    ? 'bg-amber-50 text-amber-800 border-amber-200 text-[10px]'
+                                                    : 'bg-sky-50 text-sky-800 border-sky-200 text-[10px]'
+                                            }
+                                        >
+                                            {prop.status === 'pending_admin'
+                                                ? '事務局確認待ち'
+                                                : 'お客様回答待ち'}
+                                        </Badge>
+                                    </div>
+                                    <div className="text-slate-600 break-words">会場：{prop.location}</div>
+                                    <div className="text-[11px] text-slate-400 tabular-nums">
+                                        仮押さえ期限：{formatProposalDeadlineJst(prop.expires_at)}
+                                    </div>
+                                </div>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={withdrawingId === prop.id}
+                                    onClick={() => handleWithdraw(prop.id)}
+                                    className="w-full sm:w-auto min-h-[40px] border-rose-200 text-rose-700 hover:bg-rose-50 text-xs shrink-0 whitespace-nowrap"
+                                >
+                                    {withdrawingId === prop.id ? (
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
+                                    ) : (
+                                        <Trash2 className="h-3.5 w-3.5 mr-1 shrink-0" />
+                                    )}
+                                    取り下げる
+                                </Button>
+                            </div>
+                        ))}
+                    </CardContent>
+                </Card>
+            )}
+
+            {/* 登録完了メッセージ */}
+            {successInfo && (
+                <div
+                    role="status"
+                    aria-live="polite"
+                    className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 space-y-2 text-xs text-emerald-900"
+                >
+                    <div className="flex items-center gap-2 font-bold text-sm">
+                        <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
+                        <span>{successInfo.count}件の日程候補を提案登録しました！</span>
+                    </div>
+                    <p className="leading-relaxed">
+                        {successInfo.requiresAdminApproval
+                            ? '事務局へ通知しました。確認後にお客様へご案内されます。お客様が確定された場合や別日程で決まった場合はGoogle Chatへ自動通知されます。'
+                            : 'お客様へ自動案内されます。確定または解除時はGoogle Chatへ自動通知されます。'}
+                    </p>
+                    {successInfo.warnings.length > 0 && (
+                        <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-amber-900 space-y-1">
+                            <p className="font-bold">移動時間に関する注意：</p>
+                            {successInfo.warnings.map((w, i) => (
+                                <p key={i}>・{w}</p>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {/* エラー通知 */}
+            {errorMsg && (
+                <div
+                    role="alert"
+                    aria-live="assertive"
+                    className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 flex items-start gap-2 text-xs text-rose-800"
+                >
+                    <AlertCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
+                    <span className="leading-relaxed">{errorMsg}</span>
+                </div>
+            )}
+
+            {/* 新規提案入力フォーム */}
+            <Card className="border-slate-200">
+                <CardHeader className="pb-3 px-4 pt-4">
+                    <CardTitle className="text-base font-bold text-slate-900">
+                        対応可能な候補日程を入力（最大5枠）
+                    </CardTitle>
+                    <CardDescription className="text-xs leading-relaxed">
+                        {hasGoogleCalendarConnected
+                            ? '登録した候補枠は自動でGoogleカレンダーに【仮押さえ】として登録され、落選・期限切れ時は自動で削除されます。'
+                            : '提案から最大36時間（または実施24時間前まで）を仮押さえ目安としてご案内します。予定が変わった場合はいつでも取り下げできます。'}
+                    </CardDescription>
+                </CardHeader>
+                <CardContent className="px-4 pb-5">
+                    <form onSubmit={handleSubmit} className="space-y-4">
+                        {draftSlots.map((slot, idx) => {
+                            const dur = durationPreview(slot.splitIndividual)
+                            const endLabel = minutesToTime(
+                                slot.startHour * 60 + slot.startMinute + dur
+                            )
+
+                            return (
+                                <div
+                                    key={idx}
+                                    className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3"
+                                >
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="text-xs font-bold text-sky-900 bg-sky-100 px-2.5 py-0.5 rounded-full">
+                                            候補 {idx + 1}
+                                        </span>
+                                        {draftSlots.length > 1 && (
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="sm"
+                                                onClick={() => removeSlot(idx)}
+                                                className="h-8 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2"
+                                            >
+                                                <Trash2 className="h-3.5 w-3.5 mr-1" />
+                                                削除
+                                            </Button>
+                                        )}
+                                    </div>
+
+                                    {/* 日付 */}
+                                    <div className="space-y-1">
+                                        <label
+                                            htmlFor={`quick-date-${idx}`}
+                                            className="text-xs font-semibold text-slate-700 block"
+                                        >
+                                            レッスン実施日
+                                        </label>
+                                        <Input
+                                            id={`quick-date-${idx}`}
+                                            type="date"
+                                            value={slot.dateStr}
+                                            onChange={(e) =>
+                                                updateSlot(idx, { dateStr: e.target.value })
+                                            }
+                                            className="h-11 bg-white text-base sm:text-sm"
+                                            required
+                                        />
+                                    </div>
+
+                                    {/* 開始時刻 */}
+                                    <div className="space-y-1">
+                                        <span className="text-xs font-semibold text-slate-700 block">
+                                            開始時刻（自動計算：→ {endLabel} / {dur}分）
+                                        </span>
+                                        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                                            <Select
+                                                value={String(slot.startHour)}
+                                                onValueChange={(v) =>
+                                                    updateSlot(idx, { startHour: Number(v) })
+                                                }
+                                            >
+                                                <SelectTrigger className="h-11 bg-white text-xs sm:text-sm">
+                                                    <SelectValue />
+                                                </SelectTrigger>
+                                                <SelectContent className="max-h-60">
+                                                    {START_HOUR_OPTIONS.map((h) => (
+                                                        <SelectItem key={h} value={String(h)}>
+                                                            {String(h).padStart(2, '0')}時
+                                                        </SelectItem>
+                                                    ))}
+                                                </SelectContent>
+                                            </Select>
+                                            <span className="text-xs font-bold text-slate-500">:</span>
+                                            <Select
+                                                value={String(slot.startMinute)}
+                                                onValueChange={(v) =>
+                                                    updateSlot(idx, { startMinute: Number(v) })
+                                                }
+                                            >
+                                                <SelectTrigger className="h-11 bg-white text-xs sm:text-sm">
+                                                    <SelectValue />
+                                                </SelectTrigger>
+                                                <SelectContent className="max-h-60">
+                                                    {START_MINUTE_OPTIONS.map((m) => (
+                                                        <SelectItem key={m} value={String(m)}>
+                                                            {String(m).padStart(2, '0')}分
+                                                        </SelectItem>
+                                                    ))}
+                                                </SelectContent>
+                                            </Select>
+                                        </div>
+                                    </div>
+
+                                    {/* 2名受講時の形式 */}
+                                    {leadSummary.hasSecondStudent && (
+                                        <div className="space-y-1">
+                                            <span className="text-xs font-semibold text-slate-700 block">
+                                                2名受講の実施形式
+                                            </span>
+                                            <div className="grid grid-cols-2 gap-1.5">
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        updateSlot(idx, { splitIndividual: true })
+                                                    }
+                                                    className={`min-h-[40px] px-2.5 py-1.5 rounded-lg border text-xs font-semibold ${
+                                                        slot.splitIndividual
+                                                            ? 'bg-slate-900 text-white border-slate-900'
+                                                            : 'bg-white text-slate-700 border-slate-200'
+                                                    }`}
+                                                >
+                                                    1人ずつ60分×2（120分）
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        updateSlot(idx, { splitIndividual: false })
+                                                    }
+                                                    className={`min-h-[40px] px-2.5 py-1.5 rounded-lg border text-xs font-semibold ${
+                                                        !slot.splitIndividual
+                                                            ? 'bg-slate-900 text-white border-slate-900'
+                                                            : 'bg-white text-slate-700 border-slate-200'
+                                                    }`}
+                                                >
+                                                    2名同時ペア（60分）
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {/* 会場選択 */}
+                                    <div className="space-y-1.5">
+                                        <label
+                                            htmlFor={`quick-loc-${idx}`}
+                                            className="text-xs font-semibold text-slate-700 flex items-center gap-1"
+                                        >
+                                            <MapPin className="h-3.5 w-3.5 text-sky-600 shrink-0" />
+                                            <span>実施会場（プール）</span>
+                                        </label>
+
+                                        {(leadSummary.candidateLocations.length > 0 ||
+                                            coachFacilities.length > 0) && (
+                                            <div className="flex flex-wrap gap-1.5">
+                                                {leadSummary.candidateLocations.map((loc) => (
+                                                    <button
+                                                        key={`cand-${loc}`}
+                                                        type="button"
+                                                        onClick={() =>
+                                                            updateSlot(idx, {
+                                                                location: loc,
+                                                                isLocationProposal: false,
+                                                            })
+                                                        }
+                                                        className={`text-[11px] px-2.5 py-1.5 rounded-lg border font-medium ${
+                                                            slot.location === loc
+                                                                ? 'bg-sky-600 text-white border-sky-600 font-bold'
+                                                                : 'bg-white text-slate-700 border-slate-200 hover:border-sky-300'
+                                                        }`}
+                                                    >
+                                                        {loc}
+                                                    </button>
+                                                ))}
+                                                {coachFacilities
+                                                    .filter(
+                                                        (f) =>
+                                                            !leadSummary.candidateLocations.includes(f)
+                                                    )
+                                                    .slice(0, 6)
+                                                    .map((fac) => (
+                                                        <button
+                                                            key={`coach-${fac}`}
+                                                            type="button"
+                                                            onClick={() =>
+                                                                updateSlot(idx, {
+                                                                    location: fac,
+                                                                    isLocationProposal: true,
+                                                                })
+                                                            }
+                                                            className={`text-[11px] px-2.5 py-1.5 rounded-lg border font-medium inline-flex items-center gap-1 ${
+                                                                slot.location === fac
+                                                                    ? 'bg-sky-600 text-white border-sky-600 font-bold'
+                                                                    : 'bg-white text-slate-600 border-slate-200 hover:border-sky-300'
+                                                            }`}
+                                                        >
+                                                            <Building2 className="h-3 w-3 shrink-0" />
+                                                            <span>{fac}</span>
+                                                        </button>
+                                                    ))}
+                                            </div>
+                                        )}
+
+                                        <Input
+                                            id={`quick-loc-${idx}`}
+                                            type="text"
+                                            list={`quick-facilities-list-${idx}`}
+                                            value={slot.location}
+                                            onChange={(e) =>
+                                                updateSlot(idx, {
+                                                    location: e.target.value,
+                                                    isLocationProposal:
+                                                        !leadSummary.candidateLocations.includes(
+                                                            e.target.value.trim()
+                                                        ),
+                                                })
+                                            }
+                                            placeholder="プール名を選択または入力"
+                                            className="h-11 bg-white text-base sm:text-sm"
+                                            required
+                                        />
+                                        <datalist id={`quick-facilities-list-${idx}`}>
+                                            {allFacilities.map((f) => (
+                                                <option key={f.id} value={f.name} />
+                                            ))}
+                                        </datalist>
+                                    </div>
+
+                                    {/* 品質担保のための定型補足タグ（自由記述なし） */}
+                                    <div className="space-y-1.5">
+                                        <span className="text-xs font-semibold text-slate-700 block">
+                                            会場・条件の補足タグ（任意・定型選択）
+                                        </span>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {PROPOSAL_PRESET_TAGS.map((tag) => {
+                                                const active = slot.presetTags.includes(tag.id)
+                                                return (
+                                                    <button
+                                                        key={tag.id}
+                                                        type="button"
+                                                        aria-pressed={active}
+                                                        onClick={() => toggleTag(idx, tag.id)}
+                                                        className={`text-[11px] px-2.5 py-1.5 rounded-full border font-medium transition-colors ${
+                                                            active
+                                                                ? 'bg-slate-900 text-white border-slate-900 font-bold'
+                                                                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                                                        }`}
+                                                    >
+                                                        {active ? `✓ ${tag.label}` : `＋ ${tag.label}`}
+                                                    </button>
+                                                )
+                                            })}
+                                        </div>
+                                    </div>
+                                </div>
+                            )
+                        })}
+
+                        {draftSlots.length < 5 && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={addSlot}
+                                className="w-full min-h-[44px] border-dashed border-sky-300 text-sky-700 hover:bg-sky-50 text-xs font-bold"
+                            >
+                                <Plus className="h-4 w-4 mr-1.5 shrink-0" />
+                                別の候補日時を追加する（残り {5 - draftSlots.length} 枠）
+                            </Button>
+                        )}
+
+                        <Button
+                            type="submit"
+                            disabled={submitting}
+                            className="w-full min-h-[48px] bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold rounded-xl"
+                        >
+                            {submitting ? (
+                                <>
+                                    <Loader2 className="h-4 w-4 animate-spin mr-2 shrink-0" />
+                                    登録・重複チェック中...
+                                </>
+                            ) : (
+                                `この ${draftSlots.length} 件の日程候補を提案する`
+                            )}
+                        </Button>
+                    </form>
+                </CardContent>
+            </Card>
+        </div>
+    )
+}

@@ -1,0 +1,282 @@
+import type { Metadata } from 'next'
+import Image from 'next/image'
+import Link from 'next/link'
+import { AlertCircle, BookOpen, Calendar, CheckCircle2, Clock, MessageCircle } from 'lucide-react'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { verifyCustomerScheduleSelectToken } from '@/lib/proposal-token'
+import {
+    formatCustomerFirstDisplayName,
+    groupProposalsForCustomer,
+} from '@/lib/lead-schedule-proposal'
+import { buildLineCtaHref } from '@/lib/site/site-data'
+import { CustomerScheduleSelectClient } from '@/components/forms/CustomerScheduleSelectClient'
+
+export const dynamic = 'force-dynamic'
+
+export const metadata: Metadata = {
+    title: '体験レッスン日程のご選択｜Swim Partners',
+    description: 'ご案内可能な体験レッスンの候補日程からお選びいただける専用ページです。',
+    robots: {
+        index: false,
+        follow: false,
+    },
+}
+
+/**
+ * お客様専用・体験レッスン日程選択ページ (/trial/select?t=...)
+ * - ログイン不要（HMAC-SHA256 署名付きトークンで検証）
+ * - PII最小化：表示するのは苗字・希望エリア・候補日時・会場・定型タグのみ
+ */
+export default async function CustomerScheduleSelectPage({
+    searchParams,
+}: {
+    searchParams: Promise<{ [key: string]: string | string[] | undefined }>
+}) {
+    const params = await searchParams
+    const token = typeof params.t === 'string' ? params.t.trim() : ''
+    const lineConsultHref = buildLineCtaHref({
+        type: 'apply',
+        pos: 'trial_schedule_select',
+        page: '/trial/select',
+    })
+
+    const verified = token ? verifyCustomerScheduleSelectToken(token) : ({ valid: false, reason: 'invalid' } as const)
+
+    if (!verified.valid) {
+        const isExpired = verified.reason === 'expired'
+        return (
+            <PageShell>
+                <section className="bg-white/94 border border-[#D6EAF2] rounded-2xl p-6 sm:p-8 text-center space-y-5">
+                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#E6F4F9] text-[#0E4D64]">
+                        {isExpired ? (
+                            <Clock className="h-6 w-6 shrink-0" aria-hidden="true" />
+                        ) : (
+                            <AlertCircle className="h-6 w-6 shrink-0" aria-hidden="true" />
+                        )}
+                    </div>
+                    <div className="space-y-2">
+                        <h1 className="text-lg sm:text-xl font-bold text-[#2D3748] tracking-tight">
+                            {isExpired
+                                ? 'リンクの有効期限が切れています'
+                                : '日程選択リンクを確認できませんでした'}
+                        </h1>
+                        <p className="text-sm text-[#475569] leading-relaxed">
+                            {isExpired
+                                ? 'お手数をおかけいたしますが、公式LINEよりご希望の曜日・時間帯をお知らせください。改めて候補日程をご案内いたします。'
+                                : 'URLが途中で切れている可能性がございます。公式LINEまたはメールに記載されたリンクから再度お開きください。'}
+                        </p>
+                    </div>
+                    <div className="pt-1 flex flex-col gap-3">
+                        <a
+                            href={lineConsultHref}
+                            target="_blank"
+                            rel="nofollow noopener noreferrer"
+                            className="w-full min-h-[48px] px-5 py-3 rounded-full bg-[#05A847] hover:bg-[#04913D] text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                        >
+                            <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span>公式LINEで相談する</span>
+                        </a>
+                        <Link
+                            href="/for-firsttime"
+                            className="w-full min-h-[48px] px-5 py-3 rounded-full bg-white border border-[#0E4D64] text-[#0E4D64] hover:bg-[#E6F4F9] text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                        >
+                            <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span>初めての方へガイドを見る</span>
+                        </Link>
+                    </div>
+                </section>
+            </PageShell>
+        )
+    }
+
+    const supabaseAdmin = createAdminClient()
+    const { data: lead } = await supabaseAdmin
+        .from('leads')
+        .select(
+            'id, name, area, datetime1, status, assigned_coach_id, confirmed_datetime, confirmed_location, proposal_status, proposal_round, proposal_admin_message, second_student_name'
+        )
+        .eq('id', verified.leadId)
+        .maybeSingle()
+
+    if (!lead) {
+        return (
+            <PageShell>
+                <section className="bg-white/94 border border-[#D6EAF2] rounded-2xl p-6 sm:p-8 text-center space-y-5">
+                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#E6F4F9] text-[#0E4D64]">
+                        <AlertCircle className="h-6 w-6 shrink-0" aria-hidden="true" />
+                    </div>
+                    <div className="space-y-2">
+                        <h1 className="text-lg sm:text-xl font-bold text-[#2D3748]">
+                            お申し込み情報が見つかりませんでした
+                        </h1>
+                        <p className="text-sm text-[#475569] leading-relaxed">
+                            ご不明点がございましたら、公式LINEよりお気軽にお問い合わせください。
+                        </p>
+                    </div>
+                    <a
+                        href={lineConsultHref}
+                        target="_blank"
+                        rel="nofollow noopener noreferrer"
+                        className="w-full min-h-[48px] px-5 py-3 rounded-full bg-[#05A847] hover:bg-[#04913D] text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                    >
+                        <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>公式LINEで相談する</span>
+                    </a>
+                </section>
+            </PageShell>
+        )
+    }
+
+    const customerDisplayName = formatCustomerFirstDisplayName(lead.name)
+
+    // すでに確定済みの場合は確定内容を表示
+    if (lead.assigned_coach_id || lead.status === '体験確定') {
+        let coachName = '担当コーチ'
+        let coachLineUrl: string | null = null
+        let paymentLink: string | null = null
+
+        if (lead.assigned_coach_id) {
+            const { data: coachProfile } = await supabaseAdmin
+                .from('profiles')
+                .select('full_name, line_friend_url')
+                .eq('id', lead.assigned_coach_id)
+                .maybeSingle()
+            if (coachProfile?.full_name) coachName = coachProfile.full_name
+            if (coachProfile?.line_friend_url) coachLineUrl = coachProfile.line_friend_url
+        }
+
+        const { data: linkedSchedule } = await supabaseAdmin
+            .from('lesson_schedules')
+            .select('id, billing_status')
+            .ilike('notes', `%案件ID: ${lead.id}%`)
+            .order('start_time', { ascending: true })
+            .limit(1)
+            .maybeSingle()
+
+        if (linkedSchedule?.id && linkedSchedule.billing_status !== 'paid') {
+            paymentLink = `/pay/trial/${linkedSchedule.id}`
+        }
+
+        return (
+            <PageShell>
+                <section className="bg-white/94 border border-[#D6EAF2] rounded-2xl overflow-hidden">
+                    <div className="bg-[#0E4D64] p-6 text-white text-center space-y-2">
+                        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-white/15 border border-white/25">
+                            <CheckCircle2 className="h-7 w-7 text-white shrink-0" aria-hidden="true" />
+                        </div>
+                        <p className="text-[11px] font-bold tracking-widest uppercase text-[#A5D8E8]">
+                            RESERVATION CONFIRMED
+                        </p>
+                        <h1 className="text-xl sm:text-2xl font-bold">
+                            体験レッスンの日程が確定しています
+                        </h1>
+                        <p className="text-xs sm:text-sm text-[#E6F4F9] leading-relaxed">
+                            {customerDisplayName} 様のご予約内容は以下の通りです。
+                        </p>
+                    </div>
+                    <div className="p-6 sm:p-8 space-y-5">
+                        <div className="rounded-xl bg-[#F4FAFC] border border-[#CBE6F0] p-4 space-y-3 text-sm">
+                            <div className="space-y-0.5">
+                                <span className="text-xs text-[#64748B] block">担当コーチ</span>
+                                <span className="font-bold text-[#2D3748]">{coachName} コーチ</span>
+                            </div>
+                            <div className="space-y-0.5 border-t border-[#E2EFF4] pt-2.5">
+                                <span className="text-xs text-[#64748B] block">確定日時</span>
+                                <span className="font-bold text-[#0E4D64] tabular-nums">
+                                    {lead.confirmed_datetime || '調整済み'}
+                                </span>
+                            </div>
+                            <div className="space-y-0.5 border-t border-[#E2EFF4] pt-2.5">
+                                <span className="text-xs text-[#64748B] block">会場</span>
+                                <span className="font-bold text-[#2D3748] break-words">
+                                    {lead.confirmed_location || '担当コーチよりご案内'}
+                                </span>
+                            </div>
+                        </div>
+
+                        <div className="flex flex-col gap-3">
+                            {coachLineUrl && (
+                                <a
+                                    href={coachLineUrl}
+                                    target="_blank"
+                                    rel="nofollow noopener noreferrer"
+                                    className="w-full min-h-[48px] px-5 py-3 rounded-full bg-[#05A847] hover:bg-[#04913D] text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                                >
+                                    <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                    <span>担当コーチのLINEを追加する</span>
+                                </a>
+                            )}
+                            {paymentLink && (
+                                <Link
+                                    href={paymentLink}
+                                    className="w-full min-h-[48px] px-5 py-3 rounded-full bg-[#0E4D64] hover:bg-[#0B394F] text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                                >
+                                    <Calendar className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                    <span>体験料の事前決済へ進む</span>
+                                </Link>
+                            )}
+                            <Link
+                                href="/for-firsttime"
+                                className="w-full min-h-[48px] px-5 py-3 rounded-full bg-white border border-[#0E4D64] text-[#0E4D64] hover:bg-[#E6F4F9] text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                            >
+                                <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                <span>初めての方へガイド（持ち物・注意事項）</span>
+                            </Link>
+                        </div>
+                    </div>
+                </section>
+            </PageShell>
+        )
+    }
+
+    // 有効な open 候補枠を取得してグルーピング
+    const { data: rawProposals } = await supabaseAdmin
+        .from('lead_schedule_proposals')
+        .select(
+            'id, coach_id, start_time, end_time, duration_minutes, formatted_datetime, location, is_location_proposal, location_proposal_note, split_individual, preset_tags, expires_at'
+        )
+        .eq('lead_id', lead.id)
+        .eq('status', 'open')
+        .gt('expires_at', new Date().toISOString())
+        .order('start_time', { ascending: true })
+
+    const slots = groupProposalsForCustomer((rawProposals || []) as any[])
+
+    return (
+        <PageShell>
+            <CustomerScheduleSelectClient
+                token={token}
+                customerDisplayName={customerDisplayName}
+                requestedArea={lead.area || null}
+                hasSecondStudent={Boolean(lead.second_student_name)}
+                adminMessage={lead.proposal_admin_message || null}
+                slots={slots}
+                lineConsultHref={lineConsultHref}
+            />
+        </PageShell>
+    )
+}
+
+function PageShell({ children }: { children: React.ReactNode }) {
+    return (
+        <main className="min-h-screen py-6 sm:py-10 px-4 sm:px-6 font-sans text-[#2D3748]">
+            <div className="max-w-xl mx-auto space-y-6">
+                <header className="flex flex-col items-center text-center space-y-2">
+                    <div className="relative h-10 w-48 sm:h-11 sm:w-52">
+                        <Image
+                            src="/logo_wide.png"
+                            alt="Swim Partners"
+                            fill
+                            className="object-contain"
+                            priority
+                        />
+                    </div>
+                    <p className="text-[11px] font-bold tracking-widest uppercase text-[#0E4D64]">
+                        TRIAL SCHEDULE SELECTION
+                    </p>
+                </header>
+                {children}
+            </div>
+        </main>
+    )
+}

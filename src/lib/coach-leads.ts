@@ -7,6 +7,10 @@ import {
     isPlaceholderLocation,
     type FlexibleLocationDetection,
 } from '@/lib/lead-location-proposal'
+import {
+    detectScarceScheduleLead,
+    type ScarceScheduleDetection,
+} from '@/lib/lead-schedule-proposal'
 import { isNinetyMinuteLead, parseLeadDateTime } from '@/lib/lead-datetime'
 
 /** リード項目表示設定の値 */
@@ -38,6 +42,16 @@ export interface ExistingStudentSummary {
     membershipName: string | null
 }
 
+/** コーチ自身が提案中（仮押さえ中）の候補枠サマリー */
+export interface CoachActiveProposalSummary {
+    id: string
+    lead_id: string
+    formatted_datetime: string
+    location: string
+    status: string
+    expires_at: string
+}
+
 /** 募集中の案件アイテム（サーバー側で表示設定・マスク適用済み） */
 export interface CoachOpenLeadItem {
     id: string
@@ -66,6 +80,8 @@ export interface CoachOpenLeadItem {
     isNinetyMinutes: boolean
     candidateLocations: string[]
     flexibleLocation: FlexibleLocationDetection
+    scarceSchedule: ScarceScheduleDetection
+    myActiveProposals: CoachActiveProposalSummary[]
     second_student_name: string | null
     isSecondStudentMasked: boolean
     second_student_full_name_kana: string | null
@@ -528,6 +544,7 @@ export const getCoachLeadsData = cache(async (coachId: string): Promise<CoachLea
         pastLessonsRes,
         facilitiesRes,
         assignedSchedulesRes,
+        myProposalsRes,
     ] = await Promise.all([
         // 募集中の案件（status = '募集開始' かつ assigned_coach_id IS NULL）
         supabaseAdmin
@@ -575,7 +592,24 @@ export const getCoachLeadsData = cache(async (coachId: string): Promise<CoachLea
             .eq('coach_id', coachId)
             .ilike('notes', '%案件ID:%')
             .order('start_time', { ascending: true }),
+        // コーチ自身のアクティブな日程提案枠（テーブル未移行環境でも空配列でフォールバック）
+        supabaseAdmin
+            .from('lead_schedule_proposals')
+            .select('id, lead_id, formatted_datetime, location, status, expires_at')
+            .eq('coach_id', coachId)
+            .in('status', ['pending_admin', 'open'])
+            .gt('expires_at', new Date().toISOString())
+            .order('start_time', { ascending: true }),
     ])
+
+    const myActiveProposalsByLead = new Map<string, CoachActiveProposalSummary[]>()
+    if (!myProposalsRes.error && Array.isArray(myProposalsRes.data)) {
+        for (const p of myProposalsRes.data as CoachActiveProposalSummary[]) {
+            const list = myActiveProposalsByLead.get(p.lead_id) || []
+            list.push(p)
+            myActiveProposalsByLead.set(p.lead_id, list)
+        }
+    }
 
     const rawOpenLeads = (openLeadsRes.data || []) as RawLeadRow[]
     const rawAssignedLeads = (assignedLeadsRes.data || []) as RawLeadRow[]
@@ -787,6 +821,13 @@ export const getCoachLeadsData = cache(async (coachId: string): Promise<CoachLea
             skill_level: lead.skill_level,
             concern: lead.concern,
         })
+        const scarceSchedule = detectScarceScheduleLead({
+            datetime1: lead.datetime1,
+            datetime2: lead.datetime2,
+            datetime3: lead.datetime3,
+            available_times: lead.available_times,
+        })
+        const myActiveProposals = myActiveProposalsByLead.get(lead.id) || []
         const isNinetyMinutes = isNinetyMinuteLead(lead.notes)
         const candidateLocations =
             locationMode === 'show'
@@ -880,6 +921,8 @@ export const getCoachLeadsData = cache(async (coachId: string): Promise<CoachLea
             isNinetyMinutes,
             candidateLocations,
             flexibleLocation,
+            scarceSchedule,
+            myActiveProposals,
             second_student_name: displaySecondName,
             isSecondStudentMasked: secondStudentMode === 'mask',
             second_student_full_name_kana: displaySecondKana,

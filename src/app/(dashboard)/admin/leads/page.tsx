@@ -56,6 +56,12 @@ import {
 } from '@/actions/leads'
 import { suggestCandidateLocations } from '@/lib/location-matcher'
 import { detectFlexibleLocationLead } from '@/lib/lead-location-proposal'
+import { getAdminLeadProposalsAction } from '@/actions/lead-proposals'
+import {
+    LeadProposalsDialog,
+    ProposalAutomationSettingsCard,
+    type AdminProposalRow,
+} from '@/components/admin/LeadProposalsPanel'
 import {
     LessonDurationMinutes,
     isNinetyMinuteLead,
@@ -135,6 +141,9 @@ interface Lead {
     second_student_full_name_kana?: string | null
     second_student_gender?: string | null
     second_student_birth_date?: string | null
+    proposal_status?: string | null
+    proposal_admin_message?: string | null
+    proposal_customer_replied_at?: string | null
     created_at: string
 }
 
@@ -253,6 +262,11 @@ export default function AdminLeadsPage() {
     const [assignCoachSearchOpen, setAssignCoachSearchOpen] = useState(false)
     const [assignLocationSearchOpen, setAssignLocationSearchOpen] = useState(false)
 
+    // 日程逆提案管理モーダル・集計用のステート
+    const [allLeadProposals, setAllLeadProposals] = useState<AdminProposalRow[]>([])
+    const [proposalDialogLead, setProposalDialogLead] = useState<Lead | null>(null)
+    const [isProposalDialogOpen, setIsProposalDialogOpen] = useState(false)
+
     // 案件編集用のステート
     const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
     const [editingLeadId, setEditingLeadId] = useState<string | null>(null)
@@ -315,20 +329,28 @@ export default function AdminLeadsPage() {
         fetchData()
     }, [])
 
-    // Google Chatからの調整リンク（?adjust_lead=xxx）でアクセス時に自動的に詳細・調整モーダルを開く
+    // Google Chatからの調整リンク（?adjust_lead=xxx）または提案確認リンク（?proposal_lead=xxx）で自動的にモーダルを開く
     useEffect(() => {
         if (typeof window !== 'undefined' && leads.length > 0) {
             const params = new URLSearchParams(window.location.search)
             const adjustLeadId = params.get('adjust_lead')
+            const proposalLeadId = params.get('proposal_lead')
             if (adjustLeadId) {
                 const targetLead = leads.find(l => l.id === adjustLeadId)
                 if (targetLead && !isEditDialogOpen && !editingLeadId) {
                     handleOpenEditDialog(targetLead)
                     window.history.replaceState({}, '', window.location.pathname)
                 }
+            } else if (proposalLeadId) {
+                const targetLead = leads.find(l => l.id === proposalLeadId)
+                if (targetLead && !isProposalDialogOpen) {
+                    setProposalDialogLead(targetLead)
+                    setIsProposalDialogOpen(true)
+                    window.history.replaceState({}, '', window.location.pathname)
+                }
             }
         }
-    }, [leads, isEditDialogOpen, editingLeadId])
+    }, [leads, isEditDialogOpen, editingLeadId, isProposalDialogOpen])
 
     const handleSelectStudent = (studentId: string) => {
         const student = students.find(s => s.id === studentId)
@@ -636,6 +658,7 @@ export default function AdminLeadsPage() {
                 getDisplaySettingsAction(),
                 getLineConfigAction(),
                 getLeadApprovalWebhookConfigAction(),
+                getAdminLeadProposalsAction(),
             ])
 
             // 最優先のリード一覧データを待機
@@ -700,7 +723,12 @@ export default function AdminLeadsPage() {
                 settingsRes,
                 lineConfigRes,
                 approvalWebhookRes,
+                adminProposalsRes,
             ] = await secondaryPromise
+
+            if (adminProposalsRes?.success) {
+                setAllLeadProposals((adminProposalsRes.proposals || []) as AdminProposalRow[])
+            }
 
             if (approvalWebhookRes?.success && approvalWebhookRes.webhookId) {
                 setApprovalWebhookId(approvalWebhookRes.webhookId)
@@ -2844,6 +2872,52 @@ export default function AdminLeadsPage() {
                                                                 >
                                                                     アサインする
                                                                 </Button>
+                                                                {(() => {
+                                                                    const nowMs = Date.now()
+                                                                    const leadProps = allLeadProposals.filter(
+                                                                        (p) =>
+                                                                            p.lead_id === lead.id &&
+                                                                            ['pending_admin', 'open'].includes(p.status) &&
+                                                                            new Date(p.expires_at).getTime() > nowMs
+                                                                    )
+                                                                    const pendingCount = leadProps.filter(
+                                                                        (p) => p.status === 'pending_admin'
+                                                                    ).length
+                                                                    const openCount = leadProps.filter(
+                                                                        (p) => p.status === 'open'
+                                                                    ).length
+                                                                    const isEscalated =
+                                                                        lead.proposal_status === 'escalated'
+
+                                                                    return (
+                                                                        <Button
+                                                                            type="button"
+                                                                            size="sm"
+                                                                            variant="outline"
+                                                                            className={`h-6 text-[11px] font-semibold px-2 shadow-2xs whitespace-nowrap ${
+                                                                                pendingCount > 0
+                                                                                    ? 'text-amber-800 border-amber-300 bg-amber-50 hover:bg-amber-100'
+                                                                                    : isEscalated
+                                                                                      ? 'text-rose-700 border-rose-300 bg-rose-50 hover:bg-rose-100'
+                                                                                      : openCount > 0
+                                                                                        ? 'text-sky-800 border-sky-300 bg-sky-50 hover:bg-sky-100'
+                                                                                        : 'text-slate-700 border-slate-200 hover:bg-slate-50'
+                                                                            }`}
+                                                                            onClick={() => {
+                                                                                setProposalDialogLead(lead)
+                                                                                setIsProposalDialogOpen(true)
+                                                                            }}
+                                                                        >
+                                                                            {pendingCount > 0
+                                                                                ? `提案確認(${pendingCount})`
+                                                                                : isEscalated
+                                                                                  ? '要介入・提案'
+                                                                                  : openCount > 0
+                                                                                    ? `回答待ち(${openCount})`
+                                                                                    : '日程提案管理'}
+                                                                        </Button>
+                                                                    )
+                                                                })()}
                                                             </div>
                                                         )}
                                                     </div>
@@ -3413,7 +3487,8 @@ export default function AdminLeadsPage() {
                     </div>
                 </TabsContent>
 
-                <TabsContent value="settings" className="outline-none">
+                <TabsContent value="settings" className="outline-none space-y-6">
+                    <ProposalAutomationSettingsCard />
                     <div className="bg-white p-6 rounded-lg border border-gray-200 shadow-xs space-y-6 max-w-2xl">
                         <div>
                             <h2 className="text-sm font-bold text-gray-950">コーチページ案件表示設定</h2>
@@ -3645,6 +3720,15 @@ export default function AdminLeadsPage() {
                     </div>
                 </TabsContent>
             </Tabs>
+            {/* 日程逆提案管理モーダル（品質ゲート確認・1タップ送信・代理登録・代理確定） */}
+            <LeadProposalsDialog
+                open={isProposalDialogOpen}
+                onOpenChange={setIsProposalDialogOpen}
+                lead={proposalDialogLead}
+                coaches={coaches}
+                facilities={facilities}
+                onUpdated={fetchData}
+            />
         </div>
     )
 }
