@@ -47,7 +47,7 @@
         },
         {
             "path": "/api/cron/lead-proposal-dispatcher",
-            "schedule": "*/15 * * * *"
+            "schedule": "30 1 * * *"
         }
     ]
 }
