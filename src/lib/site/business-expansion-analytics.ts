@@ -199,6 +199,8 @@ export interface BuildBusinessExpansionInput {
 
 // 既存エリアLP（slug）とカバーする主要自治体の対応表（個別LPを持つ自治体を厳密に識別）
 const EXISTING_AREA_COVERED_CITIES: Record<string, string[]> = {
+  chiyoda: ['千代田区'],
+  chuo: ['中央区'],
   meguro: ['目黒区'],
   minato: ['港区'],
   shinagawa: ['品川区'],
@@ -208,6 +210,7 @@ const EXISTING_AREA_COVERED_CITIES: Record<string, string[]> = {
   suginami: ['杉並区'],
   edogawa: ['江戸川区'],
   koto: ['江東区'],
+  arakawa: ['荒川区'],
   hachioji: ['八王子市', '町田市', '多摩市'],
   'ome-hamura': ['青梅市', '羽村市'],
   yokohama: ['横浜市'],
@@ -217,6 +220,7 @@ const EXISTING_AREA_COVERED_CITIES: Record<string, string[]> = {
   funabashi: ['船橋市'],
   ichikawa: ['市川市'],
   urayasu: ['浦安市'],
+  matsudo: ['松戸市'],
   saitama: ['さいたま市', '川口市'],
   osaka: ['大阪市'],
   settsu: ['摂津市'],
@@ -224,6 +228,8 @@ const EXISTING_AREA_COVERED_CITIES: Record<string, string[]> = {
   toyonaka: ['豊中市'],
   ikeda: ['池田市'],
   suita: ['吹田市'],
+  ibaraki: ['茨木市'],
+  kobe: ['神戸市'],
   // tokyo は東京都全域の広域LPのため、未開拓の個別23区・市部（大田区・練馬区等）を隠さないよう個別自治体には割り当てない
   tokyo: [],
 };

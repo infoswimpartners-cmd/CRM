@@ -32,7 +32,7 @@ export interface AreaSeoAuditItem {
     slug: string;
     areaKey: string;
     areaName: string;
-    prefecture: 'tokyo' | 'kanagawa' | 'chiba' | 'saitama' | 'osaka';
+    prefecture: 'tokyo' | 'kanagawa' | 'chiba' | 'saitama' | 'osaka' | 'hyogo';
     prefectureJa: string;
     parentRegionLabel: string; // 例: '東京都23区', '神奈川エリア', '千葉エリア', '多摩・東京市部'
 
@@ -1631,6 +1631,277 @@ export const AREA_SEO_AUDIT_DATA: AreaSeoAuditItem[] = [
             suggestedSlug: '/personal_swim/suita',
         },
     },
+    // --- 7. コーチ在籍・未開拓重点5商圏（ACT-05 追加） ---
+    {
+        id: 'area_tokyo_chiyoda',
+        slug: 'chiyoda',
+        areaKey: 'chiyoda',
+        areaName: '千代田区（麹町・九段下・飯田橋・神田）',
+        prefecture: 'tokyo',
+        prefectureJa: '東京都',
+        parentRegionLabel: '東京都23区（都心・城南）',
+        seoScore: 76,
+        status: 'in_progress',
+        statusLabel: '新規LP公開（コーチ在籍重点商圏）',
+        primaryKeyword: '水泳 個人レッスン 千代田区',
+        currentRank: null,
+        targetRank: 3,
+        dedicatedLpPath: '/personal_swim/chiyoda',
+        hasDedicatedLp: true,
+        monthlySearchVolume: 480,
+        ga4RecentSessions: 12,
+        competitorDensity: 'Medium',
+        cvrPotential: 4.5,
+        demandFocus: 'balanced',
+        nearestStations: [
+            {
+                stationName: '麹町駅・半蔵門駅・市ヶ谷駅',
+                lineInfo: '東京メトロ有楽町線・半蔵門線・JR中央線総武線・都営新宿線',
+                areaNote: '麹町・番町・市ヶ谷周辺のお近くの公営温水プールやマンション共用プール・ホテルプールへ出張対応',
+                targetHint: '仕事帰りの大人マンツーマンや放課後キッズの泳力向上に人気の都心エリア',
+            },
+            {
+                stationName: '九段下駅・飯田橋駅・水道橋駅',
+                lineInfo: '東京メトロ東西線・半蔵門線・有楽町線・南北線・JR中央線総武線',
+                areaNote: '九段・飯田橋・富士見周辺のお近くの温水プールをご案内',
+                targetHint: '複数路線が交差し、お仕事・学校帰りの受講相談がしやすいエリア',
+            },
+            {
+                stationName: '神田駅・大手町駅・秋葉原駅',
+                lineInfo: 'JR山手線・中央線・京浜東北線・東京メトロ銀座線・丸ノ内線・千代田線',
+                areaNote: '神田・内神田・大手町周辺のご指定施設や近隣温水プールへ出張対応',
+                targetHint: '大人のフォーム改善・健康維持・初心者泳ぎ直しのご相談が中心',
+            },
+        ],
+        majorFacilities: [
+            { name: '麹町駅・市ヶ谷駅周辺エリア', address: '千代田区麹町・番町・九段南周辺', poolSpecs: '25m温水プール等', features: '都心アクセス良好で平日夜・土日とも相談しやすいエリア' },
+            { name: '九段下駅・飯田橋駅周辺エリア', address: '千代田区飯田橋・富士見周辺', poolSpecs: '25m温水プール等', features: '複数路線利用可のファミリー・ビジネス両対応圏' },
+            { name: '神田駅・大手町駅周辺エリア', address: '千代田区内神田・大手町周辺', poolSpecs: '25m温水プール等', features: '大人の仕事帰り個別指導ニーズが高いエリア' },
+        ],
+        diagnosisSummary: 'コーチ在籍が確認されている都心未開拓商圏。麹町・飯田橋・神田周辺を網羅する専用LPで検索流入を直接体験予約へ接続する。',
+        actionAdvice: '大人初心者のフォーム改善と番町・九段周辺のキッズ進級対策を両軸で訴求し、日程未定からの体験予約導線を強化。',
+        recommendedAction: {
+            actionType: 'optimize_lp',
+            label: '千代田区LPを強化',
+            suggestedSlug: '/personal_swim/chiyoda',
+        },
+    },
+    {
+        id: 'area_tokyo_arakawa',
+        slug: 'arakawa',
+        areaKey: 'arakawa',
+        areaName: '荒川区（日暮里・西日暮里・町屋・南千住）',
+        prefecture: 'tokyo',
+        prefectureJa: '東京都',
+        parentRegionLabel: '東京都23区（都心・城東）',
+        seoScore: 74,
+        status: 'in_progress',
+        statusLabel: '新規LP公開（コーチ在籍重点商圏）',
+        primaryKeyword: '水泳 個人レッスン 荒川区',
+        currentRank: null,
+        targetRank: 3,
+        dedicatedLpPath: '/personal_swim/arakawa',
+        hasDedicatedLp: true,
+        monthlySearchVolume: 390,
+        ga4RecentSessions: 8,
+        competitorDensity: 'Low',
+        cvrPotential: 4.4,
+        demandFocus: 'kids_progress',
+        nearestStations: [
+            {
+                stationName: '日暮里駅・西日暮里駅',
+                lineInfo: 'JR山手線・京浜東北線・常磐線・東京メトロ千代田線・京成本線',
+                areaNote: '日暮里・西日暮里周辺のお近くの公営温水プールやご指定施設へ出張対応',
+                targetHint: '小学生のクロール息継ぎ・進級テスト対策のご相談が多いエリア',
+            },
+            {
+                stationName: '町屋駅・荒川区役所前駅',
+                lineInfo: '東京メトロ千代田線・京成本線・東京さくらトラム',
+                areaNote: '町屋・荒川周辺のお近くの公営温水プールをご案内',
+                targetHint: '水慣れ・顔つけやご兄弟ペア受講のニーズが高い地域',
+            },
+            {
+                stationName: '南千住駅・三ノ輪橋駅',
+                lineInfo: 'JR常磐線・東京メトロ日比谷線・つくばエクスプレス',
+                areaNote: '南千住・汐入周辺のお近くの温水プールやマンション共用プールへ出張対応',
+                targetHint: 'ファミリー層が多く、週末午前の体験レッスン需要が安定',
+            },
+        ],
+        majorFacilities: [
+            { name: '日暮里駅・西日暮里駅周辺エリア', address: '荒川区東日暮里・西日暮里周辺', poolSpecs: '25m温水プール等', features: 'JR・千代田線沿線から通いやすいエリア' },
+            { name: '町屋駅周辺エリア', address: '荒川区町屋・荒川周辺', poolSpecs: '25m温水プール等', features: 'お子様の水泳教室代替・進級サポート向け' },
+            { name: '南千住駅周辺エリア', address: '荒川区南千住・汐入周辺', poolSpecs: '25m温水プール等', features: 'ファミリーマンションが多くペア受講も人気' },
+        ],
+        diagnosisSummary: 'コーチ在籍と申込実績が確認されている競合少なめの未開拓エリア。最寄駅ベースの専用LPで地域検索の上位獲得を狙う。',
+        actionAdvice: 'キッズ進級対策・水慣れとご兄弟ペア受講（2人目お得）を前面に打ち出し、城東エリアの体験申込を受け止める。',
+        recommendedAction: {
+            actionType: 'optimize_lp',
+            label: '荒川区LPを強化',
+            suggestedSlug: '/personal_swim/arakawa',
+        },
+    },
+    {
+        id: 'area_chiba_matsudo',
+        slug: 'matsudo',
+        areaKey: 'matsudo',
+        areaName: '松戸市（松戸・新松戸・北松戸・東松戸）',
+        prefecture: 'chiba',
+        prefectureJa: '千葉県',
+        parentRegionLabel: '千葉エリア（浦安・市川・船橋・松戸・千葉市）',
+        seoScore: 73,
+        status: 'in_progress',
+        statusLabel: '新規LP公開（コーチ在籍重点商圏）',
+        primaryKeyword: '水泳 個人レッスン 松戸',
+        currentRank: null,
+        targetRank: 3,
+        dedicatedLpPath: '/personal_swim/matsudo',
+        hasDedicatedLp: true,
+        monthlySearchVolume: 420,
+        ga4RecentSessions: 7,
+        competitorDensity: 'Low',
+        cvrPotential: 4.3,
+        demandFocus: 'kids_progress',
+        nearestStations: [
+            {
+                stationName: '松戸駅・北松戸駅',
+                lineInfo: 'JR常磐線・新京成線',
+                areaNote: '松戸・上本郷・北松戸周辺のお近くの公営温水プールやご指定施設へ出張対応',
+                targetHint: '小学生の進級テスト対策・25m完泳指導のご相談に対応',
+            },
+            {
+                stationName: '新松戸駅・馬橋駅',
+                lineInfo: 'JR常磐線・武蔵野線・流鉄流山線',
+                areaNote: '新松戸・馬橋周辺のお近くの温水プールをご案内',
+                targetHint: '平日夕方・土日午前のキッズ・親子ペア指導が相談しやすいエリア',
+            },
+            {
+                stationName: '東松戸駅・八柱駅',
+                lineInfo: 'JR武蔵野線・北総線・新京成線',
+                areaNote: '東松戸・五香・常盤平周辺のお近くの公営温水プールへ出張対応',
+                targetHint: 'ご兄弟ペア受講や大人の運動不足解消ニーズにも対応',
+            },
+        ],
+        majorFacilities: [
+            { name: '松戸駅・北松戸駅周辺エリア', address: '松戸市松戸・根本・上本郷周辺', poolSpecs: '25m温水プール等', features: '常磐線・新京成線からアクセスしやすい中心圏' },
+            { name: '新松戸駅・馬橋駅周辺エリア', address: '松戸市新松戸・馬橋周辺', poolSpecs: '25m温水プール等', features: 'ファミリー層が多く個別指導ニーズが安定' },
+            { name: '東松戸駅・八柱駅周辺エリア', address: '松戸市東松戸・日暮周辺', poolSpecs: '25m温水プール等', features: '武蔵野線・北総線沿線の幅広い需要に対応' },
+        ],
+        diagnosisSummary: '千葉エリアで申込実績と対応コーチが確認されている松戸市の専用LP。競合が少なく早期の上位表示と体験獲得が期待できる。',
+        actionAdvice: '市川・船橋LPとの相互内部リンクを整えつつ、お子様の進級対策・クロール息継ぎ克服を中心に訴求する。',
+        recommendedAction: {
+            actionType: 'optimize_lp',
+            label: '松戸市LPを強化',
+            suggestedSlug: '/personal_swim/matsudo',
+        },
+    },
+    {
+        id: 'area_osaka_ibaraki',
+        slug: 'ibaraki',
+        areaKey: 'ibaraki',
+        areaName: '茨木市（JR茨木・茨木市・南茨木・彩都西）',
+        prefecture: 'osaka',
+        prefectureJa: '大阪府',
+        parentRegionLabel: '関西エリア（大阪・北摂・神戸）',
+        seoScore: 73,
+        status: 'in_progress',
+        statusLabel: '新規LP公開（コーチ在籍重点商圏）',
+        primaryKeyword: '水泳 個人レッスン 茨木',
+        currentRank: null,
+        targetRank: 3,
+        dedicatedLpPath: '/personal_swim/ibaraki',
+        hasDedicatedLp: true,
+        monthlySearchVolume: 360,
+        ga4RecentSessions: 4,
+        competitorDensity: 'Low',
+        cvrPotential: 4.3,
+        demandFocus: 'kids_progress',
+        nearestStations: [
+            {
+                stationName: 'JR茨木駅・阪急茨木市駅',
+                lineInfo: 'JR京都線・阪急京都線',
+                areaNote: '茨木市中心部（駅前・春日・双葉町周辺）のお近くの公営温水プールへ出張対応',
+                targetHint: '小学生の進級テスト対策・学校水泳サポートのご相談に最適',
+            },
+            {
+                stationName: '南茨木駅・宇野辺駅',
+                lineInfo: '阪急京都線・大阪モノレール',
+                areaNote: '南茨木・沢良宜・宇野辺周辺のお近くの温水プールをご案内',
+                targetHint: '吹田・摂津エリアからのアクセスも良く週末予約が人気',
+            },
+            {
+                stationName: '総持寺駅・彩都西駅',
+                lineInfo: 'JR京都線・阪急京都線・大阪モノレール彩都線',
+                areaNote: '総持寺・彩都周辺のお近くの温水プールやご指定施設へ出張対応',
+                targetHint: 'ファミリー層が多くご兄弟ペア受講のご相談も歓迎',
+            },
+        ],
+        majorFacilities: [
+            { name: 'JR茨木駅・阪急茨木市駅周辺エリア', address: '茨木市駅前・春日・永代町周辺', poolSpecs: '25m温水プール等', features: '北摂の中心圏でJR・阪急両沿線に対応' },
+            { name: '南茨木駅・宇野辺駅周辺エリア', address: '茨木市東奈良・宇野辺周辺', poolSpecs: '25m温水プール等', features: '吹田・摂津と連携してコーチ派遣しやすいエリア' },
+            { name: '総持寺駅・彩都西駅周辺エリア', address: '茨木市総持寺・彩都周辺', poolSpecs: '25m温水プール等', features: '子育て世帯が多くマンツーマン指導ニーズが高い' },
+        ],
+        diagnosisSummary: '北摂エリアでコーチ在籍・申込実績が確認されている茨木市の専用LP。高槻・吹田・摂津と連動し関西の受け皿を拡張する。',
+        actionAdvice: 'お子様の進級壁突破・25m完泳を中心に、北摂周辺駅からの出張対応のしやすさを明示する。',
+        recommendedAction: {
+            actionType: 'optimize_lp',
+            label: '茨木市LPを強化',
+            suggestedSlug: '/personal_swim/ibaraki',
+        },
+    },
+    {
+        id: 'area_hyogo_kobe',
+        slug: 'kobe',
+        areaKey: 'kobe',
+        areaName: '神戸市（三宮・元町・六甲道・岡本・住吉）',
+        prefecture: 'hyogo',
+        prefectureJa: '兵庫県',
+        parentRegionLabel: '関西エリア（大阪・北摂・神戸）',
+        seoScore: 75,
+        status: 'in_progress',
+        statusLabel: '新規LP公開（コーチ在籍重点商圏）',
+        primaryKeyword: '水泳 個人レッスン 神戸',
+        currentRank: null,
+        targetRank: 3,
+        dedicatedLpPath: '/personal_swim/kobe',
+        hasDedicatedLp: true,
+        monthlySearchVolume: 720,
+        ga4RecentSessions: 10,
+        competitorDensity: 'Low',
+        cvrPotential: 4.5,
+        demandFocus: 'balanced',
+        nearestStations: [
+            {
+                stationName: '三宮駅・元町駅・神戸駅',
+                lineInfo: 'JR神戸線・阪急神戸線・阪神本線・地下鉄西神山手線',
+                areaNote: '中央区（三宮・元町・神戸駅周辺）のお近くの公営温水プールやホテルプール等へ出張対応',
+                targetHint: '大人の初心者泳ぎ直し・仕事帰りレッスンからキッズ指導まで幅広く対応',
+            },
+            {
+                stationName: '六甲道駅・住吉駅・摂津本山駅・岡本駅',
+                lineInfo: 'JR神戸線・阪急神戸線・六甲ライナー',
+                areaNote: '灘区・東灘区周辺のお近くの温水プールやマンション共用プールをご案内',
+                targetHint: '教育熱心なファミリー層が多く、お子様の個別指導・ペア受講が人気',
+            },
+            {
+                stationName: '新長田駅・名谷駅・西神中央駅',
+                lineInfo: 'JR神戸線・地下鉄西神山手線',
+                areaNote: '長田・須磨・西区周辺のお近くの公営温水プールへ出張対応',
+                targetHint: '水慣れ・進級対策から大人の健康維持まで丁寧にサポート',
+            },
+        ],
+        majorFacilities: [
+            { name: '三宮駅・元町駅周辺エリア', address: '神戸市中央区三宮町・元町通周辺', poolSpecs: '25m温水プール等', features: '各路線が集中し大人・キッズ双方から相談しやすい中心圏' },
+            { name: '六甲道駅・住吉駅・岡本駅周辺エリア', address: '神戸市灘区・東灘区周辺', poolSpecs: '25m温水プール等', features: 'お子様の水泳個人指導ニーズが高い文教エリア' },
+            { name: '新長田駅・名谷駅周辺エリア', address: '神戸市長田区・須磨区周辺', poolSpecs: '25m温水プール等', features: '駐車場・駅近の施設を選びやすくファミリーにも好評' },
+        ],
+        diagnosisSummary: '関西エリアでGA4アクセスと在籍コーチが確認されている兵庫県・神戸市の専用LP。大阪圏に続く関西第二の集客柱として立ち上げる。',
+        actionAdvice: '三宮・岡本・六甲道など主要駅を網羅しつつ、大人初心者・キッズ進級の2軸で体験予約導線へ接続する。',
+        recommendedAction: {
+            actionType: 'optimize_lp',
+            label: '神戸市LPを強化',
+            suggestedSlug: '/personal_swim/kobe',
+        },
+    },
 ];
 
 /**
@@ -1644,7 +1915,7 @@ export function getAreaRegionGroups(customList?: AreaSeoAuditItem[]): AreaRegion
         chiba: { label: '千葉エリア（浦安・市川・船橋・千葉市）', areas: [] },
         tokyo_tama: { label: '多摩・東京市部（八王子・町田）', areas: [] },
         saitama: { label: '提案エリア（さいたま・川口）', areas: [] },
-        osaka: { label: '関西エリア（大阪・北摂）', areas: [] },
+        osaka: { label: '関西エリア（大阪・北摂・神戸）', areas: [] },
     };
 
     for (const item of list) {
@@ -1658,7 +1929,7 @@ export function getAreaRegionGroups(customList?: AreaSeoAuditItem[]): AreaRegion
             groupMap.chiba.areas.push(item);
         } else if (item.prefecture === 'saitama') {
             groupMap.saitama.areas.push(item);
-        } else if (item.prefecture === 'osaka') {
+        } else if (item.prefecture === 'osaka' || item.prefecture === 'hyogo') {
             groupMap.osaka.areas.push(item);
         }
     }
@@ -1866,6 +2137,11 @@ const AREA_MUNICIPALITY_MAP: Record<string, string[]> = {
     toyonaka: ['大阪府豊中市'],
     ikeda: ['大阪府池田市'],
     suita: ['大阪府吹田市'],
+    chiyoda: ['東京都千代田区'],
+    arakawa: ['東京都荒川区'],
+    matsudo: ['千葉県松戸市'],
+    ibaraki: ['大阪府茨木市'],
+    kobe: ['兵庫県神戸市', '神戸市中央区', '神戸市東灘区', '神戸市灘区'],
 };
 
 /**
@@ -1884,7 +2160,7 @@ export function getOfficialMunicipalityNames(area: AreaSeoAuditItem): string[] {
  * トップページの Service JSON-LD 用に、5都府県および全24商圏の正式自治体名を重複排除して返却する
  */
 export function getAllStructuredAreaServedNames(): string[] {
-    const set = new Set<string>(['東京都', '神奈川県', '千葉県', '埼玉県', '大阪府']);
+    const set = new Set<string>(['東京都', '神奈川県', '千葉県', '埼玉県', '大阪府', '兵庫県']);
     for (const area of AREA_SEO_AUDIT_DATA) {
         for (const name of getOfficialMunicipalityNames(area)) {
             set.add(name);
