@@ -11,6 +11,12 @@ export const TRIAL_DATE_UNDECIDED_VALUE = "日程未定（相談して決めた�
 /** フリガナ検証用正規表現（ひらがな「ゔ」・全角カタカナ・長音・中黒・スペース） */
 export const TRIAL_KANA_REGEX = /^[ぁ-んゔァ-ヶー・\s　]+$/;
 
+/** 英語表示モード時の名前読み検証用正規表現（カタカナ・ひらがな・英字・記号） */
+export const TRIAL_KANA_EN_REGEX = /^[ぁ-んゔァ-ヶー・a-zA-Z\s　'.-]+$/;
+
+/** 体験申込フォームの表示言語 */
+export type TrialFormLocale = "ja" | "en";
+
 /** メールアドレス基本形式検証用正規表現 */
 export const TRIAL_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -176,10 +182,13 @@ export interface TrialFormValidationResult {
  * 体験申込フォームの全項目を検証し、不足・形式エラーを画面の表示順に全件返す
  * ※生年月日・性別は任意項目のため未入力でもエラーにしない
  * ※第1希望日時は「未定（相談して決めたい）」選択時は日付未入力でも許可する
+ * ※locale === "en" の場合は英語のラベル・エラーメッセージを返す（デフォルトは既存の "ja"）
  */
 export function validateTrialFormInput(
-  input: TrialFormValidationInput
+  input: TrialFormValidationInput,
+  locale: TrialFormLocale = "ja"
 ): TrialFormValidationResult {
+  const isEn = locale === "en";
   const errors: TrialFormFieldError[] = [];
 
   const pushError = (field: TrialFormFieldKey, label: string, message: string) => {
@@ -188,15 +197,23 @@ export function validateTrialFormInput(
 
   // 1. 希望エリア・最寄駅
   if (!input.station.trim()) {
-    pushError("station", "最寄駅・希望エリア", "最寄駅または希望エリアを入力してください。");
+    pushError(
+      "station",
+      isEn ? "Nearest Station / Preferred Area" : "最寄駅・希望エリア",
+      isEn
+        ? "Please enter your nearest station or preferred area."
+        : "最寄駅または希望エリアを入力してください。"
+    );
   }
 
   // 2. 第1希望日時（日程未定の場合は未入力許可）
   if (!input.date1Undecided && !input.date1.trim()) {
     pushError(
       "date1",
-      "第1希望日時",
-      "第1希望日を選択するか、「未定（相談して決めたい）」にチェックを入れてください。"
+      isEn ? "1st Preferred Date & Time" : "第1希望日時",
+      isEn
+        ? 'Please select your 1st preferred date or check "Undecided (Would like to consult)".'
+        : "第1希望日を選択するか、「未定（相談して決めたい）」にチェックを入れてください。"
     );
   }
 
@@ -204,20 +221,46 @@ export function validateTrialFormInput(
   if (!input.skillLevel.trim()) {
     pushError(
       "skillLevel",
-      "現在の泳力・お悩み・目標",
-      "現在の泳力・お悩みまたは目標を選択・入力してください。"
+      isEn ? "Current Swimming Level & Goals" : "現在の泳力・お悩み・目標",
+      isEn
+        ? "Please select or describe your current swimming level, concerns, or goals."
+        : "現在の泳力・お悩みまたは目標を選択・入力してください。"
     );
   }
 
   // 4. 受講者様のお名前
   if (!input.name.trim()) {
-    pushError("name", "お名前", "お名前を入力してください。");
+    pushError(
+      "name",
+      isEn ? "Student Name" : "お名前",
+      isEn ? "Please enter the student's name." : "お名前を入力してください。"
+    );
   }
 
-  // 5. フリガナ
+  // 5. フリガナ（英語モード時はローマ字・カタカナ両対応）
   const trimmedKana = input.kana.trim();
   if (!trimmedKana) {
-    pushError("kana", "フリガナ", "フリガナを入力してください（例：ヤマダ タロウ）。");
+    pushError(
+      "kana",
+      isEn ? "Name Reading (Katakana / Romaji)" : "フリガナ",
+      isEn
+        ? "Please enter the reading of the student's name in Katakana or Romaji (e.g., YAMADA TARO)."
+        : "フリガナを入力してください（例：ヤマダ タロウ）。"
+    );
+  } else if (isEn) {
+    if (trimmedKana.includes("@")) {
+      pushError(
+        "kana",
+        "Name Reading (Katakana / Romaji)",
+        "An email address was entered. Please enter the student's name in Katakana or Romaji."
+      );
+    } else if (!TRIAL_KANA_EN_REGEX.test(trimmedKana)) {
+      pushError(
+        "kana",
+        "Name Reading (Katakana / Romaji)",
+        "Please enter the name reading using Romaji (alphabet) or Katakana."
+      );
+    }
   } else if (!TRIAL_KANA_REGEX.test(trimmedKana)) {
     const kanaMsg = trimmedKana.includes("@")
       ? "フリガナにメールアドレスが入力されています。全角カタカナまたはひらがなでご入力ください（例：ヤマダ タロウ）。"
@@ -230,7 +273,21 @@ export function validateTrialFormInput(
   // 6. 2人目フリガナ（入力がある場合のみ形式検証）
   if (input.showSecondStudent && input.kana2.trim()) {
     const trimmedKana2 = input.kana2.trim();
-    if (!TRIAL_KANA_REGEX.test(trimmedKana2)) {
+    if (isEn) {
+      if (trimmedKana2.includes("@")) {
+        pushError(
+          "kana2",
+          "2nd Student Name Reading",
+          "An email address was entered. Please enter the 2nd student's name in Katakana or Romaji."
+        );
+      } else if (!TRIAL_KANA_EN_REGEX.test(trimmedKana2)) {
+        pushError(
+          "kana2",
+          "2nd Student Name Reading",
+          "Please enter the 2nd student's name reading using Romaji (alphabet) or Katakana."
+        );
+      }
+    } else if (!TRIAL_KANA_REGEX.test(trimmedKana2)) {
       const kana2Msg = trimmedKana2.includes("@")
         ? "2人目のフリガナにメールアドレスが入力されています。全角カタカナまたはひらがなでご入力ください。"
         : /[a-zA-Z]/.test(trimmedKana2)
@@ -243,24 +300,40 @@ export function validateTrialFormInput(
   // 7. メールアドレス
   const trimmedEmail = input.email.trim();
   if (!trimmedEmail) {
-    pushError("email", "メールアドレス", "メールアドレスを入力してください（例：example@mail.com）。");
+    pushError(
+      "email",
+      isEn ? "Email Address" : "メールアドレス",
+      isEn
+        ? "Please enter your email address (e.g., example@mail.com)."
+        : "メールアドレスを入力してください（例：example@mail.com）。"
+    );
   } else if (!TRIAL_EMAIL_REGEX.test(trimmedEmail)) {
     pushError(
       "email",
-      "メールアドレス",
-      "有効なメールアドレス形式（例：example@mail.com）で入力してください。"
+      isEn ? "Email Address" : "メールアドレス",
+      isEn
+        ? "Please enter a valid email address (e.g., example@mail.com)."
+        : "有効なメールアドレス形式（例：example@mail.com）で入力してください。"
     );
   }
 
   // 8. 電話番号
   const trimmedPhone = input.phone.trim();
   if (!trimmedPhone) {
-    pushError("phone", "電話番号", "電話番号を入力してください（例：090-1234-5678）。");
+    pushError(
+      "phone",
+      isEn ? "Phone Number" : "電話番号",
+      isEn
+        ? "Please enter your phone number (e.g., 090-1234-5678)."
+        : "電話番号を入力してください（例：090-1234-5678）。"
+    );
   } else if (!isValidTrialPhoneInput(trimmedPhone)) {
     pushError(
       "phone",
-      "電話番号",
-      "電話番号は10〜11桁の半角数字（ハイフン可・例：090-1234-5678）で入力してください。"
+      isEn ? "Phone Number" : "電話番号",
+      isEn
+        ? "Please enter a 10–11 digit phone number using half-width digits (hyphens allowed, e.g., 090-1234-5678)."
+        : "電話番号は10〜11桁の半角数字（ハイフン可・例：090-1234-5678）で入力してください。"
     );
   }
 
@@ -272,8 +345,10 @@ export function validateTrialFormInput(
   ) {
     pushError(
       "referrerName",
-      "ご紹介者様のお名前",
-      "ご紹介者様のお名前にご自身のお名前が入力されています。紹介してくださった方のお名前をご入力いただくか、空欄にしてください。"
+      isEn ? "Referrer's Name" : "ご紹介者様のお名前",
+      isEn
+        ? "You entered the student's own name. Please enter the name of the person who referred you, or leave this field blank."
+        : "ご紹介者様のお名前にご自身のお名前が入力されています。紹介してくださった方のお名前をご入力いただくか、空欄にしてください。"
     );
   }
 
@@ -281,8 +356,10 @@ export function validateTrialFormInput(
   if (!input.agreed) {
     pushError(
       "agreed",
-      "利用規約・個人情報の取り扱い",
-      "利用規約およびプライバシーポリシーへの同意にチェックを入れてください。"
+      isEn ? "Terms of Service & Privacy Policy" : "利用規約・個人情報の取り扱い",
+      isEn
+        ? "Please check the box to agree to the Terms of Service and Privacy Policy."
+        : "利用規約およびプライバシーポリシーへの同意にチェックを入れてください。"
     );
   }
 
