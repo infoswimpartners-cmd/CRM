@@ -143,7 +143,7 @@ export const FREQUENCY_OPTIONS_I18N: readonly LocalizedOption[] = [
   },
   {
     value: "月1回",
-    ja: "月1回ペースで受講したい",
+    ja: "月1回ペースで受講したい（月1回・60分 ¥10,000）",
     en: "Once a month",
   },
   {

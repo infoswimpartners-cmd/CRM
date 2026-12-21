@@ -1651,13 +1651,25 @@ export default function BookingForm() {
                 </span>
               )}
             </li>
-            {isEnglishSwimCourse && (
+            {isEnglishSwimCourse ? (
               <li className="flex items-start gap-1.5">
                 <CheckCircle2 className="h-3.5 w-3.5 text-[#0E4D64] shrink-0 mt-0.5" />
                 <span>
                   <strong className="text-[#2D3748]">{t.regularPlansLabel}</strong>
                   {t.isEn ? " " : ""}
                   {englishPricingLines.reassuranceRegularPlans}
+                </span>
+              </li>
+            ) : (
+              <li className="flex items-start gap-1.5">
+                <CheckCircle2 className="h-3.5 w-3.5 text-[#0E4D64] shrink-0 mt-0.5" />
+                <span>
+                  <strong className="text-[#2D3748]">継続プラン（60分）：</strong>
+                  <span className="tabular-nums">月1回・60分 ¥10,000</span> ／{" "}
+                  <span className="tabular-nums">月2回 ¥19,000</span> ／{" "}
+                  <span className="tabular-nums">月4回 ¥36,000</span>
+                  （単発 <span className="tabular-nums">¥10,000</span>/回＋年
+                  <span className="tabular-nums">¥3,300</span>）
                 </span>
               </li>
             )}

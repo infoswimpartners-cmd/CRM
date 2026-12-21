@@ -365,31 +365,31 @@ export function PricingTabsSection() {
                                 </div>
                                 <div>
                                     <h3 className="text-lg sm:text-xl font-bold text-[#2D3748]">
-                                        月会費プラン（月2回 / 月4回）
+                                        月会費プラン（月1回 / 月2回 / 月4回）
                                     </h3>
                                     <p className="text-sm text-[#475569] mt-1.5 leading-relaxed">
-                                        決まったペースで無理なく習慣化したい方に。1回あたりの料金が最もお得で、翌月末までの振替にも対応しています。
+                                        月1回から無理なく習慣化でき、ペースに合わせて月2回・月4回へステップアップ可能。入会金・年会費0円（システム管理費なし）で翌月末までの振替にも対応しています。
                                     </p>
                                 </div>
                                 <div className="pt-2 border-t border-[#D6EAF2] flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                                    <span className="text-xs text-[#475569]">月2回・60分から</span>
+                                    <span className="sp-num text-xs font-bold text-[#0E4D64]">月1回・60分</span>
                                     <span className="sp-num text-2xl sm:text-3xl font-bold text-[#0E4D64]">
-                                        ¥19,000
+                                        ¥10,000
                                     </span>
-                                    <span className="text-xs text-[#475569]">/ 月（税込）</span>
+                                    <span className="text-xs text-[#475569]">/ 月〜（税込）</span>
                                 </div>
                                 <ul className="space-y-2.5 text-sm text-[#2D3748]">
                                     <li className="flex items-start gap-2.5">
                                         <Check className="w-4 h-4 text-[#0E4D64] shrink-0 mt-1" aria-hidden="true" />
-                                        <span className="sp-num">60分・90分から目的や体力に合わせて選択可能</span>
+                                        <span className="sp-num">体験 ¥6,000 → 月1回 ¥10,000 → 月2回 ¥19,000 → 月4回 ¥36,000</span>
                                     </li>
                                     <li className="flex items-start gap-2.5">
                                         <Check className="w-4 h-4 text-[#0E4D64] shrink-0 mt-1" aria-hidden="true" />
-                                        <span>急な予定変更も前日正午まで振替無料（翌月末まで）</span>
+                                        <span>急な予定変更も前日正午まで振替無料（翌月末まで／月1回・月2回は1回、月4回は2回）</span>
                                     </li>
                                     <li className="flex items-start gap-2.5">
                                         <Check className="w-4 h-4 text-[#0E4D64] shrink-0 mt-1" aria-hidden="true" />
-                                        <span>コーチ出張交通費・通常施設利用料込み</span>
+                                        <span>コーチ出張交通費・通常施設利用料込み（1,000円超は超過分実費、本人入場料別途）</span>
                                     </li>
                                 </ul>
                             </div>
@@ -455,7 +455,7 @@ export function PricingTabsSection() {
                                 <div className="flex items-start justify-between gap-3">
                                     <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                                         <h4 className="sp-num text-sm font-bold text-[#2D3748] whitespace-nowrap">
-                                            {plan.durationLabel}・{plan.frequencyLabel}
+                                            {plan.frequencyLabel}・{plan.durationLabel.replace('コース', '')} ¥{plan.monthlyPrice.toLocaleString()}
                                         </h4>
                                         {plan.isPopular && (
                                             <span className="px-2 py-0.5 rounded-full bg-[#0E4D64] text-white text-[10px] font-bold whitespace-nowrap">
@@ -491,14 +491,19 @@ export function PricingTabsSection() {
                     </div>
 
                     {/* 月会費プラン：PCテーブル (md以上) */}
-                    <div className="hidden md:block overflow-x-auto bg-white border border-[#D6EAF2] rounded-2xl">
+                    <div
+                        tabIndex={0}
+                        role="region"
+                        aria-label="月会費プラン一覧"
+                        className="hidden md:block overflow-x-auto bg-white border border-[#D6EAF2] rounded-2xl focus-visible:outline-2 focus-visible:outline-[#0E4D64]"
+                    >
                         <table className="w-full text-left border-collapse text-sm">
                             <thead>
                                 <tr className="border-b border-[#D6EAF2] bg-[#F4FAFC] text-[#475569]">
-                                    <th className="py-3.5 px-6 font-bold">コース・回数</th>
-                                    <th className="py-3.5 px-6 font-bold">月額（税込）</th>
-                                    <th className="py-3.5 px-6 font-bold">1回あたり</th>
-                                    <th className="py-3.5 px-6 font-bold">振替規定</th>
+                                    <th scope="col" className="py-3.5 px-6 font-bold">コース・回数</th>
+                                    <th scope="col" className="py-3.5 px-6 font-bold">月額（税込）</th>
+                                    <th scope="col" className="py-3.5 px-6 font-bold">1回あたり</th>
+                                    <th scope="col" className="py-3.5 px-6 font-bold">振替規定</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-[#D6EAF2]">
@@ -507,10 +512,10 @@ export function PricingTabsSection() {
                                         key={plan.id}
                                         className={plan.isPopular ? 'bg-[#F4FAFC]' : 'bg-white'}
                                     >
-                                        <td className="py-4 px-6 font-bold text-[#2D3748]">
+                                        <th scope="row" className="py-4 px-6 font-bold text-[#2D3748]">
                                             <div className="flex flex-wrap items-center gap-2">
                                                 <span className="sp-num">
-                                                    {plan.durationLabel}・{plan.frequencyLabel}
+                                                    {plan.frequencyLabel}・{plan.durationLabel.replace('コース', '')} ¥{plan.monthlyPrice.toLocaleString()}
                                                 </span>
                                                 {plan.isPopular && (
                                                     <span className="px-2.5 py-0.5 rounded-full bg-[#0E4D64] text-white text-[10px] font-bold">
@@ -521,7 +526,7 @@ export function PricingTabsSection() {
                                             <p className="text-xs font-normal text-[#475569] mt-0.5">
                                                 {plan.description}
                                             </p>
-                                        </td>
+                                        </th>
                                         <td className="py-4 px-6 sp-num font-bold text-lg text-[#0E4D64] whitespace-nowrap">
                                             ¥{plan.monthlyPrice.toLocaleString()}
                                         </td>

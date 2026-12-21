@@ -1,6 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { DollarSign, Users, TrendingUp, ArrowLeft } from 'lucide-react'
+import { DollarSign, Users, TrendingUp, ArrowLeft, Percent } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import Link from 'next/link'
 import { RevenueChart } from '@/components/dashboard/RevenueChart'
@@ -17,6 +17,8 @@ import { WeeklyFunnelAnalyticsCard } from '@/components/admin/analytics/WeeklyFu
 import { FormDropoffAnalyticsCard } from '@/components/admin/analytics/FormDropoffAnalyticsCard'
 import { BusinessExpansionAnalyticsCard } from '@/components/admin/analytics/BusinessExpansionAnalyticsCard'
 import { AiAnalyticsHubCard } from '@/components/admin/analytics/AiAnalyticsHubCard'
+import { PaidConversionRateCard } from '@/components/admin/analytics/PaidConversionRateCard'
+import { calculatePaidConversionMetrics } from '@/lib/paid-conversion-analytics'
 import { fetchGA4Analytics } from '@/lib/google-analytics'
 import { buildAiAnalyticsHubPayload } from '@/lib/analytics/ai-analytics-hub'
 import { getLatestWeeklySeoGrowthHistory } from '@/lib/site/weekly-seo-growth'
@@ -86,6 +88,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         { data: oldestLessonRows },
         cachedCoaches,
         { data: students },
+        { data: trialLessonsRaw },
         { data: schedules },
         seoGrowthHistory,
         weeklyFunnelAnalytics,
@@ -106,7 +109,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
             .limit(1),
         // コーチ一覧（サーバーキャッシュを利用し、レート計算用とフィルター用を統合）
         getCachedCoaches(),
-        // 顧客一覧（Stripe照合テーブル用）
+        // 顧客一覧（Stripe照合テーブルおよび有料転換率集計用）
         supabase
             .from('students')
             .select(`
@@ -114,13 +117,31 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
                 full_name,
                 student_number,
                 status,
+                created_at,
+                membership_started_at,
+                membership_type_id,
                 membership:membership_types!students_membership_type_id_fkey (
                     id,
                     name,
-                    fee
+                    fee,
+                    is_package,
+                    monthly_lesson_limit
                 )
             `)
             .order('student_number', { ascending: true }),
+        // 全期間の体験レッスン実績（有料転換率の母数・体験月コホート算出用）
+        supabase
+            .from('lessons')
+            .select(`
+                id,
+                student_id,
+                lesson_date,
+                lesson_masters!inner (
+                    is_trial,
+                    name
+                )
+            `)
+            .eq('lesson_masters.is_trial', true),
         // スケジュールデータ（月謝会員の追加レッスン基本料金の集計用）
         supabase
             .from('lesson_schedules')
@@ -176,6 +197,22 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     // LTV = A × B
     const ltv = Math.floor(avgOrderValue * avgPurchaseFrequency)
     // ----------------------
+
+    // 有料転換率（(月会員＋単発入会) ÷ 体験者数）を集計
+    const paidConversionAnalytics = calculatePaidConversionMetrics({
+        students: (students || []) as any[],
+        trialLessons: (trialLessonsRaw || []).map((row: any) => {
+            const master = Array.isArray(row.lesson_masters) ? row.lesson_masters[0] : row.lesson_masters
+            return {
+                id: row.id,
+                student_id: row.student_id,
+                lesson_date: row.lesson_date,
+                is_trial: master?.is_trial === true,
+                lesson_master_name: master?.name || null,
+            }
+        }),
+        selectedYear,
+    })
 
     // 統合アナリティクス＆AI分析ハブ用ペイロードを構築（既存クエリ結果を再利用）
     const aiHubPayload = buildAiAnalyticsHubPayload({
@@ -374,15 +411,15 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
             />
 
             {/* KPI カード */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
                 <Card className="bg-white border-slate-200 shadow-sm">
                     <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                         <CardTitle className="text-sm font-medium text-slate-500">{selectedYear}年 総売上</CardTitle>
                         <DollarSign className="h-4 w-4 text-slate-400" />
                     </CardHeader>
                     <CardContent>
-                        <div className="text-2xl font-bold">¥{totalRevenue.toLocaleString()}</div>
-                        <p className="text-xs text-muted-foreground mt-1">
+                        <div className="text-2xl font-bold tabular-nums">¥{totalRevenue.toLocaleString()}</div>
+                        <p className="text-xs text-muted-foreground mt-1 tabular-nums">
                             対象期間合計 / {totalOrders.toLocaleString()}件
                         </p>
                     </CardContent>
@@ -393,8 +430,8 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
                         <TrendingUp className="h-4 w-4 text-cyan-500" />
                     </CardHeader>
                     <CardContent>
-                        <div className="text-2xl font-bold text-cyan-600">¥{ltv.toLocaleString()}</div>
-                        <div className="text-[10px] text-muted-foreground mt-1 leading-relaxed">
+                        <div className="text-2xl font-bold text-cyan-600 tabular-nums">¥{ltv.toLocaleString()}</div>
+                        <div className="text-[10px] text-muted-foreground mt-1 leading-relaxed tabular-nums">
                             <div>平均購買単価(A)：¥{avgOrderValue.toLocaleString()}</div>
                             <div>平均購買回数(B)：{avgPurchaseFrequency.toFixed(2)}回</div>
                             <div className="text-slate-400 text-[9px]">LTV = A × B（{selectedYear}年データ）</div>
@@ -407,13 +444,35 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
                         <Users className="h-4 w-4 text-slate-400" />
                     </CardHeader>
                     <CardContent>
-                        <div className="text-2xl font-bold">{uniqueCustomerCount}名</div>
-                        <p className="text-xs text-muted-foreground mt-1">
+                        <div className="text-2xl font-bold tabular-nums">{uniqueCustomerCount}名</div>
+                        <p className="text-xs text-muted-foreground mt-1 tabular-nums">
                             {selectedYear}年 購入顧客（延べ{totalOrders}件）
                         </p>
                     </CardContent>
                 </Card>
+                <Card className="bg-white border-slate-200 shadow-sm">
+                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                        <CardTitle className="text-sm font-medium text-slate-500">有料転換率（{selectedYear}年）</CardTitle>
+                        <Percent className="h-4 w-4 text-emerald-600" />
+                    </CardHeader>
+                    <CardContent>
+                        <div className="text-2xl font-bold text-emerald-700 tabular-nums">
+                            {paidConversionAnalytics.yearly.paidConversionRate.toFixed(1)}%
+                        </div>
+                        <div className="text-[10px] text-muted-foreground mt-1 leading-relaxed tabular-nums">
+                            <div>
+                                月会員 {paidConversionAnalytics.yearly.monthlyMemberCount}名 ＋ 単発 {paidConversionAnalytics.yearly.singleMemberCount}名 ／ 体験 {paidConversionAnalytics.yearly.trialCount}名
+                            </div>
+                            <div className="text-slate-400 text-[9px]">
+                                全期間累計：{paidConversionAnalytics.cumulative.paidConversionRate.toFixed(1)}%（{paidConversionAnalytics.cumulative.paidTotalCount}/{paidConversionAnalytics.cumulative.trialCount}名）
+                            </div>
+                        </div>
+                    </CardContent>
+                </Card>
             </div>
+
+            {/* 有料転換率（(月会員＋単発入会) / 体験者数）詳細分析カード */}
+            <PaidConversionRateCard data={paidConversionAnalytics} />
 
             {/* 統合アナリティクス ＆ AI分析ハブ */}
             <AiAnalyticsHubCard initialPayload={aiHubPayload} />

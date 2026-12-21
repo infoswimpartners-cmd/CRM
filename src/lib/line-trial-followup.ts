@@ -25,7 +25,7 @@ export const TRIAL_FOLLOWUP_CONFIG_KEY = 'line_trial_followup_template';
 export const TRIAL_FOLLOWUP_ENABLED_KEY = 'line_trial_followup_enabled';
 export const TRIAL_FOLLOWUP_GCHAT_WEBHOOK_KEY = 'trial_followup_gchat_webhook';
 
-// デフォルトメッセージテンプレート（スマホ最適化版：おすすめレッスン・プラン案内＋入会手続き案内）
+// デフォルトメッセージテンプレート（スマホ最適化版：おすすめレッスン・プラン案内＋月2回→月1回→単発比較＋入会手続き案内）
 export const DEFAULT_TRIAL_FOLLOWUP_TEMPLATE =
 `{{name}} 様
 
@@ -39,6 +39,9 @@ export const DEFAULT_TRIAL_FOLLOWUP_TEMPLATE =
 
 ■ おすすめのプラン
 {{recommended_plan_guide}}
+
+■ 継続プラン目安（月2回→月1回→単発）
+{{plan_comparison}}
 
 ■ ご入会手続きのご案内
 継続してレッスンの受講をご希望される場合は、こちらからお手続きへお進みいただけます。

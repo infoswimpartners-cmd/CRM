@@ -58,7 +58,7 @@ export function SiteSummaryBox({
                         <div className="space-y-1 lg:border-l lg:border-[#D6EAF2] lg:pl-5">
                             <dt className="font-bold text-[#0E4D64]">料金・体験</dt>
                             <dd className="sp-num text-[#475569]">
-                                体験レッスン {SITE_CONFIG.trialPrice.toLocaleString()}円・{SITE_CONFIG.trialDurationLabel}／通常単発10,000円／月4回プラン9,000円（月36,000円）。コーチ交通費・通常施設利用料込み、入会金・年会費0円（※単発会員のみシステム管理費 年3,300円）
+                                体験レッスン {SITE_CONFIG.trialPrice.toLocaleString()}円・{SITE_CONFIG.trialDurationLabel}／月1回・60分 ¥10,000／月2回・60分 ¥19,000／月4回・60分 ¥36,000／単発10,000円（60分）。コーチ交通費・通常施設利用料込み（1,000円超は超過分実費、本人入場料別途）、入会金・年会費0円（※単発会員のみシステム管理費 年3,300円）
                             </dd>
                         </div>
                         <div className="space-y-1 sm:border-l sm:border-[#D6EAF2] sm:pl-5">

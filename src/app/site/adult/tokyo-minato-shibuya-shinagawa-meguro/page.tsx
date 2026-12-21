@@ -58,7 +58,7 @@ export default async function AdultTokyoLpPage() {
                     },
                     {
                         '@type': 'Offer',
-                        name: '単発レッスン（60分）',
+                        name: '月1回・60分',
                         price: 10000,
                         priceCurrency: 'JPY',
                     },
@@ -72,6 +72,12 @@ export default async function AdultTokyoLpPage() {
                         '@type': 'Offer',
                         name: '月4回プラン（60分）',
                         price: 36000,
+                        priceCurrency: 'JPY',
+                    },
+                    {
+                        '@type': 'Offer',
+                        name: '単発レッスン（60分）',
+                        price: 10000,
                         priceCurrency: 'JPY',
                     },
                 ],

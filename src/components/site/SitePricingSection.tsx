@@ -111,13 +111,13 @@ export function SitePricingSection({
                     </p>
                     <ul className="space-y-1.5 list-disc pl-5 leading-relaxed">
                         <li>
-                            入会金・年会費は<strong className="text-[#2D3748]">0円</strong>です（※単発スポット会員のみ、システム管理費として年額<span className="sp-num">3,300</span>円を別途申し受けます）。
+                            入会金・年会費は<strong className="text-[#2D3748]">0円</strong>です（月1回・月2回・月4回の月会費プランはシステム管理費なし。単発スポット会員のみシステム管理費として年額<span className="sp-num">3,300</span>円を別途申し受けます）。
                         </li>
                         <li>
                             受講者様ご自身のプール入場料（公営プールの場合 <span className="sp-num">300〜600</span>円程度）は施設窓口にて別途ご負担ください。
                         </li>
                         <li>
-                            担当コーチの出張交通費および通常の施設利用料は原則レッスン料に含まれています（※施設利用料が<span className="sp-num">1,000</span>円を超える施設のみ超過分実費）。
+                            担当コーチの出張交通費および通常の施設利用料は原則レッスン料に含まれています（※施設利用料が<span className="sp-num">1,000</span>円を超える施設のみ超過分実費）。キャンセル・日時変更は前日正午（<span className="sp-num">12:00</span>）まで無料です。
                         </li>
                         <li>
                             体験レッスンは<strong className="text-[#2D3748] sp-num">{SITE_CONFIG.trialPrice.toLocaleString()}円・{SITE_CONFIG.trialDurationLabel}</strong>、ご予約は<strong className="text-[#2D3748]">{SITE_CONFIG.bookingReceptionLabel}</strong>にて承っております。

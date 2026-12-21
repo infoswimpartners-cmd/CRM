@@ -723,12 +723,14 @@ async function getPortalQuotaSummary(student: any): Promise<PortalQuotaSummary> 
             return lm?.is_trial !== true;
         }).length;
 
-        // 繰越枠の算出
+        // 繰越枠の算出（月1回・月2回は翌月末まで最大1回、月4回は最大2回）
         let appliedMaxRollover = maxRollover;
         if (monthlyQuota === 4) {
             appliedMaxRollover = maxRollover > 0 ? Math.min(maxRollover, 2) : 2;
         } else if (monthlyQuota === 2) {
             appliedMaxRollover = maxRollover > 0 ? Math.min(maxRollover, 1) : 1;
+        } else if (monthlyQuota === 1) {
+            appliedMaxRollover = maxRollover > 0 ? Math.min(maxRollover, 1) : 0;
         }
 
         if (!isSinglePlan && monthlyQuota > 0 && appliedMaxRollover > 0 && canHaveRollover) {

@@ -21,7 +21,7 @@ function validateFlexCarousel(
     assert.equal(carousel.contents.type, 'carousel')
 
     const bubbles: any[] = carousel.contents.contents
-    assert.equal(bubbles.length, 3, 'Flexカルーセルは常に3プラン（月2回/月4回/単発）であること')
+    assert.equal(bubbles.length, 4, 'Flexカルーセルは常に4プラン（月2回/月1回/単発/月4回）であること')
 
     const firstActionUri: string = bubbles[0]?.footer?.contents?.[0]?.action?.uri || ''
     assert.ok(
@@ -29,7 +29,7 @@ function validateFlexCarousel(
         `1枚目のカードが推奨プラン (${expectedFirstPlanId}) であること: ${firstActionUri}`
     )
 
-    const validPlans = ['monthly-2', 'monthly-4', 'single']
+    const validPlans = ['monthly-2', 'monthly-1', 'single', 'monthly-4']
     const foundPlans = new Set<string>()
 
     for (const bubble of bubbles) {
@@ -37,7 +37,6 @@ function validateFlexCarousel(
         const serialized = JSON.stringify(bubble)
         assert.ok(!serialized.includes('パッケージ'), '25m完泳パッケージがLINE案内に含まれないこと')
         assert.ok(!serialized.includes('120,000'), '120,000円がLINE案内に含まれないこと')
-        assert.ok(serialized.includes('＋30分たっぷり練習'), '90分の＋30分メリットが各カードに含まれること')
 
         const footerItems: any[] = bubble.footer?.contents || []
         const buttons = footerItems.filter((item) => item.type === 'button')
@@ -62,8 +61,16 @@ function validateFlexCarousel(
         foundPlans.add(matchedPlan)
 
         if (matchedPlan === 'single') {
+            assert.ok(serialized.includes('＋30分たっぷり練習'), '単発カードに90分の＋30分メリットが含まれること')
             assert.equal(buttons.length, 1, '単発カードはボタン1つ＋補足テキスト構成であること')
+        } else if (matchedPlan === 'monthly-1') {
+            assert.ok(serialized.includes('¥10,000/月'), '月1回カードに¥10,000/月が含まれること')
+            assert.ok(serialized.includes('翌月末まで1回'), '月1回カードに振替ルールが含まれること')
+            assert.equal(buttons.length, 1, '月1回カードは60分固定のためボタン1つ構成であること')
+            assert.equal(buttons[0].action.label, '月1回・60分で申し込む')
+            assert.ok(buttons[0].action.uri.includes('plan=monthly-1&duration=60'))
         } else {
+            assert.ok(serialized.includes('＋30分たっぷり練習'), '月2回/月4回カードに90分の＋30分メリットが含まれること')
             assert.equal(buttons.length, 2, '月2回/月4回カードは60分・90分の2ボタン構成であること')
             if (expectedDuration === '90') {
                 assert.equal(buttons[0].action.label, '90分で申し込む（おすすめ）')
@@ -95,7 +102,7 @@ function validateFlexCarousel(
         checkTexts(bubble.footer)
     }
 
-    assert.equal(foundPlans.size, 3, '3プランすべてが重複なく含まれていること')
+    assert.equal(foundPlans.size, 4, '4プランすべてが重複なく含まれていること')
 }
 
 function runTests() {
@@ -261,6 +268,47 @@ function runTests() {
         'プラン料金行に二重カッコが含まれないこと'
     )
 
+    // 7.5. 月1回希望 → monthly-1 & 60分固定 & 基本提示順（月2回→月1回→単発）の検証
+    const monthly1Rec = buildEnrollmentRecommendation({
+        birthDate: '1988-02-15',
+        skillLevel: '健康維持のためにマイペースに泳ぎたい',
+        frequency: '月1回',
+    })
+    assert.equal(monthly1Rec.recommendedPlanId, 'monthly-1')
+    assert.equal(monthly1Rec.recommendedDuration, '60')
+    assert.ok(monthly1Rec.recommendedPlanGuide.includes('10,000円'))
+    assert.ok(monthly1Rec.recommendedPlanGuide.includes('翌月末まで1回'))
+    assert.ok(monthly1Rec.recommendedEnrollUrl.includes('plan=monthly-1&duration=60'))
+    validateFlexCarousel(
+        buildEnrollmentPlanCarouselMessage({
+            recommendedPlanId: monthly1Rec.recommendedPlanId,
+            recommendedDuration: monthly1Rec.recommendedDuration,
+            recommendationReason: monthly1Rec.carouselBadgeReason,
+            goalCategory: monthly1Rec.goalCategory,
+        }),
+        'monthly-1',
+        '60'
+    )
+
+    // 基本カルーセル提示順が「月2回 → 月1回 → 単発 → 月4回」であること
+    const defaultCarousel = buildEnrollmentPlanCarouselMessage({
+        recommendedPlanId: 'monthly-2',
+        recommendedDuration: '60',
+    })
+    const cardPlanOrder = (defaultCarousel.contents.contents as any[]).map(
+        (b) => b.footer.contents[0].action.uri
+    )
+    assert.ok(cardPlanOrder[0].includes('plan=monthly-2'), '1枚目が月2回であること')
+    assert.ok(cardPlanOrder[1].includes('plan=monthly-1'), '2枚目が月1回であること')
+    assert.ok(cardPlanOrder[2].includes('plan=single'), '3枚目が単発であること')
+    assert.ok(cardPlanOrder[3].includes('plan=monthly-4'), '4枚目が月4回であること')
+
+    // プラン比較テキストの提示順が「月2回 → 月1回 → 単発」であること
+    const idxM2 = beginnerRec.planComparison.indexOf('月2回')
+    const idxM1 = beginnerRec.planComparison.indexOf('月1回')
+    const idxSingle = beginnerRec.planComparison.indexOf('単発')
+    assert.ok(idxM2 >= 0 && idxM1 > idxM2 && idxSingle > idxM1, 'planComparison の提示順が 月2回→月1回→単発 であること')
+
     // 8. buildIntroTextForFollowupCard の検証
     const renderedFollowup = DEFAULT_TRIAL_FOLLOWUP_TEMPLATE
         .replace(/\{\{name\}\}/g, 'テスト太郎')
@@ -268,18 +316,20 @@ function runTests() {
         .replace(/\{\{coach_label\}\}/g, '担当コーチ')
         .replace(/\{\{recommended_lesson_guide\}\}/g, beginnerRec.recommendedLessonGuide)
         .replace(/\{\{recommended_plan_guide\}\}/g, beginnerRec.recommendedPlanGuide)
+        .replace(/\{\{plan_comparison\}\}/g, beginnerRec.planComparison)
         .replace(/\{\{enroll_url\}\}/g, DEFAULT_ENROLL_LIFF_URL)
 
     const introOnly = buildIntroTextForFollowupCard(renderedFollowup)
     assert.ok(introOnly.length <= 700, `1通目テキストがスマホ向けに700文字以内に整理されていること (${introOnly.length}文字)`)
     assert.ok(introOnly.includes('■ おすすめのレッスン'))
     assert.ok(introOnly.includes('■ おすすめのプラン'))
+    assert.ok(introOnly.includes('月1回・60分'))
     assert.ok(introOnly.includes('90分'))
     assert.ok(introOnly.includes('ご質問・ご相談'))
     assert.ok(!introOnly.includes('ご入会手続きのご案内'))
     assert.ok(!introOnly.includes('コーチ コーチ'))
 
-    console.log('✅ All line-enrollment-recommendation (with 90min & 2-button carousel) unit tests passed!')
+    console.log('✅ All line-enrollment-recommendation (4 plans: M2/M1/Single/M4 & 90min) unit tests passed!')
 }
 
 runTests()
