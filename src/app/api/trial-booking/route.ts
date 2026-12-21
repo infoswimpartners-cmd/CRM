@@ -25,6 +25,7 @@ import {
 } from "@/lib/ga4-attribution";
 import { buildStudentNotesFromApplication } from "@/lib/student-notes";
 import { TRIAL_REFERRAL_PRICE, TRIAL_REGULAR_PRICE } from "@/lib/constants/pricing";
+import { resolveAcquisitionChannel } from "@/lib/ai-search-attribution";
 import {
   TRIAL_DATE_UNDECIDED_VALUE,
   isUndecidedDateTime,
@@ -91,6 +92,15 @@ export async function POST(req: Request) {
       fromCookieAttribution,
       fromLineLogAttribution
     );
+
+    // AI検索流入・紹介・LIFF・UTMから統一チャネル名を解決
+    const resolvedChannelInfo = resolveAcquisitionChannel({
+      referrerName: referrer || null,
+      explicitChannel: typeof payload.channel === 'string' ? payload.channel : null,
+      utmSource: resolvedAttribution.utmSource || null,
+      utmMedium: resolvedAttribution.utmMedium || null,
+      isLiff: Boolean(initialLineUserId),
+    });
 
     const buildLeadAttributionColumns = (attr: GA4AttributionData) => ({
       ...(attr.gaClientId ? { ga_client_id: attr.gaClientId } : {}),
@@ -722,7 +732,9 @@ export async function POST(req: Request) {
               notes: notesContent,
               approveUrl: approveUrl || null,
               adjustUrl,
-              source: payload.source || null,
+              source: resolvedChannelInfo.isAiSearch
+                ? `🤖 ${resolvedChannelInfo.channel}（Web体験予約フォーム）`
+                : (payload.source || null),
               isLineLinked: Boolean(effectiveLineUserId),
             });
 
@@ -818,7 +830,7 @@ export async function POST(req: Request) {
           try {
             await appendTrialBookingToSpreadsheet({
               customerName: payload.name || '未入力',
-              channel: referrer ? 'ご紹介' : (payload.channel || 'WEB申込'),
+              channel: referrer ? 'ご紹介' : (resolvedChannelInfo.channel || 'WEB申込'),
               searchIntent: payload.notes || '',
               targetCategory: payload.gender || '未選択',
               concernPurpose: payload.skillLevel || '',
@@ -934,6 +946,8 @@ export async function POST(req: Request) {
                 currency: 'JPY',
                 value: referrer ? TRIAL_REFERRAL_PRICE : TRIAL_REGULAR_PRICE,
                 booking_source: payload.source || 'LINE/LIFF体験予約フォーム',
+                acquisition_channel: resolvedChannelInfo.channel,
+                ai_search_provider: resolvedChannelInfo.aiProvider || undefined,
                 lesson_area: payload.station || '',
                 date_undecided: isDateUndecided,
                 ...attributionParams,

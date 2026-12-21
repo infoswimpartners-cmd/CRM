@@ -82,6 +82,7 @@ import {
 import { sendFormTrackingEvent } from "@/lib/form-tracking-client";
 import { pushDataLayer, pushFormStepEvent } from "@/lib/gtm";
 import { captureAndPersistClientAttribution } from "@/lib/ga4-attribution";
+import { resolveAcquisitionChannel } from "@/lib/ai-search-attribution";
 import { buildLineCtaHref } from "@/lib/site/site-data";
 import { shouldSkipLiffInitOnHost } from "@/lib/trial-form-mode";
 
@@ -1044,6 +1045,12 @@ export default function BookingForm() {
     ].filter(Boolean).join("\n");
 
     const attribution = captureAndPersistClientAttribution();
+    const resolvedChannel = resolveAcquisitionChannel({
+      referrerName: formData.referrerName.trim() || null,
+      utmSource: attribution.utmSource || null,
+      utmMedium: attribution.utmMedium || null,
+      isLiff: isLiffEnvironment,
+    });
 
     const payload = {
       userId: userId || null, // Webブラウザ時はnull許容
@@ -1100,7 +1107,13 @@ export default function BookingForm() {
       date3: formData.date3,
       time3Start: formData.time3Start || (formData.time3Slot ? formData.time3Slot : ""),
       time3End: formData.time3End,
-      source: isLiffEnvironment ? "LINE/LIFF体験予約フォーム" : "Web体験予約フォーム",
+      channel: resolvedChannel.channel,
+      aiSearchProvider: resolvedChannel.aiProvider || undefined,
+      source: isLiffEnvironment
+        ? "LINE/LIFF体験予約フォーム"
+        : resolvedChannel.isAiSearch && resolvedChannel.aiProvider
+          ? `Web体験予約フォーム（AI検索: ${resolvedChannel.aiProvider}）`
+          : "Web体験予約フォーム",
       gaClientId: attribution.gaClientId || undefined,
       gaSessionId: attribution.gaSessionId || undefined,
       gclid: attribution.gclid || undefined,
