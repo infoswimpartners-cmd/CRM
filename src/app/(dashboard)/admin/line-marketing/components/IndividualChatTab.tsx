@@ -911,6 +911,20 @@ export function IndividualChatTab({
 
     return (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
+            {/* 専用LINEチャットアプリ（事務局・コーチ分離版）への案内バー */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-emerald-200 bg-emerald-50/80 px-4 py-2 text-xs text-emerald-950">
+                <span className="font-medium leading-snug">
+                    事務局公式LINEとコーチLINE（監視専用）を分離した<strong>専用LINEチャット（Realtime対応）</strong>を利用できます。
+                </span>
+                <a
+                    href="/line-chat"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg bg-[#06C755] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#05b34c] whitespace-nowrap shrink-0"
+                >
+                    <span>専用LINEチャットを別タブで開く</span>
+                </a>
+            </div>
             {/* 3ペイン メインコンテナ（モバイルでは動的ビューポート高で二重スクロールを防止） */}
             <div className="grid grid-cols-1 lg:grid-cols-12 h-[calc(100dvh-13.5rem)] min-h-[520px] max-h-[760px] lg:h-[760px]">
                 {/* ============================================================

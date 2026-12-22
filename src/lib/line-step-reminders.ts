@@ -2,6 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { sendGoogleChatMessage } from '@/lib/google-chat'
 import { getOfficialLineAccessTokenSync } from '@/lib/line-official-token'
 import { isRichMenuConsultPhrase } from '@/lib/line-consult-guards'
+import { buildLineChatAppUrl } from '@/lib/line-channel-store'
 
 const OFFICIAL_BOT_USER_ID = 'U97d99b9c221da2a8232e81e79f1b1bd9'
 const OFFICIAL_BOT_BASIC_ID = '@607ekntf'
@@ -549,7 +550,9 @@ export async function handleOfficialLineMessage(lineUserId: string, messageText:
                             `・受信内容:\n「${messageText}」\n` +
                             `・対応状況: 自動ステップ配信を停止し、ステータスを「問い合わせ・相談中」に更新しました。\n` +
                             `・検知日時: ${new Date().toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}\n` +
-                            `※LINE公式アカウント管理画面にて有人チャット対応をお願いします。`
+                            `\n` +
+                            `▼ 専用LINEチャットで返信:\n` +
+                            `${buildLineChatAppUrl({ channel: 'official', user: lineUserId })}`
         try {
             await sendGoogleChatMessage(webhookUrl, chatMessage)
         } catch (e) {

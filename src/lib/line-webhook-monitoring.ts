@@ -38,6 +38,7 @@ export interface RecordAndNotifyCoachLineMessageParams {
     direction: 'customer_to_coach' | 'coach_to_customer'
     message: LineWebhookMessagePayload
     receivedAt?: Date
+    chatUrl?: string | null
 }
 
 export interface RecordAndNotifyCoachLineMessageResult {
@@ -95,19 +96,23 @@ export function buildCoachLineNotificationMessage(params: {
     displayName: string
     messageText: string
     receivedAt?: Date
+    chatUrl?: string | null
 }): string {
     const timestamp = (params.receivedAt ?? new Date()).toLocaleString('ja-JP', {
         timeZone: 'Asia/Tokyo',
     })
 
-    return (
+    const baseMessage =
         `【コーチLINEメッセージ受信】\n` +
         `・対象アカウント: ${params.botName}\n` +
         `・担当コーチ: ${params.coachName}\n` +
         `・顧客名: ${params.displayName} 様\n` +
         `・メッセージ: 「${params.messageText}」\n` +
         `・受信日時: ${timestamp}`
-    )
+
+    return params.chatUrl?.trim()
+        ? `${baseMessage}\n・チャット確認: ${params.chatUrl.trim()}`
+        : baseMessage
 }
 
 /**
@@ -176,6 +181,7 @@ export async function recordAndNotifyCoachLineMessage(
                 displayName,
                 messageText: formattedMessage,
                 receivedAt,
+                chatUrl: params.chatUrl,
             })
             await deps.sendGoogleChat(webhookUrl, chatMessage)
             notified = true

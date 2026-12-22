@@ -22,6 +22,8 @@ import {
 import { markProposalCustomerLineReplied } from '@/lib/lead-proposal-dispatcher'
 import { isRichMenuConsultPhrase } from '@/lib/line-consult-guards'
 import {
+    buildCoachChannelKey,
+    buildLineChatAppUrl,
     recordNormalizedLineMessage,
     upsertNormalizedLineContact,
 } from '@/lib/line-channel-store'
@@ -453,6 +455,10 @@ export async function POST(req: NextRequest) {
                             displayName: nonTextDisplayName,
                             direction: nonTextDirection,
                             message: event.message,
+                            chatUrl: buildLineChatAppUrl({
+                                channel: botConfigId ? buildCoachChannelKey(botConfigId) : undefined,
+                                user: lineUserId || undefined,
+                            }),
                         },
                         monitoringDeps
                     )
@@ -550,6 +556,10 @@ export async function POST(req: NextRequest) {
                             displayName,
                             direction,
                             message: event.message,
+                            chatUrl: buildLineChatAppUrl({
+                                channel: botConfigId ? buildCoachChannelKey(botConfigId) : undefined,
+                                user: lineUserId || undefined,
+                            }),
                         },
                         monitoringDeps
                     )

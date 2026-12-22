@@ -75,6 +75,30 @@ export function buildCoachChannelKey(botConfigId: string): string {
 }
 
 /**
+ * 専用LINEチャットアプリ（/line-chat または line.swim-partners.com）へのディープリンクURLを組み立てる
+ */
+export function buildLineChatAppUrl(params?: {
+    baseUrl?: string;
+    channel?: string | null;
+    contact?: string | null;
+    user?: string | null;
+}): string {
+    const rawBase =
+        params?.baseUrl?.trim() ||
+        process.env.NEXT_PUBLIC_LINE_CHAT_APP_URL?.trim() ||
+        'https://manager.swim-partners.com/line-chat';
+    const base = rawBase.replace(/\/+$/, '');
+
+    const qs = new URLSearchParams();
+    if (params?.channel?.trim()) qs.set('channel', params.channel.trim());
+    if (params?.contact?.trim()) qs.set('contact', params.contact.trim());
+    if (params?.user?.trim()) qs.set('user', params.user.trim());
+
+    const query = qs.toString();
+    return query ? `${base}?${query}` : base;
+}
+
+/**
  * レガシー line_chat_history 内のレコードがコーチボット由来かどうか判定する
  */
 export function isLegacyCoachMessageRecord(msg: {

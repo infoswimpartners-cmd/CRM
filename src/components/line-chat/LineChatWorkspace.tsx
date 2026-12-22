@@ -1,0 +1,1287 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+    AlertCircle,
+    ArrowLeft,
+    CheckCheck,
+    Eye,
+    Flag,
+    Loader2,
+    Lock,
+    MessageSquare,
+    PanelRightClose,
+    PanelRightOpen,
+    RefreshCw,
+    Search,
+    Send,
+    ShieldCheck,
+    User,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { createClient } from '@/lib/supabase/client';
+import type { NormalizedChannelSummary } from '@/lib/line-channel-store';
+import {
+    getLineChannelThreadsAction,
+    getLineChatWorkspaceBootstrapAction,
+    getLineContactConversationAction,
+    markNormalizedContactReadAction,
+    sendOfficialLineChatReplyAction,
+    toggleNormalizedContactNeedsReplyAction,
+    updateNormalizedContactProfileAction,
+    updateNormalizedContactTagAction,
+    type LineChatActor,
+    type LineChatContactProfile,
+    type LineChatMessageItem,
+    type LineChatThreadItem,
+} from '@/actions/line-chat-app';
+import { LineChatProfilePane } from './LineChatProfilePane';
+
+const QUICK_TEMPLATES = [
+    {
+        id: 'consult_hearing',
+        label: 'プール相談ヒアリング',
+        text: '{{name}} 様、ご連絡ありがとうございます！Swim Partners事務局です😊\n最適なプールと担当コーチをお調べするため、以下の2点だけお教えいただけますか？\n\n① ご希望のエリア・最寄り駅\n② お子様／大人・ご希望の曜日や時間帯',
+    },
+    {
+        id: 'schedule_reply',
+        label: '日程調整・空き枠確認',
+        text: '{{name}} 様、メッセージありがとうございます！Swim Partners事務局です。\nご希望の日時・エリアについて承知いたしました。担当コーチの空き枠を確認の上、改めてご連絡いたしますので今しばらくお待ちくださいませ。',
+    },
+    {
+        id: 'trial_guide',
+        label: '体験レッスン案内',
+        text: '{{name}} 様、お問い合わせありがとうございます！\n▼ 体験レッスンの詳細・ご希望日時のお申し込みはこちら\n{{trial_url}}\n\nフォーム入力が難しい場合は、このままチャットで希望の曜日・最寄り駅をお送りいただく形でもご案内可能です😊',
+    },
+    {
+        id: 'after_trial',
+        label: '体験後のお礼',
+        text: '{{name}} 様、先日は体験レッスンをご受講いただき誠にありがとうございました！\nご感想や今後のプランについて気になる点がございましたら、このチャットへお気軽にご相談くださいね。',
+    },
+];
+
+const MESSAGE_TYPE_BADGES: Record<string, string> = {
+    step_message: '自動ステップ',
+    cart_recovery: 'カゴ落ちフォロー',
+    confirm_30m_followup: '30分後フォロー',
+    richmenu_consult_followup: '相談未返信フォロー',
+    broadcast: '一括配信',
+    test_preview: 'テスト送信',
+    system: 'システム',
+};
+
+const STATUS_BADGE_MAP: Record<string, { label: string; className: string }> = {
+    inquired: { label: '相談中', className: 'bg-rose-50 text-rose-700 border-rose-200' },
+    friend_only: { label: '未申込', className: 'bg-amber-50 text-amber-700 border-amber-200' },
+    applied: { label: '体験申込', className: 'bg-blue-50 text-blue-700 border-blue-200' },
+    trial_pending: { label: '日程調整', className: 'bg-blue-50 text-blue-700 border-blue-200' },
+    trial_confirmed: { label: '体験確定', className: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+    trial_done: { label: '体験済', className: 'bg-purple-50 text-purple-700 border-purple-200' },
+    active: { label: '会員', className: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+    resting: { label: '休会', className: 'bg-slate-100 text-slate-600 border-slate-200' },
+    withdrawn: { label: '退会', className: 'bg-slate-100 text-slate-500 border-slate-200' },
+};
+
+function formatShortTime(iso?: string | null): string {
+    if (!iso) return '';
+    try {
+        const d = new Date(iso);
+        const now = new Date();
+        const isSameDay =
+            d.toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo' }) ===
+            now.toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo' });
+        if (isSameDay) {
+            return d.toLocaleTimeString('ja-JP', {
+                timeZone: 'Asia/Tokyo',
+                hour: '2-digit',
+                minute: '2-digit',
+            });
+        }
+        return d.toLocaleDateString('ja-JP', {
+            timeZone: 'Asia/Tokyo',
+            month: 'numeric',
+            day: 'numeric',
+        });
+    } catch {
+        return '';
+    }
+}
+
+function formatDateHeader(iso: string): string {
+    try {
+        return new Date(iso).toLocaleDateString('ja-JP', {
+            timeZone: 'Asia/Tokyo',
+            year: 'numeric',
+            month: 'long',
+            day: 'numeric',
+            weekday: 'short',
+        });
+    } catch {
+        return '';
+    }
+}
+
+function formatClock(iso: string): string {
+    try {
+        return new Date(iso).toLocaleTimeString('ja-JP', {
+            timeZone: 'Asia/Tokyo',
+            hour: '2-digit',
+            minute: '2-digit',
+        });
+    } catch {
+        return '';
+    }
+}
+
+interface LineChatWorkspaceProps {
+    initialActor: LineChatActor;
+    initialChannels: NormalizedChannelSummary[];
+    initialChannelParam: string | null;
+    initialContactParam: string | null;
+    initialUserParam: string | null;
+}
+
+export function LineChatWorkspace({
+    initialActor,
+    initialChannels,
+    initialChannelParam,
+    initialContactParam,
+    initialUserParam,
+}: LineChatWorkspaceProps) {
+    const [channels, setChannels] = useState<NormalizedChannelSummary[]>(initialChannels);
+    const [channelSearch, setChannelSearch] = useState('');
+
+    // 初期チャンネル解決（クエリの channel_key または id、未指定なら先頭）
+    const resolvedInitialChannelId = useMemo(() => {
+        if (initialChannelParam) {
+            const matched = initialChannels.find(
+                (c) => c.id === initialChannelParam || c.channelKey === initialChannelParam
+            );
+            if (matched) return matched.id;
+        }
+        return initialChannels[0]?.id || null;
+    }, [initialChannelParam, initialChannels]);
+
+    const [selectedChannelId, setSelectedChannelId] = useState<string | null>(
+        resolvedInitialChannelId
+    );
+    const selectedChannel = useMemo(
+        () => channels.find((c) => c.id === selectedChannelId) || null,
+        [channels, selectedChannelId]
+    );
+
+    const [threads, setThreads] = useState<LineChatThreadItem[]>([]);
+    const [isLoadingThreads, setIsLoadingThreads] = useState(false);
+    const [threadFilter, setThreadFilter] = useState<'all' | 'needs_reply' | 'unread'>('all');
+    const [threadSearch, setThreadSearch] = useState('');
+
+    const [selectedContactId, setSelectedContactId] = useState<string | null>(null);
+    const [messages, setMessages] = useState<LineChatMessageItem[]>([]);
+    const [hasMoreMessages, setHasMoreMessages] = useState(false);
+    const [isLoadingMessages, setIsLoadingMessages] = useState(false);
+    const [isLoadingOlder, setIsLoadingOlder] = useState(false);
+
+    const [contactProfile, setContactProfile] = useState<LineChatContactProfile | null>(null);
+    const [isSavingProfile, setIsSavingProfile] = useState(false);
+    const [isUpdatingTag, setIsUpdatingTag] = useState(false);
+
+    const [composerText, setComposerText] = useState('');
+    const [isSending, setIsSending] = useState(false);
+    const [showRightPane, setShowRightPane] = useState(true);
+    const [mobilePane, setMobilePane] = useState<'channels' | 'threads' | 'chat' | 'profile'>(
+        resolvedInitialChannelId ? 'threads' : 'channels'
+    );
+    const [realtimeStatus, setRealtimeStatus] = useState<'connecting' | 'connected' | 'offline'>(
+        'connecting'
+    );
+
+    const initialDeepLinkAppliedRef = useRef(false);
+    const timelineEndRef = useRef<HTMLDivElement | null>(null);
+    const composerFormRef = useRef<HTMLFormElement | null>(null);
+
+    const officialChannels = useMemo(
+        () => channels.filter((c) => c.channelType === 'official'),
+        [channels]
+    );
+    const coachChannels = useMemo(() => {
+        const list = channels.filter((c) => c.channelType === 'coach');
+        const q = channelSearch.trim().toLowerCase();
+        if (!q) return list;
+        return list.filter((c) => c.displayName.toLowerCase().includes(q));
+    }, [channels, channelSearch]);
+
+    const selectedThread = useMemo(
+        () => threads.find((t) => t.id === selectedContactId) || null,
+        [threads, selectedContactId]
+    );
+
+    const canReply = Boolean(
+        initialActor.isAdmin &&
+            selectedChannel?.channelType === 'official' &&
+            selectedChannel?.replyEnabled
+    );
+
+    // チャンネル集計のリフレッシュ
+    const refreshChannels = useCallback(async () => {
+        const res = await getLineChatWorkspaceBootstrapAction();
+        if (res.success && res.channels) {
+            setChannels(res.channels);
+        }
+    }, []);
+
+    // スレッド一覧取得
+    const fetchThreads = useCallback(
+        async (channelId: string, opts?: { silent?: boolean }) => {
+            if (!opts?.silent) setIsLoadingThreads(true);
+            try {
+                const res = await getLineChannelThreadsAction({
+                    channelId,
+                    filter: threadFilter,
+                    searchQuery: threadSearch,
+                    limit: 100,
+                });
+                if (res.success && res.threads) {
+                    setThreads(res.threads);
+                    if (!initialDeepLinkAppliedRef.current) {
+                        initialDeepLinkAppliedRef.current = true;
+                        const target =
+                            (initialContactParam &&
+                                res.threads.find((t) => t.id === initialContactParam)) ||
+                            (initialUserParam &&
+                                res.threads.find((t) => t.lineUserId === initialUserParam)) ||
+                            null;
+                        if (target) {
+                            setSelectedContactId(target.id);
+                            setMobilePane('chat');
+                        }
+                    }
+                } else if (res.error && !opts?.silent) {
+                    toast.error(res.error);
+                }
+            } finally {
+                if (!opts?.silent) setIsLoadingThreads(false);
+            }
+        },
+        [threadFilter, threadSearch, initialContactParam, initialUserParam]
+    );
+
+    // 会話履歴＋カルテ取得
+    const fetchConversation = useCallback(
+        async (channelId: string, contactId: string, opts?: { silent?: boolean; autoMarkRead?: boolean }) => {
+            if (!opts?.silent) setIsLoadingMessages(true);
+            try {
+                const res = await getLineContactConversationAction({
+                    channelId,
+                    contactId,
+                    limit: 60,
+                });
+                if (res.success && res.messages) {
+                    setMessages(res.messages);
+                    setContactProfile(res.profile || null);
+                    setHasMoreMessages(Boolean(res.hasMore));
+                    if (!opts?.silent) {
+                        setTimeout(() => timelineEndRef.current?.scrollIntoView({ behavior: 'auto' }), 30);
+                    }
+                    if (
+                        opts?.autoMarkRead &&
+                        initialActor.isAdmin &&
+                        res.profile &&
+                        res.profile.unreadCount > 0
+                    ) {
+                        await markNormalizedContactReadAction({ channelId, contactId });
+                        setThreads((prev) =>
+                            prev.map((t) => (t.id === contactId ? { ...t, unreadCount: 0 } : t))
+                        );
+                        setContactProfile((prev) =>
+                            prev ? { ...prev, unreadCount: 0 } : prev
+                        );
+                        void refreshChannels();
+                    }
+                } else if (res.error && !opts?.silent) {
+                    toast.error(res.error);
+                }
+            } finally {
+                if (!opts?.silent) setIsLoadingMessages(false);
+            }
+        },
+        [initialActor.isAdmin, refreshChannels]
+    );
+
+    useEffect(() => {
+        if (!selectedChannelId) return;
+        const timer = setTimeout(() => {
+            void fetchThreads(selectedChannelId);
+        }, 120);
+        return () => clearTimeout(timer);
+    }, [selectedChannelId, fetchThreads]);
+
+    useEffect(() => {
+        if (!selectedChannelId || !selectedContactId) {
+            setMessages([]);
+            setContactProfile(null);
+            setHasMoreMessages(false);
+            return;
+        }
+        void fetchConversation(selectedChannelId, selectedContactId, { autoMarkRead: true });
+    }, [selectedChannelId, selectedContactId, fetchConversation]);
+
+    // Supabase Realtime 購読（line_messages INSERT / line_contacts INSERT・UPDATE）
+    useEffect(() => {
+        const supabase = createClient();
+        const sub = supabase
+            .channel('line-chat-workspace-realtime')
+            .on(
+                'postgres_changes',
+                { event: 'INSERT', schema: 'public', table: 'line_messages' },
+                (payload) => {
+                    const row = payload.new as any;
+                    if (!row?.channel_id) return;
+                    void refreshChannels();
+                    if (row.channel_id === selectedChannelId) {
+                        void fetchThreads(row.channel_id, { silent: true });
+                        if (row.contact_id === selectedContactId) {
+                            setMessages((prev) => {
+                                if (prev.some((m) => m.id === row.id)) return prev;
+                                return [
+                                    ...prev,
+                                    {
+                                        id: row.id,
+                                        channelId: row.channel_id,
+                                        contactId: row.contact_id,
+                                        lineUserId: row.line_user_id,
+                                        lineMessageId: row.line_message_id || null,
+                                        direction: row.direction,
+                                        senderType: row.sender_type,
+                                        senderLabel: row.sender_label || null,
+                                        messageType: row.message_type || 'text',
+                                        messageText: row.message_text || '',
+                                        rawPayload: row.raw_payload || {},
+                                        status: row.status || 'received',
+                                        isRead: Boolean(row.is_read),
+                                        sentAt: row.sent_at || new Date().toISOString(),
+                                    },
+                                ];
+                            });
+                            setTimeout(
+                                () => timelineEndRef.current?.scrollIntoView({ behavior: 'smooth' }),
+                                40
+                            );
+                        }
+                    }
+                }
+            )
+            .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'line_contacts' },
+                (payload) => {
+                    const row = (payload.new || payload.old) as any;
+                    if (!row?.channel_id) return;
+                    void refreshChannels();
+                    if (row.channel_id === selectedChannelId) {
+                        void fetchThreads(row.channel_id, { silent: true });
+                    }
+                }
+            )
+            .subscribe((status) => {
+                if (status === 'SUBSCRIBED') setRealtimeStatus('connected');
+                else if (status === 'CLOSED' || status === 'CHANNEL_ERROR') {
+                    setRealtimeStatus('offline');
+                }
+            });
+
+        return () => {
+            void supabase.removeChannel(sub);
+        };
+    }, [selectedChannelId, selectedContactId, fetchThreads, refreshChannels]);
+
+    const handleSelectChannel = (channelId: string) => {
+        if (channelId === selectedChannelId) {
+            setMobilePane('threads');
+            return;
+        }
+        setSelectedChannelId(channelId);
+        setSelectedContactId(null);
+        setThreads([]);
+        setMessages([]);
+        setContactProfile(null);
+        setComposerText('');
+        setMobilePane('threads');
+    };
+
+    const handleSelectThread = (contactId: string) => {
+        setSelectedContactId(contactId);
+        setMobilePane('chat');
+    };
+
+    const handleLoadOlder = async () => {
+        if (!selectedChannelId || !selectedContactId || messages.length === 0 || isLoadingOlder) {
+            return;
+        }
+        setIsLoadingOlder(true);
+        try {
+            const oldest = messages[0].sentAt;
+            const res = await getLineContactConversationAction({
+                channelId: selectedChannelId,
+                contactId: selectedContactId,
+                limit: 50,
+                beforeSentAt: oldest,
+            });
+            if (res.success && res.messages) {
+                setMessages((prev) => {
+                    const existingIds = new Set(prev.map((m) => m.id));
+                    const older = res.messages!.filter((m) => !existingIds.has(m.id));
+                    return [...older, ...prev];
+                });
+                setHasMoreMessages(Boolean(res.hasMore));
+            }
+        } finally {
+            setIsLoadingOlder(false);
+        }
+    };
+
+    const handleSendSubmit = async (e?: React.FormEvent) => {
+        if (e) e.preventDefault();
+        if (!canReply || !selectedChannelId || !selectedContactId || isSending) return;
+        const text = composerText.trim();
+        if (!text) return;
+
+        setIsSending(true);
+        try {
+            const res = await sendOfficialLineChatReplyAction({
+                channelId: selectedChannelId,
+                contactId: selectedContactId,
+                rawMessage: text,
+            });
+            if (res.success) {
+                setComposerText('');
+                toast.success('メッセージを送信しました');
+                await Promise.all([
+                    fetchConversation(selectedChannelId, selectedContactId, { silent: true }),
+                    fetchThreads(selectedChannelId, { silent: true }),
+                    refreshChannels(),
+                ]);
+                setTimeout(
+                    () => timelineEndRef.current?.scrollIntoView({ behavior: 'smooth' }),
+                    40
+                );
+            } else {
+                toast.error(res.error || '送信に失敗しました');
+            }
+        } finally {
+            setIsSending(false);
+        }
+    };
+
+    const handleToggleNeedsReply = async () => {
+        if (!initialActor.isAdmin || !selectedChannelId || !selectedContactId || !contactProfile) {
+            return;
+        }
+        const nextVal = !contactProfile.needsReply;
+        const res = await toggleNormalizedContactNeedsReplyAction({
+            channelId: selectedChannelId,
+            contactId: selectedContactId,
+            needsReply: nextVal,
+        });
+        if (res.success) {
+            setContactProfile((prev) =>
+                prev ? { ...prev, needsReply: nextVal, ...(nextVal ? {} : { unreadCount: 0 }) } : prev
+            );
+            setThreads((prev) =>
+                prev.map((t) =>
+                    t.id === selectedContactId
+                        ? { ...t, needsReply: nextVal, ...(nextVal ? {} : { unreadCount: 0 }) }
+                        : t
+                )
+            );
+            void refreshChannels();
+            toast.success(nextVal ? '要対応に設定しました' : '対応済みにしました');
+        } else {
+            toast.error(res.error || '更新に失敗しました');
+        }
+    };
+
+    const handleMarkRead = async () => {
+        if (!initialActor.isAdmin || !selectedChannelId || !selectedContactId) return;
+        const res = await markNormalizedContactReadAction({
+            channelId: selectedChannelId,
+            contactId: selectedContactId,
+        });
+        if (res.success) {
+            setContactProfile((prev) => (prev ? { ...prev, unreadCount: 0 } : prev));
+            setThreads((prev) =>
+                prev.map((t) => (t.id === selectedContactId ? { ...t, unreadCount: 0 } : t))
+            );
+            void refreshChannels();
+            toast.success('既読にしました');
+        }
+    };
+
+    const handleSaveProfile = async (payload: {
+        status?: string;
+        notes?: string;
+        customDisplayName?: string;
+        stopStepDelivery?: boolean;
+    }) => {
+        if (!selectedChannelId || !selectedContactId) return;
+        setIsSavingProfile(true);
+        try {
+            const res = await updateNormalizedContactProfileAction({
+                channelId: selectedChannelId,
+                contactId: selectedContactId,
+                ...payload,
+            });
+            if (res.success) {
+                toast.success('カルテを保存しました');
+                await Promise.all([
+                    fetchConversation(selectedChannelId, selectedContactId, { silent: true }),
+                    fetchThreads(selectedChannelId, { silent: true }),
+                ]);
+            } else {
+                toast.error(res.error || '保存に失敗しました');
+            }
+        } finally {
+            setIsSavingProfile(false);
+        }
+    };
+
+    const handleUpdateTag = async (tagName: string, action: 'add' | 'remove') => {
+        if (!selectedChannelId || !selectedContactId) return;
+        setIsUpdatingTag(true);
+        try {
+            const res = await updateNormalizedContactTagAction({
+                channelId: selectedChannelId,
+                contactId: selectedContactId,
+                tagName,
+                action,
+            });
+            if (res.success && res.tags) {
+                setContactProfile((prev) => (prev ? { ...prev, tags: res.tags! } : prev));
+                setThreads((prev) =>
+                    prev.map((t) => (t.id === selectedContactId ? { ...t, tags: res.tags! } : t))
+                );
+                toast.success(action === 'add' ? 'タグを追加しました' : 'タグを削除しました');
+            } else {
+                toast.error(res.error || 'タグ更新に失敗しました');
+            }
+        } finally {
+            setIsUpdatingTag(false);
+        }
+    };
+
+    return (
+        <div className="flex h-dvh w-full overflow-hidden bg-slate-50">
+            {/* ==============================================================
+                1. 左端: アカウント（チャンネル）切替バー
+               ============================================================== */}
+            <aside
+                className={`${
+                    mobilePane === 'channels' ? 'flex w-full' : 'hidden md:flex md:w-60 lg:w-64'
+                } flex-col bg-slate-900 text-slate-100 shrink-0 h-full overflow-hidden`}
+            >
+                <div className="border-b border-slate-800 px-4 py-3 shrink-0">
+                    <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#06C755] text-white font-bold text-xs shrink-0">
+                                SP
+                            </span>
+                            <div className="min-w-0">
+                                <h1 className="text-sm font-bold leading-tight truncate">
+                                    LINE チャット
+                                </h1>
+                                <p className="text-[10px] text-slate-400 truncate">
+                                    {initialActor.isAdmin ? '事務局モード' : 'コーチ閲覧モード'}
+                                </p>
+                            </div>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => void refreshChannels()}
+                            aria-label="チャンネル一覧を更新"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white shrink-0"
+                        >
+                            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                    </div>
+                </div>
+
+                <div
+                    className="flex-1 overflow-y-auto px-2.5 py-3 space-y-4"
+                    style={{ scrollbarWidth: 'thin', scrollbarColor: '#475569 transparent' }}
+                >
+                    {/* 上段: 事務局公式LINE */}
+                    {officialChannels.length > 0 && (
+                        <div className="space-y-1.5">
+                            <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+                                事務局公式（返信可）
+                            </p>
+                            {officialChannels.map((ch) => {
+                                const active = ch.id === selectedChannelId;
+                                return (
+                                    <button
+                                        key={ch.id}
+                                        type="button"
+                                        onClick={() => handleSelectChannel(ch.id)}
+                                        className={`w-full rounded-xl px-2.5 py-2.5 text-left transition-colors ${
+                                            active
+                                                ? 'bg-emerald-600/25 text-white ring-1 ring-emerald-500/50'
+                                                : 'text-slate-200 hover:bg-slate-800'
+                                        }`}
+                                    >
+                                        <div className="flex items-center justify-between gap-2">
+                                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                                                <ShieldCheck
+                                                    className="h-4 w-4 text-emerald-400 shrink-0"
+                                                    aria-hidden="true"
+                                                />
+                                                <span className="text-xs font-bold truncate">
+                                                    {ch.displayName}
+                                                </span>
+                                            </div>
+                                            {ch.unreadCount > 0 && (
+                                                <span className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white shrink-0">
+                                                    {ch.unreadCount}
+                                                </span>
+                                            )}
+                                        </div>
+                                        <div className="mt-1 flex items-center justify-between gap-2 pl-6 text-[10px] text-slate-400">
+                                            <span className="inline-flex items-center gap-1 text-emerald-300 whitespace-nowrap">
+                                                返信可
+                                            </span>
+                                            <span className="whitespace-nowrap">
+                                                要対応 {ch.needsReplyCount} / {ch.contactCount}件
+                                            </span>
+                                        </div>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    )}
+
+                    {/* 下段: コーチLINEボット一覧（監視専用） */}
+                    <div className="space-y-1.5">
+                        <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            コーチLINE（監視専用）
+                        </p>
+                        {coachChannels.length > 4 || channelSearch ? (
+                            <div className="px-1 pb-1">
+                                <label htmlFor="line-chat-channel-search" className="sr-only">
+                                    コーチチャンネルを検索
+                                </label>
+                                <input
+                                    id="line-chat-channel-search"
+                                    type="search"
+                                    value={channelSearch}
+                                    onChange={(e) => setChannelSearch(e.target.value)}
+                                    placeholder="コーチ名で絞り込み..."
+                                    className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-slate-500 focus:outline-none"
+                                />
+                            </div>
+                        ) : null}
+
+                        {coachChannels.length === 0 ? (
+                            <p className="px-2 text-[11px] text-slate-500">
+                                対象のコーチチャンネルはありません
+                            </p>
+                        ) : (
+                            coachChannels.map((ch) => {
+                                const active = ch.id === selectedChannelId;
+                                return (
+                                    <button
+                                        key={ch.id}
+                                        type="button"
+                                        onClick={() => handleSelectChannel(ch.id)}
+                                        className={`w-full rounded-lg px-2.5 py-2 text-left transition-colors ${
+                                            active
+                                                ? 'bg-slate-700/80 text-white ring-1 ring-slate-500'
+                                                : 'text-slate-300 hover:bg-slate-800'
+                                        }`}
+                                    >
+                                        <div className="flex items-center justify-between gap-2">
+                                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                                                <Eye
+                                                    className="h-3.5 w-3.5 text-slate-400 shrink-0"
+                                                    aria-hidden="true"
+                                                />
+                                                <span className="text-xs font-medium truncate">
+                                                    {ch.displayName}
+                                                </span>
+                                            </div>
+                                            {ch.unreadCount > 0 && (
+                                                <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-slate-600 px-1.5 py-0.5 text-[10px] font-bold text-white shrink-0">
+                                                    {ch.unreadCount}
+                                                </span>
+                                            )}
+                                        </div>
+                                        <div className="mt-0.5 flex items-center justify-between gap-2 pl-5.5 text-[10px] text-slate-500">
+                                            <span className="whitespace-nowrap">監視専用</span>
+                                            <span className="whitespace-nowrap">{ch.contactCount}件</span>
+                                        </div>
+                                    </button>
+                                );
+                            })
+                        )}
+                    </div>
+                </div>
+
+                {/* フッター */}
+                <div className="border-t border-slate-800 px-3 py-2.5 space-y-2 shrink-0">
+                    <div className="flex items-center gap-1.5 text-[10px] text-slate-400">
+                        <span
+                            className={`h-2 w-2 rounded-full shrink-0 ${
+                                realtimeStatus === 'connected'
+                                    ? 'bg-emerald-400'
+                                    : realtimeStatus === 'connecting'
+                                        ? 'bg-amber-400'
+                                        : 'bg-slate-500'
+                            }`}
+                        />
+                        <span className="truncate">
+                            {realtimeStatus === 'connected'
+                                ? 'リアルタイム接続中'
+                                : realtimeStatus === 'connecting'
+                                    ? '接続中...'
+                                    : 'オフライン（手動更新可）'}
+                        </span>
+                    </div>
+                    <a
+                        href={initialActor.isAdmin ? '/admin/line-marketing' : '/coach/report'}
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 whitespace-nowrap"
+                    >
+                        <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>{initialActor.isAdmin ? 'CRM管理画面へ戻る' : 'コーチ画面へ戻る'}</span>
+                    </a>
+                </div>
+            </aside>
+
+            {/* ==============================================================
+                2. 左中: スレッド一覧ペイン
+               ============================================================== */}
+            <section
+                className={`${
+                    mobilePane === 'threads' ? 'flex w-full' : 'hidden md:flex md:w-72 lg:w-80'
+                } flex-col border-r border-slate-200 bg-white shrink-0 h-full overflow-hidden`}
+            >
+                <div className="border-b border-slate-200 p-3 space-y-2.5 shrink-0">
+                    <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                            <button
+                                type="button"
+                                onClick={() => setMobilePane('channels')}
+                                aria-label="チャンネル一覧に戻る"
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 shrink-0 md:hidden"
+                            >
+                                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                            <div className="min-w-0 flex-1">
+                                <h2 className="text-xs font-bold text-slate-900 truncate">
+                                    {selectedChannel?.displayName || 'チャンネル未選択'}
+                                </h2>
+                                {selectedChannel && (
+                                    <span
+                                        className={`mt-0.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap ${
+                                            selectedChannel.replyEnabled
+                                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                                : 'bg-slate-100 text-slate-600 border border-slate-200'
+                                        }`}
+                                    >
+                                        {selectedChannel.replyEnabled ? (
+                                            <>
+                                                <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                                <span>事務局・返信可</span>
+                                            </>
+                                        ) : (
+                                            <>
+                                                <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                                <span>監視専用（送信不可）</span>
+                                            </>
+                                        )}
+                                    </span>
+                                )}
+                            </div>
+                        </div>
+                        {selectedChannelId && (
+                            <button
+                                type="button"
+                                onClick={() => void fetchThreads(selectedChannelId)}
+                                aria-label="スレッド一覧を更新"
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 shrink-0"
+                            >
+                                <RefreshCw
+                                    className={`h-3.5 w-3.5 ${isLoadingThreads ? 'animate-spin' : ''}`}
+                                    aria-hidden="true"
+                                />
+                            </button>
+                        )}
+                    </div>
+
+                    {/* 検索 */}
+                    <div className="relative">
+                        <Search
+                            className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+                            aria-hidden="true"
+                        />
+                        <label htmlFor="line-chat-thread-search" className="sr-only">
+                            顧客名またはメッセージ本文を検索
+                        </label>
+                        <input
+                            id="line-chat-thread-search"
+                            type="search"
+                            value={threadSearch}
+                            onChange={(e) => setThreadSearch(e.target.value)}
+                            placeholder="名前・本文を検索..."
+                            className="w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-3 py-2 text-xs text-slate-800 focus:border-[#06C755] focus:bg-white focus:outline-none"
+                        />
+                    </div>
+
+                    {/* フィルタピル（横1行スクロール） */}
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                        {(
+                            [
+                                { key: 'all', label: 'すべて' },
+                                { key: 'needs_reply', label: '要対応' },
+                                { key: 'unread', label: '未読' },
+                            ] as const
+                        ).map((tab) => {
+                            const active = threadFilter === tab.key;
+                            return (
+                                <button
+                                    key={tab.key}
+                                    type="button"
+                                    onClick={() => setThreadFilter(tab.key)}
+                                    className={`rounded-full px-3 py-1 text-[11px] font-semibold border whitespace-nowrap shrink-0 transition-colors ${
+                                        active
+                                            ? 'bg-slate-900 text-white border-slate-900'
+                                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                                    }`}
+                                >
+                                    {tab.label}
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+
+                {/* スレッドリスト */}
+                <div
+                    className="flex-1 overflow-y-auto divide-y divide-slate-100"
+                    style={{ scrollbarWidth: 'thin', scrollbarColor: '#94a3b8 transparent' }}
+                >
+                    {isLoadingThreads && threads.length === 0 ? (
+                        <div className="flex items-center justify-center p-8 text-slate-500">
+                            <Loader2 className="h-4 w-4 animate-spin mr-2 shrink-0" aria-hidden="true" />
+                            <span className="text-xs">読み込み中...</span>
+                        </div>
+                    ) : threads.length === 0 ? (
+                        <div className="p-8 text-center text-xs text-slate-400">
+                            該当するトークはありません
+                        </div>
+                    ) : (
+                        threads.map((thread) => {
+                            const active = thread.id === selectedContactId;
+                            const statusBadge = thread.studentStatus
+                                ? STATUS_BADGE_MAP[thread.studentStatus]
+                                : null;
+                            return (
+                                <button
+                                    key={thread.id}
+                                    type="button"
+                                    onClick={() => handleSelectThread(thread.id)}
+                                    className={`w-full px-3.5 py-3 text-left transition-colors ${
+                                        active
+                                            ? 'bg-emerald-50/80 border-l-4 border-l-[#06C755]'
+                                            : 'hover:bg-slate-50'
+                                    }`}
+                                >
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                                            <span className="text-xs font-bold text-slate-900 truncate">
+                                                {thread.displayName}
+                                            </span>
+                                            {thread.studentNumber && (
+                                                <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                                                    #{thread.studentNumber}
+                                                </span>
+                                            )}
+                                        </div>
+                                        <span className="text-[10px] text-slate-400 whitespace-nowrap shrink-0">
+                                            {formatShortTime(thread.lastMessageAt)}
+                                        </span>
+                                    </div>
+
+                                    <div className="mt-1 flex items-center justify-between gap-2">
+                                        <p className="text-[11px] text-slate-500 truncate min-w-0 flex-1">
+                                            {thread.lastMessageDirection === 'outbound' ? '↪ ' : ''}
+                                            {thread.lastMessageText || 'メッセージなし'}
+                                        </p>
+                                        <div className="flex items-center gap-1 shrink-0">
+                                            {thread.needsReply && (
+                                                <Flag
+                                                    className="h-3 w-3 text-amber-500 fill-amber-500 shrink-0"
+                                                    aria-label="要対応"
+                                                />
+                                            )}
+                                            {thread.unreadCount > 0 && (
+                                                <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                                    {thread.unreadCount}
+                                                </span>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    {(statusBadge || thread.tags.includes('richmenu_consult')) && (
+                                        <div className="mt-1.5 flex items-center gap-1 overflow-x-auto">
+                                            {statusBadge && (
+                                                <span
+                                                    className={`rounded-full border px-1.5 py-0 text-[10px] font-semibold whitespace-nowrap shrink-0 ${statusBadge.className}`}
+                                                >
+                                                    {statusBadge.label}
+                                                </span>
+                                            )}
+                                            {thread.tags.includes('richmenu_consult') && (
+                                                <span className="rounded-full border border-sky-200 bg-sky-50 px-1.5 py-0 text-[10px] font-semibold text-sky-700 whitespace-nowrap shrink-0">
+                                                    相談ボタン
+                                                </span>
+                                            )}
+                                        </div>
+                                    )}
+                                </button>
+                            );
+                        })
+                    )}
+                </div>
+            </section>
+
+            {/* ==============================================================
+                3. 中央: チャットタイムライン＆コンポーザー
+               ============================================================== */}
+            <main
+                className={`${
+                    mobilePane === 'chat' ? 'flex w-full' : 'hidden md:flex'
+                } min-w-0 flex-1 flex-col bg-slate-100 h-full overflow-hidden`}
+            >
+                {!selectedContactId || !selectedChannel ? (
+                    <div className="flex h-full flex-col items-center justify-center p-6 text-center text-slate-400">
+                        <MessageSquare className="h-10 w-10 mb-3 opacity-40" aria-hidden="true" />
+                        <p className="text-sm font-semibold text-slate-600">
+                            スレッドを選択してください
+                        </p>
+                        <p className="text-xs mt-1">
+                            左のチャンネル切替バーで事務局公式LINEとコーチLINE（監視専用）を切り替えられます
+                        </p>
+                    </div>
+                ) : (
+                    <>
+                        {/* ヘッダー */}
+                        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 sm:px-4 py-2.5 shrink-0">
+                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                                <button
+                                    type="button"
+                                    onClick={() => setMobilePane('threads')}
+                                    aria-label="スレッド一覧に戻る"
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 shrink-0 md:hidden"
+                                >
+                                    <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                                </button>
+                                <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                        <h2 className="text-sm font-bold text-slate-900 truncate">
+                                            {selectedThread?.displayName ||
+                                                contactProfile?.displayName ||
+                                                'LINEユーザー'}
+                                        </h2>
+                                        <span
+                                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap shrink-0 ${
+                                                selectedChannel.replyEnabled
+                                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                                    : 'bg-slate-100 text-slate-600 border border-slate-200'
+                                            }`}
+                                        >
+                                            {selectedChannel.replyEnabled
+                                                ? '事務局公式'
+                                                : '監視専用'}
+                                        </span>
+                                    </div>
+                                    <p className="text-[10px] text-slate-500 truncate">
+                                        {selectedChannel.displayName}
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                                {initialActor.isAdmin && (
+                                    <>
+                                        <button
+                                            type="button"
+                                            onClick={handleToggleNeedsReply}
+                                            className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold whitespace-nowrap ${
+                                                contactProfile?.needsReply
+                                                    ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                                            }`}
+                                        >
+                                            <Flag className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                            <span>{contactProfile?.needsReply ? '要対応中' : '要対応'}</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={handleMarkRead}
+                                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 whitespace-nowrap"
+                                        >
+                                            <CheckCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                            <span className="hidden sm:inline">既読</span>
+                                        </button>
+                                    </>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => setMobilePane('profile')}
+                                    aria-label="顧客カルテを表示"
+                                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 lg:hidden whitespace-nowrap"
+                                >
+                                    <User className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                    <span>カルテ</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowRightPane((v) => !v)}
+                                    aria-label="顧客カルテの表示切替"
+                                    className="hidden lg:inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 shrink-0"
+                                >
+                                    {showRightPane ? (
+                                        <PanelRightClose className="h-4 w-4" aria-hidden="true" />
+                                    ) : (
+                                        <PanelRightOpen className="h-4 w-4" aria-hidden="true" />
+                                    )}
+                                </button>
+                            </div>
+                        </header>
+
+                        {/* タイムライン */}
+                        <div
+                            role="log"
+                            aria-live="polite"
+                            aria-label="チャット履歴"
+                            className="flex-1 overflow-y-auto px-3 sm:px-5 py-4 space-y-3"
+                            style={{ scrollbarWidth: 'thin', scrollbarColor: '#94a3b8 transparent' }}
+                        >
+                            {hasMoreMessages && (
+                                <div className="flex justify-center pb-2">
+                                    <button
+                                        type="button"
+                                        disabled={isLoadingOlder}
+                                        onClick={handleLoadOlder}
+                                        className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                                    >
+                                        {isLoadingOlder && (
+                                            <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" aria-hidden="true" />
+                                        )}
+                                        <span>過去のメッセージを読み込む</span>
+                                    </button>
+                                </div>
+                            )}
+
+                            {isLoadingMessages ? (
+                                <div className="flex items-center justify-center py-12 text-slate-500">
+                                    <Loader2 className="h-5 w-5 animate-spin mr-2 shrink-0" aria-hidden="true" />
+                                    <span className="text-xs">会話履歴を読み込み中...</span>
+                                </div>
+                            ) : messages.length === 0 ? (
+                                <div className="py-12 text-center text-xs text-slate-400">
+                                    メッセージ履歴はまだありません
+                                </div>
+                            ) : (
+                                messages.map((msg, idx) => {
+                                    const prev = idx > 0 ? messages[idx - 1] : null;
+                                    const curDate = formatDateHeader(msg.sentAt);
+                                    const prevDate = prev ? formatDateHeader(prev.sentAt) : '';
+                                    const showDate = curDate !== prevDate;
+                                    const isOutbound = msg.direction === 'outbound';
+                                    const isSystem =
+                                        msg.senderType === 'system_auto' && msg.messageType === 'system';
+                                    const typeBadge = MESSAGE_TYPE_BADGES[msg.messageType];
+
+                                    return (
+                                        <React.Fragment key={msg.id}>
+                                            {showDate && (
+                                                <div className="flex justify-center py-2">
+                                                    <span className="rounded-full bg-slate-200/80 px-3 py-0.5 text-[10px] font-medium text-slate-600">
+                                                        {curDate}
+                                                    </span>
+                                                </div>
+                                            )}
+
+                                            {isSystem ? (
+                                                <div className="flex justify-center">
+                                                    <span className="rounded-full bg-white/80 border border-slate-200 px-3 py-1 text-[11px] text-slate-500">
+                                                        {msg.messageText}
+                                                    </span>
+                                                </div>
+                                            ) : (
+                                                <div
+                                                    className={`flex flex-col ${
+                                                        isOutbound ? 'items-end' : 'items-start'
+                                                    }`}
+                                                >
+                                                    <div className="mb-0.5 flex items-center gap-1.5 text-[10px] text-slate-500 px-1">
+                                                        <span>
+                                                            {msg.senderLabel ||
+                                                                (isOutbound ? '送信' : '顧客')}
+                                                        </span>
+                                                        {typeBadge && (
+                                                            <span className="rounded bg-slate-200 px-1.5 py-0 text-[9px] font-semibold text-slate-700">
+                                                                {typeBadge}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <div
+                                                        className={`flex items-end gap-1.5 max-w-[85%] sm:max-w-[75%] ${
+                                                            isOutbound ? 'flex-row-reverse' : 'flex-row'
+                                                        }`}
+                                                    >
+                                                        <div
+                                                            className={`rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed whitespace-pre-wrap break-words shadow-xs ${
+                                                                isOutbound
+                                                                    ? msg.senderType === 'coach'
+                                                                        ? 'bg-sky-100 text-slate-900 border border-sky-200 rounded-tr-sm'
+                                                                        : msg.senderType === 'system_auto'
+                                                                            ? 'bg-emerald-50 text-slate-900 border border-emerald-200 rounded-tr-sm'
+                                                                            : 'bg-[#06C755] text-white rounded-tr-sm'
+                                                                    : 'bg-white text-slate-900 border border-slate-200 rounded-tl-sm'
+                                                            }`}
+                                                        >
+                                                            {msg.messageText}
+                                                        </div>
+                                                        <span className="text-[10px] text-slate-400 whitespace-nowrap shrink-0 pb-0.5">
+                                                            {formatClock(msg.sentAt)}
+                                                        </span>
+                                                    </div>
+                                                    {msg.status === 'failed' && (
+                                                        <span className="mt-1 inline-flex items-center gap-1 text-[10px] text-rose-600">
+                                                            <AlertCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                                            送信失敗
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </React.Fragment>
+                                    );
+                                })
+                            )}
+                            <div ref={timelineEndRef} />
+                        </div>
+
+                        {/* コンポーザー（チャンネル権限で完全分離） */}
+                        {canReply ? (
+                            <div className="border-t border-slate-200 bg-white px-3 sm:px-4 py-2.5 space-y-2 shrink-0">
+                                {/* クイック返信テンプレート */}
+                                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                                    {QUICK_TEMPLATES.map((tpl) => (
+                                        <button
+                                            key={tpl.id}
+                                            type="button"
+                                            onClick={() => setComposerText(tpl.text)}
+                                            className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0"
+                                        >
+                                            {tpl.label}
+                                        </button>
+                                    ))}
+                                </div>
+
+                                <form
+                                    ref={composerFormRef}
+                                    onSubmit={handleSendSubmit}
+                                    className="flex items-end gap-2"
+                                >
+                                    <label htmlFor="line-chat-composer" className="sr-only">
+                                        返信メッセージ
+                                    </label>
+                                    <textarea
+                                        id="line-chat-composer"
+                                        value={composerText}
+                                        onChange={(e) => setComposerText(e.target.value)}
+                                        onKeyDown={(event) => {
+                                            if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+                                                event.preventDefault();
+                                                composerFormRef.current?.requestSubmit();
+                                                return;
+                                            }
+                                            if (event.key === 'Enter' && !event.shiftKey) {
+                                                event.preventDefault();
+                                                // IME変換確定Enterでの誤送信を防止（Safari対策で keyCode === 229 も併用）
+                                                if (
+                                                    event.nativeEvent.isComposing ||
+                                                    event.keyCode === 229
+                                                ) {
+                                                    return;
+                                                }
+                                                composerFormRef.current?.requestSubmit();
+                                            }
+                                        }}
+                                        placeholder="メッセージを入力（Enter送信 / Shift+Enter改行）"
+                                        style={{ fieldSizing: 'content' } as React.CSSProperties}
+                                        className="min-w-0 flex-1 w-full min-h-[44px] max-h-[160px] resize-none rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-[#06C755] focus:bg-white focus:outline-none"
+                                    />
+                                    <button
+                                        type="submit"
+                                        disabled={!composerText.trim() || isSending}
+                                        className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl bg-[#06C755] px-4 text-xs sm:text-sm font-bold text-white hover:bg-[#05b34c] disabled:opacity-40 whitespace-nowrap shrink-0"
+                                    >
+                                        {isSending ? (
+                                            <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />
+                                        ) : (
+                                            <Send className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                        )}
+                                        <span>送信</span>
+                                    </button>
+                                </form>
+                            </div>
+                        ) : (
+                            <div className="border-t border-slate-200 bg-slate-50 px-4 py-3 shrink-0">
+                                <div className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-600">
+                                    <Lock className="h-4 w-4 text-slate-500 mt-0.5 shrink-0" aria-hidden="true" />
+                                    <div className="min-w-0">
+                                        <p className="font-bold text-slate-800">
+                                            閲覧・監視専用チャンネル（送信不可）
+                                        </p>
+                                        <p className="mt-0.5 leading-relaxed">
+                                            コーチ用LINEボットからの送信はロックされています。返信は事務局公式LINEまたは担当コーチのLINE公式アカウントから行ってください。
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </>
+                )}
+            </main>
+
+            {/* ==============================================================
+                4. 右端: CRM生徒カルテペイン
+               ============================================================== */}
+            {(showRightPane || mobilePane === 'profile') && (
+                <aside
+                    className={`${
+                        mobilePane === 'profile'
+                            ? 'flex w-full'
+                            : showRightPane
+                                ? 'hidden lg:flex lg:w-72 xl:w-80'
+                                : 'hidden'
+                    } flex-col shrink-0 h-full overflow-hidden`}
+                >
+                    <LineChatProfilePane
+                        profile={contactProfile}
+                        isLoading={isLoadingMessages && !contactProfile}
+                        isAdmin={initialActor.isAdmin}
+                        isOfficialChannel={selectedChannel?.channelType === 'official'}
+                        isSavingProfile={isSavingProfile}
+                        isUpdatingTag={isUpdatingTag}
+                        onSaveProfile={handleSaveProfile}
+                        onUpdateTag={handleUpdateTag}
+                        onCloseMobile={
+                            mobilePane === 'profile' ? () => setMobilePane('chat') : undefined
+                        }
+                    />
+                </aside>
+            )}
+        </div>
+    );
+}
