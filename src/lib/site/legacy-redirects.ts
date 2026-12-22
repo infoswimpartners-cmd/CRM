@@ -22,6 +22,7 @@ export const MANAGER_ONLY_PATHS = [
     '/coach',
     '/customers',
     '/member',
+    '/line-chat',
     '/login',
     '/auth',
 ] as const;
@@ -67,6 +68,13 @@ export function isPublicSiteHost(host: string): boolean {
         return true;
     }
     return host === 'swim-partners.com' || host === 'site.localhost';
+}
+
+/**
+ * LINE専用チャットアプリとして振る舞うホストかどうかを判定
+ */
+export function isLineChatHost(host: string): boolean {
+    return host === 'line.swim-partners.com' || host === 'line.localhost';
 }
 
 /**

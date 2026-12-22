@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { updateSession } from '@/lib/supabase/middleware'
 import {
+    isLineChatHost,
     isManagerOnlyPath,
     isPublicSiteHost,
     isPublicSiteSubpath,
@@ -125,6 +126,49 @@ export async function proxy(request: NextRequest) {
         }
 
         const response = await updateSession(request)
+
+        // 順序5: LINE専用チャットサブドメイン（line.swim-partners.com / line.localhost）の振り分け
+        if (isLineChatHost(host)) {
+            const isAllowedLineChatPath =
+                pathname === '/line-chat' ||
+                pathname.startsWith('/line-chat/') ||
+                pathname === '/login' ||
+                pathname.startsWith('/login/') ||
+                pathname.startsWith('/auth/') ||
+                pathname.startsWith('/forgot-password') ||
+                pathname.startsWith('/reset-password') ||
+                pathname.startsWith('/api/')
+
+            if (pathname === '/') {
+                const rewriteUrl = request.nextUrl.clone()
+                rewriteUrl.pathname = '/line-chat'
+                const requestHeaders = new Headers(request.headers)
+                requestHeaders.set('x-line-chat-host', 'dedicated')
+                requestHeaders.set('x-pathname', '/line-chat')
+                requestHeaders.set('x-full-path', `/line-chat${search}`)
+                const rewriteResponse = NextResponse.rewrite(rewriteUrl, {
+                    request: { headers: requestHeaders },
+                })
+                for (const cookie of response.cookies.getAll()) {
+                    rewriteResponse.cookies.set(cookie)
+                }
+                if (process.env.NODE_ENV === 'development') {
+                    rewriteResponse.headers.set('Content-Security-Policy', "script-src 'self' 'unsafe-eval' 'unsafe-inline' https:; object-src 'none';")
+                }
+                return rewriteResponse
+            }
+
+            if (!isAllowedLineChatPath) {
+                const redirectUrl = request.nextUrl.clone()
+                redirectUrl.pathname = '/line-chat'
+                const redirectResponse = NextResponse.redirect(redirectUrl, { status: 307 })
+                for (const cookie of response.cookies.getAll()) {
+                    redirectResponse.cookies.set(cookie)
+                }
+                return redirectResponse
+            }
+        }
+
         // 開発環境のHMR動作維持用CSPのみローカル開発時に付与
         if (process.env.NODE_ENV === 'development') {
             response.headers.set('Content-Security-Policy', "script-src 'self' 'unsafe-eval' 'unsafe-inline' https:; object-src 'none';")
@@ -162,6 +206,8 @@ export const config = {
         '/update-password/:path*',
         '/member',
         '/member/:path*',
+        '/line-chat',
+        '/line-chat/:path*',
         '/login',
         '/login/:path*',
         '/auth',
