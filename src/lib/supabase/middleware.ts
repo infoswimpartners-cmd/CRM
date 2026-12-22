@@ -60,6 +60,7 @@ export async function updateSession(request: NextRequest) {
         request.nextUrl.pathname.startsWith('/member/signup') ||
         request.nextUrl.pathname.startsWith('/member/link-error') ||
         request.nextUrl.pathname.startsWith('/member/billing/stripe-portal') ||
+        request.nextUrl.pathname.startsWith('/report/quick') ||
         request.nextUrl.pathname.startsWith('/propose/quick') ||
         request.nextUrl.pathname.startsWith('/trial/select') ||
         request.nextUrl.pathname.startsWith('/auth/callback')

@@ -19,8 +19,10 @@ export type VerifyCoachReportTokenResult =
         reason: 'invalid' | 'expired' | 'config_error'
     }
 
-const DEFAULT_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60 // 30日間
+const DEFAULT_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60 // 30日間（レッスン報告フォーム用）
+const DEFAULT_STUDENT_VIEW_TTL_SECONDS = 72 * 60 * 60 // 最大72時間（カルテ・レッスン履歴閲覧専用）
 const TOKEN_DOMAIN = 'coach-quick-report-token-v1'
+const STUDENT_VIEW_TOKEN_DOMAIN = 'coach-quick-student-view-token-v1'
 
 /**
  * トークン署名に使用するベースシークレットを取得
@@ -37,8 +39,8 @@ function getBaseSecret(): string | null {
 /**
  * ドメイン分離された HMAC 署名鍵を導出
  */
-function deriveSigningKey(baseSecret: string): Buffer {
-    return crypto.createHmac('sha256', baseSecret).update(TOKEN_DOMAIN).digest()
+function deriveSigningKey(baseSecret: string, domain: string = TOKEN_DOMAIN): Buffer {
+    return crypto.createHmac('sha256', baseSecret).update(domain).digest()
 }
 
 /**
@@ -48,13 +50,11 @@ export function hasReportTokenSecret(): boolean {
     return getBaseSecret() !== null
 }
 
-/**
- * コーチ専用ワンクリックレッスン報告URL向けの HMAC-SHA256 署名付きトークンを生成
- */
-export function createCoachReportToken(
+function createSignedScheduleToken(
     scheduleId: string,
     coachId: string,
-    ttlSeconds: number = DEFAULT_TOKEN_TTL_SECONDS
+    ttlSeconds: number,
+    domain: string
 ): string {
     const baseSecret = getBaseSecret()
     if (!baseSecret) {
@@ -72,7 +72,7 @@ export function createCoachReportToken(
     }
 
     const payloadBase64Url = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url')
-    const key = deriveSigningKey(baseSecret)
+    const key = deriveSigningKey(baseSecret, domain)
     const signatureBase64Url = crypto
         .createHmac('sha256', key)
         .update(payloadBase64Url)
@@ -81,10 +81,10 @@ export function createCoachReportToken(
     return `${payloadBase64Url}.${signatureBase64Url}`
 }
 
-/**
- * HMAC-SHA256 署名付きトークンを検証し、スケジュールIDとコーチIDを抽出
- */
-export function verifyCoachReportToken(token: string): VerifyCoachReportTokenResult {
+function verifySignedScheduleToken(
+    token: string,
+    domain: string
+): VerifyCoachReportTokenResult {
     const baseSecret = getBaseSecret()
     if (!baseSecret) {
         return { valid: false, reason: 'config_error' }
@@ -105,7 +105,7 @@ export function verifyCoachReportToken(token: string): VerifyCoachReportTokenRes
     }
 
     try {
-        const key = deriveSigningKey(baseSecret)
+        const key = deriveSigningKey(baseSecret, domain)
         const expectedSignature = crypto
             .createHmac('sha256', key)
             .update(payloadBase64Url)
@@ -150,4 +150,41 @@ export function verifyCoachReportToken(token: string): VerifyCoachReportTokenRes
     } catch {
         return { valid: false, reason: 'invalid' }
     }
+}
+
+/**
+ * コーチ専用ワンクリックレッスン報告URL向けの HMAC-SHA256 署名付きトークンを生成
+ */
+export function createCoachReportToken(
+    scheduleId: string,
+    coachId: string,
+    ttlSeconds: number = DEFAULT_TOKEN_TTL_SECONDS
+): string {
+    return createSignedScheduleToken(scheduleId, coachId, ttlSeconds, TOKEN_DOMAIN)
+}
+
+/**
+ * HMAC-SHA256 署名付きレッスン報告トークンを検証し、スケジュールIDとコーチIDを抽出
+ */
+export function verifyCoachReportToken(token: string): VerifyCoachReportTokenResult {
+    return verifySignedScheduleToken(token, TOKEN_DOMAIN)
+}
+
+/**
+ * コーチ向け 生徒カルテ・レッスン履歴閲覧専用の短寿命トークンを生成（最大72時間・報告トークンとドメイン分離）
+ */
+export function createCoachStudentViewToken(
+    scheduleId: string,
+    coachId: string,
+    ttlSeconds: number = DEFAULT_STUDENT_VIEW_TTL_SECONDS
+): string {
+    const safeTtl = Math.min(Math.max(60, Math.floor(ttlSeconds)), DEFAULT_STUDENT_VIEW_TTL_SECONDS)
+    return createSignedScheduleToken(scheduleId, coachId, safeTtl, STUDENT_VIEW_TOKEN_DOMAIN)
+}
+
+/**
+ * 生徒カルテ・レッスン履歴閲覧専用の短寿命トークンを検証（レッスン報告トークンの流用は拒否）
+ */
+export function verifyCoachStudentViewToken(token: string): VerifyCoachReportTokenResult {
+    return verifySignedScheduleToken(token, STUDENT_VIEW_TOKEN_DOMAIN)
 }

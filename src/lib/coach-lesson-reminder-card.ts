@@ -23,6 +23,7 @@ export interface CoachLessonReminderParams {
     previousLesson?: PreviousLessonSummary | null
     reportUrl: string
     studentUrl: string
+    historyUrl?: string | null
     scheduleUrl: string
     customBodyTemplate?: string | null
 }
@@ -184,6 +185,7 @@ export function buildCoachLessonReminderGChatPayload(params: CoachLessonReminder
         .replace(/{{notes}}/g, notesStr)
         .replace(/{{previous_lesson}}/g, previousLessonText)
         .replace(/{{student_url}}/g, params.studentUrl)
+        .replace(/{{history_url}}/g, params.historyUrl || params.studentUrl)
         .replace(/{{schedule_url}}/g, params.scheduleUrl)
 
     // レッスン報告フォームURLの置換または自動追記
@@ -227,7 +229,7 @@ export function buildCoachLessonReminderGChatPayload(params: CoachLessonReminder
         },
     })
 
-    // アクションボタン（レッスン報告フォーム・生徒カルテ・スケジュール確認）
+    // アクションボタン（レッスン報告フォーム・生徒カルテ・レッスン履歴・スケジュール確認）
     const actionButtons: Record<string, any>[] = [
         {
             text: 'レッスン報告フォーム',
@@ -239,6 +241,12 @@ export function buildCoachLessonReminderGChatPayload(params: CoachLessonReminder
             text: '生徒カルテを開く',
             onClick: { openLink: { url: params.studentUrl } },
         })
+        if (params.historyUrl) {
+            actionButtons.push({
+                text: 'レッスン履歴を見る',
+                onClick: { openLink: { url: params.historyUrl } },
+            })
+        }
     }
     actionButtons.push({
         text: 'スケジュール確認',

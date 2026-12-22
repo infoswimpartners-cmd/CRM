@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import Image from 'next/image'
 import Link from 'next/link'
 import { AlertCircle, CheckCircle2, Clock, LogIn } from 'lucide-react'
@@ -8,6 +9,14 @@ import { loadQuickReportContext } from '@/lib/quick-report'
 import { QuickLessonReportForm } from '@/components/forms/QuickLessonReportForm'
 
 export const dynamic = 'force-dynamic'
+
+export const metadata: Metadata = {
+    title: 'レッスン報告フォーム | Swim Partners',
+    robots: {
+        index: false,
+        follow: false,
+    },
+}
 
 function formatSummaryDateTime(startIso: string, endIso: string | null): string {
     try {

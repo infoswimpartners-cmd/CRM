@@ -329,6 +329,7 @@ export async function sendTestEmail(key: string, subject: string, body: string, 
                             },
                             reportUrl: variables.report_url || `${appUrl}/report?scheduleId=test-schedule`,
                             studentUrl: `${appUrl}/coach/schedule`,
+                            historyUrl: `${appUrl}/coach/schedule`,
                             scheduleUrl: `${appUrl}/coach/schedule`,
                             customBodyTemplate: body || trigger.google_chat_message_template || undefined,
                         })
