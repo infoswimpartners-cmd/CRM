@@ -104,10 +104,46 @@ function runTests() {
     const noteWidgets = card.sections[1].widgets
     assert.equal(noteWidgets.length, 2, '連絡事項あり時は連絡事項と前回練習記録の2項目があること')
     const buttons = card.sections[2].widgets[0].buttonList.buttons
-    assert.equal(buttons.length, 3, 'studentId あり時は3ボタンが出力されること')
+    assert.equal(buttons.length, 3, 'historyUrl 未指定時は3ボタンが出力されること')
     assert.deepEqual(
         buttons.map((b: any) => b.text),
         ['レッスン報告フォーム', '生徒カルテを開く', 'スケジュール確認']
+    )
+
+    // 3b. historyUrl を指定した場合は「レッスン履歴を見る」を含む4ボタンが出力されること
+    const coachPayloadWithHistory = buildCoachLessonReminderGChatPayload({
+        scheduleId: 'sched-0035-hist',
+        coachName: '鈴木 太郎',
+        studentId: 'student-0035',
+        studentDisplayName: 'テスト 太郎 様（会員番号: 0035）',
+        studentDisplayNamePlain: 'テスト 太郎',
+        dateStr: '12月6日(日)',
+        timeStr: '10:00〜11:00',
+        location: '東京体育館プール',
+        reportUrl: 'https://manager.swim-partners.com/report/quick?t=tok-report',
+        studentUrl: 'https://manager.swim-partners.com/report/quick/student?t=tok-student',
+        historyUrl: 'https://manager.swim-partners.com/report/quick/student?t=tok-student&tab=history',
+        scheduleUrl: 'https://manager.swim-partners.com/coach/schedule',
+        customBodyTemplate: 'カルテ: {{student_url}}\n履歴: {{history_url}}\n予定: {{schedule_url}}',
+    })
+    assert.ok(coachPayloadWithHistory.text.includes('https://manager.swim-partners.com/report/quick/student?t=tok-student&tab=history'))
+    const buttonsWithHistory = coachPayloadWithHistory.cardsV2[0].card.sections[2].widgets[0].buttonList.buttons
+    assert.equal(buttonsWithHistory.length, 4, 'studentId かつ historyUrl あり時は4ボタンが出力されること')
+    assert.deepEqual(
+        buttonsWithHistory.map((b: any) => b.text),
+        ['レッスン報告フォーム', '生徒カルテを開く', 'レッスン履歴を見る', 'スケジュール確認']
+    )
+    assert.equal(
+        buttonsWithHistory[1].onClick.openLink.url,
+        'https://manager.swim-partners.com/report/quick/student?t=tok-student'
+    )
+    assert.equal(
+        buttonsWithHistory[2].onClick.openLink.url,
+        'https://manager.swim-partners.com/report/quick/student?t=tok-student&tab=history'
+    )
+    assert.equal(
+        buttonsWithHistory[3].onClick.openLink.url,
+        'https://manager.swim-partners.com/coach/schedule'
     )
 
     // 4. buildCoachLessonReminderGChatPayload のテスト（前回記録なし・2名生徒・カスタムテンプレート）

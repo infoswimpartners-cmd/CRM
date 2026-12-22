@@ -17,6 +17,40 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      {
+        source: "/report/quick/:path*",
+        headers: [
+          {
+            key: "Referrer-Policy",
+            value: "no-referrer",
+          },
+          {
+            key: "X-Robots-Tag",
+            value: "noindex, nofollow",
+          },
+          {
+            key: "Cache-Control",
+            value: "no-store, private",
+          },
+        ],
+      },
+      {
+        source: "/report/quick",
+        headers: [
+          {
+            key: "Referrer-Policy",
+            value: "no-referrer",
+          },
+          {
+            key: "X-Robots-Tag",
+            value: "noindex, nofollow",
+          },
+          {
+            key: "Cache-Control",
+            value: "no-store, private",
+          },
+        ],
+      },
     ];
   },
   experimental: {

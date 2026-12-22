@@ -20,6 +20,7 @@ const PUBLIC_SITE_SUBPATHS = [
 const MANAGER_ONLY_PATHS = [
     '/admin',
     '/coach',
+    '/customers',
     '/member',
     '/login',
     '/auth',

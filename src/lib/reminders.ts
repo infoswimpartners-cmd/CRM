@@ -3,7 +3,12 @@ import { emailService } from '@/lib/email'
 import { lineService } from '@/lib/line'
 import { getCoachLineAccessTokenByBotConfigId } from '@/lib/line-token-service'
 import { sendGoogleChatMessage } from '@/lib/google-chat'
-import { createCoachReportToken, hasReportTokenSecret } from '@/lib/report-token'
+import {
+    buildCoachReportUrl,
+    buildCoachScheduleUrl,
+    buildCoachStudentUrl,
+} from '@/lib/quick-coach-links'
+export { buildCoachReportUrl, buildCoachScheduleUrl, buildCoachStudentUrl }
 import {
     buildCoachLessonReminderGChatPayload,
     resolveCoachWebhookUrl,
@@ -19,19 +24,6 @@ import { ja } from 'date-fns/locale'
 export interface ReminderProcessOptions {
     dryRun?: boolean
     targetDate?: string // YYYY-MM-DD
-}
-
-/**
- * コーチ用レッスン報告フォームのURLを生成
- * coachId と署名シークレットがある場合はログイン不要の署名付きワンクリックURL（/report/quick）を返す
- */
-export function buildCoachReportUrl(scheduleId: string, coachId?: string | null): string {
-    const appUrl = (process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://manager.swim-partners.com').trim().replace(/\/$/, '')
-    if (coachId && hasReportTokenSecret()) {
-        const token = createCoachReportToken(scheduleId, coachId)
-        return `${appUrl}/report/quick?t=${token}`
-    }
-    return `${appUrl}/coach/report?scheduleId=${scheduleId}`
 }
 
 const COACH_REPORT_LOGIN_HINT =
@@ -353,11 +345,25 @@ export async function processLessonReminders(options: ReminderProcessOptions = {
                     console.error('[Cron Reminders] Failed to fetch previous lesson report from lessons:', e)
                 }
 
-                // 各種コーチ向けアクションリンクの生成
-                const appUrl = (process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://manager.swim-partners.com').trim().replace(/\/$/, '')
+                // 各種コーチ向けアクションリンクの生成（報告・カルテ・履歴は署名付きトークンでログイン不要化、全体スケジュールはログイン必須）
                 const reportUrl = buildCoachReportUrl(schedule.id, schedule.coach_id)
-                const studentUrl = student.id ? `${appUrl}/customers/${student.id}` : `${appUrl}/coach/schedule`
-                const scheduleUrl = `${appUrl}/coach/schedule`
+                const studentUrl = buildCoachStudentUrl(
+                    schedule.id,
+                    schedule.coach_id,
+                    student.id,
+                    'chart',
+                    schedule.start_time
+                )
+                const historyUrl = student.id
+                    ? buildCoachStudentUrl(
+                          schedule.id,
+                          schedule.coach_id,
+                          student.id,
+                          'history',
+                          schedule.start_time
+                      )
+                    : null
+                const scheduleUrl = buildCoachScheduleUrl()
 
                 coachPayload = buildCoachLessonReminderGChatPayload({
                     scheduleId: schedule.id,
@@ -373,6 +379,7 @@ export async function processLessonReminders(options: ReminderProcessOptions = {
                     previousLesson,
                     reportUrl,
                     studentUrl,
+                    historyUrl,
                     scheduleUrl
                 })
 
