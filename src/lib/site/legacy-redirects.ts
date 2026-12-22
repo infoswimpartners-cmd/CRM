@@ -4,7 +4,7 @@
  */
 
 /** 公開サイトのサブパス一覧（プレビュー時や管理ドメインアクセス時にも /site 配下へリライトする） */
-const PUBLIC_SITE_SUBPATHS = [
+export const PUBLIC_SITE_SUBPATHS = [
     '/course-price',
     '/swimmingcoach',
     '/faq',
@@ -17,7 +17,7 @@ const PUBLIC_SITE_SUBPATHS = [
 ] as const;
 
 /** 管理システム・会員ポータル専用パス一覧（公開ドメインからアクセスされた場合は manager ドメインへ逃がす） */
-const MANAGER_ONLY_PATHS = [
+export const MANAGER_ONLY_PATHS = [
     '/admin',
     '/coach',
     '/customers',
@@ -27,7 +27,7 @@ const MANAGER_ONLY_PATHS = [
 ] as const;
 
 /** Studioの旧カテゴリIDから新カテゴリスラッグへのマッピング */
-const LEGACY_CATEGORY_MAP: Record<string, string> = {
+export const LEGACY_CATEGORY_MAP: Record<string, string> = {
     blog: '/articles/category/blog',
     news: '/articles/category/news',
     casestudy: '/articles/category/casestudy',
@@ -36,7 +36,7 @@ const LEGACY_CATEGORY_MAP: Record<string, string> = {
 };
 
 /** Studioの旧タグIDから新タグスラッグへのマッピング */
-const LEGACY_TAG_MAP: Record<string, string> = {
+export const LEGACY_TAG_MAP: Record<string, string> = {
     adult: '/articles/tag/adult',
     vALcwx8t: '/articles/tag/beginner',
     'XHBU-nhx': '/articles/tag/elementary',
@@ -88,7 +88,7 @@ export function isManagerOnlyPath(pathname: string): boolean {
 }
 
 /** 商圏LPとキーワード競合する旧地域記事の301統合マップ */
-const AREA_ARTICLE_REDIRECT_MAP: Record<string, string> = {
+export const AREA_ARTICLE_REDIRECT_MAP: Record<string, string> = {
     '/articles/personal-swim-hakkei_kanazawa': '/personal_swim/hakkei',
     '/articles/personal-swim-ichikawa': '/personal_swim/ichikawa',
     '/articles/personal-swim-urayasu': '/personal_swim/urayasu',
@@ -177,4 +177,178 @@ export function resolveLegacyStudioRedirect(pathname: string): string | null {
     }
 
     return null;
+}
+
+type NextConfigRouteHas =
+    | { type: 'header' | 'cookie' | 'query'; key: string; value?: string }
+    | { type: 'host'; key?: undefined; value: string };
+
+export interface NextConfigRedirectRule {
+    source: string;
+    destination: string;
+    permanent: boolean;
+    has?: NextConfigRouteHas[];
+    missing?: NextConfigRouteHas[];
+}
+
+export interface NextConfigRewriteRule {
+    source: string;
+    destination: string;
+    has?: NextConfigRouteHas[];
+    missing?: NextConfigRouteHas[];
+}
+
+const PUBLIC_SITE_HOSTS = ['swim-partners.com', 'site.localhost'] as const;
+
+/**
+ * next.config.ts の redirects() 用に Edge Routing で処理する
+ * www正規化・地域記事統合・Studio旧URL 301リダイレクト配列を生成する
+ */
+export function buildNextConfigLegacyRedirects(): NextConfigRedirectRule[] {
+    const forcePublicSite = process.env.FORCE_PUBLIC_SITE === 'true';
+    const rules: NextConfigRedirectRule[] = [];
+
+    // 1. www付き公開ドメインをルートドメインへ301正規化
+    rules.push({
+        source: '/:path*',
+        destination: 'https://swim-partners.com/:path*',
+        permanent: true,
+        has: [{ type: 'host', value: 'www.swim-partners.com' }],
+    });
+
+    // 2. 商圏LPと重複する旧地域記事の301統合
+    for (const [oldPath, newPath] of Object.entries(AREA_ARTICLE_REDIRECT_MAP)) {
+        rules.push({
+            source: oldPath,
+            destination: newPath,
+            permanent: true,
+        });
+    }
+
+    // 3. 完全一致のStudio旧URLリダイレクト
+    const exactRedirects: Array<[string, string]> = [
+        ['/QandA', '/faq'],
+        ['/qanda', '/faq'],
+        ['/search', '/articles'],
+        ['/privacy-1', '/legal/tokushoho'],
+        ['/rule', '/terms'],
+        ['/personal_swim/hachiouji', '/personal_swim/hachioji'],
+        ['/posts', '/articles'],
+        ['/category/interview', '/articles/category/casestudy'],
+    ];
+    for (const [source, destination] of exactRedirects) {
+        rules.push({ source, destination, permanent: true });
+    }
+
+    // 4. ホスト別にトップ遷移先が変わる旧URL (/personal_swim, /aboutus)
+    for (const source of ['/personal_swim', '/aboutus']) {
+        if (forcePublicSite) {
+            rules.push({ source, destination: '/', permanent: true });
+        } else {
+            for (const host of PUBLIC_SITE_HOSTS) {
+                rules.push({
+                    source,
+                    destination: '/',
+                    permanent: true,
+                    has: [{ type: 'host', value: host }],
+                });
+            }
+            rules.push({
+                source,
+                destination: '/site',
+                permanent: true,
+                missing: PUBLIC_SITE_HOSTS.map((host) => ({ type: 'host', value: host })),
+            });
+        }
+    }
+
+    // 5. 記事詳細・お客様の声の旧プレフィックス
+    rules.push(
+        { source: '/zUHb45xV', destination: '/articles', permanent: true },
+        { source: '/zUHb45xV/:slug+', destination: '/articles/:slug+', permanent: true },
+        { source: '/zUHb45xV-1', destination: '/voices', permanent: true },
+        { source: '/zUHb45xV-1/:slug+', destination: '/voices/:slug+', permanent: true }
+    );
+
+    // 6. 旧カテゴリ（個別マッピングを先に評価）
+    for (const [key, destination] of Object.entries(LEGACY_CATEGORY_MAP)) {
+        rules.push({
+            source: `/IDUH9gH2/${key}`,
+            destination,
+            permanent: true,
+        });
+    }
+    rules.push(
+        { source: '/IDUH9gH2', destination: '/articles', permanent: true },
+        { source: '/IDUH9gH2/:slug+', destination: '/articles/category/:slug+', permanent: true }
+    );
+
+    // 7. 旧タグ（個別マッピングを先に評価）
+    for (const [key, destination] of Object.entries(LEGACY_TAG_MAP)) {
+        rules.push({
+            source: `/IDUH9gH2-1/${key}`,
+            destination,
+            permanent: true,
+        });
+    }
+    rules.push(
+        { source: '/IDUH9gH2-1', destination: '/articles', permanent: true },
+        { source: '/IDUH9gH2-1/:slug+', destination: '/articles/tag/:slug+', permanent: true }
+    );
+
+    // 8. 旧ブログ記事パス
+    rules.push({
+        source: '/posts/:slug+',
+        destination: '/articles/:slug+',
+        permanent: true,
+    });
+
+    return rules;
+}
+
+/**
+ * next.config.ts の rewrites().beforeFiles 用に
+ * 公開サイト向け /site/* リライト配列を生成する
+ */
+export function buildNextConfigSiteRewrites(): NextConfigRewriteRule[] {
+    const forcePublicSite = process.env.FORCE_PUBLIC_SITE === 'true';
+    const rules: NextConfigRewriteRule[] = [];
+
+    // 1. 公開ホスト限定のルート・法務ページリライト
+    const hostScopedMappings: Array<[string, string]> = [
+        ['/', '/site'],
+        ['/privacy', '/site/privacy'],
+        ['/terms', '/site/terms'],
+    ];
+    if (forcePublicSite) {
+        for (const [source, destination] of hostScopedMappings) {
+            rules.push({ source, destination });
+        }
+    } else {
+        for (const host of PUBLIC_SITE_HOSTS) {
+            for (const [source, destination] of hostScopedMappings) {
+                rules.push({
+                    source,
+                    destination,
+                    has: [{ type: 'host', value: host }],
+                });
+            }
+        }
+    }
+
+    // 2. 全ホスト共通の公開サブパスリライト
+    for (const subpath of PUBLIC_SITE_SUBPATHS) {
+        rules.push(
+            {
+                source: subpath,
+                destination: `/site${subpath}`,
+            },
+            {
+                source: `${subpath}/:path*`,
+                destination: `/site${subpath}/:path*`,
+            }
+        );
+    }
+
+    return rules;
 }

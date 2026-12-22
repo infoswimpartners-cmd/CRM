@@ -1,5 +1,8 @@
+'use client';
+
 import Link from 'next/link';
 import Image from 'next/image';
+import { usePathname } from 'next/navigation';
 import { SITE_CONFIG, buildLineCtaHref } from '@/lib/site/site-data';
 
 interface SiteFooterProps {
@@ -23,10 +26,13 @@ const MAJOR_AREA_LINKS = [
     { slug: 'osaka', label: '大阪市・北摂' },
 ];
 
-export function SiteFooter({ isPreview = false }: SiteFooterProps) {
-    const homeHref = isPreview ? '/site' : '/';
-    const privacyHref = isPreview ? '/site/privacy' : '/privacy';
-    const termsHref = isPreview ? '/site/terms' : '/terms';
+export function SiteFooter({ isPreview }: SiteFooterProps) {
+    const pathname = usePathname() || '/';
+    // Middlewareヘッダーに依存せず、現在のパスからプレビュー表示かを判定する
+    const resolvedIsPreview = isPreview ?? (pathname === '/site' || pathname.startsWith('/site/'));
+    const homeHref = resolvedIsPreview ? '/site' : '/';
+    const privacyHref = resolvedIsPreview ? '/site/privacy' : '/privacy';
+    const termsHref = resolvedIsPreview ? '/site/terms' : '/terms';
 
     return (
         <footer className="relative z-10 bg-white/86 backdrop-blur-[3px] text-[#475569] border-t border-[#CBE6F0]">

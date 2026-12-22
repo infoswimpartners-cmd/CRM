@@ -8,6 +8,47 @@ import {
     resolveLegacyStudioRedirect,
 } from '@/lib/site/legacy-redirects'
 
+/**
+ * 認証・セッション更新が不要な公開パスを判定する防御的スキップ関数
+ * （matcher外のパスが万一到達した場合でもupdateSessionを呼ばず即返却する）
+ */
+function isPublicBypassPath(pathname: string): boolean {
+    return (
+        pathname === '/site' ||
+        pathname.startsWith('/site/') ||
+        pathname === '/personal_swim' ||
+        pathname.startsWith('/personal_swim/') ||
+        pathname === '/english-swim' ||
+        pathname.startsWith('/english-swim/') ||
+        pathname === '/cases' ||
+        pathname.startsWith('/cases/') ||
+        pathname === '/trial' ||
+        pathname.startsWith('/trial/') ||
+        pathname === '/enroll' ||
+        pathname.startsWith('/enroll/') ||
+        pathname === '/swim-step' ||
+        pathname.startsWith('/swim-step/') ||
+        pathname === '/for-firsttime' ||
+        pathname.startsWith('/for-firsttime/') ||
+        pathname === '/withdraw' ||
+        pathname.startsWith('/withdraw/') ||
+        pathname === '/cancel' ||
+        pathname.startsWith('/cancel/') ||
+        pathname.startsWith('/go/') ||
+        pathname.startsWith('/pay/') ||
+        pathname === '/report' ||
+        pathname.startsWith('/report/') ||
+        pathname === '/propose' ||
+        pathname.startsWith('/propose/') ||
+        pathname === '/success' ||
+        pathname.startsWith('/success/') ||
+        pathname.startsWith('/api/') ||
+        pathname === '/sitemap.xml' ||
+        pathname === '/robots.txt' ||
+        pathname === '/llms.txt'
+    )
+}
+
 export async function proxy(request: NextRequest) {
     try {
         const { pathname, search } = request.nextUrl
@@ -25,7 +66,7 @@ export async function proxy(request: NextRequest) {
 
         const isPublicHost = isPublicSiteHost(host)
 
-        // 順序2: Studio旧URLからの301リダイレクト解決
+        // 順序2: Studio旧URLからの301リダイレクト解決（Edge Routingすり抜け時の安全弁）
         const legacyRedirectPath = resolveLegacyStudioRedirect(pathname)
         if (legacyRedirectPath) {
             const finalPath =
@@ -61,25 +102,8 @@ export async function proxy(request: NextRequest) {
                 })
             }
 
-            // エリアLPや英語水泳LP・指導事例・サイトマップ・llms.txt・LINE中継等はセッション検証をスキップして高速応答
-            if (
-                pathname === '/personal_swim' ||
-                pathname.startsWith('/personal_swim/') ||
-                pathname === '/english-swim' ||
-                pathname.startsWith('/english-swim/') ||
-                pathname === '/cases' ||
-                pathname.startsWith('/cases/') ||
-                pathname === '/sitemap.xml' ||
-                pathname === '/robots.txt' ||
-                pathname === '/llms.txt' ||
-                pathname.startsWith('/go/')
-            ) {
-                const requestHeaders = new Headers(request.headers)
-                requestHeaders.set('x-site-host', 'public')
-                requestHeaders.set('x-pathname', pathname)
-                return NextResponse.next({
-                    request: { headers: requestHeaders },
-                })
+            if (isPublicBypassPath(pathname)) {
+                return NextResponse.next()
             }
         }
 
@@ -95,18 +119,16 @@ export async function proxy(request: NextRequest) {
             })
         }
 
-        if (pathname === '/site' || pathname.startsWith('/site/')) {
-            const requestHeaders = new Headers(request.headers)
-            requestHeaders.set('x-site-host', 'preview')
-            requestHeaders.set('x-pathname', pathname)
-            return NextResponse.next({
-                request: { headers: requestHeaders },
-            })
+        // 公開・非認証パスはupdateSession（認証・DB参照）を実行せず即座に透過
+        if (isPublicBypassPath(pathname)) {
+            return NextResponse.next()
         }
 
         const response = await updateSession(request)
-        // Relax CSP to allow 'eval' in development to fix HMR/UI update issues
-        response.headers.set('Content-Security-Policy', "script-src 'self' 'unsafe-eval' 'unsafe-inline' https:; object-src 'none';")
+        // 開発環境のHMR動作維持用CSPのみローカル開発時に付与
+        if (process.env.NODE_ENV === 'development') {
+            response.headers.set('Content-Security-Policy', "script-src 'self' 'unsafe-eval' 'unsafe-inline' https:; object-src 'none';")
+        }
         return response
     } catch (e: any) {
         console.error("Proxy caught error:", e)
@@ -117,12 +139,44 @@ export async function proxy(request: NextRequest) {
 export const config = {
     matcher: [
         /*
-         * 下記のパス以外すべてにミドルウェアを適用:
-         * - _next/static (静的ファイル)
-         * - _next/image (画像最適化)
-         * - favicon.ico (ファビコン)
-         * - publicフォルダ内の画像、PDF、manifest.jsonなど
+         * 認証・セッション更新・管理画面ドメイン転送が必要なルートのみをホワイトリスト指定。
+         * 公開ページ（/site/*, /articles/*, /personal_swim/*, /cases/* 等）や
+         * /api/*, /sitemap.xml, /robots.txt, /llms.txt, 静的アセット, 404ボットスキャンでは
+         * Middlewareを起動しない。
          */
-        '/((?!_next/static|_next/image|favicon.ico|manifest.json|.*\\.(?:svg|png|jpg|jpeg|gif|webp|pdf)$).*)',
+        '/admin',
+        '/admin/:path*',
+        '/coach',
+        '/coach/:path*',
+        '/customers',
+        '/customers/:path*',
+        '/students',
+        '/students/:path*',
+        '/finance',
+        '/finance/:path*',
+        '/settings',
+        '/settings/:path*',
+        '/change-password',
+        '/change-password/:path*',
+        '/update-password',
+        '/update-password/:path*',
+        '/member',
+        '/member/:path*',
+        '/login',
+        '/login/:path*',
+        '/auth',
+        '/auth/:path*',
+        '/forgot-password',
+        '/forgot-password/:path*',
+        '/reset-password',
+        '/reset-password/:path*',
+        {
+            source: '/',
+            missing: [
+                { type: 'host', value: 'swim-partners.com' },
+                { type: 'host', value: 'www.swim-partners.com' },
+                { type: 'host', value: 'site.localhost' },
+            ],
+        },
     ],
 }

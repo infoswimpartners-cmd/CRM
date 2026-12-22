@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import React from 'react';
-import { headers } from 'next/headers';
 import './site-theme.css';
 import { SiteHeader } from '@/components/site/SiteHeader';
 import { SiteFooter } from '@/components/site/SiteFooter';
@@ -49,9 +48,6 @@ export default async function PublicSiteLayout({
 }: {
     children: React.ReactNode;
 }) {
-    const headerList = await headers();
-    const isPreview = headerList.get('x-site-host') !== 'public';
-
     const organizationJsonLd = {
         '@context': 'https://schema.org',
         '@graph': [
@@ -114,9 +110,9 @@ export default async function PublicSiteLayout({
                 dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationJsonLd) }}
             />
             <UnderwaterAmbientLayer />
-            <SiteHeader isPreview={isPreview} />
+            <SiteHeader />
             <main className="relative z-10 flex-1">{children}</main>
-            <SiteFooter isPreview={isPreview} />
+            <SiteFooter />
             <StickyMobileCta />
         </div>
     );
