@@ -17,6 +17,7 @@
  *   6. フォーム確認後未申込（ホット離脱者）即時自動フォローの実行
  *   7. 友だち追加後1時間未アクション自動フォローの実行
  *   8. フォーム確認画面離脱30分後リマインド配信の実行
+ *   9. リッチメニュー相談ボタン 24〜48時間未返信フォローの実行
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -28,6 +29,7 @@ import {
     processConfirmAbandonmentReminders,
     processConfirm30MinFollowupReminders,
     processInactiveFollowRecovery,
+    processRichMenuConsultNoReplyFollowups,
 } from '@/lib/line-marketing-service';
 
 export const dynamic = 'force-dynamic';
@@ -86,6 +88,14 @@ async function runMarketingDispatcher(options: { dryRun?: boolean } = {}) {
         console.error('[Dispatcher] Error in processConfirm30MinFollowupReminders:', confirm30mErr);
     }
 
+    // 9. リッチメニュー相談ボタン 1通目のみ・24〜48時間未返信フォローの判定・実行
+    let richMenuConsultFollowupResult: any = null;
+    try {
+        richMenuConsultFollowupResult = await processRichMenuConsultNoReplyFollowups({ dryRun });
+    } catch (consultFollowupErr) {
+        console.error('[Dispatcher] Error in processRichMenuConsultNoReplyFollowups:', consultFollowupErr);
+    }
+
     return {
         dryRun,
         timestamp: nowIso,
@@ -97,6 +107,7 @@ async function runMarketingDispatcher(options: { dryRun?: boolean } = {}) {
         confirmRecovery: confirmRecoveryResult,
         confirm30mFollowup: confirm30mFollowupResult,
         inactiveFollowRecovery: inactiveFollowResult,
+        richMenuConsultFollowup: richMenuConsultFollowupResult,
     };
 }
 

@@ -30,6 +30,10 @@ import {
 } from '@/lib/line-marketing-service';
 import { getAllUserTagsMap, getAllUserTags } from '@/lib/line-tracking-service';
 import { getStepLeadState, saveStepLeadState, StepLeadState } from '@/lib/line-step-reminders';
+import {
+    recordNormalizedLineMessage,
+    syncNormalizedContactReadState,
+} from '@/lib/line-channel-store';
 
 const THREAD_INDEX_CONFIG_KEY = 'line_chat_threads_index_v1';
 const CHAT_HISTORY_PREFIX = 'line_chat_history:';
@@ -236,6 +240,34 @@ export async function recordLineChatMessage(params: {
         await saveThreadIndexMap(indexMap);
     } catch (e) {
         console.warn('[LineChatService] Failed to update thread index:', e);
+    }
+
+    // 4. Phase 1 デュアルライト: 公式LINE宛てのみ正規テーブルへ記録（コーチボット由来はWebhook側で専用チャンネルへ記録）
+    if (params.metadata?.is_official_bot !== false) {
+        const normalizedStatus: 'received' | 'sent' | 'failed' | 'skipped' =
+            messageRecord.status === 'received' ||
+            messageRecord.status === 'sent' ||
+            messageRecord.status === 'failed'
+                ? messageRecord.status
+                : messageRecord.direction === 'inbound'
+                    ? 'received'
+                    : 'sent';
+        await recordNormalizedLineMessage({
+            isOfficialBot: true,
+            lineUserId: params.lineUserId,
+            studentId: messageRecord.student_id,
+            displayName: messageRecord.display_name,
+            legacySourceKey: `legacy_chat:${messageRecord.id}`,
+            direction: messageRecord.direction,
+            senderType: messageRecord.sender_type,
+            senderLabel: messageRecord.sender_label,
+            messageType: messageRecord.message_type,
+            messageText: messageRecord.message_text,
+            rawPayload: messageRecord.metadata || {},
+            status: normalizedStatus,
+            isRead: messageRecord.is_read,
+            sentAt: messageRecord.created_at,
+        });
     }
 
     return messageRecord;
@@ -1051,6 +1083,12 @@ export async function markLineChatRead(lineUserId: string): Promise<void> {
         };
         await saveThreadIndexMap(indexMap);
     } catch {}
+
+    // 4. Phase 1 デュアルライト: 正規テーブルの既読・未読0を同期
+    await syncNormalizedContactReadState({
+        lineUserId: cleanId,
+        unreadCount: 0,
+    });
 }
 
 export async function toggleLineChatNeedsReply(lineUserId: string, needsReply: boolean): Promise<void> {
@@ -1073,6 +1111,13 @@ export async function toggleLineChatNeedsReply(lineUserId: string, needsReply: b
     };
 
     await saveThreadIndexMap(indexMap);
+
+    // Phase 1 デュアルライト: 正規テーブルの要対応フラグを同期
+    await syncNormalizedContactReadState({
+        lineUserId: cleanId,
+        needsReply,
+        ...(needsReply ? {} : { unreadCount: 0 }),
+    });
 }
 
 // ==============================================================================
@@ -1286,6 +1331,14 @@ export async function updateLineChatUserProfile(params: UpdateChatUserProfilePar
             updatedAt: new Date().toISOString(),
         };
         await saveThreadIndexMap(indexMap);
+
+        // Phase 1 デュアルライト: 正規テーブルのカスタムメモ・ステータス・表示名を同期
+        await syncNormalizedContactReadState({
+            lineUserId: cleanLineId,
+            displayName: params.customDisplayName?.trim() || undefined,
+            customNotes: params.notes !== undefined ? params.notes : undefined,
+            customStatus: params.status !== undefined ? params.status : undefined,
+        });
 
         return { success: true };
     } catch (e: any) {
