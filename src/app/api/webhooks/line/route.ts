@@ -20,6 +20,11 @@ import {
     type CoachMessageMonitoringDeps,
 } from '@/lib/line-webhook-monitoring'
 import { markProposalCustomerLineReplied } from '@/lib/lead-proposal-dispatcher'
+import { isRichMenuConsultPhrase } from '@/lib/line-consult-guards'
+import {
+    recordNormalizedLineMessage,
+    upsertNormalizedLineContact,
+} from '@/lib/line-channel-store'
 
 /**
  * LINEユーザーの表示名を取得する関数
@@ -146,12 +151,14 @@ export async function POST(req: NextRequest) {
         // 2. 署名検証済みボット情報＆15分ステートレストークン（未移行時は既存長期トークン併用）を解決
         const isOfficialBot = verification.isOfficial
         let coachId: string | null = null
+        let botConfigId: string | null = null
         let botName = isOfficialBot ? '公式LINE' : 'LINEボット'
         let gchatWebhookId: string | null = null
         let coachAccessToken: string | null = null
 
         if (!isOfficialBot && verification.bot) {
             coachId = verification.bot.coachId
+            botConfigId = verification.bot.botConfigId
             botName = verification.bot.botName
             gchatWebhookId = verification.bot.gchatWebhookId
             try {
@@ -217,6 +224,36 @@ export async function POST(req: NextRequest) {
                     if (isOfficialBot) {
                         await handleOfficialLineFollow(lineUserId, displayName)
                     }
+
+                    // Phase 1 デュアルライト: 正規テーブルへフォロー状態とシステムメッセージを保存（非ブロッキング）
+                    await upsertNormalizedLineContact({
+                        isOfficialBot,
+                        botConfigId,
+                        coachId,
+                        destination,
+                        botName,
+                        lineUserId,
+                        displayName,
+                        followStatus: 'following',
+                    })
+                    if (!isOfficialBot) {
+                        await recordNormalizedLineMessage({
+                            isOfficialBot: false,
+                            botConfigId,
+                            coachId,
+                            destination,
+                            botName,
+                            lineUserId,
+                            displayName,
+                            direction: 'inbound',
+                            senderType: 'system_auto',
+                            messageType: 'system',
+                            messageText: '【公式LINEを友だち追加しました】',
+                            senderLabel: displayName ? `${displayName} (友だち追加)` : '友だち追加',
+                            isRead: true,
+                            status: 'received',
+                        })
+                    }
                 } catch (followErr) {
                     console.error('[LINE Webhook] Error in follow monitoring handler:', followErr)
                 }
@@ -253,6 +290,17 @@ export async function POST(req: NextRequest) {
                     if (isOfficialBot) {
                         await handleOfficialLineUnfollow(lineUserId)
                     }
+
+                    // Phase 1 デュアルライト: 正規テーブルのフォロー解除状態を更新（非ブロッキング）
+                    await upsertNormalizedLineContact({
+                        isOfficialBot,
+                        botConfigId,
+                        coachId,
+                        destination,
+                        botName,
+                        lineUserId,
+                        followStatus: 'unfollowed',
+                    })
                 } catch (unfollowErr) {
                     console.error('[LINE Webhook] Error in unfollow monitoring handler:', unfollowErr)
                 }
@@ -372,9 +420,30 @@ export async function POST(req: NextRequest) {
                     console.warn('[LINE Webhook] Non-text chat history record warning:', nonTextErr)
                 }
 
-                // コーチボット宛ての非テキストメッセージは監視ログ記録＋Google Chat通知も全件実施
+                // コーチボット宛ての非テキストメッセージは監視ログ記録＋Google Chat通知＋正規テーブルへデュアルライト
                 if (!isOfficialBot) {
                     const nonTextDirection = event.source?.type === 'user' ? 'customer_to_coach' : 'coach_to_customer'
+                    await recordNormalizedLineMessage({
+                        isOfficialBot: false,
+                        botConfigId,
+                        coachId,
+                        destination,
+                        botName,
+                        lineUserId,
+                        displayName: nonTextDisplayName,
+                        lineMessageId: event.message.id || null,
+                        direction: nonTextDirection === 'customer_to_coach' ? 'inbound' : 'outbound',
+                        senderType: nonTextDirection === 'customer_to_coach' ? 'user' : 'coach',
+                        messageType: event.message.type || 'text',
+                        messageText: labelText,
+                        senderLabel: nonTextDisplayName || '顧客メッセージ',
+                        isRead: false,
+                        status: 'received',
+                        rawPayload: {
+                            messageType: event.message.type,
+                            messageId: event.message.id || null,
+                        },
+                    })
                     await recordAndNotifyCoachLineMessage(
                         {
                             isOfficialBot,
@@ -407,7 +476,10 @@ export async function POST(req: NextRequest) {
                             activityType: 'message_text',
                             activityTitle: 'メッセージを送信しました',
                             activityDetail: messageText,
-                            metadata: { messageId: event.message.id }
+                            metadata: {
+                                messageId: event.message.id,
+                                is_richmenu_consult: isOfficialBot && isRichMenuConsultPhrase(messageText),
+                            }
                         })
                     } catch (actErr) {
                         console.warn('[LINE Webhook] Activity record error for message:', actErr)
@@ -444,9 +516,31 @@ export async function POST(req: NextRequest) {
                     }
                 }
 
-                // 3. コーチボット宛てはキーワード条件・マージ抑制なしで全件記録＆Google Chat通知
-                // （事務局公式ボット宛ては handleOfficialLineMessage 側の通知のみとし、二重通知を防止）
+                // 3. コーチボット宛てはキーワード条件・マージ抑制なしで全件記録＆Google Chat通知＋正規テーブルへデュアルライト
+                // （事務局公式ボット宛ては handleOfficialLineMessage 側の通知・デュアルライトのみとし、二重処理を防止）
                 if (!isOfficialBot) {
+                    if (lineUserId) {
+                        await recordNormalizedLineMessage({
+                            isOfficialBot: false,
+                            botConfigId,
+                            coachId,
+                            destination,
+                            botName,
+                            lineUserId,
+                            displayName,
+                            lineMessageId: event.message.id || null,
+                            direction: direction === 'customer_to_coach' ? 'inbound' : 'outbound',
+                            senderType: direction === 'customer_to_coach' ? 'user' : 'coach',
+                            messageType: 'text',
+                            messageText,
+                            senderLabel: displayName || (direction === 'customer_to_coach' ? '顧客メッセージ' : '担当コーチLINE'),
+                            isRead: false,
+                            status: 'received',
+                            rawPayload: {
+                                messageId: event.message.id || null,
+                            },
+                        })
+                    }
                     await recordAndNotifyCoachLineMessage(
                         {
                             isOfficialBot,

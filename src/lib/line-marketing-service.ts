@@ -36,6 +36,11 @@ import {
     DEFAULT_ENROLL_LIFF_URL,
     fetchStudentRecommendationContext,
 } from '@/lib/line-enrollment-recommendation';
+import {
+    shouldSkipAutoFollowForConsultation,
+    evaluateRichMenuConsultNoReply,
+    isOfficialChatInteractionMessage,
+} from '@/lib/line-consult-guards';
 
 export type {
     SendMessageOptions,
@@ -248,7 +253,7 @@ export async function writeDeliveryLog(params: {
     studentNumber?: string | null;
     studentName?: string | null;
     lineUserId: string;
-    deliveryType: 'broadcast' | 'step_message' | 'test_preview' | 'cart_recovery' | 'confirm_abandon_recovery' | 'confirm_30m_followup' | 'inactive_follow_recovery' | 'direct_chat';
+    deliveryType: 'broadcast' | 'step_message' | 'test_preview' | 'cart_recovery' | 'confirm_abandon_recovery' | 'confirm_30m_followup' | 'inactive_follow_recovery' | 'richmenu_consult_followup' | 'direct_chat';
     campaignId?: string | null;
     stepId?: string | null;
     stepName?: string | null;
@@ -282,7 +287,7 @@ export async function writeDeliveryLog(params: {
         });
 
         // DBのCHECK制約が未マイグレーションで direct_chat / cart_recovery / confirm_30m_followup 等が弾かれた場合、互換種別で再試行
-        if (error && (params.deliveryType === 'direct_chat' || params.deliveryType === 'cart_recovery' || params.deliveryType === 'confirm_30m_followup' || params.deliveryType === 'confirm_abandon_recovery' || params.deliveryType === 'inactive_follow_recovery')) {
+        if (error && (params.deliveryType === 'direct_chat' || params.deliveryType === 'cart_recovery' || params.deliveryType === 'confirm_30m_followup' || params.deliveryType === 'confirm_abandon_recovery' || params.deliveryType === 'inactive_follow_recovery' || params.deliveryType === 'richmenu_consult_followup')) {
             const fallbackStepName =
                 params.stepName ||
                 (params.deliveryType === 'direct_chat'
@@ -291,7 +296,9 @@ export async function writeDeliveryLog(params: {
                         ? '確認画面離脱30分後フォロー'
                         : params.deliveryType === 'confirm_abandon_recovery'
                             ? 'フォーム確認後未申込 即時フォロー'
-                            : 'カゴ落ち自動フォロー');
+                            : params.deliveryType === 'richmenu_consult_followup'
+                                ? '相談ボタン未返信フォロー'
+                                : 'カゴ落ち自動フォロー');
             const retryRes = await supabase.from('line_delivery_logs').insert({
                 student_id: params.studentId || null,
                 student_number: params.studentNumber || null,
@@ -1387,16 +1394,14 @@ export function findPostTrialManualInteraction(
 }
 
 /**
- * 指定ユーザーのDB・app_configs履歴を統合し、体験後の手動やり取り有無を判定する
+ * 指定ユーザーのDB・app_configsチャット履歴を結合して取得する
  */
-async function hasPostTrialManualInteractionForUser(
+async function loadOfficialChatHistoryForUser(
     supabase: ReturnType<typeof createAdminClient>,
-    lineUserId: string | null | undefined,
-    trialCompletedAt?: string | null,
-    enrolledAt?: string | null
-): Promise<{ matched: boolean; message?: any; cutoffIso?: string }> {
+    lineUserId: string | null | undefined
+): Promise<any[]> {
     const cleanId = (lineUserId || '').trim();
-    if (!cleanId) return { matched: false };
+    if (!cleanId) return [];
 
     const [dbChatRes, cfgHistoryRes] = await Promise.all([
         supabase
@@ -1427,6 +1432,22 @@ async function hasPostTrialManualInteractionForUser(
         } catch {}
     }
 
+    return merged;
+}
+
+/**
+ * 指定ユーザーのDB・app_configs履歴を統合し、体験後の手動やり取り有無を判定する
+ */
+async function hasPostTrialManualInteractionForUser(
+    supabase: ReturnType<typeof createAdminClient>,
+    lineUserId: string | null | undefined,
+    trialCompletedAt?: string | null,
+    enrolledAt?: string | null
+): Promise<{ matched: boolean; message?: any; cutoffIso?: string }> {
+    const cleanId = (lineUserId || '').trim();
+    if (!cleanId) return { matched: false };
+
+    const merged = await loadOfficialChatHistoryForUser(supabase, cleanId);
     return findPostTrialManualInteraction(merged, trialCompletedAt, enrolledAt);
 }
 
@@ -2338,6 +2359,27 @@ export async function processCartAbandonmentReminders(
             }
         }
 
+        // 相談中（inquired）・公式LINE手動やり取り済みユーザーへの誤送信を防止
+        if (!forceSend) {
+            const chatHistory = await loadOfficialChatHistoryForUser(supabase, lineUserId);
+            const consultGuard = shouldSkipAutoFollowForConsultation({
+                studentStatus: student?.status,
+                userTags: tags,
+                chatMessages: chatHistory,
+            });
+            if (consultGuard.skip) {
+                skippedCount++;
+                details.push({
+                    lineUserId,
+                    studentName: student?.full_name || candidate.displayName,
+                    action: 'skipped',
+                    reason: consultGuard.reason,
+                    elapsedHours,
+                });
+                continue;
+            }
+        }
+
         // 【最重要安全ガード】: test_only モード時はテスト太郎（0035）以外を完全にスキップ（forceSend時は手動実行許可）
         if (isTestOnly && !forceSend) {
             const isTestUserId = lineUserId === TEST_TARO_LINE_USER_ID;
@@ -3151,6 +3193,27 @@ export async function processConfirmAbandonmentReminders(
             }
         }
 
+        // 相談中（inquired）・公式LINE手動やり取り済みユーザーへの誤送信を防止
+        if (!forceSend) {
+            const chatHistory = await loadOfficialChatHistoryForUser(supabase, lineUserId);
+            const consultGuard = shouldSkipAutoFollowForConsultation({
+                studentStatus: student?.status,
+                userTags: tags,
+                chatMessages: chatHistory,
+            });
+            if (consultGuard.skip) {
+                skippedCount++;
+                details.push({
+                    lineUserId,
+                    studentName: student?.full_name || candidate.displayName,
+                    action: 'skipped',
+                    reason: consultGuard.reason,
+                    elapsedMinutes,
+                });
+                continue;
+            }
+        }
+
         // 【最重要安全ガード】: test_only モード時はテスト太郎（0035）以外を完全にスキップ（forceSend時は手動実行許可）
         if (isTestOnly && !forceSend) {
             const isTestUserId = lineUserId === TEST_TARO_LINE_USER_ID;
@@ -3869,6 +3932,28 @@ export async function processConfirm30MinFollowupReminders(
             continue;
         }
 
+        // 相談中（inquired）・公式LINE手動やり取り済みユーザーへの誤送信を防止
+        if (!forceSend) {
+            const chatHistory = await loadOfficialChatHistoryForUser(supabase, lineUserId);
+            const consultGuard = shouldSkipAutoFollowForConsultation({
+                studentStatus: student?.status,
+                userTags: freshTagNames,
+                chatMessages: chatHistory,
+            });
+            if (consultGuard.skip) {
+                skippedCount++;
+                details.push({
+                    lineUserId,
+                    studentName: student?.full_name || candidate.displayName,
+                    action: 'skipped',
+                    reason: consultGuard.reason,
+                    elapsedMinutes,
+                    confirmedAt: latestConfirmedAt.toISOString(),
+                });
+                continue;
+            }
+        }
+
         // (a)-3 leads テーブルで確認画面到達以降に申込レコードが作成・更新されていないか直前確認
         try {
             const { data: recentLead } = await supabase
@@ -4291,6 +4376,361 @@ export function scheduleLazyConfirm30MinFollowup(
     }
     void task();
 }
+
+// ==============================================================================
+// 16. リッチメニュー相談ボタン 1通目のみ・24〜48時間未返信 1回限りフォロー
+// ==============================================================================
+
+export const RICHMENU_CONSULT_FOLLOWUP_MODE_KEY = 'line_richmenu_consult_followup_mode';
+export const RICHMENU_CONSULT_FOLLOWUP_TEMPLATE_KEY = 'line_richmenu_consult_followup_template';
+
+export const DEFAULT_RICHMENU_CONSULT_FOLLOWUP_TEMPLATE = `{{name}} 様、Swim Partners事務局です😊
+先日はリッチメニューのご相談ボタンよりご連絡いただきありがとうございます。
+
+もしお探しのエリアやご希望の条件がお決まりでしたら、以下の2点だけこのLINEへそのままお送りいただければ、担当スタッフが最適なプール・空き枠をお調べいたします🏊‍♂️
+
+① ご希望のエリア・最寄り駅
+② お子様／大人・ご希望の曜日や時間帯
+
+※誤ってタップされた場合や、まだご検討中の場合はご返信不要ですのでご安心ください✨`;
+
+export interface ProcessRichMenuConsultFollowupOptions {
+    dryRun?: boolean;
+    nowDate?: Date;
+    targetLineUserId?: string;
+    forceSend?: boolean;
+}
+
+export interface ProcessRichMenuConsultFollowupResult {
+    processedCount: number;
+    successCount: number;
+    skippedCount: number;
+    failedCount: number;
+    isOutsideHours?: boolean;
+    mode: 'active' | 'test_only' | 'paused';
+    details: Array<{
+        lineUserId: string;
+        studentName?: string;
+        action: 'sent' | 'skipped' | 'dry_run' | 'failed';
+        reason?: string;
+        tappedAt?: string;
+        elapsedHours?: number;
+    }>;
+}
+
+/**
+ * リッチメニューの相談ボタン（定型文1通目）を押したまま24〜48時間経過し、
+ * 顧客の2通目返信および管理者の個別返信がないユーザーへ1回限り確認フォローを送信する。
+ * 安全デフォルトは test_only モード（明示的に active へ設定した場合のみ全ユーザー対象）。
+ */
+export async function processRichMenuConsultNoReplyFollowups(
+    options: ProcessRichMenuConsultFollowupOptions = {}
+): Promise<ProcessRichMenuConsultFollowupResult> {
+    const { dryRun = false, nowDate = new Date(), targetLineUserId, forceSend = false } = options;
+    const supabase = createAdminClient();
+
+    // 1. 配信時間帯ガード判定 (JST 8:30〜21:30)
+    const jstDate = new Date(nowDate.getTime() + 9 * 60 * 60 * 1000);
+    const jstMinutesOfDay = jstDate.getUTCHours() * 60 + jstDate.getUTCMinutes();
+    if (!forceSend && (jstMinutesOfDay < 510 || jstMinutesOfDay > 1290)) {
+        return {
+            processedCount: 0,
+            successCount: 0,
+            skippedCount: 0,
+            failedCount: 0,
+            isOutsideHours: true,
+            mode: 'test_only',
+            details: [],
+        };
+    }
+
+    // 2. 稼働モード取得（安全デフォルト: test_only）
+    const { data: modeConfig } = await supabase
+        .from('app_configs')
+        .select('value')
+        .eq('key', RICHMENU_CONSULT_FOLLOWUP_MODE_KEY)
+        .maybeSingle();
+
+    const rawMode = modeConfig?.value?.trim().toLowerCase();
+    const mode: 'active' | 'test_only' | 'paused' =
+        rawMode === 'active'
+            ? 'active'
+            : rawMode === 'paused' || rawMode === 'inactive'
+                ? 'paused'
+                : 'test_only';
+
+    if (mode === 'paused' && !forceSend) {
+        return {
+            processedCount: 0,
+            successCount: 0,
+            skippedCount: 0,
+            failedCount: 0,
+            mode,
+            details: [],
+        };
+    }
+
+    // 3. テンプレート取得
+    const { data: templateConfig } = await supabase
+        .from('app_configs')
+        .select('value')
+        .eq('key', RICHMENU_CONSULT_FOLLOWUP_TEMPLATE_KEY)
+        .maybeSingle();
+    const templateText = templateConfig?.value?.trim() || DEFAULT_RICHMENU_CONSULT_FOLLOWUP_TEMPLATE;
+
+    // 4. RICHMENU_CONSULT タグ保有者を抽出
+    const allUserTags = await getAllUserTags();
+    const userTagsMap = new Map<string, Set<string>>();
+    const userDisplayNameMap = new Map<string, string>();
+    for (const tag of allUserTags) {
+        if (!tag.line_user_id) continue;
+        let set = userTagsMap.get(tag.line_user_id);
+        if (!set) {
+            set = new Set<string>();
+            userTagsMap.set(tag.line_user_id, set);
+        }
+        set.add(tag.tag_name);
+        if (tag.display_name && !userDisplayNameMap.has(tag.line_user_id)) {
+            userDisplayNameMap.set(tag.line_user_id, tag.display_name);
+        }
+    }
+
+    let candidateLineUserIds = Array.from(userTagsMap.entries())
+        .filter(([, tagSet]) => tagSet.has(STANDARD_TAGS.RICHMENU_CONSULT))
+        .map(([lid]) => lid);
+
+    if (targetLineUserId) {
+        const cleanTarget = targetLineUserId.trim();
+        candidateLineUserIds = candidateLineUserIds.includes(cleanTarget)
+            ? [cleanTarget]
+            : forceSend
+                ? [cleanTarget]
+                : [];
+    }
+
+    let successCount = 0;
+    let skippedCount = 0;
+    let failedCount = 0;
+    const details: ProcessRichMenuConsultFollowupResult['details'] = [];
+
+    const excludeStatuses = new Set([
+        'applied',
+        'trial_pending',
+        'trial_confirmed',
+        'trial_billed',
+        'trial_done',
+        'active',
+        'withdrawn',
+    ]);
+
+    for (const lineUserId of candidateLineUserIds) {
+        const tags = userTagsMap.get(lineUserId) || new Set<string>();
+
+        if (
+            !forceSend &&
+            (tags.has(STANDARD_TAGS.RICHMENU_CONSULT_FOLLOWUP_SENT) ||
+                tags.has(STANDARD_TAGS.FORM_APPLIED) ||
+                tags.has(STANDARD_TAGS.TRIAL_DONE))
+        ) {
+            skippedCount++;
+            details.push({
+                lineUserId,
+                studentName: userDisplayNameMap.get(lineUserId),
+                action: 'skipped',
+                reason: tags.has(STANDARD_TAGS.RICHMENU_CONSULT_FOLLOWUP_SENT)
+                    ? 'already_richmenu_consult_followup_sent'
+                    : 'already_applied_or_trial_done',
+            });
+            continue;
+        }
+
+        // 生徒情報の照会
+        let student: any = null;
+        try {
+            const { data } = await supabase
+                .from('students')
+                .select('id, student_number, full_name, status')
+                .eq('line_user_id', lineUserId)
+                .order('created_at', { ascending: false })
+                .limit(1)
+                .maybeSingle();
+            student = data;
+        } catch {}
+
+        const studentName = (student?.full_name || userDisplayNameMap.get(lineUserId) || 'お客様').trim();
+
+        if (!forceSend && student && excludeStatuses.has(student.status)) {
+            skippedCount++;
+            details.push({
+                lineUserId,
+                studentName,
+                action: 'skipped',
+                reason: `student_already_${student.status}`,
+            });
+            continue;
+        }
+
+        // ブロック中かチェック
+        try {
+            const { data: stepCfg } = await supabase
+                .from('app_configs')
+                .select('value')
+                .eq('key', `line_step:${lineUserId}`)
+                .maybeSingle();
+            if (stepCfg?.value) {
+                const parsed = JSON.parse(stepCfg.value);
+                if (!forceSend && parsed?.is_blocked) {
+                    skippedCount++;
+                    details.push({
+                        lineUserId,
+                        studentName,
+                        action: 'skipped',
+                        reason: 'user_blocked',
+                    });
+                    continue;
+                }
+            }
+        } catch {}
+
+        // チャット履歴から2通目未返信かつ24〜48時間経過か判定
+        const chatHistory = await loadOfficialChatHistoryForUser(supabase, lineUserId);
+        const evalRes = evaluateRichMenuConsultNoReply({
+            chatMessages: chatHistory,
+            nowDate,
+        });
+
+        if (!forceSend && !evalRes.eligible) {
+            skippedCount++;
+            details.push({
+                lineUserId,
+                studentName,
+                action: 'skipped',
+                reason: evalRes.reason,
+                tappedAt: evalRes.tappedAt,
+                elapsedHours: evalRes.elapsedHours,
+            });
+            continue;
+        }
+
+        // test_only モード時は会員番号0035（テスト太郎）のみ許可
+        if (mode === 'test_only' && !forceSend) {
+            const isTestUserId = lineUserId === TEST_TARO_LINE_USER_ID;
+            const isTestStudentNumber = student?.student_number === TEST_TARO_STUDENT_NUMBER;
+            if (!isTestUserId && !isTestStudentNumber) {
+                skippedCount++;
+                details.push({
+                    lineUserId,
+                    studentName,
+                    action: 'skipped',
+                    reason: 'test_only_mode_guard',
+                    tappedAt: evalRes.tappedAt,
+                    elapsedHours: evalRes.elapsedHours,
+                });
+                continue;
+            }
+        }
+
+        if (dryRun) {
+            successCount++;
+            details.push({
+                lineUserId,
+                studentName,
+                action: 'dry_run',
+                reason: 'simulated_send_success',
+                tappedAt: evalRes.tappedAt,
+                elapsedHours: evalRes.elapsedHours,
+            });
+            continue;
+        }
+
+        const personalizedMessage = templateText
+            .replace(/\{\{name\}\}/g, studentName)
+            .replace(/\{\{student_name\}\}/g, studentName);
+
+        const sendResult = await sendSingleLineMessage({
+            studentId: student?.id,
+            studentNumber: student?.student_number || undefined,
+            studentName,
+            lineUserId,
+            rawMessage: templateText,
+            variables: {
+                name: studentName,
+                student_name: studentName,
+            },
+            deliveryType: 'richmenu_consult_followup',
+            campaignId: 'richmenu_consult_no_reply_followup',
+            stepName: '相談ボタン未返信フォロー',
+        });
+
+        if (sendResult.success) {
+            successCount++;
+
+            await addTagToUser(lineUserId, STANDARD_TAGS.RICHMENU_CONSULT_FOLLOWUP_SENT, {
+                category: 'automation',
+                displayName: studentName,
+                studentId: student?.id || undefined,
+                metadata: {
+                    sent_at: new Date().toISOString(),
+                    tapped_at: evalRes.tappedAt,
+                },
+            });
+
+            try {
+                const { recordLineChatMessage } = await import('@/lib/line-chat-service');
+                await recordLineChatMessage({
+                    lineUserId,
+                    studentId: student?.id || null,
+                    displayName: studentName,
+                    direction: 'outbound',
+                    senderType: 'system_auto',
+                    messageType: 'step_message',
+                    messageText: personalizedMessage,
+                    senderLabel: '相談ボタン未返信フォロー',
+                    isRead: true,
+                    status: 'sent',
+                    metadata: {
+                        automation_type: 'richmenu_consult_followup',
+                        tapped_at: evalRes.tappedAt,
+                    },
+                });
+            } catch (chatErr) {
+                console.warn('[RichMenuConsultFollowup] Failed to record chat message:', chatErr);
+            }
+
+            details.push({
+                lineUserId,
+                studentName,
+                action: 'sent',
+                tappedAt: evalRes.tappedAt,
+                elapsedHours: evalRes.elapsedHours,
+            });
+        } else {
+            failedCount++;
+            details.push({
+                lineUserId,
+                studentName,
+                action: 'failed',
+                reason: sendResult.error,
+                tappedAt: evalRes.tappedAt,
+                elapsedHours: evalRes.elapsedHours,
+            });
+        }
+
+        await new Promise((r) => setTimeout(r, 80));
+    }
+
+    return {
+        processedCount: candidateLineUserIds.length,
+        successCount,
+        skippedCount,
+        failedCount,
+        mode,
+        details,
+    };
+}
+
+// 未使用警告防止（line-consult-guards とのルール整合確認用）
+export { isOfficialChatInteractionMessage };
 
 
 

@@ -1,6 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { sendGoogleChatMessage } from '@/lib/google-chat'
 import { getOfficialLineAccessTokenSync } from '@/lib/line-official-token'
+import { isRichMenuConsultPhrase } from '@/lib/line-consult-guards'
 
 const OFFICIAL_BOT_USER_ID = 'U97d99b9c221da2a8232e81e79f1b1bd9'
 const OFFICIAL_BOT_BASIC_ID = '@607ekntf'
@@ -426,6 +427,7 @@ export async function handleOfficialLineUnfollow(lineUserId: string): Promise<vo
 export async function handleOfficialLineMessage(lineUserId: string, messageText: string, displayName?: string | null): Promise<void> {
     const supabase = createAdminClient()
     const state = await getStepLeadState(lineUserId)
+    const isRichMenuConsult = isRichMenuConsultPhrase(messageText)
 
     // 0. 1対1個別チャット履歴にユーザーからの受信メッセージを永続保存
     try {
@@ -440,10 +442,43 @@ export async function handleOfficialLineMessage(lineUserId: string, messageText:
             senderLabel: displayName || state?.display_name || '公式LINEユーザー',
             isRead: false,
             status: 'received',
-            metadata: { is_official_bot: true },
+            metadata: {
+                is_official_bot: true,
+                is_richmenu_consult: isRichMenuConsult,
+            },
         })
     } catch (chatErr) {
         console.error('[Official LINE Step] Failed to record inbound chat message:', chatErr)
+    }
+
+    // 0.5. 相談・問い合わせタグ自動付与 & friend_only タグ整理
+    try {
+        const { addTagToUser, removeTagFromUser, STANDARD_TAGS } = await import('@/lib/line-tracking-service')
+        const nowIso = new Date().toISOString()
+        const resolvedDisplayName = displayName || state?.display_name || undefined
+
+        await addTagToUser(lineUserId, STANDARD_TAGS.INQUIRED, {
+            category: 'status',
+            displayName: resolvedDisplayName,
+            metadata: {
+                inquired_at: nowIso,
+                via_richmenu_consult: isRichMenuConsult,
+            },
+        })
+        await removeTagFromUser(lineUserId, STANDARD_TAGS.FRIEND_ONLY)
+
+        if (isRichMenuConsult) {
+            await addTagToUser(lineUserId, STANDARD_TAGS.RICHMENU_CONSULT, {
+                category: 'behavior',
+                displayName: resolvedDisplayName,
+                metadata: {
+                    tapped_at: nowIso,
+                    phrase: messageText.trim(),
+                },
+            })
+        }
+    } catch (tagErr) {
+        console.error('[Official LINE Step] Failed to update inquiry tags:', tagErr)
     }
 
     // もしステップ配信対象中であれば即座に停止

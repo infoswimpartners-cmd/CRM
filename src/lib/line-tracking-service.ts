@@ -36,6 +36,9 @@ export const STANDARD_TAGS = {
     FORM_CONFIRMED: 'trial_form_confirmed', // 体験申込フォーム確認画面閲覧（入力完了・未申込）
     FORM_APPLIED: 'trial_applied',         // 体験申込完了
     FRIEND_ONLY: 'friend_only',            // 友だち追加のみ
+    INQUIRED: 'inquired',                  // 問い合わせ・相談中
+    RICHMENU_CONSULT: 'richmenu_consult',  // リッチメニュー相談ボタンタップ
+    RICHMENU_CONSULT_FOLLOWUP_SENT: 'richmenu_consult_followup_sent', // 相談ボタン未返信フォロー送信済
     REFERRAL: 'referral_lead',             // お友達紹介キャンペーン経由
     CART_RECOVERY_SENT: 'cart_recovery_sent', // カゴ落ちフォロー送信済
     CONFIRM_ABANDON_RECOVERY_SENT: 'confirm_abandon_recovery_sent', // フォーム確認後未申込の即時フォロー送信済
@@ -76,6 +79,21 @@ export const TAG_LABELS: Record<string, { label: string; category: string; descr
         label: '友だち追加のみ',
         category: 'status',
         description: '公式LINEを追加したがまだ申込をしていないユーザー'
+    },
+    [STANDARD_TAGS.INQUIRED]: {
+        label: '問い合わせ・相談中',
+        category: 'status',
+        description: '公式LINEから相談・問い合わせメッセージを送信したユーザー'
+    },
+    [STANDARD_TAGS.RICHMENU_CONSULT]: {
+        label: 'リッチメニュー相談ボタン',
+        category: 'behavior',
+        description: '公式LINEリッチメニューの相談ボタン（定型文）をタップしたユーザー'
+    },
+    [STANDARD_TAGS.RICHMENU_CONSULT_FOLLOWUP_SENT]: {
+        label: '相談ボタン未返信フォロー済',
+        category: 'automation',
+        description: 'リッチメニュー相談ボタン押下後に2通目の返信がないユーザーへ確認フォローを送信済み'
     },
     [STANDARD_TAGS.CART_RECOVERY_SENT]: {
         label: 'カゴ落ちフォロー送信済',
