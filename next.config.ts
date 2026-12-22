@@ -1,7 +1,21 @@
 import type { NextConfig } from "next";
+import {
+  buildNextConfigLegacyRedirects,
+  buildNextConfigSiteRewrites,
+} from "./src/lib/site/legacy-redirects";
 
 const nextConfig: NextConfig = {
   /* config options here */
+  async redirects() {
+    // www正規化・地域記事統合・Studio旧URLリダイレクトをEdge Routingで処理しMiddleware起動を回避
+    return buildNextConfigLegacyRedirects();
+  },
+  async rewrites() {
+    // 公開サイトの /site/* リライトをEdge Routingで処理しISRと高速応答を維持
+    return {
+      beforeFiles: buildNextConfigSiteRewrites(),
+    };
+  },
   async headers() {
     return [
       {

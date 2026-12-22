@@ -31,8 +31,10 @@ const SUB_PAGE_LINKS = [
     { href: '/hiring', label: 'コーチ募集' },
 ];
 
-export function SiteHeader({ isPreview = false }: SiteHeaderProps) {
+export function SiteHeader({ isPreview }: SiteHeaderProps) {
     const pathname = usePathname() || '/';
+    // Middlewareヘッダーに依存せず、現在のパスからプレビュー表示かを判定する
+    const resolvedIsPreview = isPreview ?? (pathname === '/site' || pathname.startsWith('/site/'));
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const isTopPage = pathname === '/' || pathname === '/site';
     const isFullBleedHeroPage =
@@ -81,7 +83,7 @@ export function SiteHeader({ isPreview = false }: SiteHeaderProps) {
         };
     }, [mobileMenuOpen]);
 
-    const homeHref = isPreview ? '/site' : '/';
+    const homeHref = resolvedIsPreview ? '/site' : '/';
 
     const resolveSectionHref = (hash: string) => {
         return isTopPage ? hash : `${homeHref}${hash}`;
