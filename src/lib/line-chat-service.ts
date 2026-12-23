@@ -9,7 +9,6 @@
  *   5. 会員番号0035（テスト太郎）の物理セキュリティガード統合
  */
 
-import { after } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import {
     LineChatMessage,
@@ -41,9 +40,14 @@ const CHAT_HISTORY_PREFIX = 'line_chat_history:';
 const MAX_HISTORY_PER_USER = 200;
 
 /**
- * Next.js の after() を単体テスト等の非リクエストコンテキストでも安全に実行するラッパー
+ * バックグラウンドタスク実行ヘルパー
+ * 呼び出し元（Server Action 等）から scheduleBackgroundTask（Next.js after() ラッパー）が渡された場合はそれを優先し、
+ * 未指定（Client 経由バンドルや単体テスト等の非リクエストコンテキスト）の場合は非同期マイクロタスクで実行する
  */
-function runAfterSafely(task: () => void | Promise<void>): void {
+function runBackgroundTask(
+    task: () => void | Promise<void>,
+    scheduleBackgroundTask?: (task: () => void | Promise<void>) => void
+): void {
     const safeTask = async () => {
         try {
             await task();
@@ -51,11 +55,11 @@ function runAfterSafely(task: () => void | Promise<void>): void {
             console.warn('[LineChatService] Background task warning:', err);
         }
     };
-    try {
-        after(safeTask);
-    } catch {
-        void Promise.resolve().then(safeTask);
+    if (scheduleBackgroundTask) {
+        scheduleBackgroundTask(safeTask);
+        return;
     }
+    void Promise.resolve().then(safeTask);
 }
 
 export interface ChatThreadIndexEntry {
@@ -1194,6 +1198,7 @@ export async function sendDirectLineChatMessage(
         channelId?: string;
         contactId?: string;
         deferBackgroundTasks?: boolean;
+        scheduleBackgroundTask?: (task: () => void | Promise<void>) => void;
     }
 ): Promise<SendMessageResult & { chatMessage?: LineChatMessage | null; normalizedMessage?: NormalizedDirectChatMessageResult | null }> {
     const cleanLineId = (params.lineUserId || '').trim();
@@ -1231,6 +1236,7 @@ export async function sendDirectLineChatMessage(
         stepName: '個別トーク（1対1チャット）',
         isTestPreview: params.isTestPreview,
         deferDeliveryLog: deferBackground,
+        scheduleBackgroundTask: params.scheduleBackgroundTask,
     });
 
     const nowIso = new Date().toISOString();
@@ -1307,7 +1313,7 @@ export async function sendDirectLineChatMessage(
               }
             : null;
 
-        runAfterSafely(async () => {
+        runBackgroundTask(async () => {
             await Promise.all([
                 recordLineChatMessage({
                     id: legacyMsgId,
@@ -1327,7 +1333,7 @@ export async function sendDirectLineChatMessage(
                 }),
                 runStepStops(),
             ]);
-        });
+        }, params.scheduleBackgroundTask);
 
         return {
             ...sendRes,

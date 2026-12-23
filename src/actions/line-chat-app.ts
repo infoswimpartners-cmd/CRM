@@ -829,6 +829,7 @@ export async function sendOfficialLineChatReplyAction(params: {
             channelId: channel.id,
             contactId: contact.id,
             deferBackgroundTasks: true,
+            scheduleBackgroundTask: runInBackground,
         });
 
         if (!res.success) {
