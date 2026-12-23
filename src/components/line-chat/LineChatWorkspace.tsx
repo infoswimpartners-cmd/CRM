@@ -133,12 +133,251 @@ function formatClock(iso: string): string {
     }
 }
 
+const MAX_CONVERSATION_CACHE_SIZE = 30;
+const THREAD_SERVER_FETCH_LIMIT = 100;
+const REALTIME_FALLBACK_DEBOUNCE_MS = 800;
+const SERVER_SEARCH_DEBOUNCE_MS = 250;
+const DUPLICATE_SEND_GUARD_MS = 500;
+
+interface ConversationCacheEntry {
+    channelId: string;
+    messages: LineChatMessageItem[];
+    profile: LineChatContactProfile | null;
+    hasMore: boolean;
+    updatedAt: number;
+}
+
+interface ThreadCacheEntry {
+    threads: LineChatThreadItem[];
+    hasMoreServer: boolean;
+    updatedAt: number;
+}
+
+function createOptimisticMessageId(): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return `optimistic-${crypto.randomUUID()}`;
+    }
+    return `optimistic-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function sortThreadsByLatest(list: LineChatThreadItem[]): LineChatThreadItem[] {
+    return [...list].sort((a, b) => {
+        const ta = a.lastMessageAt ? Date.parse(a.lastMessageAt) : 0;
+        const tb = b.lastMessageAt ? Date.parse(b.lastMessageAt) : 0;
+        if (tb !== ta) return tb - ta;
+        return 0;
+    });
+}
+
+function filterThreadsLocally(
+    list: LineChatThreadItem[],
+    filter: 'all' | 'needs_reply' | 'unread',
+    searchQuery: string
+): LineChatThreadItem[] {
+    const q = searchQuery.trim().toLowerCase();
+    return list.filter((t) => {
+        if (filter === 'needs_reply' && !t.needsReply) return false;
+        if (filter === 'unread' && t.unreadCount <= 0) return false;
+        if (!q) return true;
+        return (
+            t.displayName.toLowerCase().includes(q) ||
+            (t.lastMessageText || '').toLowerCase().includes(q) ||
+            (t.studentNumber || '').toLowerCase().includes(q) ||
+            t.lineUserId.toLowerCase().includes(q) ||
+            t.tags.some((tag) => tag.toLowerCase().includes(q))
+        );
+    });
+}
+
+function mergeServerAndOptimisticMessages(
+    serverMessages: LineChatMessageItem[],
+    currentMessages: LineChatMessageItem[],
+    pendingOptimisticIds: Set<string>
+): LineChatMessageItem[] {
+    const serverIds = new Set(serverMessages.map((m) => m.id));
+    const pendingExtras = currentMessages.filter(
+        (m) =>
+            m.id.startsWith('optimistic-') &&
+            pendingOptimisticIds.has(m.id) &&
+            !serverIds.has(m.id)
+    );
+    if (pendingExtras.length === 0) return serverMessages;
+    return [...serverMessages, ...pendingExtras];
+}
+
+// スレッド行コンポーネント（コンポーザー入力時の不要な再描画を防止）
+const ThreadRow = React.memo(function ThreadRow({
+    thread,
+    active,
+    onSelect,
+}: {
+    thread: LineChatThreadItem;
+    active: boolean;
+    onSelect: (contactId: string) => void;
+}) {
+    const statusBadge = thread.studentStatus ? STATUS_BADGE_MAP[thread.studentStatus] : null;
+    return (
+        <button
+            type="button"
+            onClick={() => onSelect(thread.id)}
+            className={`w-full px-3.5 py-3 text-left transition-colors ${
+                active
+                    ? 'bg-emerald-50/80 border-l-4 border-l-[#06C755]'
+                    : 'hover:bg-slate-50'
+            }`}
+        >
+            <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                    <span className="text-xs font-bold text-slate-900 truncate">
+                        {thread.displayName}
+                    </span>
+                    {thread.studentNumber && (
+                        <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                            #{thread.studentNumber}
+                        </span>
+                    )}
+                </div>
+                <span className="text-[10px] text-slate-400 whitespace-nowrap shrink-0">
+                    {formatShortTime(thread.lastMessageAt)}
+                </span>
+            </div>
+
+            <div className="mt-1 flex items-center justify-between gap-2">
+                <p className="text-[11px] text-slate-500 truncate min-w-0 flex-1">
+                    {thread.lastMessageDirection === 'outbound' ? '↪ ' : ''}
+                    {thread.lastMessageText || 'メッセージなし'}
+                </p>
+                <div className="flex items-center gap-1 shrink-0">
+                    {thread.needsReply && (
+                        <Flag
+                            className="h-3 w-3 text-amber-500 fill-amber-500 shrink-0"
+                            aria-label="要対応"
+                        />
+                    )}
+                    {thread.unreadCount > 0 && (
+                        <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                            {thread.unreadCount}
+                        </span>
+                    )}
+                </div>
+            </div>
+
+            {(statusBadge || thread.tags.includes('richmenu_consult')) && (
+                <div className="mt-1.5 flex items-center gap-1 overflow-x-auto">
+                    {statusBadge && (
+                        <span
+                            className={`rounded-full border px-1.5 py-0 text-[10px] font-semibold whitespace-nowrap shrink-0 ${statusBadge.className}`}
+                        >
+                            {statusBadge.label}
+                        </span>
+                    )}
+                    {thread.tags.includes('richmenu_consult') && (
+                        <span className="rounded-full border border-sky-200 bg-sky-50 px-1.5 py-0 text-[10px] font-semibold text-sky-700 whitespace-nowrap shrink-0">
+                            相談ボタン
+                        </span>
+                    )}
+                </div>
+            )}
+        </button>
+    );
+});
+
+// メッセージバブルコンポーネント（コンポーザー入力時の不要な再描画を防止）
+const MessageBubbleRow = React.memo(function MessageBubbleRow({
+    msg,
+    showDate,
+    dateLabel,
+}: {
+    msg: LineChatMessageItem;
+    showDate: boolean;
+    dateLabel: string;
+}) {
+    const isOutbound = msg.direction === 'outbound';
+    const isSystem = msg.senderType === 'system_auto' && msg.messageType === 'system';
+    const isOptimistic = msg.id.startsWith('optimistic-');
+    const typeBadge = MESSAGE_TYPE_BADGES[msg.messageType];
+
+    return (
+        <>
+            {showDate && (
+                <div className="flex justify-center py-2">
+                    <span className="rounded-full bg-slate-200/80 px-3 py-0.5 text-[10px] font-medium text-slate-600">
+                        {dateLabel}
+                    </span>
+                </div>
+            )}
+
+            {isSystem ? (
+                <div className="flex justify-center">
+                    <span className="rounded-full bg-white/80 border border-slate-200 px-3 py-1 text-[11px] text-slate-500">
+                        {msg.messageText}
+                    </span>
+                </div>
+            ) : (
+                <div className={`flex flex-col ${isOutbound ? 'items-end' : 'items-start'}`}>
+                    <div className="mb-0.5 flex items-center gap-1.5 text-[10px] text-slate-500 px-1">
+                        <span>{msg.senderLabel || (isOutbound ? '送信' : '顧客')}</span>
+                        {typeBadge && (
+                            <span className="rounded bg-slate-200 px-1.5 py-0 text-[9px] font-semibold text-slate-700">
+                                {typeBadge}
+                            </span>
+                        )}
+                    </div>
+                    <div
+                        className={`flex items-end gap-1.5 max-w-[85%] sm:max-w-[75%] ${
+                            isOutbound ? 'flex-row-reverse' : 'flex-row'
+                        }`}
+                    >
+                        <div
+                            className={`rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed whitespace-pre-wrap break-words shadow-xs transition-opacity ${
+                                isOptimistic ? 'opacity-85' : ''
+                            } ${
+                                isOutbound
+                                    ? msg.senderType === 'coach'
+                                        ? 'bg-sky-100 text-slate-900 border border-sky-200 rounded-tr-sm'
+                                        : msg.senderType === 'system_auto'
+                                            ? 'bg-emerald-50 text-slate-900 border border-emerald-200 rounded-tr-sm'
+                                            : 'bg-[#06C755] text-white rounded-tr-sm'
+                                    : 'bg-white text-slate-900 border border-slate-200 rounded-tl-sm'
+                            }`}
+                        >
+                            {msg.messageText}
+                        </div>
+                        <div className="flex flex-col items-end shrink-0 pb-0.5">
+                            {isOptimistic ? (
+                                <span className="text-[10px] text-slate-400 whitespace-nowrap">
+                                    送信中...
+                                </span>
+                            ) : (
+                                <span className="text-[10px] text-slate-400 whitespace-nowrap">
+                                    {formatClock(msg.sentAt)}
+                                </span>
+                            )}
+                        </div>
+                    </div>
+                    {msg.status === 'failed' && (
+                        <span className="mt-1 inline-flex items-center gap-1 text-[10px] text-rose-600">
+                            <AlertCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            送信失敗
+                        </span>
+                    )}
+                </div>
+            )}
+        </>
+    );
+});
+
 interface LineChatWorkspaceProps {
     initialActor: LineChatActor;
     initialChannels: NormalizedChannelSummary[];
     initialChannelParam: string | null;
     initialContactParam: string | null;
     initialUserParam: string | null;
+    initialThreads?: LineChatThreadItem[];
+    initialSelectedContactId?: string | null;
+    initialMessages?: LineChatMessageItem[];
+    initialProfile?: LineChatContactProfile | null;
+    initialHasMoreMessages?: boolean;
 }
 
 export function LineChatWorkspace({
@@ -147,6 +386,11 @@ export function LineChatWorkspace({
     initialChannelParam,
     initialContactParam,
     initialUserParam,
+    initialThreads,
+    initialSelectedContactId,
+    initialMessages,
+    initialProfile,
+    initialHasMoreMessages,
 }: LineChatWorkspaceProps) {
     const [channels, setChannels] = useState<NormalizedChannelSummary[]>(initialChannels);
     const [channelSearch, setChannelSearch] = useState('');
@@ -162,6 +406,23 @@ export function LineChatWorkspace({
         return initialChannels[0]?.id || null;
     }, [initialChannelParam, initialChannels]);
 
+    const hasInitialThreads = initialThreads !== undefined;
+    const resolvedInitialContactId = useMemo(() => {
+        if (initialSelectedContactId !== undefined) return initialSelectedContactId;
+        if (!initialThreads) return null;
+        const matched =
+            (initialContactParam && initialThreads.find((t) => t.id === initialContactParam)) ||
+            (initialUserParam &&
+                initialThreads.find((t) => t.lineUserId === initialUserParam)) ||
+            null;
+        return matched?.id || null;
+    }, [initialSelectedContactId, initialThreads, initialContactParam, initialUserParam]);
+
+    const hasInitialConversation = Boolean(
+        resolvedInitialContactId &&
+            (initialMessages !== undefined || initialProfile !== undefined)
+    );
+
     const [selectedChannelId, setSelectedChannelId] = useState<string | null>(
         resolvedInitialChannelId
     );
@@ -170,34 +431,183 @@ export function LineChatWorkspace({
         [channels, selectedChannelId]
     );
 
-    const [threads, setThreads] = useState<LineChatThreadItem[]>([]);
+    const [threads, setThreads] = useState<LineChatThreadItem[]>(initialThreads ?? []);
+    const [hasMoreServerThreads, setHasMoreServerThreads] = useState<boolean>(
+        (initialThreads?.length ?? 0) >= THREAD_SERVER_FETCH_LIMIT
+    );
+    const [serverFilteredThreads, setServerFilteredThreads] = useState<LineChatThreadItem[] | null>(
+        null
+    );
     const [isLoadingThreads, setIsLoadingThreads] = useState(false);
     const [threadFilter, setThreadFilter] = useState<'all' | 'needs_reply' | 'unread'>('all');
     const [threadSearch, setThreadSearch] = useState('');
 
-    const [selectedContactId, setSelectedContactId] = useState<string | null>(null);
-    const [messages, setMessages] = useState<LineChatMessageItem[]>([]);
-    const [hasMoreMessages, setHasMoreMessages] = useState(false);
+    const [selectedContactId, setSelectedContactId] = useState<string | null>(
+        resolvedInitialContactId
+    );
+    const [messages, setMessages] = useState<LineChatMessageItem[]>(initialMessages ?? []);
+    const [hasMoreMessages, setHasMoreMessages] = useState(Boolean(initialHasMoreMessages));
     const [isLoadingMessages, setIsLoadingMessages] = useState(false);
     const [isLoadingOlder, setIsLoadingOlder] = useState(false);
 
-    const [contactProfile, setContactProfile] = useState<LineChatContactProfile | null>(null);
+    const [contactProfile, setContactProfile] = useState<LineChatContactProfile | null>(
+        initialProfile ?? null
+    );
     const [isSavingProfile, setIsSavingProfile] = useState(false);
     const [isUpdatingTag, setIsUpdatingTag] = useState(false);
 
     const [composerText, setComposerText] = useState('');
-    const [isSending, setIsSending] = useState(false);
     const [showRightPane, setShowRightPane] = useState(true);
     const [mobilePane, setMobilePane] = useState<'channels' | 'threads' | 'chat' | 'profile'>(
-        resolvedInitialChannelId ? 'threads' : 'channels'
+        resolvedInitialContactId ? 'chat' : resolvedInitialChannelId ? 'threads' : 'channels'
     );
     const [realtimeStatus, setRealtimeStatus] = useState<'connecting' | 'connected' | 'offline'>(
         'connecting'
     );
 
-    const initialDeepLinkAppliedRef = useRef(false);
+    // クライアント SWR キャッシュ（チャンネル別スレッド / 連絡先別会話 LRU 最大30件）
+    const threadCacheRef = useRef<Map<string, ThreadCacheEntry>>(new Map());
+    const conversationCacheRef = useRef<Map<string, ConversationCacheEntry>>(new Map());
+    const cachesSeededRef = useRef(false);
+    if (!cachesSeededRef.current) {
+        cachesSeededRef.current = true;
+        if (resolvedInitialChannelId && hasInitialThreads && initialThreads) {
+            threadCacheRef.current.set(resolvedInitialChannelId, {
+                threads: initialThreads,
+                hasMoreServer: initialThreads.length >= THREAD_SERVER_FETCH_LIMIT,
+                updatedAt: Date.now(),
+            });
+        }
+        if (resolvedInitialChannelId && resolvedInitialContactId && hasInitialConversation) {
+            conversationCacheRef.current.set(resolvedInitialContactId, {
+                channelId: resolvedInitialChannelId,
+                messages: initialMessages ?? [],
+                profile: initialProfile ?? null,
+                hasMore: Boolean(initialHasMoreMessages),
+                updatedAt: Date.now(),
+            });
+        }
+    }
+
+    // Strict Mode でも安全に初期フェッチをスキップするためのフラグ
+    const userChangedChannelRef = useRef(false);
+    const userChangedContactRef = useRef(false);
+    const initialDeepLinkAppliedRef = useRef(Boolean(resolvedInitialContactId));
+    const initialAutoMarkReadDoneRef = useRef(false);
+
+    // 送信の連打ガード・進行中 Optimistic ID 管理・連絡先ごとの送信直列化チェーン
+    const pendingOptimisticIdsRef = useRef<Set<string>>(new Set());
+    const lastSendRef = useRef<{ text: string; contactId: string; at: number } | null>(null);
+    const sendChainByContactRef = useRef<Map<string, Promise<void>>>(new Map());
+
+    // レースコンディション防止用シーケンス番号
+    const conversationReqSeqRef = useRef(0);
+    const threadsReqSeqRef = useRef(0);
+    const serverFilterReqSeqRef = useRef(0);
+
+    // デバウンスタイマー参照（Realtime 未知連絡先フォールバック用）
+    const channelRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const threadRefreshTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+
+    // Realtime 購読（依存配列 []）から最新状態を参照するための ref
+    const selectedChannelIdRef = useRef(selectedChannelId);
+    const selectedContactIdRef = useRef(selectedContactId);
+    const threadFilterRef = useRef(threadFilter);
+    const threadSearchRef = useRef(threadSearch);
+    const threadsRef = useRef(threads);
+    const channelsRef = useRef(channels);
+    const contactProfileRef = useRef(contactProfile);
+    const serverFilteredThreadsRef = useRef(serverFilteredThreads);
+    const isAdminRef = useRef(initialActor.isAdmin);
+    const initialContactParamRef = useRef(initialContactParam);
+    const initialUserParamRef = useRef(initialUserParam);
+
+    selectedChannelIdRef.current = selectedChannelId;
+    selectedContactIdRef.current = selectedContactId;
+    threadFilterRef.current = threadFilter;
+    threadSearchRef.current = threadSearch;
+    threadsRef.current = threads;
+    channelsRef.current = channels;
+    contactProfileRef.current = contactProfile;
+    serverFilteredThreadsRef.current = serverFilteredThreads;
+    isAdminRef.current = initialActor.isAdmin;
+
     const timelineEndRef = useRef<HTMLDivElement | null>(null);
     const composerFormRef = useRef<HTMLFormElement | null>(null);
+
+    const scrollToBottom = useCallback((behavior: ScrollBehavior = 'auto') => {
+        if (typeof window === 'undefined') return;
+        window.requestAnimationFrame(() => {
+            timelineEndRef.current?.scrollIntoView({ behavior });
+        });
+    }, []);
+
+    // 会話キャッシュ LRU ヘルパー
+    const getConversationCache = useCallback(
+        (channelId: string, contactId: string): ConversationCacheEntry | null => {
+            const cache = conversationCacheRef.current;
+            const entry = cache.get(contactId);
+            if (!entry || entry.channelId !== channelId) return null;
+            // 参照順を最新へ更新
+            cache.delete(contactId);
+            cache.set(contactId, entry);
+            return entry;
+        },
+        []
+    );
+
+    const setConversationCache = useCallback(
+        (contactId: string, entry: ConversationCacheEntry) => {
+            const cache = conversationCacheRef.current;
+            if (cache.has(contactId)) cache.delete(contactId);
+            cache.set(contactId, entry);
+            while (cache.size > MAX_CONVERSATION_CACHE_SIZE) {
+                const oldestKey = cache.keys().next().value;
+                if (oldestKey === undefined) break;
+                cache.delete(oldestKey);
+            }
+        },
+        []
+    );
+
+    const patchConversationCache = useCallback(
+        (
+            contactId: string,
+            updater: (entry: ConversationCacheEntry) => ConversationCacheEntry
+        ) => {
+            const cache = conversationCacheRef.current;
+            const existing = cache.get(contactId);
+            if (!existing) return;
+            const next = updater(existing);
+            cache.delete(contactId);
+            cache.set(contactId, next);
+        },
+        []
+    );
+
+    const setThreadCache = useCallback(
+        (channelId: string, list: LineChatThreadItem[], hasMoreServer: boolean) => {
+            threadCacheRef.current.set(channelId, {
+                threads: list,
+                hasMoreServer,
+                updatedAt: Date.now(),
+            });
+        },
+        []
+    );
+
+    const patchThreadCache = useCallback(
+        (channelId: string, updater: (list: LineChatThreadItem[]) => LineChatThreadItem[]) => {
+            const existing = threadCacheRef.current.get(channelId);
+            if (!existing) return;
+            threadCacheRef.current.set(channelId, {
+                ...existing,
+                threads: updater(existing.threads),
+                updatedAt: Date.now(),
+            });
+        },
+        []
+    );
 
     const officialChannels = useMemo(
         () => channels.filter((c) => c.channelType === 'official'),
@@ -210,15 +620,30 @@ export function LineChatWorkspace({
         return list.filter((c) => c.displayName.toLowerCase().includes(q));
     }, [channels, channelSearch]);
 
+    // クライアント側で 0ms フィルタ・検索（上限100件到達時のみサーバー検索結果を優先）
+    const locallyFilteredThreads = useMemo(
+        () => filterThreadsLocally(threads, threadFilter, threadSearch),
+        [threads, threadFilter, threadSearch]
+    );
+    const isFilterOrSearchActive = threadFilter !== 'all' || threadSearch.trim().length > 0;
+    const visibleThreads = useMemo(() => {
+        if (hasMoreServerThreads && isFilterOrSearchActive && serverFilteredThreads !== null) {
+            return serverFilteredThreads;
+        }
+        return locallyFilteredThreads;
+    }, [hasMoreServerThreads, isFilterOrSearchActive, serverFilteredThreads, locallyFilteredThreads]);
+
     const selectedThread = useMemo(
-        () => threads.find((t) => t.id === selectedContactId) || null,
-        [threads, selectedContactId]
+        () =>
+            threads.find((t) => t.id === selectedContactId) ||
+            serverFilteredThreads?.find((t) => t.id === selectedContactId) ||
+            null,
+        [threads, serverFilteredThreads, selectedContactId]
     );
 
+    const isOfficialChannel = selectedChannel?.channelType === 'official';
     const canReply = Boolean(
-        initialActor.isAdmin &&
-            selectedChannel?.channelType === 'official' &&
-            selectedChannel?.replyEnabled
+        initialActor.isAdmin && isOfficialChannel && selectedChannel?.replyEnabled
     );
 
     // チャンネル集計のリフレッシュ
@@ -229,45 +654,148 @@ export function LineChatWorkspace({
         }
     }, []);
 
-    // スレッド一覧取得
+    // デバウンス付きチャンネル集計更新（Realtime の未知イベント用）
+    const scheduleChannelRefresh = useCallback(() => {
+        if (channelRefreshTimerRef.current) {
+            clearTimeout(channelRefreshTimerRef.current);
+        }
+        channelRefreshTimerRef.current = setTimeout(() => {
+            channelRefreshTimerRef.current = null;
+            void refreshChannels();
+        }, REALTIME_FALLBACK_DEBOUNCE_MS);
+    }, [refreshChannels]);
+
+    // 既読化の楽観更新（UI をブロックせずバックグラウンド実行）
+    const markContactReadOptimistic = useCallback(
+        (channelId: string, contactId: string, opts?: { force?: boolean; knownUnread?: number; showToast?: boolean }) => {
+            if (!isAdminRef.current) return;
+            const threadFromList =
+                threadsRef.current.find((t) => t.id === contactId) ||
+                threadCacheRef.current.get(channelId)?.threads.find((t) => t.id === contactId);
+            const profileUnread =
+                contactProfileRef.current?.contactId === contactId
+                    ? contactProfileRef.current.unreadCount
+                    : 0;
+            const unreadDelta = Math.max(
+                0,
+                opts?.knownUnread ?? Math.max(threadFromList?.unreadCount || 0, profileUnread)
+            );
+            if (unreadDelta <= 0 && !opts?.force) return;
+
+            if (unreadDelta > 0) {
+                setThreads((prev) =>
+                    prev.map((t) => (t.id === contactId ? { ...t, unreadCount: 0 } : t))
+                );
+                setServerFilteredThreads((prev) =>
+                    prev
+                        ? prev.map((t) => (t.id === contactId ? { ...t, unreadCount: 0 } : t))
+                        : null
+                );
+                patchThreadCache(channelId, (list) =>
+                    list.map((t) => (t.id === contactId ? { ...t, unreadCount: 0 } : t))
+                );
+                setContactProfile((prev) =>
+                    prev && prev.contactId === contactId ? { ...prev, unreadCount: 0 } : prev
+                );
+                patchConversationCache(contactId, (entry) => ({
+                    ...entry,
+                    profile: entry.profile ? { ...entry.profile, unreadCount: 0 } : null,
+                }));
+                setChannels((prev) =>
+                    prev.map((ch) =>
+                        ch.id === channelId
+                            ? { ...ch, unreadCount: Math.max(0, ch.unreadCount - unreadDelta) }
+                            : ch
+                    )
+                );
+            }
+
+            void markNormalizedContactReadAction({ channelId, contactId }).then((res) => {
+                if (res.success) {
+                    if (opts?.showToast) toast.success('既読にしました');
+                } else if (opts?.showToast) {
+                    toast.error(res.error || '既読更新に失敗しました');
+                }
+            });
+        },
+        [patchThreadCache, patchConversationCache]
+    );
+
+    // スレッド一覧取得（原則 filter: 'all' で最大100件取得してクライアント側 0ms フィルタ）
     const fetchThreads = useCallback(
         async (channelId: string, opts?: { silent?: boolean }) => {
+            const reqSeq = ++threadsReqSeqRef.current;
             if (!opts?.silent) setIsLoadingThreads(true);
             try {
                 const res = await getLineChannelThreadsAction({
                     channelId,
-                    filter: threadFilter,
-                    searchQuery: threadSearch,
-                    limit: 100,
+                    filter: 'all',
+                    searchQuery: '',
+                    limit: THREAD_SERVER_FETCH_LIMIT,
                 });
                 if (res.success && res.threads) {
+                    const hasMore = res.threads.length >= THREAD_SERVER_FETCH_LIMIT;
+                    setThreadCache(channelId, res.threads, hasMore);
+                    if (
+                        channelId !== selectedChannelIdRef.current ||
+                        reqSeq !== threadsReqSeqRef.current
+                    ) {
+                        return;
+                    }
                     setThreads(res.threads);
+                    setHasMoreServerThreads(hasMore);
+                    if (!hasMore) {
+                        setServerFilteredThreads(null);
+                    }
                     if (!initialDeepLinkAppliedRef.current) {
                         initialDeepLinkAppliedRef.current = true;
                         const target =
-                            (initialContactParam &&
-                                res.threads.find((t) => t.id === initialContactParam)) ||
-                            (initialUserParam &&
-                                res.threads.find((t) => t.lineUserId === initialUserParam)) ||
+                            (initialContactParamRef.current &&
+                                res.threads.find((t) => t.id === initialContactParamRef.current)) ||
+                            (initialUserParamRef.current &&
+                                res.threads.find(
+                                    (t) => t.lineUserId === initialUserParamRef.current
+                                )) ||
                             null;
                         if (target) {
                             setSelectedContactId(target.id);
                             setMobilePane('chat');
                         }
                     }
-                } else if (res.error && !opts?.silent) {
+                } else if (res.error && !opts?.silent && channelId === selectedChannelIdRef.current) {
                     toast.error(res.error);
                 }
             } finally {
-                if (!opts?.silent) setIsLoadingThreads(false);
+                if (!opts?.silent && reqSeq === threadsReqSeqRef.current) {
+                    setIsLoadingThreads(false);
+                }
             }
         },
-        [threadFilter, threadSearch, initialContactParam, initialUserParam]
+        [setThreadCache]
     );
 
-    // 会話履歴＋カルテ取得
+    // デバウンス付きスレッド更新（Realtime で未知コンタクト到着時のみ使用）
+    const scheduleThreadRefresh = useCallback(
+        (channelId: string) => {
+            const existing = threadRefreshTimersRef.current.get(channelId);
+            if (existing) clearTimeout(existing);
+            const timer = setTimeout(() => {
+                threadRefreshTimersRef.current.delete(channelId);
+                void fetchThreads(channelId, { silent: true });
+            }, REALTIME_FALLBACK_DEBOUNCE_MS);
+            threadRefreshTimersRef.current.set(channelId, timer);
+        },
+        [fetchThreads]
+    );
+
+    // 会話履歴＋カルテ取得（SWR キャッシュ更新 & 進行中 Optimistic メッセージ保持）
     const fetchConversation = useCallback(
-        async (channelId: string, contactId: string, opts?: { silent?: boolean; autoMarkRead?: boolean }) => {
+        async (
+            channelId: string,
+            contactId: string,
+            opts?: { silent?: boolean; autoMarkRead?: boolean; scrollAfterLoad?: boolean }
+        ) => {
+            const reqSeq = ++conversationReqSeqRef.current;
             if (!opts?.silent) setIsLoadingMessages(true);
             try {
                 const res = await getLineContactConversationAction({
@@ -276,56 +804,205 @@ export function LineChatWorkspace({
                     limit: 60,
                 });
                 if (res.success && res.messages) {
-                    setMessages(res.messages);
-                    setContactProfile(res.profile || null);
-                    setHasMoreMessages(Boolean(res.hasMore));
-                    if (!opts?.silent) {
-                        setTimeout(() => timelineEndRef.current?.scrollIntoView({ behavior: 'auto' }), 30);
-                    }
+                    const prevCache = conversationCacheRef.current.get(contactId);
+                    const baseCurrent =
+                        selectedContactIdRef.current === contactId &&
+                        selectedChannelIdRef.current === channelId
+                            ? messagesRef.current
+                            : prevCache?.messages || [];
+                    const mergedMessages = mergeServerAndOptimisticMessages(
+                        res.messages,
+                        baseCurrent,
+                        pendingOptimisticIdsRef.current
+                    );
+                    const serverUnread = Math.max(0, res.profile?.unreadCount || 0);
+                    const shouldMarkRead = Boolean(
+                        opts?.autoMarkRead && isAdminRef.current && serverUnread > 0
+                    );
+                    const nextProfile =
+                        res.profile && shouldMarkRead
+                            ? { ...res.profile, unreadCount: 0 }
+                            : res.profile || null;
+
+                    setConversationCache(contactId, {
+                        channelId,
+                        messages: mergedMessages,
+                        profile: nextProfile,
+                        hasMore: Boolean(res.hasMore),
+                        updatedAt: Date.now(),
+                    });
+
                     if (
-                        opts?.autoMarkRead &&
-                        initialActor.isAdmin &&
-                        res.profile &&
-                        res.profile.unreadCount > 0
+                        selectedChannelIdRef.current !== channelId ||
+                        selectedContactIdRef.current !== contactId ||
+                        reqSeq !== conversationReqSeqRef.current
                     ) {
-                        await markNormalizedContactReadAction({ channelId, contactId });
-                        setThreads((prev) =>
-                            prev.map((t) => (t.id === contactId ? { ...t, unreadCount: 0 } : t))
-                        );
-                        setContactProfile((prev) =>
-                            prev ? { ...prev, unreadCount: 0 } : prev
-                        );
-                        void refreshChannels();
+                        return;
                     }
-                } else if (res.error && !opts?.silent) {
+
+                    setMessages(mergedMessages);
+                    setContactProfile(nextProfile);
+                    setHasMoreMessages(Boolean(res.hasMore));
+                    if (!opts?.silent || opts?.scrollAfterLoad) {
+                        scrollToBottom('auto');
+                    }
+                    if (shouldMarkRead) {
+                        markContactReadOptimistic(channelId, contactId, {
+                            knownUnread: serverUnread,
+                        });
+                    }
+                } else if (
+                    res.error &&
+                    !opts?.silent &&
+                    selectedContactIdRef.current === contactId
+                ) {
                     toast.error(res.error);
                 }
             } finally {
-                if (!opts?.silent) setIsLoadingMessages(false);
+                if (!opts?.silent && reqSeq === conversationReqSeqRef.current) {
+                    setIsLoadingMessages(false);
+                }
             }
         },
-        [initialActor.isAdmin, refreshChannels]
+        [markContactReadOptimistic, scrollToBottom, setConversationCache]
     );
 
+    const messagesRef = useRef(messages);
+    messagesRef.current = messages;
+
+    // チャンネル切替・初期表示（initialThreads が渡されていれば 0ms スキップ）
     useEffect(() => {
         if (!selectedChannelId) return;
-        const timer = setTimeout(() => {
-            void fetchThreads(selectedChannelId);
-        }, 120);
-        return () => clearTimeout(timer);
-    }, [selectedChannelId, fetchThreads]);
+        if (
+            hasInitialThreads &&
+            selectedChannelId === resolvedInitialChannelId &&
+            !userChangedChannelRef.current
+        ) {
+            return;
+        }
+        const cached = threadCacheRef.current.get(selectedChannelId);
+        if (cached) {
+            setThreads(cached.threads);
+            setHasMoreServerThreads(cached.hasMoreServer);
+            setIsLoadingThreads(false);
+            void fetchThreads(selectedChannelId, { silent: true });
+            return;
+        }
+        void fetchThreads(selectedChannelId);
+    }, [selectedChannelId, hasInitialThreads, resolvedInitialChannelId, fetchThreads]);
 
+    // 100件到達時のみデバウンス付きサーバーフィルタ・検索を実行
+    useEffect(() => {
+        if (!selectedChannelId || !hasMoreServerThreads || !isFilterOrSearchActive) {
+            setServerFilteredThreads(null);
+            return;
+        }
+        const reqSeq = ++serverFilterReqSeqRef.current;
+        const timer = setTimeout(() => {
+            void getLineChannelThreadsAction({
+                channelId: selectedChannelId,
+                filter: threadFilter,
+                searchQuery: threadSearch,
+                limit: THREAD_SERVER_FETCH_LIMIT,
+            }).then((res) => {
+                if (
+                    reqSeq !== serverFilterReqSeqRef.current ||
+                    selectedChannelIdRef.current !== selectedChannelId
+                ) {
+                    return;
+                }
+                if (res.success && res.threads) {
+                    setServerFilteredThreads(res.threads);
+                }
+            });
+        }, SERVER_SEARCH_DEBOUNCE_MS);
+        return () => clearTimeout(timer);
+    }, [selectedChannelId, hasMoreServerThreads, isFilterOrSearchActive, threadFilter, threadSearch]);
+
+    // スレッド選択・初期会話表示（SSR初期データ／キャッシュヒットは 0ms 即表示＋裏でSWR）
     useEffect(() => {
         if (!selectedChannelId || !selectedContactId) {
             setMessages([]);
             setContactProfile(null);
             setHasMoreMessages(false);
+            setIsLoadingMessages(false);
             return;
         }
-        void fetchConversation(selectedChannelId, selectedContactId, { autoMarkRead: true });
-    }, [selectedChannelId, selectedContactId, fetchConversation]);
 
-    // Supabase Realtime 購読（line_messages INSERT / line_contacts INSERT・UPDATE）
+        if (
+            hasInitialConversation &&
+            selectedChannelId === resolvedInitialChannelId &&
+            selectedContactId === resolvedInitialContactId &&
+            !userChangedContactRef.current
+        ) {
+            scrollToBottom('auto');
+            if (!initialAutoMarkReadDoneRef.current && isAdminRef.current) {
+                initialAutoMarkReadDoneRef.current = true;
+                const initThread = threadsRef.current.find((t) => t.id === selectedContactId);
+                const initUnread = Math.max(
+                    initialProfile?.unreadCount || 0,
+                    initThread?.unreadCount || 0
+                );
+                if (initUnread > 0) {
+                    markContactReadOptimistic(selectedChannelId, selectedContactId, {
+                        knownUnread: initUnread,
+                    });
+                }
+            }
+            return;
+        }
+
+        const cached = getConversationCache(selectedChannelId, selectedContactId);
+        const knownUnread = Math.max(
+            threadsRef.current.find((t) => t.id === selectedContactId)?.unreadCount || 0,
+            cached?.profile?.unreadCount || 0
+        );
+
+        if (cached) {
+            setMessages(cached.messages);
+            setContactProfile(
+                cached.profile && knownUnread > 0 && isAdminRef.current
+                    ? { ...cached.profile, unreadCount: 0 }
+                    : cached.profile
+            );
+            setHasMoreMessages(cached.hasMore);
+            setIsLoadingMessages(false);
+            scrollToBottom('auto');
+            if (knownUnread > 0 && isAdminRef.current) {
+                markContactReadOptimistic(selectedChannelId, selectedContactId, { knownUnread });
+            }
+            void fetchConversation(selectedChannelId, selectedContactId, {
+                silent: true,
+                autoMarkRead: knownUnread === 0,
+            });
+            return;
+        }
+
+        // キャッシュ未ヒット時は前スレッドのカルテを一瞬表示しないようクリア
+        setMessages([]);
+        setContactProfile(null);
+        setHasMoreMessages(false);
+        if (knownUnread > 0 && isAdminRef.current) {
+            markContactReadOptimistic(selectedChannelId, selectedContactId, { knownUnread });
+        }
+        void fetchConversation(selectedChannelId, selectedContactId, {
+            autoMarkRead: knownUnread === 0,
+            scrollAfterLoad: true,
+        });
+    }, [
+        selectedChannelId,
+        selectedContactId,
+        hasInitialConversation,
+        resolvedInitialChannelId,
+        resolvedInitialContactId,
+        initialProfile,
+        getConversationCache,
+        fetchConversation,
+        markContactReadOptimistic,
+        scrollToBottom,
+    ]);
+
+    // Supabase Realtime 購読（マウント時 1 回のみ接続・ペイロードから直接パッチ更新）
     useEffect(() => {
         const supabase = createClient();
         const sub = supabase
@@ -335,37 +1012,149 @@ export function LineChatWorkspace({
                 { event: 'INSERT', schema: 'public', table: 'line_messages' },
                 (payload) => {
                     const row = payload.new as any;
-                    if (!row?.channel_id) return;
-                    void refreshChannels();
-                    if (row.channel_id === selectedChannelId) {
-                        void fetchThreads(row.channel_id, { silent: true });
-                        if (row.contact_id === selectedContactId) {
-                            setMessages((prev) => {
-                                if (prev.some((m) => m.id === row.id)) return prev;
-                                return [
-                                    ...prev,
-                                    {
-                                        id: row.id,
-                                        channelId: row.channel_id,
-                                        contactId: row.contact_id,
-                                        lineUserId: row.line_user_id,
-                                        lineMessageId: row.line_message_id || null,
-                                        direction: row.direction,
-                                        senderType: row.sender_type,
-                                        senderLabel: row.sender_label || null,
-                                        messageType: row.message_type || 'text',
-                                        messageText: row.message_text || '',
-                                        rawPayload: row.raw_payload || {},
-                                        status: row.status || 'received',
-                                        isRead: Boolean(row.is_read),
-                                        sentAt: row.sent_at || new Date().toISOString(),
-                                    },
-                                ];
-                            });
-                            setTimeout(
-                                () => timelineEndRef.current?.scrollIntoView({ behavior: 'smooth' }),
-                                40
+                    if (!row?.channel_id || !row?.contact_id || !row?.id) return;
+
+                    const incoming: LineChatMessageItem = {
+                        id: row.id,
+                        channelId: row.channel_id,
+                        contactId: row.contact_id,
+                        lineUserId: row.line_user_id || '',
+                        lineMessageId: row.line_message_id || null,
+                        direction: row.direction,
+                        senderType: row.sender_type,
+                        senderLabel: row.sender_label || null,
+                        messageType: row.message_type || 'text',
+                        messageText: row.message_text || '',
+                        rawPayload: row.raw_payload || {},
+                        status: row.status || 'received',
+                        isRead: Boolean(row.is_read),
+                        sentAt: row.sent_at || new Date().toISOString(),
+                    };
+
+                    const applyMessagePatch = (list: LineChatMessageItem[]): LineChatMessageItem[] => {
+                        if (list.some((m) => m.id === incoming.id)) return list;
+                        // 自身の送信で Optimistic 表示中の同一テキストがあれば確定メッセージへ置換（失敗行はロールバックに委ねる）
+                        if (
+                            incoming.direction === 'outbound' &&
+                            incoming.senderType === 'admin' &&
+                            incoming.status !== 'failed'
+                        ) {
+                            const optIdx = list.findIndex(
+                                (m) =>
+                                    m.id.startsWith('optimistic-') &&
+                                    m.direction === 'outbound' &&
+                                    m.messageText === incoming.messageText
                             );
+                            if (optIdx !== -1) {
+                                const optId = list[optIdx].id;
+                                pendingOptimisticIdsRef.current.delete(optId);
+                                const next = [...list];
+                                next[optIdx] = incoming;
+                                return next;
+                            }
+                        }
+                        return [...list, incoming];
+                    };
+
+                    // 会話キャッシュ更新
+                    patchConversationCache(incoming.contactId, (entry) => ({
+                        ...entry,
+                        messages: applyMessagePatch(entry.messages),
+                        updatedAt: Date.now(),
+                    }));
+
+                    // 表示中スレッドのタイムライン即時更新
+                    if (
+                        incoming.channelId === selectedChannelIdRef.current &&
+                        incoming.contactId === selectedContactIdRef.current
+                    ) {
+                        setMessages((prev) => applyMessagePatch(prev));
+                        scrollToBottom('smooth');
+                    }
+
+                    // 送信失敗の outbound メッセージはスレッド最新状態・要対応件数を更新しない
+                    if (incoming.direction === 'outbound' && incoming.status === 'failed') {
+                        return;
+                    }
+
+                    // スレッド一覧・キャッシュの直接パッチ更新
+                    const knownThread =
+                        threadCacheRef.current
+                            .get(incoming.channelId)
+                            ?.threads.find((t) => t.id === incoming.contactId) ||
+                        (incoming.channelId === selectedChannelIdRef.current
+                            ? threadsRef.current.find((t) => t.id === incoming.contactId)
+                            : undefined);
+
+                    const isViewingContact =
+                        incoming.channelId === selectedChannelIdRef.current &&
+                        incoming.contactId === selectedContactIdRef.current;
+
+                    if (knownThread) {
+                        const isInbound = incoming.direction === 'inbound';
+                        const patchThreadItem = (t: LineChatThreadItem): LineChatThreadItem => {
+                            if (t.id !== incoming.contactId) return t;
+                            // 既に同じ送信時刻・テキストで楽観更新済みなら重複インクリメントを避ける
+                            return {
+                                ...t,
+                                lastMessageAt: incoming.sentAt,
+                                lastMessageText: incoming.messageText,
+                                lastMessageDirection: incoming.direction,
+                                ...(isInbound
+                                    ? {
+                                          needsReply: true,
+                                          unreadCount: isViewingContact
+                                              ? t.unreadCount
+                                              : t.unreadCount + 1,
+                                      }
+                                    : { needsReply: false }),
+                            };
+                        };
+
+                        patchThreadCache(incoming.channelId, (list) =>
+                            sortThreadsByLatest(list.map(patchThreadItem))
+                        );
+
+                        if (incoming.channelId === selectedChannelIdRef.current) {
+                            setThreads((prev) => sortThreadsByLatest(prev.map(patchThreadItem)));
+                            setServerFilteredThreads((prev) =>
+                                prev ? sortThreadsByLatest(prev.map(patchThreadItem)) : null
+                            );
+                        }
+
+                        // チャンネルバッジもペイロード差分で直接更新
+                        const nextNeedsReply = isInbound ? true : false;
+                        const needsReplyDelta =
+                            nextNeedsReply === knownThread.needsReply
+                                ? 0
+                                : nextNeedsReply
+                                    ? 1
+                                    : -1;
+                        const unreadDelta = isInbound && !isViewingContact ? 1 : 0;
+                        if (needsReplyDelta !== 0 || unreadDelta !== 0) {
+                            setChannels((prev) =>
+                                prev.map((ch) =>
+                                    ch.id === incoming.channelId
+                                        ? {
+                                              ...ch,
+                                              needsReplyCount: Math.max(
+                                                  0,
+                                                  ch.needsReplyCount + needsReplyDelta
+                                              ),
+                                              unreadCount: Math.max(
+                                                  0,
+                                                  ch.unreadCount + unreadDelta
+                                              ),
+                                          }
+                                        : ch
+                                )
+                            );
+                        }
+                    } else {
+                        // 未知コンタクトのメッセージ到着時のみ 800ms デバウンスで軽量再取得
+                        scheduleChannelRefresh();
+                        if (incoming.channelId === selectedChannelIdRef.current) {
+                            scheduleThreadRefresh(incoming.channelId);
                         }
                     }
                 }
@@ -376,9 +1165,166 @@ export function LineChatWorkspace({
                 (payload) => {
                     const row = (payload.new || payload.old) as any;
                     if (!row?.channel_id) return;
-                    void refreshChannels();
-                    if (row.channel_id === selectedChannelId) {
-                        void fetchThreads(row.channel_id, { silent: true });
+
+                    if (payload.eventType === 'INSERT') {
+                        const existing = threadCacheRef.current
+                            .get(row.channel_id)
+                            ?.threads.some((t) => t.id === row.id);
+                        if (!existing) {
+                            scheduleChannelRefresh();
+                            if (row.channel_id === selectedChannelIdRef.current) {
+                                scheduleThreadRefresh(row.channel_id);
+                            }
+                        }
+                        return;
+                    }
+
+                    if (payload.eventType === 'DELETE') {
+                        patchThreadCache(row.channel_id, (list) =>
+                            list.filter((t) => t.id !== row.id)
+                        );
+                        if (row.channel_id === selectedChannelIdRef.current) {
+                            setThreads((prev) => prev.filter((t) => t.id !== row.id));
+                            setServerFilteredThreads((prev) =>
+                                prev ? prev.filter((t) => t.id !== row.id) : null
+                            );
+                        }
+                        scheduleChannelRefresh();
+                        return;
+                    }
+
+                    // UPDATE: 既存スレッド・カルテ・チャンネル集計を直接パッチ更新
+                    const knownThread =
+                        threadCacheRef.current
+                            .get(row.channel_id)
+                            ?.threads.find((t) => t.id === row.id) ||
+                        (row.channel_id === selectedChannelIdRef.current
+                            ? threadsRef.current.find((t) => t.id === row.id)
+                            : undefined);
+
+                    const nextUnread = Math.max(0, Number(row.unread_count ?? 0));
+                    const nextNeedsReply = Boolean(row.needs_reply);
+
+                    if (knownThread) {
+                        const unreadDelta = nextUnread - knownThread.unreadCount;
+                        const needsReplyDelta =
+                            nextNeedsReply === knownThread.needsReply
+                                ? 0
+                                : nextNeedsReply
+                                    ? 1
+                                    : -1;
+
+                        const patchContact = (t: LineChatThreadItem): LineChatThreadItem => {
+                            if (t.id !== row.id) return t;
+                            return {
+                                ...t,
+                                displayName:
+                                    t.studentId && t.displayName
+                                        ? t.displayName
+                                        : row.display_name || t.displayName,
+                                followStatus: row.follow_status || t.followStatus,
+                                unreadCount: nextUnread,
+                                needsReply: nextNeedsReply,
+                                customStatus:
+                                    row.custom_status !== undefined
+                                        ? row.custom_status
+                                        : t.customStatus,
+                                customNotes:
+                                    row.custom_notes !== undefined
+                                        ? row.custom_notes
+                                        : t.customNotes,
+                                lastMessageAt: row.last_message_at ?? t.lastMessageAt,
+                                lastMessageText:
+                                    row.last_message_text !== undefined
+                                        ? row.last_message_text
+                                        : t.lastMessageText,
+                                lastMessageDirection:
+                                    row.last_message_direction ?? t.lastMessageDirection,
+                            };
+                        };
+
+                        const shouldResort =
+                            row.last_message_at &&
+                            row.last_message_at !== knownThread.lastMessageAt;
+
+                        patchThreadCache(row.channel_id, (list) => {
+                            const updated = list.map(patchContact);
+                            return shouldResort ? sortThreadsByLatest(updated) : updated;
+                        });
+                        if (row.channel_id === selectedChannelIdRef.current) {
+                            setThreads((prev) => {
+                                const updated = prev.map(patchContact);
+                                return shouldResort ? sortThreadsByLatest(updated) : updated;
+                            });
+                            setServerFilteredThreads((prev) => {
+                                if (!prev) return null;
+                                const updated = prev.map(patchContact);
+                                return shouldResort ? sortThreadsByLatest(updated) : updated;
+                            });
+                        }
+
+                        if (unreadDelta !== 0 || needsReplyDelta !== 0) {
+                            setChannels((prev) =>
+                                prev.map((ch) =>
+                                    ch.id === row.channel_id
+                                        ? {
+                                              ...ch,
+                                              unreadCount: Math.max(
+                                                  0,
+                                                  ch.unreadCount + unreadDelta
+                                              ),
+                                              needsReplyCount: Math.max(
+                                                  0,
+                                                  ch.needsReplyCount + needsReplyDelta
+                                              ),
+                                          }
+                                        : ch
+                                )
+                            );
+                        }
+                    } else if (row.channel_id === selectedChannelIdRef.current) {
+                        scheduleThreadRefresh(row.channel_id);
+                    }
+
+                    // 選択中コンタクトのカルテも直接更新
+                    patchConversationCache(row.id, (entry) => ({
+                        ...entry,
+                        profile: entry.profile
+                            ? {
+                                  ...entry.profile,
+                                  followStatus: row.follow_status || entry.profile.followStatus,
+                                  unreadCount: nextUnread,
+                                  needsReply: nextNeedsReply,
+                                  customStatus:
+                                      row.custom_status !== undefined
+                                          ? row.custom_status
+                                          : entry.profile.customStatus,
+                                  customNotes:
+                                      row.custom_notes !== undefined
+                                          ? row.custom_notes
+                                          : entry.profile.customNotes,
+                              }
+                            : null,
+                    }));
+                    if (row.id === selectedContactIdRef.current) {
+                        setContactProfile((prev) =>
+                            prev && prev.contactId === row.id
+                                ? {
+                                      ...prev,
+                                      followStatus: row.follow_status || prev.followStatus,
+                                      unreadCount: nextUnread,
+                                      needsReply: nextNeedsReply,
+                                      customStatus:
+                                          row.custom_status !== undefined
+                                              ? row.custom_status
+                                              : prev.customStatus,
+                                      customNotes:
+                                          row.custom_notes !== undefined
+                                              ? row.custom_notes
+                                              : prev.customNotes,
+                                  }
+                                : prev
+                        );
                     }
                 }
             )
@@ -389,29 +1335,47 @@ export function LineChatWorkspace({
                 }
             });
 
+        const timersMap = threadRefreshTimersRef.current;
         return () => {
+            if (channelRefreshTimerRef.current) {
+                clearTimeout(channelRefreshTimerRef.current);
+                channelRefreshTimerRef.current = null;
+            }
+            timersMap.forEach((timer) => clearTimeout(timer));
+            timersMap.clear();
             void supabase.removeChannel(sub);
         };
-    }, [selectedChannelId, selectedContactId, fetchThreads, refreshChannels]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
-    const handleSelectChannel = (channelId: string) => {
-        if (channelId === selectedChannelId) {
+    const handleSelectChannel = useCallback((channelId: string) => {
+        if (channelId === selectedChannelIdRef.current) {
             setMobilePane('threads');
             return;
         }
+        userChangedChannelRef.current = true;
+        userChangedContactRef.current = true;
         setSelectedChannelId(channelId);
         setSelectedContactId(null);
-        setThreads([]);
+        setServerFilteredThreads(null);
+        const cached = threadCacheRef.current.get(channelId);
+        setThreads(cached?.threads ?? []);
+        setHasMoreServerThreads(cached?.hasMoreServer ?? false);
         setMessages([]);
         setContactProfile(null);
         setComposerText('');
         setMobilePane('threads');
-    };
+    }, []);
 
-    const handleSelectThread = (contactId: string) => {
+    const handleSelectThread = useCallback((contactId: string) => {
+        userChangedContactRef.current = true;
         setSelectedContactId(contactId);
         setMobilePane('chat');
-    };
+    }, []);
+
+    const handleCloseProfileMobile = useCallback(() => {
+        setMobilePane('chat');
+    }, []);
 
     const handleLoadOlder = async () => {
         if (!selectedChannelId || !selectedContactId || messages.length === 0 || isLoadingOlder) {
@@ -430,7 +1394,13 @@ export function LineChatWorkspace({
                 setMessages((prev) => {
                     const existingIds = new Set(prev.map((m) => m.id));
                     const older = res.messages!.filter((m) => !existingIds.has(m.id));
-                    return [...older, ...prev];
+                    const next = [...older, ...prev];
+                    patchConversationCache(selectedContactId, (entry) => ({
+                        ...entry,
+                        messages: next,
+                        hasMore: Boolean(res.hasMore),
+                    }));
+                    return next;
                 });
                 setHasMoreMessages(Boolean(res.hasMore));
             }
@@ -441,132 +1411,421 @@ export function LineChatWorkspace({
 
     const handleSendSubmit = async (e?: React.FormEvent) => {
         if (e) e.preventDefault();
-        if (!canReply || !selectedChannelId || !selectedContactId || isSending) return;
+        if (!canReply || !selectedChannelId || !selectedContactId) return;
         const text = composerText.trim();
         if (!text) return;
 
-        setIsSending(true);
-        try {
-            const res = await sendOfficialLineChatReplyAction({
-                channelId: selectedChannelId,
-                contactId: selectedContactId,
-                rawMessage: text,
-            });
-            if (res.success) {
-                setComposerText('');
-                toast.success('メッセージを送信しました');
-                await Promise.all([
-                    fetchConversation(selectedChannelId, selectedContactId, { silent: true }),
-                    fetchThreads(selectedChannelId, { silent: true }),
-                    refreshChannels(),
-                ]);
-                setTimeout(
-                    () => timelineEndRef.current?.scrollIntoView({ behavior: 'smooth' }),
-                    40
-                );
-            } else {
-                toast.error(res.error || '送信に失敗しました');
-            }
-        } finally {
-            setIsSending(false);
+        // 完全な二重連打のみ防止（連続入力・連続送信は許可）
+        const nowMs = Date.now();
+        if (
+            lastSendRef.current &&
+            lastSendRef.current.contactId === selectedContactId &&
+            lastSendRef.current.text === text &&
+            nowMs - lastSendRef.current.at < DUPLICATE_SEND_GUARD_MS
+        ) {
+            return;
         }
+        lastSendRef.current = { text, contactId: selectedContactId, at: nowMs };
+
+        const targetChannelId = selectedChannelId;
+        const targetContactId = selectedContactId;
+        const optimisticId = createOptimisticMessageId();
+        const sentAt = new Date().toISOString();
+
+        const currentThread =
+            threadsRef.current.find((t) => t.id === targetContactId) ||
+            threadCacheRef.current.get(targetChannelId)?.threads.find((t) => t.id === targetContactId) ||
+            null;
+        const lineUserId =
+            contactProfileRef.current?.lineUserId || currentThread?.lineUserId || '';
+
+        const prevThreadSnapshot = currentThread
+            ? {
+                  lastMessageAt: currentThread.lastMessageAt,
+                  lastMessageText: currentThread.lastMessageText,
+                  lastMessageDirection: currentThread.lastMessageDirection,
+                  needsReply: currentThread.needsReply,
+              }
+            : null;
+        const prevNeedsReply = Boolean(
+            contactProfileRef.current?.contactId === targetContactId
+                ? contactProfileRef.current.needsReply
+                : currentThread?.needsReply
+        );
+
+        const optimisticMessage: LineChatMessageItem = {
+            id: optimisticId,
+            channelId: targetChannelId,
+            contactId: targetContactId,
+            lineUserId,
+            lineMessageId: null,
+            direction: 'outbound',
+            senderType: 'admin',
+            senderLabel: initialActor.fullName || '事務局',
+            messageType: 'text',
+            messageText: text,
+            rawPayload: { optimistic: true },
+            status: 'sent',
+            isRead: true,
+            sentAt,
+        };
+
+        // 1. Optimistic UI 即時反映（タイムライン末尾挿入・入力クリア・スレッド先頭更新）
+        pendingOptimisticIdsRef.current.add(optimisticId);
+        setComposerText('');
+        setMessages((prev) => [...prev, optimisticMessage]);
+        patchConversationCache(targetContactId, (entry) => ({
+            ...entry,
+            messages: [...entry.messages, optimisticMessage],
+            profile: entry.profile ? { ...entry.profile, needsReply: false } : null,
+            updatedAt: nowMs,
+        }));
+        if (contactProfileRef.current?.contactId === targetContactId) {
+            setContactProfile((prev) =>
+                prev && prev.contactId === targetContactId ? { ...prev, needsReply: false } : prev
+            );
+        }
+
+        const applyOptimisticThread = (t: LineChatThreadItem): LineChatThreadItem =>
+            t.id === targetContactId
+                ? {
+                      ...t,
+                      lastMessageAt: sentAt,
+                      lastMessageText: text,
+                      lastMessageDirection: 'outbound',
+                      needsReply: false,
+                  }
+                : t;
+        setThreads((prev) => sortThreadsByLatest(prev.map(applyOptimisticThread)));
+        setServerFilteredThreads((prev) =>
+            prev ? sortThreadsByLatest(prev.map(applyOptimisticThread)) : null
+        );
+        patchThreadCache(targetChannelId, (list) =>
+            sortThreadsByLatest(list.map(applyOptimisticThread))
+        );
+        if (prevNeedsReply) {
+            setChannels((prev) =>
+                prev.map((ch) =>
+                    ch.id === targetChannelId
+                        ? { ...ch, needsReplyCount: Math.max(0, ch.needsReplyCount - 1) }
+                        : ch
+                )
+            );
+        }
+        scrollToBottom('smooth');
+
+        // 2. 失敗時ロールバック共通処理（API エラー / 通信例外の両方で使用）
+        const rollbackOptimistic = () => {
+            pendingOptimisticIdsRef.current.delete(optimisticId);
+            patchConversationCache(targetContactId, (entry) => ({
+                ...entry,
+                messages: entry.messages.filter((m) => m.id !== optimisticId),
+                profile:
+                    entry.profile && prevNeedsReply
+                        ? { ...entry.profile, needsReply: true }
+                        : entry.profile,
+            }));
+            if (selectedContactIdRef.current === targetContactId) {
+                setMessages((prev) => prev.filter((m) => m.id !== optimisticId));
+                if (prevNeedsReply) {
+                    setContactProfile((prev) =>
+                        prev && prev.contactId === targetContactId
+                            ? { ...prev, needsReply: true }
+                            : prev
+                    );
+                }
+                setComposerText((prev) => (prev.trim() ? prev : text));
+            }
+            if (prevThreadSnapshot) {
+                const rollbackThread = (t: LineChatThreadItem): LineChatThreadItem =>
+                    t.id === targetContactId && t.lastMessageAt === sentAt
+                        ? { ...t, ...prevThreadSnapshot }
+                        : t;
+                patchThreadCache(targetChannelId, (list) =>
+                    sortThreadsByLatest(list.map(rollbackThread))
+                );
+                if (selectedChannelIdRef.current === targetChannelId) {
+                    setThreads((prev) => sortThreadsByLatest(prev.map(rollbackThread)));
+                    setServerFilteredThreads((prev) =>
+                        prev ? sortThreadsByLatest(prev.map(rollbackThread)) : null
+                    );
+                }
+            }
+            if (prevNeedsReply) {
+                setChannels((prev) =>
+                    prev.map((ch) =>
+                        ch.id === targetChannelId
+                            ? { ...ch, needsReplyCount: ch.needsReplyCount + 1 }
+                            : ch
+                    )
+                );
+            }
+        };
+
+        // 3. 連絡先ごとの送信直列化チェーンで順序保証しつつ非同期実行
+        const prevChain = sendChainByContactRef.current.get(targetContactId) || Promise.resolve();
+        const currentTask = prevChain
+            .catch(() => {})
+            .then(async () => {
+                try {
+                    const res = await sendOfficialLineChatReplyAction({
+                        channelId: targetChannelId,
+                        contactId: targetContactId,
+                        rawMessage: text,
+                    });
+
+                    if (res.success) {
+                        pendingOptimisticIdsRef.current.delete(optimisticId);
+                        const confirmed = res.message;
+                        if (confirmed) {
+                            const reconcileMessages = (
+                                list: LineChatMessageItem[]
+                            ): LineChatMessageItem[] => {
+                                const alreadyHasConfirmed = list.some((m) => m.id === confirmed.id);
+                                if (alreadyHasConfirmed) {
+                                    // Realtime で既に届いていれば仮メッセージのみ除去（重複排除）
+                                    return list.filter((m) => m.id !== optimisticId);
+                                }
+                                const idx = list.findIndex((m) => m.id === optimisticId);
+                                if (idx !== -1) {
+                                    const next = [...list];
+                                    next[idx] = confirmed;
+                                    return next;
+                                }
+                                return [...list, confirmed];
+                            };
+
+                            patchConversationCache(targetContactId, (entry) => ({
+                                ...entry,
+                                messages: reconcileMessages(entry.messages),
+                                updatedAt: Date.now(),
+                            }));
+                            if (selectedContactIdRef.current === targetContactId) {
+                                setMessages((prev) => reconcileMessages(prev));
+                            }
+
+                            const confirmedTs = Date.parse(confirmed.sentAt);
+                            const reconcileThread = (t: LineChatThreadItem): LineChatThreadItem => {
+                                if (t.id !== targetContactId) return t;
+                                const isSameOrNewer =
+                                    t.lastMessageAt === sentAt ||
+                                    !t.lastMessageAt ||
+                                    (Number.isFinite(confirmedTs) &&
+                                        confirmedTs >= Date.parse(t.lastMessageAt));
+                                if (!isSameOrNewer) return t;
+                                return {
+                                    ...t,
+                                    lastMessageAt: confirmed.sentAt,
+                                    lastMessageText: confirmed.messageText,
+                                    lastMessageDirection: 'outbound',
+                                    needsReply: false,
+                                };
+                            };
+                            patchThreadCache(targetChannelId, (list) =>
+                                sortThreadsByLatest(list.map(reconcileThread))
+                            );
+                            if (selectedChannelIdRef.current === targetChannelId) {
+                                setThreads((prev) => sortThreadsByLatest(prev.map(reconcileThread)));
+                                setServerFilteredThreads((prev) =>
+                                    prev ? sortThreadsByLatest(prev.map(reconcileThread)) : null
+                                );
+                            }
+                        } else {
+                            // 確定オブジェクト未返却時のフォールバック（軽く会話のみ同期）
+                            if (selectedContactIdRef.current === targetContactId) {
+                                void fetchConversation(targetChannelId, targetContactId, {
+                                    silent: true,
+                                });
+                            }
+                        }
+                        return;
+                    }
+
+                    rollbackOptimistic();
+                    toast.error(res.error || '送信に失敗しました');
+                } catch {
+                    rollbackOptimistic();
+                    toast.error('通信エラーにより送信に失敗しました');
+                }
+            })
+            .finally(() => {
+                if (sendChainByContactRef.current.get(targetContactId) === currentTask) {
+                    sendChainByContactRef.current.delete(targetContactId);
+                }
+            });
+
+        sendChainByContactRef.current.set(targetContactId, currentTask);
     };
 
     const handleToggleNeedsReply = async () => {
         if (!initialActor.isAdmin || !selectedChannelId || !selectedContactId || !contactProfile) {
             return;
         }
-        const nextVal = !contactProfile.needsReply;
-        const res = await toggleNormalizedContactNeedsReplyAction({
-            channelId: selectedChannelId,
-            contactId: selectedContactId,
-            needsReply: nextVal,
-        });
-        if (res.success) {
-            setContactProfile((prev) =>
-                prev ? { ...prev, needsReply: nextVal, ...(nextVal ? {} : { unreadCount: 0 }) } : prev
-            );
-            setThreads((prev) =>
-                prev.map((t) =>
-                    t.id === selectedContactId
-                        ? { ...t, needsReply: nextVal, ...(nextVal ? {} : { unreadCount: 0 }) }
-                        : t
-                )
-            );
-            void refreshChannels();
-            toast.success(nextVal ? '要対応に設定しました' : '対応済みにしました');
-        } else {
-            toast.error(res.error || '更新に失敗しました');
-        }
-    };
+        const targetChannelId = selectedChannelId;
+        const targetContactId = selectedContactId;
+        const knownThread =
+            threadsRef.current.find((t) => t.id === targetContactId) ||
+            threadCacheRef.current
+                .get(targetChannelId)
+                ?.threads.find((t) => t.id === targetContactId);
+        const prevNeedsReply = knownThread?.needsReply ?? contactProfile.needsReply;
+        const prevUnread = Math.max(0, knownThread?.unreadCount ?? contactProfile.unreadCount);
+        const nextVal = !prevNeedsReply;
+        const nextUnread = nextVal ? prevUnread : 0;
 
-    const handleMarkRead = async () => {
-        if (!initialActor.isAdmin || !selectedChannelId || !selectedContactId) return;
-        const res = await markNormalizedContactReadAction({
-            channelId: selectedChannelId,
-            contactId: selectedContactId,
-        });
-        if (res.success) {
-            setContactProfile((prev) => (prev ? { ...prev, unreadCount: 0 } : prev));
-            setThreads((prev) =>
-                prev.map((t) => (t.id === selectedContactId ? { ...t, unreadCount: 0 } : t))
-            );
-            void refreshChannels();
-            toast.success('既読にしました');
-        }
-    };
+        // 楽観更新を適用する共通ヘルパー（Realtime 先着時の二重増減を防止）
+        const applyState = (needsReply: boolean, unreadCount: number) => {
+            const currentThread =
+                threadCacheRef.current
+                    .get(targetChannelId)
+                    ?.threads.find((t) => t.id === targetContactId) ||
+                (targetChannelId === selectedChannelIdRef.current
+                    ? threadsRef.current.find((t) => t.id === targetContactId)
+                    : undefined);
+            const curNeedsReply = currentThread?.needsReply ?? prevNeedsReply;
+            const curUnread = Math.max(0, currentThread?.unreadCount ?? prevUnread);
+            const needsReplyDelta =
+                curNeedsReply === needsReply ? 0 : needsReply ? 1 : -1;
+            const unreadDelta = unreadCount - curUnread;
 
-    const handleSaveProfile = async (payload: {
-        status?: string;
-        notes?: string;
-        customDisplayName?: string;
-        stopStepDelivery?: boolean;
-    }) => {
-        if (!selectedChannelId || !selectedContactId) return;
-        setIsSavingProfile(true);
+            if (selectedContactIdRef.current === targetContactId) {
+                setContactProfile((prev) =>
+                    prev && prev.contactId === targetContactId
+                        ? { ...prev, needsReply, unreadCount }
+                        : prev
+                );
+            }
+            patchConversationCache(targetContactId, (entry) => ({
+                ...entry,
+                profile: entry.profile
+                    ? { ...entry.profile, needsReply, unreadCount }
+                    : null,
+            }));
+            const applyToggle = (t: LineChatThreadItem): LineChatThreadItem =>
+                t.id === targetContactId ? { ...t, needsReply, unreadCount } : t;
+            patchThreadCache(targetChannelId, (list) => list.map(applyToggle));
+            if (selectedChannelIdRef.current === targetChannelId) {
+                setThreads((prev) => prev.map(applyToggle));
+                setServerFilteredThreads((prev) => (prev ? prev.map(applyToggle) : null));
+            }
+            if (needsReplyDelta !== 0 || unreadDelta !== 0) {
+                setChannels((prev) =>
+                    prev.map((ch) =>
+                        ch.id === targetChannelId
+                            ? {
+                                  ...ch,
+                                  needsReplyCount: Math.max(
+                                      0,
+                                      ch.needsReplyCount + needsReplyDelta
+                                  ),
+                                  unreadCount: Math.max(0, ch.unreadCount + unreadDelta),
+                              }
+                            : ch
+                    )
+                );
+            }
+        };
+
+        // 1. 通信前に楽観更新（threadsRef / threadCacheRef も即時反映して Realtime 競合を防止）
+        applyState(nextVal, nextUnread);
+
+        // 2. Server Action 実行（失敗時のみ現在値との差分で安全ロールバック）
         try {
-            const res = await updateNormalizedContactProfileAction({
-                channelId: selectedChannelId,
-                contactId: selectedContactId,
-                ...payload,
+            const res = await toggleNormalizedContactNeedsReplyAction({
+                channelId: targetChannelId,
+                contactId: targetContactId,
+                needsReply: nextVal,
             });
             if (res.success) {
-                toast.success('カルテを保存しました');
-                await Promise.all([
-                    fetchConversation(selectedChannelId, selectedContactId, { silent: true }),
-                    fetchThreads(selectedChannelId, { silent: true }),
-                ]);
+                toast.success(nextVal ? '要対応に設定しました' : '対応済みにしました');
             } else {
-                toast.error(res.error || '保存に失敗しました');
+                applyState(prevNeedsReply, prevUnread);
+                toast.error(res.error || '更新に失敗しました');
             }
-        } finally {
-            setIsSavingProfile(false);
+        } catch {
+            applyState(prevNeedsReply, prevUnread);
+            toast.error('通信エラーにより更新に失敗しました');
         }
     };
 
-    const handleUpdateTag = async (tagName: string, action: 'add' | 'remove') => {
-        if (!selectedChannelId || !selectedContactId) return;
-        setIsUpdatingTag(true);
-        try {
-            const res = await updateNormalizedContactTagAction({
-                channelId: selectedChannelId,
-                contactId: selectedContactId,
-                tagName,
-                action,
-            });
-            if (res.success && res.tags) {
-                setContactProfile((prev) => (prev ? { ...prev, tags: res.tags! } : prev));
-                setThreads((prev) =>
-                    prev.map((t) => (t.id === selectedContactId ? { ...t, tags: res.tags! } : t))
-                );
-                toast.success(action === 'add' ? 'タグを追加しました' : 'タグを削除しました');
-            } else {
-                toast.error(res.error || 'タグ更新に失敗しました');
-            }
-        } finally {
-            setIsUpdatingTag(false);
-        }
+    const handleMarkRead = () => {
+        if (!initialActor.isAdmin || !selectedChannelId || !selectedContactId) return;
+        markContactReadOptimistic(selectedChannelId, selectedContactId, {
+            force: true,
+            showToast: true,
+        });
     };
+
+    const handleSaveProfile = useCallback(
+        async (payload: {
+            status?: string;
+            notes?: string;
+            customDisplayName?: string;
+            stopStepDelivery?: boolean;
+        }) => {
+            const channelId = selectedChannelIdRef.current;
+            const contactId = selectedContactIdRef.current;
+            if (!channelId || !contactId) return;
+            setIsSavingProfile(true);
+            try {
+                const res = await updateNormalizedContactProfileAction({
+                    channelId,
+                    contactId,
+                    ...payload,
+                });
+                if (res.success) {
+                    toast.success('カルテを保存しました');
+                    await Promise.all([
+                        fetchConversation(channelId, contactId, { silent: true }),
+                        fetchThreads(channelId, { silent: true }),
+                    ]);
+                } else {
+                    toast.error(res.error || '保存に失敗しました');
+                }
+            } finally {
+                setIsSavingProfile(false);
+            }
+        },
+        [fetchConversation, fetchThreads]
+    );
+
+    const handleUpdateTag = useCallback(
+        async (tagName: string, action: 'add' | 'remove') => {
+            const channelId = selectedChannelIdRef.current;
+            const contactId = selectedContactIdRef.current;
+            if (!channelId || !contactId) return;
+            setIsUpdatingTag(true);
+            try {
+                const res = await updateNormalizedContactTagAction({
+                    channelId,
+                    contactId,
+                    tagName,
+                    action,
+                });
+                if (res.success && res.tags) {
+                    const nextTags = res.tags;
+                    setContactProfile((prev) =>
+                        prev && prev.contactId === contactId ? { ...prev, tags: nextTags } : prev
+                    );
+                    patchConversationCache(contactId, (entry) => ({
+                        ...entry,
+                        profile: entry.profile ? { ...entry.profile, tags: nextTags } : null,
+                    }));
+                    const applyTags = (t: LineChatThreadItem): LineChatThreadItem =>
+                        t.id === contactId ? { ...t, tags: nextTags } : t;
+                    setThreads((prev) => prev.map(applyTags));
+                    setServerFilteredThreads((prev) => (prev ? prev.map(applyTags) : null));
+                    patchThreadCache(channelId, (list) => list.map(applyTags));
+                    toast.success(action === 'add' ? 'タグを追加しました' : 'タグを削除しました');
+                } else {
+                    toast.error(res.error || 'タグ更新に失敗しました');
+                }
+            } finally {
+                setIsUpdatingTag(false);
+            }
+        },
+        [patchConversationCache, patchThreadCache]
+    );
 
     return (
         <div className="flex h-dvh w-full overflow-hidden bg-slate-50">
@@ -866,87 +2125,24 @@ export function LineChatWorkspace({
                     className="flex-1 overflow-y-auto divide-y divide-slate-100"
                     style={{ scrollbarWidth: 'thin', scrollbarColor: '#94a3b8 transparent' }}
                 >
-                    {isLoadingThreads && threads.length === 0 ? (
+                    {isLoadingThreads && visibleThreads.length === 0 ? (
                         <div className="flex items-center justify-center p-8 text-slate-500">
                             <Loader2 className="h-4 w-4 animate-spin mr-2 shrink-0" aria-hidden="true" />
                             <span className="text-xs">読み込み中...</span>
                         </div>
-                    ) : threads.length === 0 ? (
+                    ) : visibleThreads.length === 0 ? (
                         <div className="p-8 text-center text-xs text-slate-400">
                             該当するトークはありません
                         </div>
                     ) : (
-                        threads.map((thread) => {
-                            const active = thread.id === selectedContactId;
-                            const statusBadge = thread.studentStatus
-                                ? STATUS_BADGE_MAP[thread.studentStatus]
-                                : null;
-                            return (
-                                <button
-                                    key={thread.id}
-                                    type="button"
-                                    onClick={() => handleSelectThread(thread.id)}
-                                    className={`w-full px-3.5 py-3 text-left transition-colors ${
-                                        active
-                                            ? 'bg-emerald-50/80 border-l-4 border-l-[#06C755]'
-                                            : 'hover:bg-slate-50'
-                                    }`}
-                                >
-                                    <div className="flex items-center justify-between gap-2">
-                                        <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                                            <span className="text-xs font-bold text-slate-900 truncate">
-                                                {thread.displayName}
-                                            </span>
-                                            {thread.studentNumber && (
-                                                <span className="text-[10px] font-mono text-slate-400 shrink-0">
-                                                    #{thread.studentNumber}
-                                                </span>
-                                            )}
-                                        </div>
-                                        <span className="text-[10px] text-slate-400 whitespace-nowrap shrink-0">
-                                            {formatShortTime(thread.lastMessageAt)}
-                                        </span>
-                                    </div>
-
-                                    <div className="mt-1 flex items-center justify-between gap-2">
-                                        <p className="text-[11px] text-slate-500 truncate min-w-0 flex-1">
-                                            {thread.lastMessageDirection === 'outbound' ? '↪ ' : ''}
-                                            {thread.lastMessageText || 'メッセージなし'}
-                                        </p>
-                                        <div className="flex items-center gap-1 shrink-0">
-                                            {thread.needsReply && (
-                                                <Flag
-                                                    className="h-3 w-3 text-amber-500 fill-amber-500 shrink-0"
-                                                    aria-label="要対応"
-                                                />
-                                            )}
-                                            {thread.unreadCount > 0 && (
-                                                <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                                                    {thread.unreadCount}
-                                                </span>
-                                            )}
-                                        </div>
-                                    </div>
-
-                                    {(statusBadge || thread.tags.includes('richmenu_consult')) && (
-                                        <div className="mt-1.5 flex items-center gap-1 overflow-x-auto">
-                                            {statusBadge && (
-                                                <span
-                                                    className={`rounded-full border px-1.5 py-0 text-[10px] font-semibold whitespace-nowrap shrink-0 ${statusBadge.className}`}
-                                                >
-                                                    {statusBadge.label}
-                                                </span>
-                                            )}
-                                            {thread.tags.includes('richmenu_consult') && (
-                                                <span className="rounded-full border border-sky-200 bg-sky-50 px-1.5 py-0 text-[10px] font-semibold text-sky-700 whitespace-nowrap shrink-0">
-                                                    相談ボタン
-                                                </span>
-                                            )}
-                                        </div>
-                                    )}
-                                </button>
-                            );
-                        })
+                        visibleThreads.map((thread) => (
+                            <ThreadRow
+                                key={thread.id}
+                                thread={thread}
+                                active={thread.id === selectedContactId}
+                                onSelect={handleSelectThread}
+                            />
+                        ))
                     )}
                 </div>
             </section>
@@ -1095,75 +2291,13 @@ export function LineChatWorkspace({
                                     const curDate = formatDateHeader(msg.sentAt);
                                     const prevDate = prev ? formatDateHeader(prev.sentAt) : '';
                                     const showDate = curDate !== prevDate;
-                                    const isOutbound = msg.direction === 'outbound';
-                                    const isSystem =
-                                        msg.senderType === 'system_auto' && msg.messageType === 'system';
-                                    const typeBadge = MESSAGE_TYPE_BADGES[msg.messageType];
-
                                     return (
-                                        <React.Fragment key={msg.id}>
-                                            {showDate && (
-                                                <div className="flex justify-center py-2">
-                                                    <span className="rounded-full bg-slate-200/80 px-3 py-0.5 text-[10px] font-medium text-slate-600">
-                                                        {curDate}
-                                                    </span>
-                                                </div>
-                                            )}
-
-                                            {isSystem ? (
-                                                <div className="flex justify-center">
-                                                    <span className="rounded-full bg-white/80 border border-slate-200 px-3 py-1 text-[11px] text-slate-500">
-                                                        {msg.messageText}
-                                                    </span>
-                                                </div>
-                                            ) : (
-                                                <div
-                                                    className={`flex flex-col ${
-                                                        isOutbound ? 'items-end' : 'items-start'
-                                                    }`}
-                                                >
-                                                    <div className="mb-0.5 flex items-center gap-1.5 text-[10px] text-slate-500 px-1">
-                                                        <span>
-                                                            {msg.senderLabel ||
-                                                                (isOutbound ? '送信' : '顧客')}
-                                                        </span>
-                                                        {typeBadge && (
-                                                            <span className="rounded bg-slate-200 px-1.5 py-0 text-[9px] font-semibold text-slate-700">
-                                                                {typeBadge}
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                    <div
-                                                        className={`flex items-end gap-1.5 max-w-[85%] sm:max-w-[75%] ${
-                                                            isOutbound ? 'flex-row-reverse' : 'flex-row'
-                                                        }`}
-                                                    >
-                                                        <div
-                                                            className={`rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed whitespace-pre-wrap break-words shadow-xs ${
-                                                                isOutbound
-                                                                    ? msg.senderType === 'coach'
-                                                                        ? 'bg-sky-100 text-slate-900 border border-sky-200 rounded-tr-sm'
-                                                                        : msg.senderType === 'system_auto'
-                                                                            ? 'bg-emerald-50 text-slate-900 border border-emerald-200 rounded-tr-sm'
-                                                                            : 'bg-[#06C755] text-white rounded-tr-sm'
-                                                                    : 'bg-white text-slate-900 border border-slate-200 rounded-tl-sm'
-                                                            }`}
-                                                        >
-                                                            {msg.messageText}
-                                                        </div>
-                                                        <span className="text-[10px] text-slate-400 whitespace-nowrap shrink-0 pb-0.5">
-                                                            {formatClock(msg.sentAt)}
-                                                        </span>
-                                                    </div>
-                                                    {msg.status === 'failed' && (
-                                                        <span className="mt-1 inline-flex items-center gap-1 text-[10px] text-rose-600">
-                                                            <AlertCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
-                                                            送信失敗
-                                                        </span>
-                                                    )}
-                                                </div>
-                                            )}
-                                        </React.Fragment>
+                                        <MessageBubbleRow
+                                            key={msg.id}
+                                            msg={msg}
+                                            showDate={showDate}
+                                            dateLabel={curDate}
+                                        />
                                     );
                                 })
                             )}
@@ -1223,14 +2357,10 @@ export function LineChatWorkspace({
                                     />
                                     <button
                                         type="submit"
-                                        disabled={!composerText.trim() || isSending}
+                                        disabled={!composerText.trim()}
                                         className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl bg-[#06C755] px-4 text-xs sm:text-sm font-bold text-white hover:bg-[#05b34c] disabled:opacity-40 whitespace-nowrap shrink-0"
                                     >
-                                        {isSending ? (
-                                            <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />
-                                        ) : (
-                                            <Send className="h-4 w-4 shrink-0" aria-hidden="true" />
-                                        )}
+                                        <Send className="h-4 w-4 shrink-0" aria-hidden="true" />
                                         <span>送信</span>
                                     </button>
                                 </form>
@@ -1271,13 +2401,13 @@ export function LineChatWorkspace({
                         profile={contactProfile}
                         isLoading={isLoadingMessages && !contactProfile}
                         isAdmin={initialActor.isAdmin}
-                        isOfficialChannel={selectedChannel?.channelType === 'official'}
+                        isOfficialChannel={isOfficialChannel}
                         isSavingProfile={isSavingProfile}
                         isUpdatingTag={isUpdatingTag}
                         onSaveProfile={handleSaveProfile}
                         onUpdateTag={handleUpdateTag}
                         onCloseMobile={
-                            mobilePane === 'profile' ? () => setMobilePane('chat') : undefined
+                            mobilePane === 'profile' ? handleCloseProfileMobile : undefined
                         }
                     />
                 </aside>

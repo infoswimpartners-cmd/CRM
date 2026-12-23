@@ -9,6 +9,7 @@
  *   5. 会員番号0035（テスト太郎）の物理セキュリティガード統合
  */
 
+import { after } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import {
     LineChatMessage,
@@ -38,6 +39,24 @@ import {
 const THREAD_INDEX_CONFIG_KEY = 'line_chat_threads_index_v1';
 const CHAT_HISTORY_PREFIX = 'line_chat_history:';
 const MAX_HISTORY_PER_USER = 200;
+
+/**
+ * Next.js の after() を単体テスト等の非リクエストコンテキストでも安全に実行するラッパー
+ */
+function runAfterSafely(task: () => void | Promise<void>): void {
+    const safeTask = async () => {
+        try {
+            await task();
+        } catch (err) {
+            console.warn('[LineChatService] Background task warning:', err);
+        }
+    };
+    try {
+        after(safeTask);
+    } catch {
+        void Promise.resolve().then(safeTask);
+    }
+}
 
 export interface ChatThreadIndexEntry {
     lineUserId: string;
@@ -105,6 +124,7 @@ async function saveThreadIndexMap(indexMap: Record<string, ChatThreadIndexEntry>
 // ==============================================================================
 
 export async function recordLineChatMessage(params: {
+    id?: string;
     lineUserId: string;
     studentId?: string | null;
     displayName?: string | null;
@@ -117,12 +137,13 @@ export async function recordLineChatMessage(params: {
     status?: LineChatMessage['status'];
     metadata?: Record<string, any>;
     createdAt?: string;
+    skipNormalizedWrite?: boolean;
 }): Promise<LineChatMessage | null> {
     if (!params.lineUserId || !params.messageText) return null;
 
     const supabase = createAdminClient();
     const nowIso = params.createdAt || new Date().toISOString();
-    const msgId = crypto.randomUUID();
+    const msgId = params.id || crypto.randomUUID();
     const isInbound = params.direction === 'inbound';
 
     const defaultSenderLabel = isInbound
@@ -243,7 +264,7 @@ export async function recordLineChatMessage(params: {
     }
 
     // 4. Phase 1 デュアルライト: 公式LINE宛てのみ正規テーブルへ記録（コーチボット由来はWebhook側で専用チャンネルへ記録）
-    if (params.metadata?.is_official_bot !== false) {
+    if (!params.skipNormalizedWrite && params.metadata?.is_official_bot !== false) {
         const normalizedStatus: 'received' | 'sent' | 'failed' | 'skipped' =
             messageRecord.status === 'received' ||
             messageRecord.status === 'sent' ||
@@ -1022,28 +1043,40 @@ export async function markLineChatRead(lineUserId: string): Promise<void> {
     if (!lineUserId) return;
     const supabase = createAdminClient();
     const cleanId = lineUserId.trim();
+    const historyKey = `${CHAT_HISTORY_PREFIX}${cleanId}`;
 
-    // 1. DBテーブルの既読更新
-    try {
-        await supabase
-            .from('line_chat_messages')
-            .update({ is_read: true })
-            .eq('line_user_id', cleanId)
-            .eq('direction', 'inbound')
-            .eq('is_read', false);
-    } catch {}
+    // 1. 読み取り・DBテーブル既読更新を並列化して直列待ちを排除
+    const [, historyRes, indexMap] = await Promise.all([
+        (async () => {
+            try {
+                await supabase
+                    .from('line_chat_messages')
+                    .update({ is_read: true })
+                    .eq('line_user_id', cleanId)
+                    .eq('direction', 'inbound')
+                    .eq('is_read', false);
+            } catch {}
+        })(),
+        (async () => {
+            try {
+                return await supabase
+                    .from('app_configs')
+                    .select('value')
+                    .eq('key', historyKey)
+                    .maybeSingle();
+            } catch {
+                return { data: null };
+            }
+        })(),
+        getThreadIndexMap(),
+    ]);
 
-    // 2. app_configs 履歴の既読更新
-    try {
-        const historyKey = `${CHAT_HISTORY_PREFIX}${cleanId}`;
-        const { data } = await supabase
-            .from('app_configs')
-            .select('value')
-            .eq('key', historyKey)
-            .maybeSingle();
+    const writeTasks: Promise<unknown>[] = [];
 
-        if (data?.value) {
-            const list = JSON.parse(data.value) as LineChatMessage[];
+    // 2. app_configs 履歴の既読更新（未読メッセージが存在する場合のみ書き込み）
+    if (historyRes?.data?.value) {
+        try {
+            const list = JSON.parse(historyRes.data.value) as LineChatMessage[];
             let modified = false;
             for (const m of list) {
                 if (m.direction === 'inbound' && !m.is_read) {
@@ -1052,23 +1085,25 @@ export async function markLineChatRead(lineUserId: string): Promise<void> {
                 }
             }
             if (modified) {
-                await supabase.from('app_configs').upsert({
-                    key: historyKey,
-                    value: JSON.stringify(list),
-                    updated_at: new Date().toISOString(),
-                });
+                writeTasks.push(
+                    (async () => {
+                        try {
+                            await supabase.from('app_configs').upsert({
+                                key: historyKey,
+                                value: JSON.stringify(list),
+                                updated_at: new Date().toISOString(),
+                            });
+                        } catch {}
+                    })()
+                );
             }
-        }
-    } catch {}
+        } catch {}
+    }
 
-    // 3. スレッドインデックスの未読数を 0 にリセット（未登録エントリも作成して監視ログ由来の未読を確実に解除）
-    try {
-        const indexMap = await getThreadIndexMap();
-        const prev = indexMap[cleanId];
-        // 既に既読（未読0）のエントリが存在する場合は無駄な全体書き込みをスキップ（高速化）
-        if (prev && (prev.unreadCount || 0) === 0) {
-            return;
-        }
+    // 3. スレッドインデックスの未読数を 0 にリセット（既に未読0のエントリがある場合は全体書き込みをスキップ）
+    const prev = indexMap[cleanId];
+    const shouldUpdateIndex = !prev || (prev.unreadCount || 0) !== 0;
+    if (shouldUpdateIndex) {
         indexMap[cleanId] = {
             lineUserId: cleanId,
             displayName: prev?.displayName || null,
@@ -1081,50 +1116,86 @@ export async function markLineChatRead(lineUserId: string): Promise<void> {
             customStatus: prev?.customStatus ?? null,
             updatedAt: new Date().toISOString(),
         };
-        await saveThreadIndexMap(indexMap);
-    } catch {}
+        writeTasks.push(saveThreadIndexMap(indexMap));
+    }
 
-    // 4. Phase 1 デュアルライト: 正規テーブルの既読・未読0を同期
-    await syncNormalizedContactReadState({
-        lineUserId: cleanId,
-        unreadCount: 0,
-    });
+    // 4. Phase 1 デュアルライト: 正規テーブルの既読・未読0を並列同期（既存動作維持）
+    if (shouldUpdateIndex) {
+        writeTasks.push(
+            syncNormalizedContactReadState({
+                lineUserId: cleanId,
+                unreadCount: 0,
+            })
+        );
+    }
+
+    if (writeTasks.length > 0) {
+        await Promise.all(writeTasks);
+    }
 }
 
 export async function toggleLineChatNeedsReply(lineUserId: string, needsReply: boolean): Promise<void> {
     if (!lineUserId) return;
     const cleanId = lineUserId.trim();
-    const indexMap = await getThreadIndexMap();
-    const prev = indexMap[cleanId];
 
-    indexMap[cleanId] = {
-        lineUserId: cleanId,
-        displayName: prev?.displayName || null,
-        lastMessageText: prev?.lastMessageText || null,
-        lastMessageAt: prev?.lastMessageAt || null,
-        lastMessageDirection: prev?.lastMessageDirection || null,
-        unreadCount: needsReply ? (prev?.unreadCount || 0) : 0,
-        needsReply,
-        customNotes: prev?.customNotes ?? null,
-        customStatus: prev?.customStatus ?? null,
-        updatedAt: new Date().toISOString(),
-    };
+    // インデックス取得と正規テーブル同期を並列実行して待機時間を短縮
+    await Promise.all([
+        (async () => {
+            const indexMap = await getThreadIndexMap();
+            const prev = indexMap[cleanId];
 
-    await saveThreadIndexMap(indexMap);
+            indexMap[cleanId] = {
+                lineUserId: cleanId,
+                displayName: prev?.displayName || null,
+                lastMessageText: prev?.lastMessageText || null,
+                lastMessageAt: prev?.lastMessageAt || null,
+                lastMessageDirection: prev?.lastMessageDirection || null,
+                unreadCount: needsReply ? (prev?.unreadCount || 0) : 0,
+                needsReply,
+                customNotes: prev?.customNotes ?? null,
+                customStatus: prev?.customStatus ?? null,
+                updatedAt: new Date().toISOString(),
+            };
 
-    // Phase 1 デュアルライト: 正規テーブルの要対応フラグを同期
-    await syncNormalizedContactReadState({
-        lineUserId: cleanId,
-        needsReply,
-        ...(needsReply ? {} : { unreadCount: 0 }),
-    });
+            await saveThreadIndexMap(indexMap);
+        })(),
+        // Phase 1 デュアルライト: 正規テーブルの要対応フラグを同期
+        syncNormalizedContactReadState({
+            lineUserId: cleanId,
+            needsReply,
+            ...(needsReply ? {} : { unreadCount: 0 }),
+        }),
+    ]);
 }
 
 // ==============================================================================
 // 6. 管理画面からの 1対1 個別チャット送信処理
 // ==============================================================================
 
-export async function sendDirectLineChatMessage(params: SendDirectChatParams): Promise<SendMessageResult & { chatMessage?: LineChatMessage | null }> {
+export interface NormalizedDirectChatMessageResult {
+    id: string;
+    channelId: string;
+    contactId: string;
+    lineUserId: string;
+    lineMessageId: string | null;
+    direction: 'outbound';
+    senderType: 'admin';
+    senderLabel: string | null;
+    messageType: string;
+    messageText: string;
+    rawPayload: Record<string, any>;
+    status: 'sent' | 'failed';
+    isRead: boolean;
+    sentAt: string;
+}
+
+export async function sendDirectLineChatMessage(
+    params: SendDirectChatParams & {
+        channelId?: string;
+        contactId?: string;
+        deferBackgroundTasks?: boolean;
+    }
+): Promise<SendMessageResult & { chatMessage?: LineChatMessage | null; normalizedMessage?: NormalizedDirectChatMessageResult | null }> {
     const cleanLineId = (params.lineUserId || '').trim();
     if (!cleanLineId) {
         return { success: false, error: '送信先の LINE User ID が指定されていません。' };
@@ -1146,6 +1217,8 @@ export async function sendDirectLineChatMessage(params: SendDirectChatParams): P
         return { success: false, error: '送信メッセージ本文が空です。' };
     }
 
+    const deferBackground = params.deferBackgroundTasks === true;
+
     // LINE Push API 送信 (sendSingleLineMessage 経由でレート制限リトライ・配信ログ記録も実行)
     const sendRes = await sendSingleLineMessage({
         studentId: params.studentId || undefined,
@@ -1157,28 +1230,20 @@ export async function sendDirectLineChatMessage(params: SendDirectChatParams): P
         deliveryType: params.isTestPreview ? 'test_preview' : 'direct_chat',
         stepName: '個別トーク（1対1チャット）',
         isTestPreview: params.isTestPreview,
+        deferDeliveryLog: deferBackground,
     });
 
-    // 個別チャット履歴へ即座に記録
-    const chatMessage = await recordLineChatMessage({
-        lineUserId: cleanLineId,
-        studentId: params.studentId || null,
-        displayName: params.studentName || null,
-        direction: 'outbound',
-        senderType: 'admin',
-        messageType: params.isTestPreview ? 'test_preview' : 'direct_chat',
-        messageText: renderedText,
-        senderLabel: params.isTestPreview ? '事務局（テスト送信）' : '事務局（個別返信）',
-        isRead: true,
-        status: sendRes.success ? 'sent' : 'failed',
-        metadata: {
-            lineRequestId: sendRes.lineRequestId,
-            error: sendRes.error,
-        },
-    });
+    const nowIso = new Date().toISOString();
+    const messageType: LineChatMessage['message_type'] = params.isTestPreview ? 'test_preview' : 'direct_chat';
+    const senderLabel = params.isTestPreview ? '事務局（テスト送信）' : '事務局（個別返信）';
+    const messageStatus: 'sent' | 'failed' = sendRes.success ? 'sent' : 'failed';
+    const metadata: Record<string, any> = {
+        lineRequestId: sendRes.lineRequestId,
+        error: sendRes.error,
+    };
 
-    // 管理者による個別チャット送信成功時（テストプレビュー除く）は体験後・友だち追加ステップ配信を即時停止
-    if (!params.isTestPreview && sendRes.success) {
+    const runStepStops = async () => {
+        if (params.isTestPreview || !sendRes.success) return;
         try {
             await stopTrialStepProgressForUser({
                 lineUserId: cleanLineId,
@@ -1199,7 +1264,110 @@ export async function sendDirectLineChatMessage(params: SendDirectChatParams): P
         } catch (leadStepStopErr) {
             console.warn('[LineChatService] Failed to stop lead step reminder after direct chat:', leadStepStopErr);
         }
+    };
+
+    // 高速パス（専用LINEチャットアプリ）: 正規テーブル書き込みだけ最優先で確定し、重いレガシー同期・ステップ停止は after() へ退避
+    if (deferBackground) {
+        const legacyMsgId = crypto.randomUUID();
+        const normalizedRes = await recordNormalizedLineMessage({
+            isOfficialBot: true,
+            channelId: params.channelId || null,
+            contactId: params.contactId || null,
+            lineUserId: cleanLineId,
+            studentId: params.studentId || null,
+            displayName: params.studentName || null,
+            legacySourceKey: `legacy_chat:${legacyMsgId}`,
+            direction: 'outbound',
+            senderType: 'admin',
+            senderLabel,
+            messageType,
+            messageText: renderedText,
+            rawPayload: metadata,
+            status: messageStatus,
+            isRead: true,
+            sentAt: nowIso,
+        });
+
+        const normalizedMessage: NormalizedDirectChatMessageResult | null = normalizedRes.message
+            ? {
+                  id: normalizedRes.message.id,
+                  channelId: normalizedRes.message.channelId,
+                  contactId: normalizedRes.message.contactId,
+                  lineUserId: normalizedRes.message.lineUserId,
+                  lineMessageId: normalizedRes.message.lineMessageId,
+                  direction: 'outbound',
+                  senderType: 'admin',
+                  senderLabel: normalizedRes.message.senderLabel,
+                  messageType: normalizedRes.message.messageType,
+                  messageText: normalizedRes.message.messageText,
+                  rawPayload: normalizedRes.message.rawPayload,
+                  status: normalizedRes.message.status === 'failed' ? 'failed' : 'sent',
+                  isRead: normalizedRes.message.isRead,
+                  sentAt: normalizedRes.message.sentAt,
+              }
+            : null;
+
+        runAfterSafely(async () => {
+            await Promise.all([
+                recordLineChatMessage({
+                    id: legacyMsgId,
+                    lineUserId: cleanLineId,
+                    studentId: params.studentId || null,
+                    displayName: params.studentName || null,
+                    direction: 'outbound',
+                    senderType: 'admin',
+                    messageType,
+                    messageText: renderedText,
+                    senderLabel,
+                    isRead: true,
+                    status: messageStatus,
+                    metadata,
+                    createdAt: nowIso,
+                    skipNormalizedWrite: true,
+                }),
+                runStepStops(),
+            ]);
+        });
+
+        return {
+            ...sendRes,
+            chatMessage: {
+                id: normalizedMessage?.id || legacyMsgId,
+                created_at: nowIso,
+                line_user_id: cleanLineId,
+                student_id: params.studentId || null,
+                display_name: params.studentName || null,
+                direction: 'outbound',
+                sender_type: 'admin',
+                message_type: messageType,
+                message_text: renderedText,
+                sender_label: senderLabel,
+                is_read: true,
+                status: messageStatus,
+                metadata,
+            },
+            normalizedMessage,
+        };
     }
+
+    // 従来パス（管理画面 IndividualChatTab 等の完全互換維持）
+    const chatMessage = await recordLineChatMessage({
+        lineUserId: cleanLineId,
+        studentId: params.studentId || null,
+        displayName: params.studentName || null,
+        direction: 'outbound',
+        senderType: 'admin',
+        messageType,
+        messageText: renderedText,
+        senderLabel,
+        isRead: true,
+        status: messageStatus,
+        metadata,
+        createdAt: nowIso,
+    });
+
+    // 管理者による個別チャット送信成功時（テストプレビュー除く）は体験後・友だち追加ステップ配信を即時停止
+    await runStepStops();
 
     return {
         ...sendRes,

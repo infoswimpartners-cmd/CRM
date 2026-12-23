@@ -76,7 +76,7 @@ interface LineChatProfilePaneProps {
     onCloseMobile?: () => void;
 }
 
-export function LineChatProfilePane({
+export const LineChatProfilePane = React.memo(function LineChatProfilePane({
     profile,
     isLoading,
     isAdmin,
@@ -420,4 +420,4 @@ export function LineChatProfilePane({
             </div>
         </div>
     );
-}
+});
