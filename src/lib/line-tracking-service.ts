@@ -513,6 +513,9 @@ export async function addTagToUser(
         return data as LineUserTag;
     } catch {
         return await fallbackAddUserTag(tagRecord);
+    } finally {
+        // タグ更新時は全ユーザータグマップの短期キャッシュを即座に破棄
+        invalidateUserTagsMapCache();
     }
 }
 
@@ -535,6 +538,9 @@ export async function removeTagFromUser(lineUserId: string, tagName: string): Pr
     } catch {
         await fallbackRemoveUserTag(lineUserId, tagName);
         return true;
+    } finally {
+        // タグ削除時は全ユーザータグマップの短期キャッシュを即座に破棄
+        invalidateUserTagsMapCache();
     }
 }
 
@@ -761,42 +767,82 @@ export async function filterStudentsWithTags<T extends { line_user_id?: string |
     });
 }
 
+// 全ユーザータグマップの短期インメモリTTLキャッシュ（30秒）
+const USER_TAGS_MAP_CACHE_TTL_MS = 30_000;
+let userTagsMapCache: { data: Map<string, string[]>; expiresAt: number } | null = null;
+let userTagsMapInFlight: Promise<Map<string, string[]>> | null = null;
+let userTagsMapCacheVersion = 0;
+
+function invalidateUserTagsMapCache(): void {
+    userTagsMapCache = null;
+    userTagsMapInFlight = null;
+    userTagsMapCacheVersion += 1;
+}
+
 /**
  * 全てのLINEユーザーIDごとの保有タグ配列マップを取得
+ * 短期インメモリTTLキャッシュ（30秒）＋同時リクエスト合流でDB/巨大JSONの重複読込を削減する。
  */
 export async function getAllUserTagsMap(): Promise<Map<string, string[]>> {
-    const supabase = createAdminClient();
-    const tagMap = new Map<string, string[]>();
+    const now = Date.now();
+    if (userTagsMapCache && userTagsMapCache.expiresAt > now) {
+        return userTagsMapCache.data;
+    }
 
-    try {
-        const { data, error } = await supabase
-            .from('line_user_tags')
-            .select('line_user_id, tag_name');
+    if (userTagsMapInFlight) {
+        return userTagsMapInFlight;
+    }
 
-        if (error || !data) {
+    const requestVersion = userTagsMapCacheVersion;
+    const loader = (async () => {
+        const supabase = createAdminClient();
+        const tagMap = new Map<string, string[]>();
+
+        try {
+            const { data, error } = await supabase
+                .from('line_user_tags')
+                .select('line_user_id, tag_name');
+
+            if (error || !data) {
+                const fallbackTags = await fallbackGetAllUserTags();
+                fallbackTags.forEach(t => {
+                    const list = tagMap.get(t.line_user_id) || [];
+                    list.push(t.tag_name);
+                    tagMap.set(t.line_user_id, list);
+                });
+            } else {
+                data.forEach((row: any) => {
+                    const list = tagMap.get(row.line_user_id) || [];
+                    list.push(row.tag_name);
+                    tagMap.set(row.line_user_id, list);
+                });
+            }
+        } catch {
             const fallbackTags = await fallbackGetAllUserTags();
             fallbackTags.forEach(t => {
                 const list = tagMap.get(t.line_user_id) || [];
                 list.push(t.tag_name);
                 tagMap.set(t.line_user_id, list);
             });
-            return tagMap;
         }
 
-        data.forEach((row: any) => {
-            const list = tagMap.get(row.line_user_id) || [];
-            list.push(row.tag_name);
-            tagMap.set(row.line_user_id, list);
-        });
+        // 取得途中でタグ更新によるinvalidateが発生していなければキャッシュ保存
+        if (userTagsMapCacheVersion === requestVersion) {
+            userTagsMapCache = {
+                data: tagMap,
+                expiresAt: Date.now() + USER_TAGS_MAP_CACHE_TTL_MS,
+            };
+        }
         return tagMap;
-    } catch {
-        const fallbackTags = await fallbackGetAllUserTags();
-        fallbackTags.forEach(t => {
-            const list = tagMap.get(t.line_user_id) || [];
-            list.push(t.tag_name);
-            tagMap.set(t.line_user_id, list);
-        });
-        return tagMap;
+    })();
+
+    userTagsMapInFlight = loader;
+    try {
+        return await loader;
+    } finally {
+        if (userTagsMapInFlight === loader) {
+            userTagsMapInFlight = null;
+        }
     }
 }
 

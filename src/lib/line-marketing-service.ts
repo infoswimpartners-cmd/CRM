@@ -10,6 +10,7 @@
  *   6. 体験後ステップ配信判定＆本入会（status: active）自動スキップ制御
  */
 
+import { after } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { formatLineMessage } from '@/lib/line';
 import { requireOfficialLineAccessToken } from '@/lib/line-official-token';
@@ -81,11 +82,49 @@ export const DEFAULT_VARIABLE_FALLBACKS: Record<string, string> = {
 };
 
 // ==============================================================================
-// 2. LINE公式アクセストークン解決（環境変数へ一本化）
+// 2. LINE公式アクセストークン解決（環境変数へ一本化＋短期TTLキャッシュ）
 // ==============================================================================
 
-export async function getOfficialLineAccessToken(_forceRefresh = false): Promise<string> {
-    return requireOfficialLineAccessToken();
+const OFFICIAL_TOKEN_CACHE_TTL_MS = 5 * 60 * 1000;
+let cachedOfficialLineToken: { token: string; expiresAt: number } | null = null;
+
+/**
+ * Next.js の after() を単体テスト等の非リクエストコンテキストでも安全に実行するラッパー
+ */
+function runAfterSafely(task: () => void | Promise<void>): void {
+    const safeTask = async () => {
+        try {
+            await task();
+        } catch (err) {
+            console.warn('[LineMarketingService] Background task warning:', err);
+        }
+    };
+    try {
+        after(safeTask);
+    } catch {
+        void Promise.resolve().then(safeTask);
+    }
+}
+
+export async function getOfficialLineAccessToken(forceRefresh = false): Promise<string> {
+    const now = Date.now();
+    const envToken = process.env.LINE_CHANNEL_ACCESS_TOKEN?.trim() || '';
+    // 有効期限内かつ環境変数の値と一致している場合はキャッシュを即返却（強制更新時を除く）
+    if (
+        !forceRefresh &&
+        cachedOfficialLineToken &&
+        cachedOfficialLineToken.expiresAt > now &&
+        (!envToken || cachedOfficialLineToken.token === envToken)
+    ) {
+        return cachedOfficialLineToken.token;
+    }
+
+    const token = requireOfficialLineAccessToken();
+    cachedOfficialLineToken = {
+        token,
+        expiresAt: now + OFFICIAL_TOKEN_CACHE_TTL_MS,
+    };
+    return token;
 }
 
 // ==============================================================================
@@ -373,7 +412,9 @@ export async function writeDeliveryLog(params: {
 // 7. 単一メッセージ送信処理
 // ==============================================================================
 
-export async function sendSingleLineMessage(options: SendMessageOptions): Promise<SendMessageResult> {
+export async function sendSingleLineMessage(
+    options: SendMessageOptions & { deferDeliveryLog?: boolean }
+): Promise<SendMessageResult> {
     // 1. 安全テストガード検証
     assertTestPreviewSecurityGuard(options);
 
@@ -398,13 +439,22 @@ export async function sendSingleLineMessage(options: SendMessageOptions): Promis
         return { success: false, error: `メッセージ文字数がLINEの上限（5,000文字）を超過過しています: ${rendered.length}文字` };
     }
 
+    const shouldDeferLog = options.deferDeliveryLog === true;
+    const recordLog = async (logParams: Parameters<typeof writeDeliveryLog>[0]) => {
+        if (shouldDeferLog) {
+            runAfterSafely(() => writeDeliveryLog(logParams));
+        } else {
+            await writeDeliveryLog(logParams);
+        }
+    };
+
     // 4. トークン解決
     let token = '';
     try {
         token = await getOfficialLineAccessToken();
     } catch (tokenErr: any) {
         console.error('[LineMarketingService] Token error:', tokenErr);
-        await writeDeliveryLog({
+        await recordLog({
             studentId: options.studentId,
             studentNumber: options.studentNumber,
             studentName: options.studentName,
@@ -439,8 +489,8 @@ export async function sendSingleLineMessage(options: SendMessageOptions): Promis
     const isSuccess = res.ok;
     const errorMsg = isSuccess ? undefined : (res.data?.message || JSON.stringify(res.data));
 
-    // 6. 配信ログ記録
-    await writeDeliveryLog({
+    // 6. 配信ログ記録（deferDeliveryLog: true の場合は after() バックグラウンドへ退避）
+    await recordLog({
         studentId: options.studentId,
         studentNumber: options.studentNumber,
         studentName: options.studentName,

@@ -343,12 +343,55 @@ export async function upsertNormalizedLineContact(params: {
     }
 }
 
+export interface NormalizedLineMessageRow {
+    id: string;
+    channelId: string;
+    contactId: string;
+    lineUserId: string;
+    lineMessageId: string | null;
+    direction: 'inbound' | 'outbound';
+    senderType: 'user' | 'admin' | 'coach' | 'system_auto';
+    senderLabel: string | null;
+    messageType: string;
+    messageText: string;
+    rawPayload: Record<string, any>;
+    status: 'received' | 'sent' | 'failed' | 'skipped';
+    isRead: boolean;
+    sentAt: string;
+}
+
+const NORMALIZED_MESSAGE_SELECT_COLUMNS =
+    'id, channel_id, contact_id, line_user_id, line_message_id, direction, sender_type, sender_label, message_type, message_text, raw_payload, status, is_read, sent_at';
+
+function mapNormalizedMessageRow(row: any): NormalizedLineMessageRow | null {
+    if (!row?.id) return null;
+    return {
+        id: row.id,
+        channelId: row.channel_id,
+        contactId: row.contact_id,
+        lineUserId: row.line_user_id,
+        lineMessageId: row.line_message_id || null,
+        direction: row.direction as 'inbound' | 'outbound',
+        senderType: row.sender_type as NormalizedLineMessageRow['senderType'],
+        senderLabel: row.sender_label || null,
+        messageType: row.message_type,
+        messageText: row.message_text,
+        rawPayload: row.raw_payload && typeof row.raw_payload === 'object' ? row.raw_payload : {},
+        status: row.status as NormalizedLineMessageRow['status'],
+        isRead: Boolean(row.is_read),
+        sentAt: row.sent_at,
+    };
+}
+
 /**
  * 正規テーブル（line_contacts + line_messages）へメッセージをデュアルライトする。
+ * channelId / contactId 既知時は不要な解決SELECTを省略し、INSERTとUPDATEを並列化する高速パスを使う。
  * 重複（line_message_id / legacy_source_key）時は安全にスキップし、例外を外へ投げない。
  */
 export async function recordNormalizedLineMessage(params: {
     isOfficialBot: boolean;
+    channelId?: string | null;
+    contactId?: string | null;
     botConfigId?: string | null;
     coachId?: string | null;
     destination?: string | null;
@@ -369,27 +412,35 @@ export async function recordNormalizedLineMessage(params: {
     status?: 'received' | 'sent' | 'failed' | 'skipped';
     isRead?: boolean;
     sentAt?: string;
-}): Promise<{ recorded: boolean; skippedDuplicate?: boolean }> {
+}): Promise<{ recorded: boolean; skippedDuplicate?: boolean; message?: NormalizedLineMessageRow | null }> {
     const cleanLineUserId = (params.lineUserId || '').trim();
     if (!cleanLineUserId || !params.messageText) {
         return { recorded: false };
     }
 
     try {
-        const channelId = await resolveLineChannelId(params);
-        if (!channelId) return { recorded: false };
-
         const supabase = createAdminClient();
         const sentAtIso = params.sentAt || new Date().toISOString();
         const isInbound = params.direction === 'inbound';
+        const knownChannelId = params.channelId?.trim() || null;
+        const knownContactId = params.contactId?.trim() || null;
+        const hasFastPathIds = Boolean(knownChannelId && knownContactId);
 
-        // コンタクト取得 or 作成
-        const contactId = await upsertNormalizedLineContact({
-            ...params,
-            lineUserId: cleanLineUserId,
-            eventAtIso: sentAtIso,
-        });
-        if (!contactId) return { recorded: false };
+        let channelId = knownChannelId;
+        let contactId = knownContactId;
+
+        if (!hasFastPathIds) {
+            channelId = await resolveLineChannelId(params);
+            if (!channelId) return { recorded: false };
+
+            // コンタクト取得 or 作成
+            contactId = await upsertNormalizedLineContact({
+                ...params,
+                lineUserId: cleanLineUserId,
+                eventAtIso: sentAtIso,
+            });
+            if (!contactId) return { recorded: false };
+        }
 
         const normalizedStatus =
             params.status === 'received' ||
@@ -401,41 +452,123 @@ export async function recordNormalizedLineMessage(params: {
                     ? 'received'
                     : 'sent';
 
-        const { error: insertErr } = await supabase
-            .from('line_messages')
-            .insert({
-                channel_id: channelId,
-                contact_id: contactId,
-                line_user_id: cleanLineUserId,
-                line_message_id: params.lineMessageId?.trim() || null,
-                legacy_source_key: params.legacySourceKey?.trim() || null,
-                direction: params.direction,
-                sender_type: params.senderType,
-                sender_user_id: params.senderUserId || null,
-                sender_label: params.senderLabel || null,
-                message_type: normalizeMessageType(params.messageType),
-                message_text: params.messageText,
-                raw_payload: params.rawPayload && typeof params.rawPayload === 'object' ? params.rawPayload : {},
-                status: normalizedStatus,
-                is_read: params.isRead !== undefined ? params.isRead : !isInbound,
-                sent_at: sentAtIso,
-            });
+        const isAdminOutbound = params.senderType === 'admin' && !isInbound;
+        const isFailedOutbound = !isInbound && normalizedStatus === 'failed';
+        const insertPayload = {
+            channel_id: channelId,
+            contact_id: contactId,
+            line_user_id: cleanLineUserId,
+            line_message_id: params.lineMessageId?.trim() || null,
+            legacy_source_key: params.legacySourceKey?.trim() || null,
+            direction: params.direction,
+            sender_type: params.senderType,
+            sender_user_id: params.senderUserId || null,
+            sender_label: params.senderLabel || null,
+            message_type: normalizeMessageType(params.messageType),
+            message_text: params.messageText,
+            raw_payload: params.rawPayload && typeof params.rawPayload === 'object' ? params.rawPayload : {},
+            status: normalizedStatus,
+            is_read: params.isRead !== undefined ? params.isRead : !isInbound,
+            sent_at: sentAtIso,
+        };
 
-        if (insertErr) {
+        // 送信失敗（failed）の outbound メッセージは line_messages のみ記録し、line_contacts の未読・要対応・最新メッセージを上書きしない
+        if (isFailedOutbound) {
+            const insertRes = await supabase
+                .from('line_messages')
+                .insert(insertPayload)
+                .select(NORMALIZED_MESSAGE_SELECT_COLUMNS)
+                .single();
+
+            if (insertRes.error) {
+                if (insertRes.error.code === '23505') {
+                    return { recorded: false, skippedDuplicate: true };
+                }
+                console.warn('[LineChannelStore] recordNormalizedLineMessage failed-outbound insert warning:', insertRes.error.message);
+                return { recorded: false };
+            }
+
+            return {
+                recorded: true,
+                message: mapNormalizedMessageRow(insertRes.data),
+            };
+        }
+
+        // 高速パス（channelId / contactId 既知かつ成功した管理者送信）: SELECT を全省略し INSERT と UPDATE を並列実行
+        if (hasFastPathIds && isAdminOutbound) {
+            const updatePayload: Record<string, any> = {
+                updated_at: sentAtIso,
+                last_message_at: sentAtIso,
+                last_message_text: params.messageText,
+                last_message_direction: params.direction,
+                unread_count: 0,
+                needs_reply: false,
+                last_read_at: sentAtIso,
+            };
+
+            const [insertRes, updateRes] = await Promise.all([
+                supabase
+                    .from('line_messages')
+                    .insert(insertPayload)
+                    .select(NORMALIZED_MESSAGE_SELECT_COLUMNS)
+                    .single(),
+                supabase
+                    .from('line_contacts')
+                    .update(updatePayload)
+                    .eq('id', contactId!),
+            ]);
+
+            if (insertRes.error) {
+                // 重複キー（23505）は冪等スキップ
+                if (insertRes.error.code === '23505') {
+                    return { recorded: false, skippedDuplicate: true };
+                }
+                console.warn('[LineChannelStore] recordNormalizedLineMessage fast-path insert warning:', insertRes.error.message);
+                return { recorded: false };
+            }
+            if (updateRes.error) {
+                console.warn('[LineChannelStore] recordNormalizedLineMessage fast-path contact update warning:', updateRes.error.message);
+            }
+
+            return {
+                recorded: true,
+                message: mapNormalizedMessageRow(insertRes.data),
+            };
+        }
+
+        // 既知IDだが管理者送信以外の場合: INSERT と既存コンタクト状態取得を並列化して1往復短縮
+        const insertPromise = supabase
+            .from('line_messages')
+            .insert(insertPayload)
+            .select(NORMALIZED_MESSAGE_SELECT_COLUMNS)
+            .single();
+
+        const currentContactPromise = hasFastPathIds
+            ? supabase
+                  .from('line_contacts')
+                  .select('unread_count, needs_reply, last_message_at')
+                  .eq('id', contactId!)
+                  .maybeSingle()
+            : null;
+
+        const insertRes = await insertPromise;
+        if (insertRes.error) {
             // 重複キー（23505）は冪等スキップ
-            if (insertErr.code === '23505') {
+            if (insertRes.error.code === '23505') {
                 return { recorded: false, skippedDuplicate: true };
             }
-            console.warn('[LineChannelStore] recordNormalizedLineMessage insert warning:', insertErr.message);
+            console.warn('[LineChannelStore] recordNormalizedLineMessage insert warning:', insertRes.error.message);
             return { recorded: false };
         }
 
         // コンタクトの最新メッセージ・未読数・要対応フラグを更新
-        const { data: currentContact } = await supabase
-            .from('line_contacts')
-            .select('unread_count, needs_reply, last_message_at')
-            .eq('id', contactId)
-            .maybeSingle();
+        const { data: currentContact } = currentContactPromise
+            ? await currentContactPromise
+            : await supabase
+                  .from('line_contacts')
+                  .select('unread_count, needs_reply, last_message_at')
+                  .eq('id', contactId!)
+                  .maybeSingle();
 
         const isNewer =
             !currentContact?.last_message_at ||
@@ -454,7 +587,7 @@ export async function recordNormalizedLineMessage(params: {
         if (isInbound && !params.isRead) {
             updatePayload.unread_count = (currentContact?.unread_count || 0) + 1;
             updatePayload.needs_reply = true;
-        } else if (params.senderType === 'admin' && !isInbound) {
+        } else if (isAdminOutbound) {
             updatePayload.unread_count = 0;
             updatePayload.needs_reply = false;
             updatePayload.last_read_at = sentAtIso;
@@ -463,9 +596,12 @@ export async function recordNormalizedLineMessage(params: {
         await supabase
             .from('line_contacts')
             .update(updatePayload)
-            .eq('id', contactId);
+            .eq('id', contactId!);
 
-        return { recorded: true };
+        return {
+            recorded: true,
+            message: mapNormalizedMessageRow(insertRes.data),
+        };
     } catch (err) {
         console.warn('[LineChannelStore] recordNormalizedLineMessage error:', err);
         return { recorded: false };
@@ -564,10 +700,10 @@ export interface NormalizedChannelSummary {
  */
 export async function listNormalizedLineChannels(): Promise<NormalizedChannelSummary[]> {
     const supabase = createAdminClient();
-    const [{ data: channels }, { data: contacts }] = await Promise.all([
+    const [{ data: channels, error: chError }, { data: contacts, error: ctError }] = await Promise.all([
         supabase
             .from('line_channels')
-            .select('id, channel_type, channel_key, coach_id, display_name, reply_enabled, is_active')
+            .select('id, channel_type, channel_key, coach_id, display_name, reply_enabled')
             .eq('is_active', true)
             .order('channel_type', { ascending: false }) // 'official' が先頭
             .order('display_name', { ascending: true }),
@@ -576,8 +712,20 @@ export async function listNormalizedLineChannels(): Promise<NormalizedChannelSum
             .select('channel_id, unread_count, needs_reply'),
     ]);
 
+    if (chError) {
+        throw new Error(chError.message);
+    }
+    if (ctError) {
+        console.warn('[LineChannelStore] listNormalizedLineChannels contacts warning:', ctError.message);
+    }
+
+    const activeChannels = channels || [];
+    if (activeChannels.length === 0) return [];
+
+    const activeChannelIds = new Set(activeChannels.map((ch) => ch.id));
     const statsByChannel = new Map<string, { unread: number; needsReply: number; contacts: number }>();
     for (const c of contacts || []) {
+        if (!activeChannelIds.has(c.channel_id)) continue;
         const cur = statsByChannel.get(c.channel_id) || { unread: 0, needsReply: 0, contacts: 0 };
         cur.contacts += 1;
         cur.unread += Math.max(0, Number(c.unread_count || 0));
@@ -585,7 +733,7 @@ export async function listNormalizedLineChannels(): Promise<NormalizedChannelSum
         statsByChannel.set(c.channel_id, cur);
     }
 
-    return (channels || []).map((ch) => {
+    return activeChannels.map((ch) => {
         const st = statsByChannel.get(ch.id) || { unread: 0, needsReply: 0, contacts: 0 };
         return {
             id: ch.id,
@@ -600,6 +748,9 @@ export async function listNormalizedLineChannels(): Promise<NormalizedChannelSum
         };
     });
 }
+
+const NORMALIZED_THREAD_SELECT_COLUMNS =
+    'id, channel_id, line_user_id, student_id, lead_id, display_name, follow_status, unread_count, needs_reply, custom_status, custom_notes, last_message_at, last_message_text, last_message_direction';
 
 /**
  * 指定チャンネルのスレッド（コンタクト）一覧をページング取得する
@@ -619,7 +770,7 @@ export async function listNormalizedThreadsByChannel(
 
     let query = supabase
         .from('line_contacts')
-        .select('id, channel_id, line_user_id, student_id, lead_id, display_name, follow_status, unread_count, needs_reply, custom_status, custom_notes, last_message_at, last_message_text, last_message_direction')
+        .select(NORMALIZED_THREAD_SELECT_COLUMNS)
         .eq('channel_id', channelId)
         .order('last_message_at', { ascending: false, nullsFirst: false })
         .range(offset, offset + limit - 1);
