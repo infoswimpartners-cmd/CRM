@@ -10,7 +10,6 @@
  *   6. 体験後ステップ配信判定＆本入会（status: active）自動スキップ制御
  */
 
-import { after } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { formatLineMessage } from '@/lib/line';
 import { requireOfficialLineAccessToken } from '@/lib/line-official-token';
@@ -89,9 +88,14 @@ const OFFICIAL_TOKEN_CACHE_TTL_MS = 5 * 60 * 1000;
 let cachedOfficialLineToken: { token: string; expiresAt: number } | null = null;
 
 /**
- * Next.js の after() を単体テスト等の非リクエストコンテキストでも安全に実行するラッパー
+ * バックグラウンドタスク実行ヘルパー
+ * 呼び出し元（Server Action 等）から scheduleBackgroundTask（Next.js after() ラッパー）が渡された場合はそれを優先し、
+ * 未指定（Client 経由バンドルや単体テスト等の非リクエストコンテキスト）の場合は非同期マイクロタスクで実行する
  */
-function runAfterSafely(task: () => void | Promise<void>): void {
+function runBackgroundTask(
+    task: () => void | Promise<void>,
+    scheduleBackgroundTask?: (task: () => void | Promise<void>) => void
+): void {
     const safeTask = async () => {
         try {
             await task();
@@ -99,11 +103,11 @@ function runAfterSafely(task: () => void | Promise<void>): void {
             console.warn('[LineMarketingService] Background task warning:', err);
         }
     };
-    try {
-        after(safeTask);
-    } catch {
-        void Promise.resolve().then(safeTask);
+    if (scheduleBackgroundTask) {
+        scheduleBackgroundTask(safeTask);
+        return;
     }
+    void Promise.resolve().then(safeTask);
 }
 
 export async function getOfficialLineAccessToken(forceRefresh = false): Promise<string> {
@@ -413,7 +417,10 @@ export async function writeDeliveryLog(params: {
 // ==============================================================================
 
 export async function sendSingleLineMessage(
-    options: SendMessageOptions & { deferDeliveryLog?: boolean }
+    options: SendMessageOptions & {
+        deferDeliveryLog?: boolean;
+        scheduleBackgroundTask?: (task: () => void | Promise<void>) => void;
+    }
 ): Promise<SendMessageResult> {
     // 1. 安全テストガード検証
     assertTestPreviewSecurityGuard(options);
@@ -442,7 +449,7 @@ export async function sendSingleLineMessage(
     const shouldDeferLog = options.deferDeliveryLog === true;
     const recordLog = async (logParams: Parameters<typeof writeDeliveryLog>[0]) => {
         if (shouldDeferLog) {
-            runAfterSafely(() => writeDeliveryLog(logParams));
+            runBackgroundTask(() => writeDeliveryLog(logParams), options.scheduleBackgroundTask);
         } else {
             await writeDeliveryLog(logParams);
         }
