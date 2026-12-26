@@ -39,7 +39,7 @@ export default async function MembersLayout({ children }: { children: ReactNode 
     const isMember = isPersonalMember || isTrioMember;
 
     return (
-        <PortalSidebarProvider storageKey="sp_member_sidebar_settings">
+        <PortalSidebarProvider storageKey="sp_member_sidebar_settings" defaultWidthPx={288}>
             <GoogleTagManager />
             <div
                 className={`${plusJakartaSans.variable} ${zenKakuGothicNew.variable} member-portal-root min-h-screen flex w-full bg-[#F3FAFE] text-[#0F2940] selection:bg-[#0277B6]/15 selection:text-[#0277B6]`}

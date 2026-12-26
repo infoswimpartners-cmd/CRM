@@ -2,6 +2,7 @@
 import { getOfficialLineAccessTokenSync } from '@/lib/line-official-token'
 
 const LINE_API_URL = 'https://api.line.me/v2/bot/message/push'
+const LINE_REPLY_API_URL = 'https://api.line.me/v2/bot/message/reply'
 
 interface LineMessage {
     type: 'text'
@@ -78,6 +79,51 @@ export class LineService {
             return true
         } catch (error) {
             console.error('Network Error sending LINE message:', error)
+            return false
+        }
+    }
+
+    /**
+     * replyToken を使って即時返信する（通数課金を消費しない無料応答API）
+     */
+    async replyMessage(replyToken: string, message: string, customAccessToken?: string): Promise<boolean> {
+        const cleanToken = replyToken?.trim()
+        // LINE公式のダミー検証トークン（オール0）や空文字は無効として扱う
+        if (!cleanToken || /^0+$/.test(cleanToken)) {
+            return false
+        }
+
+        const accessToken = customAccessToken?.trim() || getOfficialLineAccessTokenSync()
+        if (!accessToken) {
+            console.error('Cannot reply LINE message: Access Token missing')
+            return false
+        }
+
+        const formattedMessage = formatLineMessage(message)
+        if (!formattedMessage) return false
+
+        try {
+            const response = await fetch(LINE_REPLY_API_URL, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${accessToken}`
+                },
+                body: JSON.stringify({
+                    replyToken: cleanToken,
+                    messages: [{ type: 'text', text: formattedMessage }]
+                })
+            })
+
+            if (!response.ok) {
+                const errorData = await response.json().catch(() => ({}))
+                console.error('LINE Reply API Error:', errorData)
+                return false
+            }
+
+            return true
+        } catch (error) {
+            console.error('Network Error replying LINE message:', error)
             return false
         }
     }

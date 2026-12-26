@@ -67,6 +67,7 @@ import {
     saveScenarioConfigAction,
     testSendScenarioAction,
 } from '@/actions/automation-scenarios';
+import { generateAiScenarioMessageAction } from '@/actions/line-auto-reply';
 import { getStaleLocalCache, setLocalCache } from '@/lib/local-cache';
 
 const SCENARIOS_CACHE_KEY = 'line_automation_scenarios';
@@ -90,6 +91,8 @@ export function AutomationScenariosTab() {
     const [formTemplate, setFormTemplate] = useState('');
     const [formFeedbackMode, setFormFeedbackMode] = useState<'draft' | 'auto_send' | 'disabled'>('draft');
     const [formGChatWebhook, setFormGChatWebhook] = useState('');
+    const [formAiInstruction, setFormAiInstruction] = useState('');
+    const [isGeneratingAiTemplate, setIsGeneratingAiTemplate] = useState(false);
     const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false);
 
     // シナリオ一覧取得
@@ -163,6 +166,7 @@ export function AutomationScenariosTab() {
         setFormTemplate(scenario.template);
         setFormFeedbackMode(scenario.extraSettings?.feedbackMode || 'draft');
         setFormGChatWebhook(scenario.extraSettings?.gchatWebhookUrl || '');
+        setFormAiInstruction('');
         setTestResult(null);
     };
 
@@ -200,6 +204,35 @@ export function AutomationScenariosTab() {
     const handleInsertVariable = (varKey: string) => {
         setFormTemplate(prev => prev + `{{${varKey}}}`);
         toast.info(`変数 {{${varKey}}} を挿入しました`);
+    };
+
+    // AIでシナリオ配信文面を自動作成・ブラッシュアップ
+    const handleGenerateAiTemplate = async () => {
+        if (!editingScenario || isGeneratingAiTemplate) return;
+        setIsGeneratingAiTemplate(true);
+        try {
+            const res = await generateAiScenarioMessageAction({
+                scenarioName: editingScenario.name,
+                objective: editingScenario.description,
+                currentTemplate: formTemplate || undefined,
+                instruction:
+                    formAiInstruction.trim() ||
+                    'テンプレート臭や堅苦しさをなくし、親身で読みやすいLINE文面に整えてください',
+                availableVariables: editingScenario.variables.map((v) => `{{${v.key}}}`),
+            });
+            if (res.success && res.messageText) {
+                setFormTemplate(res.messageText);
+                toast.success(
+                    res.wasAiGenerated
+                        ? 'AIでシナリオ文面を作成しました。内容を確認してから保存してください。'
+                        : '標準テンプレート案を反映しました。内容を確認してください。'
+                );
+            } else {
+                toast.error(res.error || 'AI文面生成に失敗しました');
+            }
+        } finally {
+            setIsGeneratingAiTemplate(false);
+        }
     };
 
     // 初期テンプレートへリセット確認を開く
@@ -599,6 +632,36 @@ export function AutomationScenariosTab() {
                                             ))}
                                         </div>
                                     )}
+
+                                    {/* AI 文面自動作成・改善ミニバー */}
+                                    <div className="rounded-xl border border-violet-200 bg-violet-50/50 p-3 space-y-2">
+                                        <div className="flex items-center gap-1.5 text-xs font-bold text-violet-900">
+                                            <Sparkles className="w-3.5 h-3.5 text-violet-600 shrink-0" aria-hidden="true" />
+                                            <span>AIで文面を自動作成・ブラッシュアップ</span>
+                                        </div>
+                                        <div className="flex flex-col sm:flex-row gap-2">
+                                            <Input
+                                                value={formAiInstruction}
+                                                onChange={(e) => setFormAiInstruction(e.target.value)}
+                                                placeholder="例: もっと優しく短めに、返信のハードルを下げる表現にして..."
+                                                className="text-base sm:text-xs bg-white flex-1 h-10 sm:h-8"
+                                            />
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                disabled={isGeneratingAiTemplate}
+                                                onClick={() => void handleGenerateAiTemplate()}
+                                                className="min-h-[40px] sm:h-8 bg-violet-600 hover:bg-violet-700 text-white text-xs whitespace-nowrap"
+                                            >
+                                                {isGeneratingAiTemplate ? (
+                                                    <Loader2 className="w-3.5 h-3.5 animate-spin mr-1 shrink-0" aria-hidden="true" />
+                                                ) : (
+                                                    <Sparkles className="w-3.5 h-3.5 mr-1 shrink-0" aria-hidden="true" />
+                                                )}
+                                                AIで作成
+                                            </Button>
+                                        </div>
+                                    </div>
 
                                     <Textarea
                                         value={formTemplate}

@@ -23,6 +23,7 @@ import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { StepRuleItem } from '@/types/line-marketing';
 import { createStepRule, updateStepRule } from '@/actions/line-marketing';
+import { generateAiScenarioMessageAction } from '@/actions/line-auto-reply';
 import { toast } from 'sonner';
 import { Loader2, Sparkles, Clock, Calendar, Tag } from 'lucide-react';
 
@@ -64,6 +65,8 @@ export function StepEditorModal({
     const [targetTag, setTargetTag] = useState(defaultTag);
     const [isActive, setIsActive] = useState(true);
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [aiInstruction, setAiInstruction] = useState('');
+    const [isGeneratingAi, setIsGeneratingAi] = useState(false);
 
     const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -84,6 +87,7 @@ export function StepEditorModal({
             setTargetTag(defaultTag);
             setIsActive(true);
         }
+        setAiInstruction('');
     }, [ruleToEdit, defaultTag, open]);
 
     // 変数タグをテキストエリアのカーソル位置に挿入
@@ -106,6 +110,35 @@ export function StepEditorModal({
             textarea.focus();
             textarea.setSelectionRange(start + tag.length, start + tag.length);
         }, 0);
+    };
+
+    // AIでステップ配信文面を自動作成・ブラッシュアップ
+    const handleGenerateAiStep = async () => {
+        if (isGeneratingAi) return;
+        setIsGeneratingAi(true);
+        try {
+            const res = await generateAiScenarioMessageAction({
+                scenarioName: title.trim() || `ステップ配信（${delayDays}日後）`,
+                targetTag,
+                currentTemplate: messageText.trim() || undefined,
+                instruction:
+                    aiInstruction.trim() ||
+                    `${delayDays}日後のフォローとして、温かく親しみやすいLINE文面を作成してください`,
+                availableVariables: AVAILABLE_VARIABLES.map((v) => v.tag),
+            });
+            if (res.success && res.messageText) {
+                setMessageText(res.messageText);
+                toast.success(
+                    res.wasAiGenerated
+                        ? 'AIでステップ文面を作成しました。内容を確認してから保存してください。'
+                        : '標準テンプレート案を反映しました。内容を確認してください。'
+                );
+            } else {
+                toast.error(res.error || 'AI文面生成に失敗しました');
+            }
+        } finally {
+            setIsGeneratingAi(false);
+        }
     };
 
     // 保存実行
@@ -301,6 +334,37 @@ export function StepEditorModal({
                                         <span className="text-[11px] text-slate-500">({v.label})</span>
                                     </button>
                                 ))}
+                            </div>
+                        </div>
+
+                        {/* AI 文面自動作成・改善パネル */}
+                        <div className="space-y-2 rounded-lg border border-violet-200 bg-violet-50/50 p-3">
+                            <div className="flex items-center gap-1.5 text-xs font-semibold text-violet-900">
+                                <Sparkles className="w-3.5 h-3.5 text-violet-600 shrink-0" aria-hidden="true" />
+                                <span>AIでステップ文面を自動作成・改善</span>
+                            </div>
+                            <div className="flex flex-col sm:flex-row gap-2">
+                                <Input
+                                    value={aiInstruction}
+                                    onChange={(e) => setAiInstruction(e.target.value)}
+                                    placeholder="例: 場所の不安を解消して、返信しやすい結びにして..."
+                                    className="h-10 sm:h-9 text-base sm:text-xs bg-white flex-1"
+                                    disabled={isGeneratingAi || isSubmitting}
+                                />
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    onClick={() => void handleGenerateAiStep()}
+                                    disabled={isGeneratingAi || isSubmitting}
+                                    className="min-h-[40px] sm:h-9 bg-violet-600 hover:bg-violet-700 text-white text-xs whitespace-nowrap"
+                                >
+                                    {isGeneratingAi ? (
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin mr-1 shrink-0" aria-hidden="true" />
+                                    ) : (
+                                        <Sparkles className="w-3.5 h-3.5 mr-1 shrink-0" aria-hidden="true" />
+                                    )}
+                                    AIで作成
+                                </Button>
                             </div>
                         </div>
 

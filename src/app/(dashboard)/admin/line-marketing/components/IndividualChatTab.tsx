@@ -59,6 +59,9 @@ import {
     Copy,
     Check,
     ChevronLeft,
+    PanelLeft,
+    PanelLeftClose,
+    PanelLeftOpen,
     PanelRightClose,
     PanelRightOpen,
     Loader2,
@@ -75,6 +78,16 @@ import {
     Radio,
     Activity,
 } from 'lucide-react';
+import {
+    DEFAULT_INDIVIDUAL_CHAT_LAYOUT,
+    INDIVIDUAL_CHAT_LAYOUT_STORAGE_KEY,
+    LINE_PANE_LIMITS,
+    sanitizeIndividualChatLayout,
+    type IndividualChatLayout,
+} from '@/lib/line-pane-layout';
+import { ResizablePaneHandle } from '@/components/line-chat/ResizablePaneHandle';
+import { ChatPaneSettingsPopover } from '@/components/line-chat/ChatPaneSettingsPopover';
+import { AiReplyAssistantBar } from '@/components/line-chat/AiReplyAssistantBar';
 
 /**
  * LINE風の優しい通知チャイム（Web Audio API）
@@ -251,9 +264,71 @@ export function IndividualChatTab({
     });
     const [isLoadingMessages, setIsLoadingMessages] = useState(false);
 
-    // モバイル表示モード ('list' | 'chat' | 'profile') & 右ペイン開閉
+    // モバイル表示モード ('list' | 'chat' | 'profile') & デスクトップ可変ペイン設定
     const [mobilePane, setMobilePane] = useState<'list' | 'chat' | 'profile'>('list');
-    const [showRightPane, setShowRightPane] = useState(true);
+    const [paneLayout, setPaneLayout] = useState<IndividualChatLayout>(
+        DEFAULT_INDIVIDUAL_CHAT_LAYOUT
+    );
+    const [paneLayoutHydrated, setPaneLayoutHydrated] = useState(false);
+    const [isPaneResizing, setIsPaneResizing] = useState(false);
+    const [isNarrowDesktop, setIsNarrowDesktop] = useState(false);
+
+    useEffect(() => {
+        try {
+            const raw = window.localStorage.getItem(INDIVIDUAL_CHAT_LAYOUT_STORAGE_KEY);
+            if (raw) {
+                setPaneLayout(sanitizeIndividualChatLayout(JSON.parse(raw)));
+            }
+        } catch {
+            // ignore
+        } finally {
+            setPaneLayoutHydrated(true);
+        }
+    }, []);
+
+    useEffect(() => {
+        if (!paneLayoutHydrated) return;
+        try {
+            window.localStorage.setItem(
+                INDIVIDUAL_CHAT_LAYOUT_STORAGE_KEY,
+                JSON.stringify(paneLayout)
+            );
+        } catch {
+            // ignore
+        }
+    }, [paneLayout, paneLayoutHydrated]);
+
+    useEffect(() => {
+        const mq = window.matchMedia('(max-width: 1279px)');
+        const update = () => setIsNarrowDesktop(mq.matches);
+        update();
+        mq.addEventListener('change', update);
+        return () => mq.removeEventListener('change', update);
+    }, []);
+
+    const updatePaneLayout = useCallback((partial: Partial<IndividualChatLayout>) => {
+        setPaneLayout((prev) => ({ ...prev, ...partial }));
+    }, []);
+
+    const resetPaneLayout = useCallback(() => {
+        setPaneLayout({ ...DEFAULT_INDIVIDUAL_CHAT_LAYOUT });
+        toast.info('パネル配置を標準に戻しました');
+    }, []);
+
+    const showThreadPane = paneLayout.showThreadPane;
+    const showRightPane =
+        paneLayout.showProfilePane && !(paneLayout.autoCollapseProfileOnNarrow && isNarrowDesktop);
+
+    const recentMessagesForAi = useMemo(
+        () =>
+            messages.slice(-12).map((m) => ({
+                direction: m.direction,
+                senderLabel: m.sender_label,
+                text: m.message_text,
+                sentAt: m.created_at,
+            })),
+        [messages]
+    );
 
     // メッセージ送信状態
     const [messageInput, setMessageInput] = useState('');
@@ -925,18 +1000,44 @@ export function IndividualChatTab({
                     <span>専用LINEチャットを別タブで開く</span>
                 </a>
             </div>
-            {/* 3ペイン メインコンテナ（モバイルでは動的ビューポート高で二重スクロールを防止） */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 h-[calc(100dvh-13.5rem)] min-h-[520px] max-h-[760px] lg:h-[760px]">
+            {/* 3ペイン メインコンテナ（デスクトップは可変幅ドラッグリサイズ対応、モバイルは画面切替） */}
+            <div
+                style={
+                    {
+                        '--ind-thread-width': `${paneLayout.threadPaneWidth}px`,
+                        '--ind-profile-width': `${paneLayout.profilePaneWidth}px`,
+                    } as React.CSSProperties
+                }
+                className="flex flex-col lg:flex-row h-[calc(100dvh-13.5rem)] min-h-[520px] max-h-[780px] lg:h-[760px]"
+            >
                 {/* ============================================================
-                    左ペイン: 友だち・生徒スレッド一覧 (lg:col-span-4 or 3)
+                    左ペイン: 友だち・生徒スレッド一覧（開閉・幅調整対応）
                    ============================================================ */}
                 <div
                     className={`${
-                        mobilePane !== 'list' ? 'hidden lg:flex' : 'flex'
-                    } ${
-                        showRightPane ? 'lg:col-span-3' : 'lg:col-span-4'
-                    } flex-col border-r border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 h-full overflow-hidden`}
+                        mobilePane !== 'list'
+                            ? showThreadPane
+                                ? 'hidden lg:flex lg:w-[var(--ind-thread-width,300px)]'
+                                : 'hidden'
+                            : showThreadPane
+                              ? 'flex lg:w-[var(--ind-thread-width,300px)]'
+                              : 'flex lg:hidden'
+                    } relative shrink-0 flex-col border-r border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 h-full overflow-hidden ${
+                        isPaneResizing ? 'transition-none' : 'transition-[width] duration-200 ease-out'
+                    }`}
                 >
+                    {showThreadPane && (
+                        <ResizablePaneHandle
+                            side="left"
+                            width={paneLayout.threadPaneWidth}
+                            min={LINE_PANE_LIMITS.individualThreadPane.min}
+                            max={LINE_PANE_LIMITS.individualThreadPane.max}
+                            defaultWidth={LINE_PANE_LIMITS.individualThreadPane.defaultWidth}
+                            label="個別トーク一覧の幅を調整"
+                            onResize={(w) => updatePaneLayout({ threadPaneWidth: w })}
+                            onResizeStateChange={setIsPaneResizing}
+                        />
+                    )}
                     {/* 左ペインヘッダー & 検索バー */}
                     <div className="p-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2.5 shrink-0">
                         <div className="flex items-center justify-between">
@@ -1235,9 +1336,7 @@ export function IndividualChatTab({
                 <div
                     className={`${
                         mobilePane !== 'chat' ? 'hidden lg:flex' : 'flex'
-                    } ${
-                        showRightPane ? 'lg:col-span-6' : 'lg:col-span-8'
-                    } flex-col h-full overflow-hidden bg-white dark:bg-slate-900`}
+                    } flex-1 min-w-0 flex-col h-full overflow-hidden bg-white dark:bg-slate-900`}
                 >
                     {!selectedUser ? (
                         <div className="flex-1 flex flex-col items-center justify-center text-slate-400 p-8 text-center">
@@ -1443,7 +1542,46 @@ export function IndividualChatTab({
                                             type="button"
                                             variant="ghost"
                                             size="icon"
-                                            onClick={() => setShowRightPane(prev => !prev)}
+                                            onClick={() =>
+                                                updatePaneLayout({ showThreadPane: !paneLayout.showThreadPane })
+                                            }
+                                            className="hidden lg:inline-flex h-8 w-8 text-slate-500 shrink-0"
+                                            aria-label={showThreadPane ? 'トーク一覧を収納' : 'トーク一覧を表示'}
+                                            title={showThreadPane ? 'トーク一覧を収納' : 'トーク一覧を表示'}
+                                        >
+                                            {showThreadPane ? (
+                                                <PanelLeftClose className="w-4 h-4" aria-hidden="true" />
+                                            ) : (
+                                                <PanelLeftOpen className="w-4 h-4" aria-hidden="true" />
+                                            )}
+                                        </Button>
+
+                                        <ChatPaneSettingsPopover
+                                            showThreadPane={showThreadPane}
+                                            threadPaneWidth={paneLayout.threadPaneWidth}
+                                            threadPaneMin={LINE_PANE_LIMITS.individualThreadPane.min}
+                                            threadPaneMax={LINE_PANE_LIMITS.individualThreadPane.max}
+                                            onShowThreadPaneChange={(show) => updatePaneLayout({ showThreadPane: show })}
+                                            onThreadPaneWidthChange={(w) => updatePaneLayout({ threadPaneWidth: w })}
+                                            showProfilePane={paneLayout.showProfilePane}
+                                            profilePaneWidth={paneLayout.profilePaneWidth}
+                                            onShowProfilePaneChange={(show) => updatePaneLayout({ showProfilePane: show })}
+                                            onProfilePaneWidthChange={(w) => updatePaneLayout({ profilePaneWidth: w })}
+                                            autoCollapseProfileOnNarrow={paneLayout.autoCollapseProfileOnNarrow}
+                                            onAutoCollapseProfileOnNarrowChange={(enabled) =>
+                                                updatePaneLayout({ autoCollapseProfileOnNarrow: enabled })
+                                            }
+                                            onResetLayout={resetPaneLayout}
+                                            compact
+                                        />
+
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon"
+                                            onClick={() =>
+                                                updatePaneLayout({ showProfilePane: !paneLayout.showProfilePane })
+                                            }
                                             className="hidden lg:inline-flex h-8 w-8 text-slate-500"
                                             aria-label={showRightPane ? '顧客カルテを閉じる' : '顧客カルテを開く'}
                                             title={showRightPane ? '顧客カルテを閉じる' : '顧客カルテを開く'}
@@ -1593,6 +1731,22 @@ export function IndividualChatTab({
                                     </div>
                                 )}
 
+                                {/* AI返信案自動作成バー（会話履歴＋顧客カルテから下書き生成） */}
+                                <AiReplyAssistantBar
+                                    lineUserId={selectedUser.lineUserId}
+                                    customerName={selectedUser.fullName}
+                                    status={selectedUser.status}
+                                    area={selectedUser.area}
+                                    coachName={selectedUser.coachName}
+                                    planName={selectedUser.planName}
+                                    tags={selectedUser.tags}
+                                    notes={selectedUser.notes}
+                                    needsReply={selectedUser.needsReply}
+                                    recentMessages={recentMessagesForAi}
+                                    onApplyDraft={(text) => setMessageInput(text)}
+                                    hasComposerText={messageInput.trim().length > 0}
+                                />
+
                                 {/* 定型文選択 & 変数挿入ツールバー（スマホ時は横1行スクロール） */}
                                 <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
                                     {/* 定型文セレクト */}
@@ -1692,14 +1846,30 @@ export function IndividualChatTab({
                 </div>
 
                 {/* ============================================================
-                    右ペイン: Lステップ風 顧客カルテ・タグ・メモ管理 (lg:col-span-3)
+                    右ペイン: Lステップ風 顧客カルテ・タグ・メモ管理（開閉・幅調整対応）
                    ============================================================ */}
-                {showRightPane && (
+                {(showRightPane || mobilePane === 'profile') && (
                     <div
                         className={`${
-                            mobilePane !== 'profile' ? 'hidden lg:flex' : 'flex'
-                        } lg:col-span-3 flex-col border-l border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/40 h-full overflow-y-auto`}
+                            mobilePane !== 'profile'
+                                ? 'hidden lg:flex lg:w-[var(--ind-profile-width,320px)]'
+                                : 'flex w-full lg:w-[var(--ind-profile-width,320px)]'
+                        } relative shrink-0 flex-col border-l border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/40 h-full overflow-y-auto ${
+                            isPaneResizing ? 'transition-none' : 'transition-[width] duration-200 ease-out'
+                        }`}
                     >
+                        {showRightPane && (
+                            <ResizablePaneHandle
+                                side="right"
+                                width={paneLayout.profilePaneWidth}
+                                min={LINE_PANE_LIMITS.profilePane.min}
+                                max={LINE_PANE_LIMITS.profilePane.max}
+                                defaultWidth={LINE_PANE_LIMITS.profilePane.defaultWidth}
+                                label="顧客カルテの幅を調整"
+                                onResize={(w) => updatePaneLayout({ profilePaneWidth: w })}
+                                onResizeStateChange={setIsPaneResizing}
+                            />
+                        )}
                         {!selectedUser ? (
                             <div className="p-6 text-center text-xs text-slate-400">
                                 ユーザーを選択すると顧客カルテが表示されます

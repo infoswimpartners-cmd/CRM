@@ -22,6 +22,11 @@ import { MemberBrandLogo } from '@/components/member/MemberBrandLogo';
 import { isMemberAuthRoute } from './MemberHeader';
 import { usePortalSidebar } from './PortalSidebarContext';
 import { SidebarSettingsPopover } from './SidebarSettingsPopover';
+import { ResizablePaneHandle } from '@/components/line-chat/ResizablePaneHandle';
+import {
+    PORTAL_SIDEBAR_MAX_WIDTH,
+    PORTAL_SIDEBAR_MIN_WIDTH,
+} from '@/lib/line-pane-layout';
 import {
     Tooltip,
     TooltipContent,
@@ -76,6 +81,10 @@ export default function MemberDesktopSidebar({
     const pathname = usePathname();
     const {
         settings,
+        defaultWidthPx,
+        isResizing,
+        setIsResizing,
+        setWidthPx,
         isEffectivelyCollapsed,
         isVisuallyExpanded,
         isCompletelyHidden,
@@ -102,7 +111,7 @@ export default function MemberDesktopSidebar({
 
     // 占有幅はホバー展開時に変更せず、レイアウトのガタつきを防ぐ
     const placeholderWidthClass = !isEffectivelyCollapsed
-        ? 'w-72'
+        ? 'w-[var(--portal-sidebar-width,288px)]'
         : settings.collapseStyle === 'hidden'
           ? 'w-0'
           : 'w-20';
@@ -113,8 +122,10 @@ export default function MemberDesktopSidebar({
         <TooltipProvider delayDuration={150}>
             {/* レイアウト上の占有幅を確保するスペーサー */}
             <div
+                style={{ '--portal-sidebar-width': `${settings.widthPx}px` } as React.CSSProperties}
                 className={cn(
-                    'hidden lg:block shrink-0 transition-[width] duration-200 ease-out',
+                    'hidden lg:block shrink-0',
+                    isResizing ? 'transition-none' : 'transition-[width] duration-200 ease-out',
                     placeholderWidthClass
                 )}
                 aria-hidden="true"
@@ -132,13 +143,27 @@ export default function MemberDesktopSidebar({
             <aside
                 onMouseEnter={handleMouseEnter}
                 onMouseLeave={handleMouseLeave}
+                style={{ '--portal-sidebar-width': `${settings.widthPx}px` } as React.CSSProperties}
                 className={cn(
-                    'fixed left-0 top-0 h-screen bg-white border-r border-[#CFE7F5] flex-col z-50 hidden lg:flex transition-all duration-200 ease-out overflow-hidden',
-                    isVisuallyExpanded ? 'w-72' : 'w-20',
+                    'fixed left-0 top-0 h-screen bg-white border-r border-[#CFE7F5] flex-col z-50 hidden lg:flex overflow-hidden',
+                    isResizing ? 'transition-none' : 'transition-all duration-200 ease-out',
+                    isVisuallyExpanded ? 'w-[var(--portal-sidebar-width,288px)]' : 'w-20',
                     isCompletelyHidden ? '-translate-x-full pointer-events-none' : 'translate-x-0',
                     isOverlayMode && 'shadow-2xl'
                 )}
             >
+                {isVisuallyExpanded && !isCompletelyHidden && (
+                    <ResizablePaneHandle
+                        side="left"
+                        width={settings.widthPx}
+                        min={PORTAL_SIDEBAR_MIN_WIDTH}
+                        max={PORTAL_SIDEBAR_MAX_WIDTH}
+                        defaultWidth={defaultWidthPx}
+                        label="会員サイドパネルの幅を調整"
+                        onResize={setWidthPx}
+                        onResizeStateChange={setIsResizing}
+                    />
+                )}
                 {/* ブランドロゴ & 格納ボタン */}
                 <div
                     className={cn(

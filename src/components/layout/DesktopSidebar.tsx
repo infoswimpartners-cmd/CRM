@@ -9,6 +9,11 @@ import { navigationConfig, type NavItem as NavItemType } from '@/config/navigati
 import { PortalSwitchButton } from '@/components/layout/PortalSwitchButton'
 import { usePortalSidebar } from './PortalSidebarContext'
 import { SidebarSettingsPopover } from './SidebarSettingsPopover'
+import { ResizablePaneHandle } from '@/components/line-chat/ResizablePaneHandle'
+import {
+    PORTAL_SIDEBAR_MAX_WIDTH,
+    PORTAL_SIDEBAR_MIN_WIDTH,
+} from '@/lib/line-pane-layout'
 import {
     Tooltip,
     TooltipContent,
@@ -41,6 +46,10 @@ export function DesktopSidebar({ role, canSwitchToCoach = false, canReturnToAdmi
     const [pendingHref, setPendingHref] = useState<string | null>(null)
     const {
         settings,
+        defaultWidthPx,
+        isResizing,
+        setIsResizing,
+        setWidthPx,
         isEffectivelyCollapsed,
         isVisuallyExpanded,
         isCompletelyHidden,
@@ -217,13 +226,28 @@ export function DesktopSidebar({ role, canSwitchToCoach = false, canReturnToAdmi
             <aside
                 onMouseEnter={handleMouseEnter}
                 onMouseLeave={handleMouseLeave}
+                style={{ '--portal-sidebar-width': `${settings.widthPx}px` } as React.CSSProperties}
                 className={cn(
-                    'hidden md:flex fixed left-0 top-0 h-screen bg-white/85 backdrop-blur-xl border-r border-slate-200/80 z-50 flex-col overflow-y-auto overflow-x-hidden transition-all duration-200 ease-out',
-                    isVisuallyExpanded ? 'w-64' : 'w-16',
+                    'hidden md:flex fixed left-0 top-0 h-screen bg-white/85 backdrop-blur-xl border-r border-slate-200/80 z-50 flex-col overflow-y-auto overflow-x-hidden',
+                    isResizing ? 'transition-none' : 'transition-all duration-200 ease-out',
+                    isVisuallyExpanded ? 'w-[var(--portal-sidebar-width,256px)]' : 'w-16',
                     isCompletelyHidden ? '-translate-x-full pointer-events-none' : 'translate-x-0',
                     isOverlayMode ? 'shadow-2xl' : 'shadow-xs'
                 )}
             >
+                {/* 展開表示時の幅リサイズハンドル */}
+                {isVisuallyExpanded && !isCompletelyHidden && (
+                    <ResizablePaneHandle
+                        side="left"
+                        width={settings.widthPx}
+                        min={PORTAL_SIDEBAR_MIN_WIDTH}
+                        max={PORTAL_SIDEBAR_MAX_WIDTH}
+                        defaultWidth={defaultWidthPx}
+                        label="サイドパネルの幅を調整"
+                        onResize={setWidthPx}
+                        onResizeStateChange={setIsResizing}
+                    />
+                )}
                 {/* ヘッダーロゴ & 格納ボタン */}
                 <div
                     className={cn(

@@ -10,6 +10,11 @@ import React, {
     useState,
 } from 'react'
 
+import {
+    PORTAL_SIDEBAR_DEFAULT_WIDTH,
+    clampPortalSidebarWidth,
+} from '@/lib/line-pane-layout'
+
 /** サイドパネルをしまった時の表示スタイル */
 export type SidebarCollapseStyle = 'mini' | 'hidden'
 
@@ -19,6 +24,8 @@ export interface SidebarSettings {
     isCollapsed: boolean
     /** しまった時のスタイル（'mini': アイコンのみ / 'hidden': 完全に隠す） */
     collapseStyle: SidebarCollapseStyle
+    /** 展開時のサイドパネル幅（px） */
+    widthPx: number
     /** 自動でしまう（カーソルを離すとしまい、近づけると開く） */
     autoHideOnLeave: boolean
     /** メニュー項目をクリックして移動した時に自動でしまう */
@@ -30,6 +37,7 @@ export interface SidebarSettings {
 const DEFAULT_SIDEBAR_SETTINGS: SidebarSettings = {
     isCollapsed: false,
     collapseStyle: 'mini',
+    widthPx: PORTAL_SIDEBAR_DEFAULT_WIDTH,
     autoHideOnLeave: false,
     autoCollapseOnNavigate: false,
     autoCollapseOnNarrow: false,
@@ -37,6 +45,15 @@ const DEFAULT_SIDEBAR_SETTINGS: SidebarSettings = {
 
 interface PortalSidebarContextValue {
     settings: SidebarSettings
+    /** 既定のサイドパネル幅（px） */
+    defaultWidthPx: number
+    /** 幅リサイズドラッグ中か */
+    isResizing: boolean
+    setIsResizing: (resizing: boolean) => void
+    /** サイドパネル幅を変更する（安全範囲へ自動クランプ） */
+    setWidthPx: (width: number) => void
+    /** サイドパネル幅を既定値へ戻す */
+    resetWidth: () => void
     /** 画面幅が狭い判定（1280px未満） */
     isNarrowViewport: boolean
     /** 基本状態としてしまわれているか（固定展開されていないか） */
@@ -70,17 +87,25 @@ interface PortalSidebarProviderProps {
     children: React.ReactNode
     /** localStorage に保存する際のキー */
     storageKey?: string
+    /** ポータル別の既定幅（px） */
+    defaultWidthPx?: number
 }
 
 export function PortalSidebarProvider({
     children,
     storageKey = 'sp_portal_sidebar_settings',
+    defaultWidthPx = PORTAL_SIDEBAR_DEFAULT_WIDTH,
 }: PortalSidebarProviderProps) {
-    const [settings, setSettings] = useState<SidebarSettings>(DEFAULT_SIDEBAR_SETTINGS)
+    const resolvedDefaultWidth = clampPortalSidebarWidth(defaultWidthPx, PORTAL_SIDEBAR_DEFAULT_WIDTH)
+    const [settings, setSettings] = useState<SidebarSettings>(() => ({
+        ...DEFAULT_SIDEBAR_SETTINGS,
+        widthPx: resolvedDefaultWidth,
+    }))
     const [isHydrated, setIsHydrated] = useState(false)
     const [isNarrowViewport, setIsNarrowViewport] = useState(false)
     const [isHoverExpanded, setIsHoverExpanded] = useState(false)
     const [isSettingsOpen, setIsSettingsOpen] = useState(false)
+    const [isResizing, setIsResizing] = useState(false)
 
     const hoverOpenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     const hoverCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -105,6 +130,7 @@ export function PortalSidebarProvider({
                 setSettings({
                     ...DEFAULT_SIDEBAR_SETTINGS,
                     ...parsed,
+                    widthPx: clampPortalSidebarWidth(parsed.widthPx, resolvedDefaultWidth),
                 })
             }
         } catch (e) {
@@ -112,7 +138,7 @@ export function PortalSidebarProvider({
         } finally {
             setIsHydrated(true)
         }
-    }, [storageKey])
+    }, [storageKey, resolvedDefaultWidth])
 
     // 設定変更時に localStorage へ保存
     useEffect(() => {
@@ -134,9 +160,36 @@ export function PortalSidebarProvider({
         return () => mediaQuery.removeEventListener('change', updateMatch)
     }, [])
 
-    const updateSettings = useCallback((partial: Partial<SidebarSettings>) => {
-        setSettings((prev) => ({ ...prev, ...partial }))
-    }, [])
+    const updateSettings = useCallback(
+        (partial: Partial<SidebarSettings>) => {
+            setSettings((prev) => ({
+                ...prev,
+                ...partial,
+                widthPx:
+                    partial.widthPx !== undefined
+                        ? clampPortalSidebarWidth(partial.widthPx, resolvedDefaultWidth)
+                        : prev.widthPx,
+            }))
+        },
+        [resolvedDefaultWidth]
+    )
+
+    const setWidthPx = useCallback(
+        (width: number) => {
+            setSettings((prev) => ({
+                ...prev,
+                widthPx: clampPortalSidebarWidth(width, resolvedDefaultWidth),
+            }))
+        },
+        [resolvedDefaultWidth]
+    )
+
+    const resetWidth = useCallback(() => {
+        setSettings((prev) => ({
+            ...prev,
+            widthPx: resolvedDefaultWidth,
+        }))
+    }, [resolvedDefaultWidth])
 
     // 基本状態としてしまわれているか
     const isEffectivelyCollapsed =
@@ -255,6 +308,11 @@ export function PortalSidebarProvider({
     const value = useMemo<PortalSidebarContextValue>(
         () => ({
             settings,
+            defaultWidthPx: resolvedDefaultWidth,
+            isResizing,
+            setIsResizing,
+            setWidthPx,
+            resetWidth,
             isNarrowViewport,
             isEffectivelyCollapsed,
             isHoverExpanded,
@@ -271,6 +329,10 @@ export function PortalSidebarProvider({
         }),
         [
             settings,
+            resolvedDefaultWidth,
+            isResizing,
+            setWidthPx,
+            resetWidth,
             isNarrowViewport,
             isEffectivelyCollapsed,
             isHoverExpanded,

@@ -1199,6 +1199,8 @@ export async function sendDirectLineChatMessage(
         contactId?: string;
         deferBackgroundTasks?: boolean;
         scheduleBackgroundTask?: (task: () => void | Promise<void>) => void;
+        /** 承認API経由時に approved ステータスを dismissed で上書きしないための制御 */
+        skipClearReplyDraft?: boolean;
     }
 ): Promise<SendMessageResult & { chatMessage?: LineChatMessage | null; normalizedMessage?: NormalizedDirectChatMessageResult | null }> {
     const cleanLineId = (params.lineUserId || '').trim();
@@ -1269,6 +1271,16 @@ export async function sendDirectLineChatMessage(
             }
         } catch (leadStepStopErr) {
             console.warn('[LineChatService] Failed to stop lead step reminder after direct chat:', leadStepStopErr);
+        }
+
+        // 手動返信が完了したら、事前作成されていた古いAI返信下書きを自動消去
+        if (!params.skipClearReplyDraft) {
+            try {
+                const { clearSavedReplyDraft } = await import('@/lib/line-auto-reply-service');
+                await clearSavedReplyDraft(cleanLineId);
+            } catch (clearDraftErr) {
+                console.warn('[LineChatService] Failed to clear saved reply draft after direct chat:', clearDraftErr);
+            }
         }
     };
 
