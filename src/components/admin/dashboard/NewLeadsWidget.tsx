@@ -6,6 +6,7 @@ import { format, parseISO } from 'date-fns'
 import { UserPlus, MapPin, Calendar, ArrowRight, Clock, ChevronDown } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
+import { classifyLeadArea } from '@/lib/lead-area-grouping'
 
 export interface LeadItem {
     id: string
@@ -54,6 +55,11 @@ export function NewLeadsWidget({ leads, collapsibleWhenEmpty = false }: NewLeads
                 <div className="mt-3 space-y-1.5">
                     {displayLeads.map((lead) => {
                         const isPending = !lead.assigned_coach_id || lead.status === '新規' || lead.status === 'pending'
+                        // 管理者リード一覧画面と同一ロジックで広域エリア・大阪サブエリアを分類
+                        const areaClassification = classifyLeadArea({
+                            area: lead.area,
+                            lesson_location: lead.lesson_location,
+                        })
                         let formattedDate = ''
                         try {
                             formattedDate = format(parseISO(lead.created_at), 'M/d HH:mm')
@@ -83,6 +89,17 @@ export function NewLeadsWidget({ leads, collapsibleWhenEmpty = false }: NewLeads
                                                 )}
                                             >
                                                 {isPending ? '未アサイン' : '対応中'}
+                                            </Badge>
+                                            {/* 地域識別バッジ（AAコントラスト配色＋MapPinアイコン併記） */}
+                                            <Badge
+                                                variant="outline"
+                                                className={cn(
+                                                    "text-[10px] font-bold px-1.5 py-0 gap-1 whitespace-nowrap shrink-0 [&>svg]:size-2.5",
+                                                    areaClassification.badgeClassName
+                                                )}
+                                            >
+                                                <MapPin className="shrink-0" aria-hidden="true" />
+                                                <span>{areaClassification.badgeLabel}</span>
                                             </Badge>
                                         </div>
 

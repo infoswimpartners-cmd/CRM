@@ -1,11 +1,11 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { isUndecidedDateTime } from '@/lib/trial-form-utils'
-import { ChevronLeft, Send, MapPin, AlertCircle, Plus, Trash2, CheckCircle, Pencil, CreditCard, Copy, ExternalLink, Loader2, UserCheck, ChevronsUpDown, Check } from 'lucide-react'
+import { ChevronLeft, Send, MapPin, AlertCircle, Plus, Trash2, CheckCircle, CreditCard, Copy, ExternalLink, Loader2, UserCheck, ChevronsUpDown, Check, Search, X } from 'lucide-react'
 import Link from 'next/link'
 import {
     Table,
@@ -55,13 +55,27 @@ import {
     testSendLeadApprovalMessageAction
 } from '@/actions/leads'
 import { suggestCandidateLocations } from '@/lib/location-matcher'
-import { detectFlexibleLocationLead } from '@/lib/lead-location-proposal'
 import { getAdminLeadProposalsAction } from '@/actions/lead-proposals'
 import {
     LeadProposalsDialog,
     ProposalAutomationSettingsCard,
     type AdminProposalRow,
 } from '@/components/admin/LeadProposalsPanel'
+import { LeadAreaFilterBar } from '@/components/leads/LeadAreaFilterBar'
+import {
+    AdminLeadsDesktopTable,
+    type AdminLeadRecord,
+} from '@/components/admin/leads/AdminLeadsDesktopTable'
+import { AdminLeadsMobileCard } from '@/components/admin/leads/AdminLeadsMobileCard'
+import {
+    OSAKA_SUB_AREA_ORDER,
+    countLeadsByRegion,
+    countOsakaSubAreas,
+    filterLeadsByRegion,
+    type LeadAreaInput,
+    type LeadRegionKey,
+    type OsakaSubAreaKey,
+} from '@/lib/lead-area-grouping'
 import {
     LessonDurationMinutes,
     isNinetyMinuteLead,
@@ -113,38 +127,12 @@ import {
     CommandList,
 } from "@/components/ui/command"
 
-interface Lead {
-    id: string
-    name: string
-    full_name_kana: string | null
-    gender: string | null
-    birth_date: string | null
-    email: string | null
-    phone: string | null
-    area: string | null
-    datetime1: string | null
-    datetime2: string | null
-    datetime3: string | null
-    available_times: string | null
-    frequency: string | null
-    skill_level: string | null
-    notes: string | null
-    status: string | null
-    lesson_location: string | null
-    assigned_coach_id: string | null
-    assigned_at: string | null
-    confirmed_datetime: string | null
-    confirmed_location: string | null
-    notification_webhook_id?: string | null
-    line_user_id?: string | null
-    second_student_name?: string | null
-    second_student_full_name_kana?: string | null
-    second_student_gender?: string | null
-    second_student_birth_date?: string | null
-    proposal_status?: string | null
-    proposal_admin_message?: string | null
-    proposal_customer_replied_at?: string | null
-    created_at: string
+type Lead = AdminLeadRecord
+
+/** キーワード検索用のテキスト正規化（NFKC＋小文字化） */
+function normalizeSearchText(raw: string | null | undefined): string {
+    if (!raw) return ''
+    return raw.normalize('NFKC').toLowerCase().trim()
 }
 
 function calculateAge(birthDateString: string | null | undefined): number | null {
@@ -188,13 +176,22 @@ interface Student {
     second_student_gender: string | null
 }
 
-export default function AdminLeadsPage() {
+function AdminLeadsContent() {
+    const router = useRouter()
+    const searchParams = useSearchParams()
     const [leads, setLeads] = useState<Lead[]>([])
     const [facilities, setFacilities] = useState<Facility[]>([])
     const [webhooks, setWebhooks] = useState<Webhook[]>([])
     const [loading, setLoading] = useState(true)
     const [coaches, setCoaches] = useState<any[]>([])
     const [statusFilter, setStatusFilter] = useState<'unassigned' | 'assigned' | 'all'>('unassigned')
+    // キーワード検索・エリア絞り込み・ディープリンクハイライト用の状態
+    const [searchQuery, setSearchQuery] = useState('')
+    const [regionFilter, setRegionFilter] = useState<'all' | LeadRegionKey>('all')
+    const [osakaSubFilter, setOsakaSubFilter] = useState<'all' | OsakaSubAreaKey>('all')
+    const [highlightedLeadId, setHighlightedLeadId] = useState<string | null>(null)
+    const lastHandledQueryRef = useRef<string | null>(null)
+    const lastHandledModalQueryRef = useRef<string | null>(null)
 
     // 各リードごとの設定状態
     const [selectedLocations, setSelectedLocations] = useState<Record<string, string>>({})
@@ -329,28 +326,95 @@ export default function AdminLeadsPage() {
         fetchData()
     }, [])
 
+    const idParam = searchParams.get('id')
+    const searchParam = searchParams.get('search')
+    const adjustLeadParam = searchParams.get('adjust_lead')
+    const proposalLeadParam = searchParams.get('proposal_lead')
+
+    // ディープリンク（?id=, ?search=, ?adjust_lead=, ?proposal_lead=）時の絞り込み解除・検索・ハイライト同期
+    useEffect(() => {
+        const queryKey = `${idParam || ''}|${searchParam || ''}|${adjustLeadParam || ''}|${proposalLeadParam || ''}`
+        if (queryKey === '|||') return
+        if (lastHandledQueryRef.current === queryKey) return
+        lastHandledQueryRef.current = queryKey
+
+        // エリア絞り込みにより対象案件が隠れるのを防ぐため常にリセット
+        setRegionFilter('all')
+        setOsakaSubFilter('all')
+
+        if (searchParam !== null && searchParam !== '') {
+            setSearchQuery(searchParam)
+            setStatusFilter('all')
+        } else if (idParam) {
+            setSearchQuery('')
+        }
+
+        if (idParam) {
+            setStatusFilter('all')
+            setHighlightedLeadId(idParam)
+        }
+    }, [idParam, searchParam, adjustLeadParam, proposalLeadParam])
+
+    // ハイライト対象の行またはカードへスクロールし、一定時間後に強調表示を解除する
+    useEffect(() => {
+        if (!highlightedLeadId || loading) return
+        const scrollTimer = window.setTimeout(() => {
+            const isDesktop = window.innerWidth >= 768
+            const targetId = isDesktop
+                ? `admin-lead-row-${highlightedLeadId}`
+                : `admin-lead-card-${highlightedLeadId}`
+            const targetEl = document.getElementById(targetId)
+            if (targetEl) {
+                targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' })
+            }
+        }, 150)
+
+        const clearTimer = window.setTimeout(() => {
+            setHighlightedLeadId(null)
+        }, 4000)
+
+        return () => {
+            window.clearTimeout(scrollTimer)
+            window.clearTimeout(clearTimer)
+        }
+    }, [highlightedLeadId, loading])
+
     // Google Chatからの調整リンク（?adjust_lead=xxx）または提案確認リンク（?proposal_lead=xxx）で自動的にモーダルを開く
     useEffect(() => {
-        if (typeof window !== 'undefined' && leads.length > 0) {
-            const params = new URLSearchParams(window.location.search)
-            const adjustLeadId = params.get('adjust_lead')
-            const proposalLeadId = params.get('proposal_lead')
-            if (adjustLeadId) {
-                const targetLead = leads.find(l => l.id === adjustLeadId)
-                if (targetLead && !isEditDialogOpen && !editingLeadId) {
-                    handleOpenEditDialog(targetLead)
-                    window.history.replaceState({}, '', window.location.pathname)
-                }
-            } else if (proposalLeadId) {
-                const targetLead = leads.find(l => l.id === proposalLeadId)
-                if (targetLead && !isProposalDialogOpen) {
-                    setProposalDialogLead(targetLead)
-                    setIsProposalDialogOpen(true)
-                    window.history.replaceState({}, '', window.location.pathname)
-                }
+        if (leads.length === 0) return
+        const modalKey = `${adjustLeadParam || ''}|${proposalLeadParam || ''}`
+        if (modalKey === '|') return
+        if (lastHandledModalQueryRef.current === modalKey) return
+
+        if (adjustLeadParam) {
+            const targetLead = leads.find((l) => l.id === adjustLeadParam)
+            if (targetLead && !isEditDialogOpen && !editingLeadId) {
+                lastHandledModalQueryRef.current = modalKey
+                setRegionFilter('all')
+                setOsakaSubFilter('all')
+                handleOpenEditDialog(targetLead)
+                router.replace('/admin/leads', { scroll: false })
+            }
+        } else if (proposalLeadParam) {
+            const targetLead = leads.find((l) => l.id === proposalLeadParam)
+            if (targetLead && !isProposalDialogOpen) {
+                lastHandledModalQueryRef.current = modalKey
+                setRegionFilter('all')
+                setOsakaSubFilter('all')
+                setProposalDialogLead(targetLead)
+                setIsProposalDialogOpen(true)
+                router.replace('/admin/leads', { scroll: false })
             }
         }
-    }, [leads, isEditDialogOpen, editingLeadId, isProposalDialogOpen])
+    }, [
+        leads,
+        adjustLeadParam,
+        proposalLeadParam,
+        isEditDialogOpen,
+        editingLeadId,
+        isProposalDialogOpen,
+        router,
+    ])
 
     const handleSelectStudent = (studentId: string) => {
         const student = students.find(s => s.id === studentId)
@@ -1208,90 +1272,223 @@ export default function AdminLeadsPage() {
         return `${url.substring(0, 35)}...${url.substring(url.length - 12)}`
     }
 
-    const filteredLeads = leads.filter(lead => {
-        if (statusFilter === 'unassigned') {
-            return !lead.assigned_coach_id
+    // ステータス別件数（タブバッジ表示用）
+    const statusCounts = useMemo(
+        () => ({
+            unassigned: leads.filter((l) => !l.assigned_coach_id).length,
+            assigned: leads.filter((l) => !!l.assigned_coach_id).length,
+            all: leads.length,
+        }),
+        [leads]
+    )
+
+    // 1. ステータスフィルタ適用
+    const statusFilteredLeads = useMemo(() => {
+        return leads.filter((lead) => {
+            if (statusFilter === 'unassigned') return !lead.assigned_coach_id
+            if (statusFilter === 'assigned') return !!lead.assigned_coach_id
+            return true
+        })
+    }, [leads, statusFilter])
+
+    // 2. キーワード検索適用（氏名・フリガナ・エリア・予定プール・電話番号）
+    const statusAndSearchLeads = useMemo(() => {
+        const normalizedQuery = normalizeSearchText(searchQuery)
+        if (!normalizedQuery) return statusFilteredLeads
+        const compactQuery = normalizedQuery.replace(/[\s\-()（）]/g, '')
+
+        return statusFilteredLeads.filter((lead) => {
+            const targets = [
+                lead.name,
+                lead.full_name_kana,
+                lead.area,
+                lead.lesson_location,
+                lead.confirmed_location,
+                lead.phone,
+            ]
+            return targets.some((val) => {
+                const normVal = normalizeSearchText(val)
+                if (!normVal) return false
+                if (normVal.includes(normalizedQuery)) return true
+                if (compactQuery) {
+                    return normVal.replace(/[\s\-()（）]/g, '').includes(compactQuery)
+                }
+                return false
+            })
+        })
+    }, [statusFilteredLeads, searchQuery])
+
+    const getLeadAreaInput = useCallback(
+        (lead: Lead): LeadAreaInput => ({
+            area: lead.area,
+            lesson_location: lead.lesson_location,
+            confirmed_location: lead.confirmed_location,
+        }),
+        []
+    )
+
+    // 3. statusFilter＋キーワード検索後の配列を基準に地域別・大阪サブエリア件数を算出
+    const regionCounts = useMemo(
+        () => countLeadsByRegion(statusAndSearchLeads, getLeadAreaInput),
+        [statusAndSearchLeads, getLeadAreaInput]
+    )
+
+    const osakaSubCounts = useMemo(
+        () => countOsakaSubAreas(statusAndSearchLeads, getLeadAreaInput),
+        [statusAndSearchLeads, getLeadAreaInput]
+    )
+
+    const activeOsakaSubAreaCount = useMemo(
+        () => OSAKA_SUB_AREA_ORDER.filter((key) => osakaSubCounts[key] > 0).length,
+        [osakaSubCounts]
+    )
+
+    const effectiveOsakaSubFilter: 'all' | OsakaSubAreaKey =
+        regionFilter === 'osaka' && activeOsakaSubAreaCount >= 2 ? osakaSubFilter : 'all'
+
+    // 大阪の有効サブエリア数が2未満のときは古い選択値による0件固着を防ぐため自動リセット
+    useEffect(() => {
+        if (
+            osakaSubFilter !== 'all' &&
+            (regionFilter !== 'osaka' || activeOsakaSubAreaCount < 2)
+        ) {
+            setOsakaSubFilter('all')
         }
-        if (statusFilter === 'assigned') {
-            return !!lead.assigned_coach_id
-        }
-        return true
-    })
+    }, [osakaSubFilter, regionFilter, activeOsakaSubAreaCount])
+
+    // 4. 地域＋大阪サブエリア絞り込み適用
+    const filteredLeads = useMemo(
+        () =>
+            filterLeadsByRegion(
+                statusAndSearchLeads,
+                getLeadAreaInput,
+                regionFilter,
+                effectiveOsakaSubFilter
+            ),
+        [statusAndSearchLeads, getLeadAreaInput, regionFilter, effectiveOsakaSubFilter]
+    )
+
+    const hasActiveFilter =
+        searchQuery.trim().length > 0 ||
+        regionFilter !== 'all' ||
+        effectiveOsakaSubFilter !== 'all'
+
+    const handleResetAllFilters = () => {
+        setSearchQuery('')
+        setRegionFilter('all')
+        setOsakaSubFilter('all')
+    }
 
     const activeWebhooks = webhooks.filter(w => w.active)
 
     return (
-        <div className="space-y-6">
-            <div className="flex items-center gap-4">
-                <Button variant="ghost" size="icon" asChild>
-                    <Link href="/admin">
-                        <ChevronLeft className="h-4 w-4" />
+        <div className="space-y-6 min-w-0">
+            <div className="flex items-start sm:items-center gap-3 sm:gap-4 min-w-0">
+                <Button
+                    variant="ghost"
+                    size="icon"
+                    asChild
+                    className="h-11 w-11 min-h-[44px] min-w-[44px] shrink-0"
+                >
+                    <Link href="/admin" aria-label="管理者ダッシュボードに戻る">
+                        <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                     </Link>
                 </Button>
-                <div className="flex flex-col gap-2">
-                    <h1 className="text-3xl font-bold tracking-tight">体験申込リード管理</h1>
-                    <p className="text-gray-500">新規申込案件のレッスン場所選定と通知スペース設定の管理</p>
+                <div className="flex flex-col gap-1.5 min-w-0 flex-1">
+                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">体験申込リード管理</h1>
+                    <p className="text-xs sm:text-sm text-gray-500">新規申込案件のレッスン場所選定と通知スペース設定の管理</p>
                 </div>
             </div>
 
-            <Tabs defaultValue="leads" className="w-full">
-                <TabsList className="flex w-full max-w-[950px] mb-6 bg-gray-100/80 p-1 rounded-lg">
-                    <TabsTrigger value="leads" className="flex-1 text-xs font-semibold py-1.5 rounded-md data-[state=active]:bg-white data-[state=active]:shadow-xs">
+            <Tabs defaultValue="leads" className="w-full min-w-0">
+                <TabsList className="flex w-full max-w-[950px] h-auto justify-start overflow-x-auto no-scrollbar mb-6 bg-gray-100/80 p-1 rounded-lg gap-1">
+                    <TabsTrigger
+                        value="leads"
+                        className="shrink-0 whitespace-nowrap min-h-[44px] sm:min-h-[36px] px-3 sm:flex-1 h-auto text-xs font-semibold py-1.5 rounded-md data-[state=active]:bg-white data-[state=active]:shadow-xs"
+                    >
                         申込リード一覧
                     </TabsTrigger>
-                    <TabsTrigger value="webhooks" className="flex-1 text-xs font-semibold py-1.5 rounded-md data-[state=active]:bg-white data-[state=active]:shadow-xs">
+                    <TabsTrigger
+                        value="webhooks"
+                        className="shrink-0 whitespace-nowrap min-h-[44px] sm:min-h-[36px] px-3 sm:flex-1 h-auto text-xs font-semibold py-1.5 rounded-md data-[state=active]:bg-white data-[state=active]:shadow-xs"
+                    >
                         通知先スペース（Webhook）設定
                     </TabsTrigger>
-                    <TabsTrigger value="template" className="flex-1 text-xs font-semibold py-1.5 rounded-md data-[state=active]:bg-white data-[state=active]:shadow-xs">
+                    <TabsTrigger
+                        value="template"
+                        className="shrink-0 whitespace-nowrap min-h-[44px] sm:min-h-[36px] px-3 sm:flex-1 h-auto text-xs font-semibold py-1.5 rounded-md data-[state=active]:bg-white data-[state=active]:shadow-xs"
+                    >
                         通知テンプレート設定
                     </TabsTrigger>
-                    <TabsTrigger value="settings" className="flex-1 text-xs font-semibold py-1.5 rounded-md data-[state=active]:bg-white data-[state=active]:shadow-xs">
+                    <TabsTrigger
+                        value="settings"
+                        className="shrink-0 whitespace-nowrap min-h-[44px] sm:min-h-[36px] px-3 sm:flex-1 h-auto text-xs font-semibold py-1.5 rounded-md data-[state=active]:bg-white data-[state=active]:shadow-xs"
+                    >
                         案件表示設定
                     </TabsTrigger>
-                    <TabsTrigger value="line" className="flex-1 text-xs font-semibold py-1.5 rounded-md data-[state=active]:bg-white data-[state=active]:shadow-xs">
+                    <TabsTrigger
+                        value="line"
+                        className="shrink-0 whitespace-nowrap min-h-[44px] sm:min-h-[36px] px-3 sm:flex-1 h-auto text-xs font-semibold py-1.5 rounded-md data-[state=active]:bg-white data-[state=active]:shadow-xs"
+                    >
                         LINE通知設定
                     </TabsTrigger>
                 </TabsList>
 
-                <TabsContent value="leads" className="outline-none space-y-4">
-                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                        <div className="flex items-center gap-4 flex-wrap">
+                <TabsContent value="leads" className="outline-none space-y-4 min-w-0">
+                    <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 min-w-0">
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-4 min-w-0">
                             <p className="text-xs text-gray-500">
-                                ※ レッスン場所を決定して「案件通知」を行ってください。
+                                レッスン場所を確認・選定してコーチへ案件案内を行ってください。
                             </p>
-                            <div className="inline-flex bg-gray-100 p-0.5 rounded-lg border border-gray-200/50">
+                            <div
+                                role="group"
+                                aria-label="アサイン状態絞り込み"
+                                className="inline-flex items-center gap-1 bg-gray-100 p-1 rounded-lg border border-gray-200/50 overflow-x-auto no-scrollbar max-w-full"
+                            >
                                 <button
                                     type="button"
+                                    aria-pressed={statusFilter === 'unassigned'}
                                     onClick={() => setStatusFilter('unassigned')}
-                                    className={`text-[10px] font-bold px-3 py-1.5 rounded-md transition-all ${
+                                    className={`min-h-[44px] sm:min-h-[36px] text-xs font-bold px-3 py-1.5 rounded-md transition-all whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
                                         statusFilter === 'unassigned'
                                             ? 'bg-white text-slate-900 shadow-xs'
-                                            : 'text-gray-400 hover:text-gray-600'
+                                            : 'text-gray-500 hover:text-gray-700'
                                     }`}
                                 >
-                                    未アサイン
+                                    <span>未アサイン</span>
+                                    <span className="tabular-nums text-[11px] opacity-80">
+                                        ({statusCounts.unassigned})
+                                    </span>
                                 </button>
                                 <button
                                     type="button"
+                                    aria-pressed={statusFilter === 'assigned'}
                                     onClick={() => setStatusFilter('assigned')}
-                                    className={`text-[10px] font-bold px-3 py-1.5 rounded-md transition-all ${
+                                    className={`min-h-[44px] sm:min-h-[36px] text-xs font-bold px-3 py-1.5 rounded-md transition-all whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
                                         statusFilter === 'assigned'
                                             ? 'bg-white text-slate-900 shadow-xs'
-                                            : 'text-gray-400 hover:text-gray-600'
+                                            : 'text-gray-500 hover:text-gray-700'
                                     }`}
                                 >
-                                    アサイン済み
+                                    <span>アサイン済み</span>
+                                    <span className="tabular-nums text-[11px] opacity-80">
+                                        ({statusCounts.assigned})
+                                    </span>
                                 </button>
                                 <button
                                     type="button"
+                                    aria-pressed={statusFilter === 'all'}
                                     onClick={() => setStatusFilter('all')}
-                                    className={`text-[10px] font-bold px-3 py-1.5 rounded-md transition-all ${
+                                    className={`min-h-[44px] sm:min-h-[36px] text-xs font-bold px-3 py-1.5 rounded-md transition-all whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
                                         statusFilter === 'all'
                                             ? 'bg-white text-slate-900 shadow-xs'
-                                            : 'text-gray-400 hover:text-gray-600'
+                                            : 'text-gray-500 hover:text-gray-700'
                                     }`}
                                 >
-                                    すべて
+                                    <span>すべて</span>
+                                    <span className="tabular-nums text-[11px] opacity-80">
+                                        ({statusCounts.all})
+                                    </span>
                                 </button>
                             </div>
                         </div>
@@ -1300,9 +1497,9 @@ export default function AdminLeadsPage() {
                             if (!open) resetForm()
                         }}>
                             <DialogTrigger asChild>
-                                <Button size="sm" className="gap-1 text-xs font-semibold whitespace-nowrap">
-                                    <Plus className="h-4 w-4" />
-                                    手動で案件を作成
+                                <Button size="sm" className="w-full sm:w-auto min-h-[44px] sm:min-h-[36px] gap-1.5 text-xs font-semibold whitespace-nowrap shrink-0">
+                                    <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                    <span>手動で案件を作成</span>
                                 </Button>
                             </DialogTrigger>
                             <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
@@ -2681,321 +2878,123 @@ export default function AdminLeadsPage() {
                         </Dialog>
                     </div>
 
-                    <div className="border rounded-lg bg-white shadow-xs overflow-hidden">
-                        <div className="overflow-x-auto">
-                            <Table className="min-w-[1080px] table-fixed">
-                                <TableHeader className="bg-gray-50/70 border-b border-gray-100">
-                                    <TableRow>
-                                        <TableHead className="w-[190px] min-w-[190px]">顧客情報</TableHead>
-                                        <TableHead className="w-[240px] min-w-[240px]">希望日時/エリア</TableHead>
-                                        <TableHead className="w-[210px] min-w-[210px]">予定プール（候補）</TableHead>
-                                        <TableHead className="w-[100px] min-w-[100px]">ステータス</TableHead>
-                                        <TableHead className="w-[160px] min-w-[160px]">アサインコーチ</TableHead>
-                                        <TableHead className="text-right w-[150px] min-w-[150px]">アクション</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {loading ? (
-                                        <TableRow>
-                                            <TableCell colSpan={6} className="h-24 text-center text-xs text-gray-500">
-                                                読み込み中...
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : filteredLeads.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan={6} className="h-24 text-center text-gray-500 text-xs">
-                                                体験申込リードはありません
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        filteredLeads.map((lead) => (
-                                            <TableRow key={lead.id} className="hover:bg-gray-50/30 border-b border-gray-100 last:border-b-0">
-                                                <TableCell className="align-middle whitespace-normal">
-                                                    <div className="flex flex-col gap-0.5 w-[174px] min-w-[174px]">
-                                                        <div className="flex items-center gap-1.5 flex-wrap">
-                                                            <span className="font-semibold text-xs text-gray-950">{lead.name}</span>
-                                                            {lead.notes?.includes('【ご紹介者様】') && (
-                                                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-50 text-amber-700 border border-amber-300 shadow-2xs" title={lead.notes.split('\n')[0]}>
-                                                                    🎁 紹介
-                                                                </span>
-                                                            )}
-                                                            <Button
-                                                                type="button"
-                                                                variant="ghost"
-                                                                size="icon"
-                                                                className="h-5 w-5 text-gray-400 hover:text-primary rounded shrink-0"
-                                                                onClick={() => handleOpenEditDialog(lead)}
-                                                            >
-                                                                <Pencil className="h-3 w-3" />
-                                                            </Button>
-                                                        </div>
-                                                        <span className="text-[10px] text-gray-400">{lead.full_name_kana || '-'}</span>
-                                                        <span className="text-[10px] text-gray-500 mt-0.5">{lead.phone || '-'}</span>
-                                                    </div>
-                                                </TableCell>
-                                                <TableCell className="align-middle whitespace-normal">
-                                                    <div className="text-[10px] space-y-1 w-[224px] min-w-[224px]">
-                                                        <div className="flex items-center gap-1 text-gray-600">
-                                                            <MapPin className="h-3 w-3 shrink-0 text-gray-400" />
-                                                            <span className="truncate">エリア: {lead.area || '未設定'}</span>
-                                                        </div>
-                                                        <div className="text-gray-500 font-mono leading-relaxed">
-                                                            {isUndecidedDateTime(lead.datetime1) && (
-                                                                <span className="inline-block mb-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 font-sans font-bold text-[10px]">
-                                                                    日程未定
-                                                                </span>
-                                                            )}
-                                                            <div>① {lead.datetime1 || '-'}</div>
-                                                            <div>② {lead.datetime2 || '-'}</div>
-                                                            <div>③ {lead.datetime3 || '-'}</div>
-                                                        </div>
-                                                    </div>
-                                                </TableCell>
-                                                <TableCell className="align-middle whitespace-normal">
-                                                    {(() => {
-                                                        const facilityNames = facilities.map(f => f.name.trim())
-                                                        const autoLoc = lead.lesson_location?.trim() || suggestCandidateLocations(lead.area, facilityNames)
-                                                        const flexInfo = detectFlexibleLocationLead(lead)
-                                                        return (
-                                                            <div className="w-[194px] min-w-[194px] flex flex-col gap-1">
-                                                                <div className="flex items-start gap-1.5 text-xs text-gray-800 bg-gray-50/80 border border-gray-200/80 rounded-md p-2">
-                                                                    <MapPin className="h-3.5 w-3.5 text-blue-600 shrink-0 mt-0.5" />
-                                                                    <div className="flex flex-col gap-0.5 overflow-hidden">
-                                                                        <span className="font-medium text-[11px] leading-tight break-words">
-                                                                            {autoLoc || '近隣施設より自動選定中'}
-                                                                        </span>
-                                                                        <span className="text-[9px] text-gray-400">
-                                                                            {lead.lesson_location ? '（指定・選定済）' : '（エリアから自動推定）'}
-                                                                        </span>
-                                                                    </div>
-                                                                </div>
-                                                                {flexInfo.isFlexible && (
-                                                                    <span
-                                                                        className={`inline-flex items-center w-fit px-1.5 py-0.5 rounded text-[9px] font-bold border ${
-                                                                            flexInfo.isCarAvailable
-                                                                                ? 'bg-amber-50 text-amber-800 border-amber-200'
-                                                                                : 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                                                        }`}
-                                                                    >
-                                                                        {flexInfo.isCarAvailable ? '🚗 車移動OK' : '📍 場所相談可'}
-                                                                    </span>
-                                                                )}
-                                                            </div>
-                                                        )
-                                                    })()}
-                                                </TableCell>
-                                                <TableCell className="align-middle whitespace-normal">
-                                                    <div className="w-[84px] min-w-[84px]">
-                                                        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-semibold ${
-                                                            lead.status === '新規' ? 'bg-green-50 text-green-700 border border-green-200/60' :
-                                                            lead.status === '募集開始' ? 'bg-blue-50 text-blue-700 border border-blue-200/60' :
-                                                            'bg-gray-50 text-gray-700 border border-gray-200/60'
-                                                        }`}>
-                                                            {lead.status}
-                                                        </span>
-                                                    </div>
-                                                </TableCell>
-                                                <TableCell className="align-middle whitespace-normal">
-                                                    <div className="w-[150px] min-w-[150px]">
-                                                        {lead.assigned_coach_id ? (
-                                                            (() => {
-                                                                const coach = coaches.find(c => c.id === lead.assigned_coach_id)
-                                                                return (
-                                                                    <div className="flex flex-col gap-0.5">
-                                                                        <span className="font-semibold text-xs text-gray-950">
-                                                                            {coach?.full_name || '不明なコーチ'}
-                                                                        </span>
-                                                                        <span className="text-[9px] text-gray-400">
-                                                                            {coach?.role === 'admin' ? '管理者' : coach?.role === 'owner' ? 'オーナー' : 'コーチ'}
-                                                                        </span>
-                                                                        {lead.confirmed_datetime && (
-                                                                            <span className="text-[10px] text-emerald-700 font-semibold mt-0.5 leading-normal" title="確定体験日時">
-                                                                                確定: {lead.confirmed_datetime}
-                                                                            </span>
-                                                                        )}
-                                                                        {lead.confirmed_location && (
-                                                                            <span className="text-[10px] text-emerald-700 font-semibold leading-normal" title="確定体験場所">
-                                                                                場所: {lead.confirmed_location}
-                                                                            </span>
-                                                                        )}
-                                                                        <div className="flex items-center gap-1.5 mt-1.5">
-                                                                            <Button
-                                                                                type="button"
-                                                                                size="sm"
-                                                                                variant="outline"
-                                                                                className="h-6 text-[11px] font-semibold text-blue-700 bg-blue-50/80 border-blue-200 hover:bg-blue-100 hover:text-blue-900 px-2 shadow-2xs flex items-center gap-1 cursor-pointer"
-                                                                                onClick={() => handleOpenAssignDialog(lead)}
-                                                                                title="別のコーチに再アサインする"
-                                                                            >
-                                                                                <UserCheck className="h-3 w-3 text-blue-600" />
-                                                                                再アサイン
-                                                                            </Button>
-                                                                            <Button
-                                                                                type="button"
-                                                                                size="sm"
-                                                                                variant="ghost"
-                                                                                className="h-6 text-[10px] text-rose-600 hover:bg-rose-50 hover:text-rose-700 px-1.5 font-semibold cursor-pointer"
-                                                                                disabled={cancelingStates[lead.id]}
-                                                                                onClick={() => handleCancelAssignment(lead.id)}
-                                                                                title="アサインを解除して募集開始に戻す"
-                                                                            >
-                                                                                解除
-                                                                            </Button>
-                                                                        </div>
-                                                                        <Button
-                                                                            type="button"
-                                                                            size="sm"
-                                                                            variant="outline"
-                                                                            className="h-6 mt-1 text-[10px] font-bold text-emerald-700 bg-emerald-50/80 border-emerald-300 hover:bg-emerald-100 hover:text-emerald-900 px-2 flex items-center gap-1 shadow-2xs"
-                                                                            disabled={copyingPaymentUrl[lead.id]}
-                                                                            onClick={() => handleCopyPaymentUrl(lead.id)}
-                                                                        >
-                                                                            {copyingPaymentUrl[lead.id] ? (
-                                                                                <Loader2 className="h-3 w-3 animate-spin" />
-                                                                            ) : (
-                                                                                <CreditCard className="h-3 w-3 text-emerald-600" />
-                                                                            )}
-                                                                            決済URLコピー
-                                                                        </Button>
-                                                                    </div>
-                                                                )
-                                                            })()
-                                                        ) : (
-                                                            <div className="flex flex-col gap-1.5 items-start">
-                                                                <span className="text-xs text-gray-400">未アサイン</span>
-                                                                <Button
-                                                                    type="button"
-                                                                    size="sm"
-                                                                    variant="outline"
-                                                                    className="h-6 text-[11px] font-semibold text-blue-700 border-blue-200 hover:bg-blue-50 px-2 shadow-2xs"
-                                                                    onClick={() => handleOpenAssignDialog(lead)}
-                                                                >
-                                                                    アサインする
-                                                                </Button>
-                                                                {(() => {
-                                                                    const nowMs = Date.now()
-                                                                    const leadProps = allLeadProposals.filter(
-                                                                        (p) =>
-                                                                            p.lead_id === lead.id &&
-                                                                            ['pending_admin', 'open'].includes(p.status) &&
-                                                                            new Date(p.expires_at).getTime() > nowMs
-                                                                    )
-                                                                    const pendingCount = leadProps.filter(
-                                                                        (p) => p.status === 'pending_admin'
-                                                                    ).length
-                                                                    const openCount = leadProps.filter(
-                                                                        (p) => p.status === 'open'
-                                                                    ).length
-                                                                    const isEscalated =
-                                                                        lead.proposal_status === 'escalated'
-
-                                                                    return (
-                                                                        <Button
-                                                                            type="button"
-                                                                            size="sm"
-                                                                            variant="outline"
-                                                                            className={`h-6 text-[11px] font-semibold px-2 shadow-2xs whitespace-nowrap ${
-                                                                                pendingCount > 0
-                                                                                    ? 'text-amber-800 border-amber-300 bg-amber-50 hover:bg-amber-100'
-                                                                                    : isEscalated
-                                                                                      ? 'text-rose-700 border-rose-300 bg-rose-50 hover:bg-rose-100'
-                                                                                      : openCount > 0
-                                                                                        ? 'text-sky-800 border-sky-300 bg-sky-50 hover:bg-sky-100'
-                                                                                        : 'text-slate-700 border-slate-200 hover:bg-slate-50'
-                                                                            }`}
-                                                                            onClick={() => {
-                                                                                setProposalDialogLead(lead)
-                                                                                setIsProposalDialogOpen(true)
-                                                                            }}
-                                                                        >
-                                                                            {pendingCount > 0
-                                                                                ? `提案確認(${pendingCount})`
-                                                                                : isEscalated
-                                                                                  ? '要介入・提案'
-                                                                                  : openCount > 0
-                                                                                    ? `回答待ち(${openCount})`
-                                                                                    : '日程提案管理'}
-                                                                        </Button>
-                                                                    )
-                                                                })()}
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                </TableCell>
-                                                <TableCell className="text-right align-middle whitespace-normal">
-                                                    <div className="w-[134px] min-w-[134px] inline-flex flex-col gap-1.5">
-                                                        {/* 承認時90分希望チェック＋コーチ陣へ案内（承認・配信）ボタン */}
-                                                        {!lead.assigned_coach_id && (
-                                                            <>
-                                                                <label className="inline-flex items-center justify-end gap-1.5 text-[11px] font-medium text-amber-800 cursor-pointer select-none">
-                                                                    <input
-                                                                        type="checkbox"
-                                                                        className="h-3.5 w-3.5 rounded border-amber-300 text-amber-600 accent-amber-600 cursor-pointer"
-                                                                        checked={
-                                                                            (approvalDurations[lead.id] ??
-                                                                                (isNinetyMinuteLead(lead.notes) ? 90 : 60)) === 90
-                                                                        }
-                                                                        onChange={(e) =>
-                                                                            setApprovalDurations((prev) => ({
-                                                                                ...prev,
-                                                                                [lead.id]: e.target.checked ? 90 : 60,
-                                                                            }))
-                                                                        }
-                                                                    />
-                                                                    <span>90分希望として承認</span>
-                                                                </label>
-                                                                <Button
-                                                                    size="sm"
-                                                                    className="h-8 w-full gap-1 text-xs font-semibold whitespace-nowrap bg-blue-600 hover:bg-blue-700 text-white shadow-2xs"
-                                                                    disabled={sendingStates[lead.id]}
-                                                                    onClick={() => handleApproveAndDispatch(lead.id)}
-                                                                >
-                                                                    {sendingStates[lead.id] ? (
-                                                                        <Loader2 className="h-3 w-3 animate-spin" />
-                                                                    ) : (
-                                                                        <Send className="h-3 w-3" />
-                                                                    )}
-                                                                    {lead.status === '募集開始' ? 'コーチへ再案内' : '承認して案内'}
-                                                                </Button>
-                                                            </>
-                                                        )}
-                                                        {/* 手動完了ボタン */}
-                                                        <Button
-                                                            size="sm"
-                                                            variant="outline"
-                                                            className="h-8 w-full gap-1 text-xs font-medium whitespace-nowrap border-emerald-200 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800"
-                                                            disabled={completingStates[lead.id]}
-                                                            onClick={() => handleCompleteManually(lead.id)}
-                                                        >
-                                                            <CheckCircle className="h-3 w-3" />
-                                                            手動完了
-                                                        </Button>
-                                                        {/* 決済URLボタン（アサイン済み時） */}
-                                                        {(lead.assigned_coach_id || lead.status === '体験確定') && (
-                                                            <Button
-                                                                size="sm"
-                                                                variant="outline"
-                                                                className="h-7 w-full gap-1 text-[11px] font-bold whitespace-nowrap border-emerald-300 text-emerald-700 bg-emerald-50/60 hover:bg-emerald-100 hover:text-emerald-900 shadow-2xs"
-                                                                disabled={copyingPaymentUrl[lead.id]}
-                                                                onClick={() => handleCopyPaymentUrl(lead.id)}
-                                                            >
-                                                                {copyingPaymentUrl[lead.id] ? (
-                                                                    <Loader2 className="h-3 w-3 animate-spin" />
-                                                                ) : (
-                                                                    <CreditCard className="h-3 w-3 text-emerald-600" />
-                                                                )}
-                                                                決済URL
-                                                            </Button>
-                                                        )}
-                                                    </div>
-                                                </TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-                        </div>
+                    {/* キーワード検索ボックス */}
+                    <div className="relative min-w-0">
+                        <Search
+                            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400"
+                            aria-hidden="true"
+                        />
+                        <Input
+                            type="search"
+                            aria-label="申込リードをキーワード検索"
+                            placeholder="氏名・フリガナ・エリア・予定プール・電話番号で検索..."
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            className="h-11 sm:h-10 pl-9 pr-11 text-sm sm:text-xs bg-white border-slate-200/80 rounded-xl shadow-2xs"
+                        />
+                        {searchQuery.length > 0 && (
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label="検索キーワードをクリア"
+                                onClick={() => setSearchQuery('')}
+                                className="absolute right-0 top-1/2 -translate-y-1/2 h-11 w-11 min-h-[44px] min-w-[44px] text-slate-400 hover:text-slate-700 rounded-xl"
+                            >
+                                <X className="h-4 w-4" aria-hidden="true" />
+                            </Button>
+                        )}
                     </div>
+
+                    {/* 共通エリア絞り込みバー（statusFilter＋検索後の件数を基準に算出） */}
+                    <LeadAreaFilterBar
+                        regionFilter={regionFilter}
+                        onRegionFilterChange={(next) => {
+                            setRegionFilter(next)
+                            if (next !== 'osaka') {
+                                setOsakaSubFilter('all')
+                            }
+                        }}
+                        osakaSubFilter={effectiveOsakaSubFilter}
+                        onOsakaSubFilterChange={setOsakaSubFilter}
+                        regionCounts={regionCounts}
+                        osakaSubCounts={osakaSubCounts}
+                        totalCount={statusAndSearchLeads.length}
+                    />
+
+                    {/* デスクトップ向けテーブルビュー（768px以上） */}
+                    <AdminLeadsDesktopTable
+                        loading={loading}
+                        leads={filteredLeads}
+                        coaches={coaches}
+                        facilities={facilities}
+                        allLeadProposals={allLeadProposals}
+                        regionFilter={regionFilter}
+                        onSelectRegionFilter={(next) => {
+                            setRegionFilter(next)
+                            if (next !== 'osaka') {
+                                setOsakaSubFilter('all')
+                            }
+                        }}
+                        onResetAllFilters={handleResetAllFilters}
+                        hasActiveFilter={hasActiveFilter}
+                        highlightedLeadId={highlightedLeadId}
+                        approvalDurations={approvalDurations}
+                        onApprovalDurationChange={(leadId, duration) =>
+                            setApprovalDurations((prev) => ({ ...prev, [leadId]: duration }))
+                        }
+                        sendingStates={sendingStates}
+                        completingStates={completingStates}
+                        cancelingStates={cancelingStates}
+                        copyingPaymentUrl={copyingPaymentUrl}
+                        onOpenEditDialog={handleOpenEditDialog}
+                        onOpenAssignDialog={handleOpenAssignDialog}
+                        onOpenProposalDialog={(lead) => {
+                            setProposalDialogLead(lead)
+                            setIsProposalDialogOpen(true)
+                        }}
+                        onApproveAndDispatch={(leadId) => handleApproveAndDispatch(leadId)}
+                        onCompleteManually={handleCompleteManually}
+                        onCancelAssignment={handleCancelAssignment}
+                        onCopyPaymentUrl={handleCopyPaymentUrl}
+                    />
+
+                    {/* モバイル向けカードビュー（360px〜767px） */}
+                    <AdminLeadsMobileCard
+                        loading={loading}
+                        leads={filteredLeads}
+                        coaches={coaches}
+                        facilities={facilities}
+                        allLeadProposals={allLeadProposals}
+                        regionFilter={regionFilter}
+                        onSelectRegionFilter={(next) => {
+                            setRegionFilter(next)
+                            if (next !== 'osaka') {
+                                setOsakaSubFilter('all')
+                            }
+                        }}
+                        onResetAllFilters={handleResetAllFilters}
+                        hasActiveFilter={hasActiveFilter}
+                        highlightedLeadId={highlightedLeadId}
+                        approvalDurations={approvalDurations}
+                        onApprovalDurationChange={(leadId, duration) =>
+                            setApprovalDurations((prev) => ({ ...prev, [leadId]: duration }))
+                        }
+                        sendingStates={sendingStates}
+                        completingStates={completingStates}
+                        cancelingStates={cancelingStates}
+                        copyingPaymentUrl={copyingPaymentUrl}
+                        onOpenEditDialog={handleOpenEditDialog}
+                        onOpenAssignDialog={handleOpenAssignDialog}
+                        onOpenProposalDialog={(lead) => {
+                            setProposalDialogLead(lead)
+                            setIsProposalDialogOpen(true)
+                        }}
+                        onApproveAndDispatch={(leadId) => handleApproveAndDispatch(leadId)}
+                        onCompleteManually={handleCompleteManually}
+                        onCancelAssignment={handleCancelAssignment}
+                        onCopyPaymentUrl={handleCopyPaymentUrl}
+                    />
                 </TabsContent>
 
                 <TabsContent value="webhooks" className="outline-none space-y-6">
@@ -3730,6 +3729,20 @@ export default function AdminLeadsPage() {
                 onUpdated={fetchData}
             />
         </div>
+    )
+}
+
+export default function AdminLeadsPage() {
+    return (
+        <Suspense
+            fallback={
+                <div className="p-6 text-xs text-slate-500">
+                    体験申込リード管理を読み込み中...
+                </div>
+            }
+        >
+            <AdminLeadsContent />
+        </Suspense>
     )
 }
 
