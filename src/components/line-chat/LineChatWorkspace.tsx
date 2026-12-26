@@ -36,6 +36,7 @@ import {
     type LineChatThreadItem,
 } from '@/actions/line-chat-app';
 import { LineChatProfilePane } from './LineChatProfilePane';
+import { LineChatPwaInstallButton } from './LineChatPwaInstall';
 
 const QUICK_TEMPLATES = [
     {
@@ -2002,6 +2003,7 @@ export function LineChatWorkspace({
                                     : 'オフライン（手動更新可）'}
                         </span>
                     </div>
+                    <LineChatPwaInstallButton variant="sidebar" />
                     <a
                         href={initialActor.isAdmin ? '/admin/line-marketing' : '/coach/report'}
                         className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 whitespace-nowrap"
@@ -2058,19 +2060,22 @@ export function LineChatWorkspace({
                                 )}
                             </div>
                         </div>
-                        {selectedChannelId && (
-                            <button
-                                type="button"
-                                onClick={() => void fetchThreads(selectedChannelId)}
-                                aria-label="スレッド一覧を更新"
-                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 shrink-0"
-                            >
-                                <RefreshCw
-                                    className={`h-3.5 w-3.5 ${isLoadingThreads ? 'animate-spin' : ''}`}
-                                    aria-hidden="true"
-                                />
-                            </button>
-                        )}
+                        <div className="flex items-center gap-1 shrink-0">
+                            <LineChatPwaInstallButton variant="compact" />
+                            {selectedChannelId && (
+                                <button
+                                    type="button"
+                                    onClick={() => void fetchThreads(selectedChannelId)}
+                                    aria-label="スレッド一覧を更新"
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 shrink-0"
+                                >
+                                    <RefreshCw
+                                        className={`h-3.5 w-3.5 ${isLoadingThreads ? 'animate-spin' : ''}`}
+                                        aria-hidden="true"
+                                    />
+                                </button>
+                            )}
+                        </div>
                     </div>
 
                     {/* 検索 */}
