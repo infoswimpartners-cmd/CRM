@@ -6,16 +6,27 @@ import { PortalSidebarProvider, usePortalSidebar } from './PortalSidebarContext'
 import { SidebarSettingsPopover } from './SidebarSettingsPopover'
 import { cn } from '@/lib/utils'
 
+function DashboardShellInner({ children }: { children: React.ReactNode }) {
+    const { settings } = usePortalSidebar()
+
+    return (
+        <div
+            style={{ '--portal-sidebar-width': `${settings.widthPx}px` } as React.CSSProperties}
+            className="min-h-screen w-full min-w-0 bg-transparent flex font-sans selection:bg-primary/30"
+        >
+            {children}
+        </div>
+    )
+}
+
 /**
  * 管理・コーチポータル用レイアウトシェル
- * サイドパネルの開閉状態に応じてメインコンテンツの左余白を動的に調整する
+ * サイドパネルの開閉状態および幅に応じてメインコンテンツの左余白を動的に調整する
  */
 export function DashboardLayoutShell({ children }: { children: React.ReactNode }) {
     return (
         <PortalSidebarProvider storageKey="sp_dashboard_sidebar_settings">
-            <div className="min-h-screen w-full min-w-0 bg-transparent flex font-sans selection:bg-primary/30">
-                {children}
-            </div>
+            <DashboardShellInner>{children}</DashboardShellInner>
         </PortalSidebarProvider>
     )
 }
@@ -25,10 +36,10 @@ export function DashboardLayoutShell({ children }: { children: React.ReactNode }
  * ホバーによる一時展開時は余白を変えず、オーバーレイ表示でガタつきを防ぐ
  */
 export function DashboardMainWrapper({ children }: { children: React.ReactNode }) {
-    const { isEffectivelyCollapsed, settings } = usePortalSidebar()
+    const { isEffectivelyCollapsed, isResizing, settings } = usePortalSidebar()
 
     const marginClass = !isEffectivelyCollapsed
-        ? 'md:ml-64'
+        ? 'md:ml-[var(--portal-sidebar-width,256px)]'
         : settings.collapseStyle === 'hidden'
           ? 'md:ml-0'
           : 'md:ml-16'
@@ -36,7 +47,8 @@ export function DashboardMainWrapper({ children }: { children: React.ReactNode }
     return (
         <div
             className={cn(
-                'ml-0 flex-1 flex flex-col min-h-screen transition-[margin-left] duration-200 ease-out pt-16 md:pt-0 min-w-0',
+                'ml-0 flex-1 flex flex-col min-h-screen pt-16 md:pt-0 min-w-0',
+                isResizing ? 'transition-none' : 'transition-[margin-left] duration-200 ease-out',
                 marginClass
             )}
         >

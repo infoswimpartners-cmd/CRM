@@ -1,6 +1,6 @@
 'use client'
 
-import { SlidersHorizontal, PanelLeft, EyeOff } from 'lucide-react'
+import { SlidersHorizontal, PanelLeft, EyeOff, RotateCcw } from 'lucide-react'
 import {
     Popover,
     PopoverContent,
@@ -9,6 +9,12 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
 import { usePortalSidebar, type SidebarCollapseStyle } from './PortalSidebarContext'
+import {
+    MEMBER_SIDEBAR_PRESETS,
+    PORTAL_SIDEBAR_MAX_WIDTH,
+    PORTAL_SIDEBAR_MIN_WIDTH,
+    PORTAL_SIDEBAR_PRESETS,
+} from '@/lib/line-pane-layout'
 import { cn } from '@/lib/utils'
 
 interface SidebarSettingsPopoverProps {
@@ -31,10 +37,16 @@ export function SidebarSettingsPopover({
 }: SidebarSettingsPopoverProps) {
     const {
         settings,
+        defaultWidthPx,
+        setWidthPx,
+        resetWidth,
         updateSettings,
         isSettingsOpen,
         setIsSettingsOpen,
     } = usePortalSidebar()
+
+    const widthPresets = tone === 'sky' ? MEMBER_SIDEBAR_PRESETS : PORTAL_SIDEBAR_PRESETS
+    const sliderAccentClass = tone === 'sky' ? 'accent-sky-600' : 'accent-blue-600'
 
     const activeToneClass =
         tone === 'sky'
@@ -124,6 +136,70 @@ export function SidebarSettingsPopover({
                                 )
                             })}
                         </div>
+                    </div>
+
+                    {/* パネル幅の調整（プリセット & スライダー） */}
+                    <div className="space-y-2 pt-3 border-t border-slate-100">
+                        <div className="flex items-center justify-between gap-2">
+                            <Label
+                                htmlFor="sidebar-width-range"
+                                className="text-xs font-semibold text-slate-700"
+                            >
+                                展開時のパネル幅
+                            </Label>
+                            <div className="flex items-center gap-1.5">
+                                <span className="text-[11px] font-mono tabular-nums text-slate-500">
+                                    {settings.widthPx}px
+                                </span>
+                                {settings.widthPx !== defaultWidthPx && (
+                                    <button
+                                        type="button"
+                                        onClick={resetWidth}
+                                        title="標準幅に戻す"
+                                        aria-label="標準幅に戻す"
+                                        className="inline-flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                                    >
+                                        <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                        <input
+                            id="sidebar-width-range"
+                            type="range"
+                            min={PORTAL_SIDEBAR_MIN_WIDTH}
+                            max={PORTAL_SIDEBAR_MAX_WIDTH}
+                            step={4}
+                            value={settings.widthPx}
+                            onChange={(e) => setWidthPx(Number(e.target.value))}
+                            className={cn(
+                                'w-full h-1.5 rounded-lg appearance-none bg-slate-200 cursor-pointer',
+                                sliderAccentClass
+                            )}
+                        />
+                        <div className="grid grid-cols-3 gap-1.5">
+                            {widthPresets.map((preset) => {
+                                const selected = Math.abs(settings.widthPx - preset.width) <= 4
+                                return (
+                                    <button
+                                        key={preset.id}
+                                        type="button"
+                                        onClick={() => setWidthPx(preset.width)}
+                                        className={cn(
+                                            'rounded-lg border py-1 text-[11px] font-semibold transition-colors',
+                                            selected
+                                                ? activeToneClass
+                                                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                                        )}
+                                    >
+                                        {preset.label}
+                                    </button>
+                                )
+                            })}
+                        </div>
+                        <p className="text-[10px] text-slate-400 leading-snug">
+                            パネル右端の境界線をドラッグしても調整できます
+                        </p>
                     </div>
 
                     {/* 自動収納オプション */}

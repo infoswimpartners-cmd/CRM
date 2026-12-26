@@ -6,7 +6,8 @@ import {
     handleOfficialLineUnfollow, 
     handleOfficialLineMessage,
     getStepLeadState,
-    stopStepReminderForUser
+    stopStepReminderForUser,
+    resolveOfficialLineGoogleChatWebhookUrl,
 } from '@/lib/line-step-reminders'
 import { scheduleLazyConfirm30MinFollowup, stopTrialStepProgressForUser } from '@/lib/line-marketing-service'
 import { getOfficialLineAccessTokenSync } from '@/lib/line-official-token'
@@ -497,7 +498,98 @@ export async function POST(req: NextRequest) {
                     await markProposalCustomerLineReplied(lineUserId, supabase).catch((propStopErr) => {
                         console.warn('[LINE Webhook] Failed to stop proposal reminder on text message:', propStopErr)
                     })
-                    await handleOfficialLineMessage(lineUserId, messageText, displayName)
+                    await handleOfficialLineMessage(lineUserId, messageText, displayName, {
+                        skipGoogleChatNotify: true,
+                    })
+
+                    // キーワード自動返信（事務局公式LINEのみ・グローバル設定ONかつルール一致時のみ送信）
+                    let autoReplySent = false
+                    let autoReplyRuleName: string | undefined
+                    try {
+                        const { processOfficialLineKeywordAutoReply } = await import('@/lib/line-auto-reply-service')
+                        const autoReplyRes = await processOfficialLineKeywordAutoReply({
+                            lineUserId,
+                            messageText,
+                            displayName,
+                            replyToken: event.replyToken || null,
+                        })
+                        autoReplySent = Boolean(autoReplyRes.sent)
+                        autoReplyRuleName = autoReplyRes.ruleName
+                    } catch (autoReplyErr) {
+                        console.warn('[LINE Webhook] Keyword auto-reply error:', autoReplyErr)
+                    }
+
+                    // バックグラウンドでAI返信下書きを事前作成し、Google Chatへ受信内容＋下書き＋承認ボタン付きカードを通知（無断自動送信なし）
+                    const draftUserId = lineUserId
+                    const draftText = messageText
+                    const draftMessageId = event.message?.id || null
+                    const draftDisplayName = displayName
+                    const wasAutoReplySent = autoReplySent
+                    const sentRuleName = autoReplyRuleName
+                    after(async () => {
+                        let createdDraft = null
+                        if (!wasAutoReplySent) {
+                            try {
+                                const { preGenerateOfficialLineReplyDraft } = await import('@/lib/line-auto-reply-service')
+                                createdDraft = await preGenerateOfficialLineReplyDraft({
+                                    lineUserId: draftUserId,
+                                    messageText: draftText,
+                                    messageId: draftMessageId,
+                                    displayName: draftDisplayName,
+                                })
+                            } catch (draftErr) {
+                                console.warn('[LINE Webhook] Pre-generate reply draft error:', draftErr)
+                            }
+                        }
+
+                        try {
+                            const webhookUrl = await resolveOfficialLineGoogleChatWebhookUrl()
+                            if (!webhookUrl) return
+
+                            const { buildOfficialLineInquiryGChatCard } = await import('@/lib/line-reply-draft-gchat-card')
+                            const { buildLineReplyDraftApprovalUrl } = await import('@/lib/line-reply-draft-token')
+
+                            let approveUrl: string | null = null
+                            let dismissUrl: string | null = null
+                            if (createdDraft?.draftId) {
+                                try {
+                                    approveUrl = buildLineReplyDraftApprovalUrl({
+                                        lineUserId: draftUserId,
+                                        draftId: createdDraft.draftId,
+                                        mode: 'approve',
+                                    })
+                                    dismissUrl = buildLineReplyDraftApprovalUrl({
+                                        lineUserId: draftUserId,
+                                        draftId: createdDraft.draftId,
+                                        mode: 'dismiss',
+                                    })
+                                } catch (tokenErr) {
+                                    console.warn('[LINE Webhook] Failed to sign reply draft approval URL:', tokenErr)
+                                }
+                            }
+
+                            const statusNote = wasAutoReplySent
+                                ? `自動ステップ配信を停止し、キーワード自動返信（${sentRuleName || '承認済みルール'}）で一次応答しました。`
+                                : createdDraft
+                                  ? '自動ステップ配信を停止し、ステータスを「問い合わせ・相談中」に更新しました。AI返信下書きは未送信です。'
+                                  : '自動ステップ配信を停止し、ステータスを「問い合わせ・相談中」に更新しました。'
+
+                            const cardsV2 = buildOfficialLineInquiryGChatCard({
+                                customerName: draftDisplayName || createdDraft?.customerName || '公式LINEユーザー',
+                                lineUserId: draftUserId,
+                                messageText: draftText,
+                                statusNote,
+                                chatUrl: buildLineChatAppUrl({ channel: 'official', user: draftUserId }),
+                                draft: createdDraft,
+                                approveUrl,
+                                dismissUrl,
+                            })
+
+                            await sendGoogleChatMessage(webhookUrl, undefined, undefined, cardsV2)
+                        } catch (notifyErr) {
+                            console.warn('[LINE Webhook] Google Chat inquiry card notify error:', notifyErr)
+                        }
+                    })
                 } else if (lineUserId && direction === 'customer_to_coach') {
                     // 公式ボット以外の顧客メッセージも1対1チャット履歴へ保存
                     try {

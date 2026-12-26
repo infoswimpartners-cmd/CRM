@@ -10,6 +10,9 @@ import {
     Loader2,
     Lock,
     MessageSquare,
+    PanelLeft,
+    PanelLeftClose,
+    PanelLeftOpen,
     PanelRightClose,
     PanelRightOpen,
     RefreshCw,
@@ -21,6 +24,17 @@ import {
 import { toast } from 'sonner';
 import { createClient } from '@/lib/supabase/client';
 import type { NormalizedChannelSummary } from '@/lib/line-channel-store';
+import {
+    DEFAULT_LINE_CHAT_WORKSPACE_LAYOUT,
+    LINE_CHAT_WORKSPACE_LAYOUT_STORAGE_KEY,
+    LINE_PANE_LIMITS,
+    sanitizeLineChatWorkspaceLayout,
+    type LineChatWorkspaceLayout,
+} from '@/lib/line-pane-layout';
+import { ResizablePaneHandle } from './ResizablePaneHandle';
+import { ChatPaneSettingsPopover } from './ChatPaneSettingsPopover';
+import { AiReplyAssistantBar } from './AiReplyAssistantBar';
+import { LineChatPwaInstallButton } from './LineChatPwaInstall';
 import {
     getLineChannelThreadsAction,
     getLineChatWorkspaceBootstrapAction,
@@ -36,7 +50,6 @@ import {
     type LineChatThreadItem,
 } from '@/actions/line-chat-app';
 import { LineChatProfilePane } from './LineChatProfilePane';
-import { LineChatPwaInstallButton } from './LineChatPwaInstall';
 
 const QUICK_TEMPLATES = [
     {
@@ -295,8 +308,11 @@ const MessageBubbleRow = React.memo(function MessageBubbleRow({
 }) {
     const isOutbound = msg.direction === 'outbound';
     const isSystem = msg.senderType === 'system_auto' && msg.messageType === 'system';
+    const isAutoReply =
+        Boolean(msg.rawPayload?.is_auto_reply) ||
+        (msg.senderType === 'system_auto' && Boolean(msg.senderLabel?.includes('自動返信')));
     const isOptimistic = msg.id.startsWith('optimistic-');
-    const typeBadge = MESSAGE_TYPE_BADGES[msg.messageType];
+    const typeBadge = isAutoReply ? '自動返信' : MESSAGE_TYPE_BADGES[msg.messageType];
 
     return (
         <>
@@ -458,9 +474,74 @@ export function LineChatWorkspace({
     const [isUpdatingTag, setIsUpdatingTag] = useState(false);
 
     const [composerText, setComposerText] = useState('');
-    const [showRightPane, setShowRightPane] = useState(true);
+    const [paneLayout, setPaneLayout] = useState<LineChatWorkspaceLayout>(
+        DEFAULT_LINE_CHAT_WORKSPACE_LAYOUT
+    );
+    const [paneLayoutHydrated, setPaneLayoutHydrated] = useState(false);
+    const [isPaneResizing, setIsPaneResizing] = useState(false);
+    const [isNarrowDesktop, setIsNarrowDesktop] = useState(false);
     const [mobilePane, setMobilePane] = useState<'channels' | 'threads' | 'chat' | 'profile'>(
         resolvedInitialContactId ? 'chat' : resolvedInitialChannelId ? 'threads' : 'channels'
+    );
+
+    // マウント後にレイアウト設定を localStorage から復元（SSRハイドレーション一致を維持）
+    useEffect(() => {
+        try {
+            const raw = window.localStorage.getItem(LINE_CHAT_WORKSPACE_LAYOUT_STORAGE_KEY);
+            if (raw) {
+                setPaneLayout(sanitizeLineChatWorkspaceLayout(JSON.parse(raw)));
+            }
+        } catch {
+            // ignore
+        } finally {
+            setPaneLayoutHydrated(true);
+        }
+    }, []);
+
+    useEffect(() => {
+        if (!paneLayoutHydrated) return;
+        try {
+            window.localStorage.setItem(
+                LINE_CHAT_WORKSPACE_LAYOUT_STORAGE_KEY,
+                JSON.stringify(paneLayout)
+            );
+        } catch {
+            // ignore
+        }
+    }, [paneLayout, paneLayoutHydrated]);
+
+    // 1280px 未満判定（狭い画面での顧客カルテ自動収納用）
+    useEffect(() => {
+        const mq = window.matchMedia('(max-width: 1279px)');
+        const update = () => setIsNarrowDesktop(mq.matches);
+        update();
+        mq.addEventListener('change', update);
+        return () => mq.removeEventListener('change', update);
+    }, []);
+
+    const updatePaneLayout = useCallback((partial: Partial<LineChatWorkspaceLayout>) => {
+        setPaneLayout((prev) => ({ ...prev, ...partial }));
+    }, []);
+
+    const resetPaneLayout = useCallback(() => {
+        setPaneLayout({ ...DEFAULT_LINE_CHAT_WORKSPACE_LAYOUT });
+        toast.info('パネル配置を標準に戻しました');
+    }, []);
+
+    const showRightPane =
+        paneLayout.showProfilePane && !(paneLayout.autoCollapseProfileOnNarrow && isNarrowDesktop);
+    const showThreadPane = paneLayout.showThreadPane;
+    const channelBarMode = paneLayout.channelBarMode;
+
+    const recentMessagesForAi = useMemo(
+        () =>
+            messages.slice(-12).map((m) => ({
+                direction: m.direction,
+                senderLabel: m.senderLabel,
+                text: m.messageText,
+                sentAt: m.sentAt,
+            })),
+        [messages]
     );
     const [realtimeStatus, setRealtimeStatus] = useState<'connecting' | 'connected' | 'offline'>(
         'connecting'
@@ -1829,88 +1910,186 @@ export function LineChatWorkspace({
     );
 
     return (
-        <div className="flex h-dvh w-full overflow-hidden bg-slate-50">
+        <div
+            style={
+                {
+                    '--line-channel-width': `${paneLayout.channelBarWidth}px`,
+                    '--line-thread-width': `${paneLayout.threadPaneWidth}px`,
+                    '--line-profile-width': `${paneLayout.profilePaneWidth}px`,
+                } as React.CSSProperties
+            }
+            className="flex h-dvh w-full overflow-hidden bg-slate-50"
+        >
             {/* ==============================================================
-                1. 左端: アカウント（チャンネル）切替バー
+                1. 左端: アカウント（チャンネル）切替バー（展開 / アイコンのみ / 非表示 + 幅調整）
                ============================================================== */}
             <aside
                 className={`${
-                    mobilePane === 'channels' ? 'flex w-full' : 'hidden md:flex md:w-60 lg:w-64'
-                } flex-col bg-slate-900 text-slate-100 shrink-0 h-full overflow-hidden`}
+                    mobilePane === 'channels'
+                        ? 'flex w-full'
+                        : channelBarMode === 'hidden'
+                          ? 'hidden'
+                          : channelBarMode === 'mini'
+                            ? 'hidden md:flex md:w-16'
+                            : 'hidden md:flex md:w-[var(--line-channel-width,240px)]'
+                } relative flex-col bg-slate-900 text-slate-100 shrink-0 h-full overflow-hidden ${
+                    isPaneResizing ? 'transition-none' : 'transition-[width] duration-200 ease-out'
+                }`}
             >
-                <div className="border-b border-slate-800 px-4 py-3 shrink-0">
-                    <div className="flex items-center justify-between gap-2">
+                {channelBarMode === 'expanded' && (
+                    <ResizablePaneHandle
+                        side="left"
+                        width={paneLayout.channelBarWidth}
+                        min={LINE_PANE_LIMITS.channelBar.min}
+                        max={LINE_PANE_LIMITS.channelBar.max}
+                        defaultWidth={LINE_PANE_LIMITS.channelBar.defaultWidth}
+                        label="チャンネルバーの幅を調整"
+                        onResize={(w) => updatePaneLayout({ channelBarWidth: w })}
+                        onResizeStateChange={setIsPaneResizing}
+                    />
+                )}
+                <div
+                    className={`border-b border-slate-800 py-3 shrink-0 ${
+                        channelBarMode === 'mini' && mobilePane !== 'channels' ? 'px-2' : 'px-3.5'
+                    }`}
+                >
+                    <div
+                        className={`flex items-center gap-2 ${
+                            channelBarMode === 'mini' && mobilePane !== 'channels'
+                                ? 'flex-col justify-center'
+                                : 'justify-between'
+                        }`}
+                    >
                         <div className="flex items-center gap-2 min-w-0">
-                            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#06C755] text-white font-bold text-xs shrink-0">
+                            <span
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#06C755] text-white font-bold text-xs shrink-0"
+                                title="LINE チャット"
+                            >
                                 SP
                             </span>
-                            <div className="min-w-0">
-                                <h1 className="text-sm font-bold leading-tight truncate">
-                                    LINE チャット
-                                </h1>
-                                <p className="text-[10px] text-slate-400 truncate">
-                                    {initialActor.isAdmin ? '事務局モード' : 'コーチ閲覧モード'}
-                                </p>
-                            </div>
+                            {(channelBarMode !== 'mini' || mobilePane === 'channels') && (
+                                <div className="min-w-0">
+                                    <h1 className="text-sm font-bold leading-tight truncate">
+                                        LINE チャット
+                                    </h1>
+                                    <p className="text-[10px] text-slate-400 truncate">
+                                        {initialActor.isAdmin ? '事務局モード' : 'コーチ閲覧モード'}
+                                    </p>
+                                </div>
+                            )}
                         </div>
-                        <button
-                            type="button"
-                            onClick={() => void refreshChannels()}
-                            aria-label="チャンネル一覧を更新"
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white shrink-0"
-                        >
-                            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
+                        <div className="flex items-center gap-0.5 shrink-0">
+                            {(channelBarMode !== 'mini' || mobilePane === 'channels') && (
+                                <button
+                                    type="button"
+                                    onClick={() => void refreshChannels()}
+                                    aria-label="チャンネル一覧を更新"
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white shrink-0"
+                                >
+                                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+                            )}
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    updatePaneLayout({
+                                        channelBarMode:
+                                            channelBarMode === 'mini' ? 'expanded' : 'mini',
+                                    })
+                                }
+                                title={
+                                    channelBarMode === 'mini'
+                                        ? 'チャンネルバーを展開'
+                                        : 'チャンネルバーをアイコン表示にする'
+                                }
+                                aria-label={
+                                    channelBarMode === 'mini'
+                                        ? 'チャンネルバーを展開'
+                                        : 'チャンネルバーをアイコン表示にする'
+                                }
+                                className="hidden md:inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white shrink-0"
+                            >
+                                {channelBarMode === 'mini' ? (
+                                    <PanelLeftOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                                ) : (
+                                    <PanelLeftClose className="h-3.5 w-3.5" aria-hidden="true" />
+                                )}
+                            </button>
+                        </div>
                     </div>
                 </div>
 
                 <div
-                    className="flex-1 overflow-y-auto px-2.5 py-3 space-y-4"
+                    className={`flex-1 overflow-y-auto py-3 space-y-4 ${
+                        channelBarMode === 'mini' && mobilePane !== 'channels' ? 'px-1.5' : 'px-2.5'
+                    }`}
                     style={{ scrollbarWidth: 'thin', scrollbarColor: '#475569 transparent' }}
                 >
                     {/* 上段: 事務局公式LINE */}
                     {officialChannels.length > 0 && (
                         <div className="space-y-1.5">
-                            <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-emerald-400">
-                                事務局公式（返信可）
-                            </p>
+                            {(channelBarMode !== 'mini' || mobilePane === 'channels') && (
+                                <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+                                    事務局公式（返信可）
+                                </p>
+                            )}
                             {officialChannels.map((ch) => {
                                 const active = ch.id === selectedChannelId;
+                                const isMini = channelBarMode === 'mini' && mobilePane !== 'channels';
                                 return (
                                     <button
                                         key={ch.id}
                                         type="button"
                                         onClick={() => handleSelectChannel(ch.id)}
-                                        className={`w-full rounded-xl px-2.5 py-2.5 text-left transition-colors ${
+                                        title={`${ch.displayName}（返信可 / 未読 ${ch.unreadCount}件）`}
+                                        className={`w-full rounded-xl text-left transition-colors relative ${
+                                            isMini ? 'flex items-center justify-center p-2.5' : 'px-2.5 py-2.5'
+                                        } ${
                                             active
                                                 ? 'bg-emerald-600/25 text-white ring-1 ring-emerald-500/50'
                                                 : 'text-slate-200 hover:bg-slate-800'
                                         }`}
                                     >
-                                        <div className="flex items-center justify-between gap-2">
-                                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                                        {isMini ? (
+                                            <>
                                                 <ShieldCheck
                                                     className="h-4 w-4 text-emerald-400 shrink-0"
                                                     aria-hidden="true"
                                                 />
-                                                <span className="text-xs font-bold truncate">
-                                                    {ch.displayName}
-                                                </span>
-                                            </div>
-                                            {ch.unreadCount > 0 && (
-                                                <span className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white shrink-0">
-                                                    {ch.unreadCount}
-                                                </span>
-                                            )}
-                                        </div>
-                                        <div className="mt-1 flex items-center justify-between gap-2 pl-6 text-[10px] text-slate-400">
-                                            <span className="inline-flex items-center gap-1 text-emerald-300 whitespace-nowrap">
-                                                返信可
-                                            </span>
-                                            <span className="whitespace-nowrap">
-                                                要対応 {ch.needsReplyCount} / {ch.contactCount}件
-                                            </span>
-                                        </div>
+                                                {ch.unreadCount > 0 && (
+                                                    <span className="absolute -top-0.5 -right-0.5 inline-flex min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white">
+                                                        {ch.unreadCount}
+                                                    </span>
+                                                )}
+                                            </>
+                                        ) : (
+                                            <>
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                                                        <ShieldCheck
+                                                            className="h-4 w-4 text-emerald-400 shrink-0"
+                                                            aria-hidden="true"
+                                                        />
+                                                        <span className="text-xs font-bold truncate">
+                                                            {ch.displayName}
+                                                        </span>
+                                                    </div>
+                                                    {ch.unreadCount > 0 && (
+                                                        <span className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white shrink-0">
+                                                            {ch.unreadCount}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div className="mt-1 flex items-center justify-between gap-2 pl-6 text-[10px] text-slate-400">
+                                                    <span className="inline-flex items-center gap-1 text-emerald-300 whitespace-nowrap">
+                                                        返信可
+                                                    </span>
+                                                    <span className="whitespace-nowrap">
+                                                        要対応 {ch.needsReplyCount} / {ch.contactCount}件
+                                                    </span>
+                                                </div>
+                                            </>
+                                        )}
                                     </button>
                                 );
                             })}
@@ -1919,10 +2098,15 @@ export function LineChatWorkspace({
 
                     {/* 下段: コーチLINEボット一覧（監視専用） */}
                     <div className="space-y-1.5">
-                        <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                            コーチLINE（監視専用）
-                        </p>
-                        {coachChannels.length > 4 || channelSearch ? (
+                        {channelBarMode !== 'mini' || mobilePane === 'channels' ? (
+                            <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                コーチLINE（監視専用）
+                            </p>
+                        ) : (
+                            <div className="border-t border-slate-800 mx-1" />
+                        )}
+                        {(channelBarMode !== 'mini' || mobilePane === 'channels') &&
+                        (coachChannels.length > 4 || channelSearch) ? (
                             <div className="px-1 pb-1">
                                 <label htmlFor="line-chat-channel-search" className="sr-only">
                                     コーチチャンネルを検索
@@ -1939,43 +2123,64 @@ export function LineChatWorkspace({
                         ) : null}
 
                         {coachChannels.length === 0 ? (
-                            <p className="px-2 text-[11px] text-slate-500">
-                                対象のコーチチャンネルはありません
-                            </p>
+                            (channelBarMode !== 'mini' || mobilePane === 'channels') && (
+                                <p className="px-2 text-[11px] text-slate-500">
+                                    対象のコーチチャンネルはありません
+                                </p>
+                            )
                         ) : (
                             coachChannels.map((ch) => {
                                 const active = ch.id === selectedChannelId;
+                                const isMini = channelBarMode === 'mini' && mobilePane !== 'channels';
                                 return (
                                     <button
                                         key={ch.id}
                                         type="button"
                                         onClick={() => handleSelectChannel(ch.id)}
-                                        className={`w-full rounded-lg px-2.5 py-2 text-left transition-colors ${
+                                        title={`${ch.displayName}（監視専用 / 未読 ${ch.unreadCount}件）`}
+                                        className={`w-full rounded-lg text-left transition-colors relative ${
+                                            isMini ? 'flex items-center justify-center p-2' : 'px-2.5 py-2'
+                                        } ${
                                             active
                                                 ? 'bg-slate-700/80 text-white ring-1 ring-slate-500'
                                                 : 'text-slate-300 hover:bg-slate-800'
                                         }`}
                                     >
-                                        <div className="flex items-center justify-between gap-2">
-                                            <div className="flex items-center gap-2 min-w-0 flex-1">
-                                                <Eye
-                                                    className="h-3.5 w-3.5 text-slate-400 shrink-0"
-                                                    aria-hidden="true"
-                                                />
-                                                <span className="text-xs font-medium truncate">
-                                                    {ch.displayName}
+                                        {isMini ? (
+                                            <>
+                                                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-slate-700 text-[10px] font-bold text-slate-100">
+                                                    {ch.displayName.slice(0, 1)}
                                                 </span>
-                                            </div>
-                                            {ch.unreadCount > 0 && (
-                                                <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-slate-600 px-1.5 py-0.5 text-[10px] font-bold text-white shrink-0">
-                                                    {ch.unreadCount}
-                                                </span>
-                                            )}
-                                        </div>
-                                        <div className="mt-0.5 flex items-center justify-between gap-2 pl-5.5 text-[10px] text-slate-500">
-                                            <span className="whitespace-nowrap">監視専用</span>
-                                            <span className="whitespace-nowrap">{ch.contactCount}件</span>
-                                        </div>
+                                                {ch.unreadCount > 0 && (
+                                                    <span className="absolute -top-0.5 -right-0.5 inline-flex min-w-[16px] items-center justify-center rounded-full bg-slate-500 px-1 text-[9px] font-bold text-white">
+                                                        {ch.unreadCount}
+                                                    </span>
+                                                )}
+                                            </>
+                                        ) : (
+                                            <>
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                                                        <Eye
+                                                            className="h-3.5 w-3.5 text-slate-400 shrink-0"
+                                                            aria-hidden="true"
+                                                        />
+                                                        <span className="text-xs font-medium truncate">
+                                                            {ch.displayName}
+                                                        </span>
+                                                    </div>
+                                                    {ch.unreadCount > 0 && (
+                                                        <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-slate-600 px-1.5 py-0.5 text-[10px] font-bold text-white shrink-0">
+                                                            {ch.unreadCount}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div className="mt-0.5 flex items-center justify-between gap-2 pl-5.5 text-[10px] text-slate-500">
+                                                    <span className="whitespace-nowrap">監視専用</span>
+                                                    <span className="whitespace-nowrap">{ch.contactCount}件</span>
+                                                </div>
+                                            </>
+                                        )}
                                     </button>
                                 );
                             })
@@ -1985,7 +2190,18 @@ export function LineChatWorkspace({
 
                 {/* フッター */}
                 <div className="border-t border-slate-800 px-3 py-2.5 space-y-2 shrink-0">
-                    <div className="flex items-center gap-1.5 text-[10px] text-slate-400">
+                    <div
+                        className={`flex items-center gap-1.5 text-[10px] text-slate-400 ${
+                            channelBarMode === 'mini' && mobilePane !== 'channels' ? 'justify-center' : ''
+                        }`}
+                        title={
+                            realtimeStatus === 'connected'
+                                ? 'リアルタイム接続中'
+                                : realtimeStatus === 'connecting'
+                                  ? '接続中...'
+                                  : 'オフライン（手動更新可）'
+                        }
+                    >
                         <span
                             className={`h-2 w-2 rounded-full shrink-0 ${
                                 realtimeStatus === 'connected'
@@ -1995,33 +2211,59 @@ export function LineChatWorkspace({
                                         : 'bg-slate-500'
                             }`}
                         />
-                        <span className="truncate">
-                            {realtimeStatus === 'connected'
-                                ? 'リアルタイム接続中'
-                                : realtimeStatus === 'connecting'
-                                    ? '接続中...'
-                                    : 'オフライン（手動更新可）'}
-                        </span>
+                        {(channelBarMode !== 'mini' || mobilePane === 'channels') && (
+                            <span className="truncate">
+                                {realtimeStatus === 'connected'
+                                    ? 'リアルタイム接続中'
+                                    : realtimeStatus === 'connecting'
+                                        ? '接続中...'
+                                        : 'オフライン（手動更新可）'}
+                            </span>
+                        )}
                     </div>
-                    <LineChatPwaInstallButton variant="sidebar" />
+                    <LineChatPwaInstallButton
+                        variant="sidebar"
+                        mini={channelBarMode === 'mini' && mobilePane !== 'channels'}
+                    />
                     <a
                         href={initialActor.isAdmin ? '/admin/line-marketing' : '/coach/report'}
-                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 whitespace-nowrap"
+                        title={initialActor.isAdmin ? 'CRM管理画面へ戻る' : 'コーチ画面へ戻る'}
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 whitespace-nowrap"
                     >
                         <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span>{initialActor.isAdmin ? 'CRM管理画面へ戻る' : 'コーチ画面へ戻る'}</span>
+                        {(channelBarMode !== 'mini' || mobilePane === 'channels') && (
+                            <span>{initialActor.isAdmin ? 'CRM管理画面へ戻る' : 'コーチ画面へ戻る'}</span>
+                        )}
                     </a>
                 </div>
             </aside>
 
             {/* ==============================================================
-                2. 左中: スレッド一覧ペイン
+                2. 左中: スレッド一覧ペイン（開閉・幅リサイズ対応）
                ============================================================== */}
             <section
                 className={`${
-                    mobilePane === 'threads' ? 'flex w-full' : 'hidden md:flex md:w-72 lg:w-80'
-                } flex-col border-r border-slate-200 bg-white shrink-0 h-full overflow-hidden`}
+                    mobilePane === 'threads'
+                        ? 'flex w-full'
+                        : showThreadPane
+                          ? 'hidden md:flex md:w-[var(--line-thread-width,304px)]'
+                          : 'hidden'
+                } relative flex-col border-r border-slate-200 bg-white shrink-0 h-full overflow-hidden ${
+                    isPaneResizing ? 'transition-none' : 'transition-[width] duration-200 ease-out'
+                }`}
             >
+                {showThreadPane && (
+                    <ResizablePaneHandle
+                        side="left"
+                        width={paneLayout.threadPaneWidth}
+                        min={LINE_PANE_LIMITS.threadPane.min}
+                        max={LINE_PANE_LIMITS.threadPane.max}
+                        defaultWidth={LINE_PANE_LIMITS.threadPane.defaultWidth}
+                        label="トーク一覧パネルの幅を調整"
+                        onResize={(w) => updatePaneLayout({ threadPaneWidth: w })}
+                        onResizeStateChange={setIsPaneResizing}
+                    />
+                )}
                 <div className="border-b border-slate-200 p-3 space-y-2.5 shrink-0">
                     <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -2183,6 +2425,25 @@ export function LineChatWorkspace({
                                 >
                                     <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                                 </button>
+                                {(channelBarMode === 'hidden' || !showThreadPane) && (
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            updatePaneLayout({
+                                                channelBarMode:
+                                                    channelBarMode === 'hidden'
+                                                        ? 'expanded'
+                                                        : channelBarMode,
+                                                showThreadPane: true,
+                                            })
+                                        }
+                                        title="左パネルを表示"
+                                        aria-label="左パネルを表示"
+                                        className="hidden md:inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 shrink-0"
+                                    >
+                                        <PanelLeft className="h-4 w-4" aria-hidden="true" />
+                                    </button>
+                                )}
                                 <div className="min-w-0 flex-1">
                                     <div className="flex items-center gap-2 flex-wrap">
                                         <h2 className="text-sm font-bold text-slate-900 truncate">
@@ -2242,10 +2503,32 @@ export function LineChatWorkspace({
                                     <User className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                                     <span>カルテ</span>
                                 </button>
+                                <ChatPaneSettingsPopover
+                                    channelBarMode={channelBarMode}
+                                    channelBarWidth={paneLayout.channelBarWidth}
+                                    onChannelBarModeChange={(mode) => updatePaneLayout({ channelBarMode: mode })}
+                                    onChannelBarWidthChange={(w) => updatePaneLayout({ channelBarWidth: w })}
+                                    showThreadPane={showThreadPane}
+                                    threadPaneWidth={paneLayout.threadPaneWidth}
+                                    onShowThreadPaneChange={(show) => updatePaneLayout({ showThreadPane: show })}
+                                    onThreadPaneWidthChange={(w) => updatePaneLayout({ threadPaneWidth: w })}
+                                    showProfilePane={paneLayout.showProfilePane}
+                                    profilePaneWidth={paneLayout.profilePaneWidth}
+                                    onShowProfilePaneChange={(show) => updatePaneLayout({ showProfilePane: show })}
+                                    onProfilePaneWidthChange={(w) => updatePaneLayout({ profilePaneWidth: w })}
+                                    autoCollapseProfileOnNarrow={paneLayout.autoCollapseProfileOnNarrow}
+                                    onAutoCollapseProfileOnNarrowChange={(enabled) =>
+                                        updatePaneLayout({ autoCollapseProfileOnNarrow: enabled })
+                                    }
+                                    onResetLayout={resetPaneLayout}
+                                />
                                 <button
                                     type="button"
-                                    onClick={() => setShowRightPane((v) => !v)}
+                                    onClick={() =>
+                                        updatePaneLayout({ showProfilePane: !paneLayout.showProfilePane })
+                                    }
                                     aria-label="顧客カルテの表示切替"
+                                    title={showRightPane ? '顧客カルテを収納' : '顧客カルテを表示'}
                                     className="hidden lg:inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 shrink-0"
                                 >
                                     {showRightPane ? (
@@ -2312,6 +2595,37 @@ export function LineChatWorkspace({
                         {/* コンポーザー（チャンネル権限で完全分離） */}
                         {canReply ? (
                             <div className="border-t border-slate-200 bg-white px-3 sm:px-4 py-2.5 space-y-2 shrink-0">
+                                {/* AI返信案自動作成バー（事務局公式LINEのみ） */}
+                                {selectedThread && (
+                                    <AiReplyAssistantBar
+                                        lineUserId={selectedThread.lineUserId}
+                                        customerName={
+                                            contactProfile?.student?.fullName ||
+                                            selectedThread.displayName ||
+                                            'お客様'
+                                        }
+                                        status={
+                                            contactProfile?.customStatus ||
+                                            contactProfile?.student?.status ||
+                                            selectedThread.studentStatus
+                                        }
+                                        area={contactProfile?.lead?.area || null}
+                                        coachName={contactProfile?.student?.coachName || null}
+                                        planName={contactProfile?.student?.planName || null}
+                                        tags={contactProfile?.tags || selectedThread.tags}
+                                        notes={
+                                            contactProfile?.customNotes ??
+                                            contactProfile?.student?.notes ??
+                                            selectedThread.customNotes
+                                        }
+                                        needsReply={
+                                            contactProfile?.needsReply ?? selectedThread.needsReply
+                                        }
+                                        recentMessages={recentMessagesForAi}
+                                        onApplyDraft={(text) => setComposerText(text)}
+                                        hasComposerText={composerText.trim().length > 0}
+                                    />
+                                )}
                                 {/* クイック返信テンプレート */}
                                 <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
                                     {QUICK_TEMPLATES.map((tpl) => (
@@ -2390,7 +2704,7 @@ export function LineChatWorkspace({
             </main>
 
             {/* ==============================================================
-                4. 右端: CRM生徒カルテペイン
+                4. 右端: CRM生徒カルテペイン（開閉・幅リサイズ対応）
                ============================================================== */}
             {(showRightPane || mobilePane === 'profile') && (
                 <aside
@@ -2398,10 +2712,24 @@ export function LineChatWorkspace({
                         mobilePane === 'profile'
                             ? 'flex w-full'
                             : showRightPane
-                                ? 'hidden lg:flex lg:w-72 xl:w-80'
+                                ? 'hidden lg:flex lg:w-[var(--line-profile-width,320px)]'
                                 : 'hidden'
-                    } flex-col shrink-0 h-full overflow-hidden`}
+                    } relative flex-col shrink-0 h-full overflow-hidden ${
+                        isPaneResizing ? 'transition-none' : 'transition-[width] duration-200 ease-out'
+                    }`}
                 >
+                    {showRightPane && (
+                        <ResizablePaneHandle
+                            side="right"
+                            width={paneLayout.profilePaneWidth}
+                            min={LINE_PANE_LIMITS.profilePane.min}
+                            max={LINE_PANE_LIMITS.profilePane.max}
+                            defaultWidth={LINE_PANE_LIMITS.profilePane.defaultWidth}
+                            label="顧客カルテパネルの幅を調整"
+                            onResize={(w) => updatePaneLayout({ profilePaneWidth: w })}
+                            onResizeStateChange={setIsPaneResizing}
+                        />
+                    )}
                     <LineChatProfilePane
                         profile={contactProfile}
                         isLoading={isLoadingMessages && !contactProfile}

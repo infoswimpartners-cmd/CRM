@@ -9,7 +9,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
-import { Megaphone, Layers, History, Menu, Tag, MessageSquare, Activity, Zap } from 'lucide-react';
+import { Megaphone, Layers, History, Menu, Tag, MessageSquare, Activity, Zap, Bot, ChevronUp, ChevronDown } from 'lucide-react';
 import { toast } from 'sonner';
 import { LineMarketingHeader } from './components/LineMarketingHeader';
 import { MarketingKpiCards, MarketingKpiData } from './components/MarketingKpiCards';
@@ -21,22 +21,51 @@ import { RichMenuSettingsTab } from './components/RichMenuSettingsTab';
 import { IndividualChatTab } from './components/IndividualChatTab';
 import { UserActivityMonitoringTab } from './components/UserActivityMonitoringTab';
 import { AutomationScenariosTab } from './components/AutomationScenariosTab';
+import { AutoReplySettingsTab } from './components/AutoReplySettingsTab';
 import { getMarketingKpiSummaryAction, syncTrialDoneStudentsAction } from '@/actions/line-marketing';
 import { formatErrorToastMessage, sanitizeErrorMessage } from '@/lib/error-formatter';
 import { getStaleLocalCache, setLocalCache } from '@/lib/local-cache';
+import { LINE_MARKETING_KPI_COLLAPSED_STORAGE_KEY } from '@/lib/line-pane-layout';
 
 // ページ内インメモリKPIキャッシュ（Stale-While-Revalidate: 即時表示用）
 let cachedMarketingKpi: MarketingKpiData | null = null;
 
 const KPI_CACHE_KEY = 'line_marketing_kpi';
 
+const VALID_TABS = ['chat', 'auto_reply', 'scenarios', 'broadcast', 'steps', 'activity', 'tracking', 'logs', 'richmenu'] as const;
+type LineMarketingTabKey = (typeof VALID_TABS)[number];
+
 export default function LineMarketingPage() {
-    const [activeTab, setActiveTab] = useState<'chat' | 'scenarios' | 'broadcast' | 'steps' | 'activity' | 'tracking' | 'logs' | 'richmenu'>('broadcast');
+    const [activeTab, setActiveTab] = useState<LineMarketingTabKey>('broadcast');
     // オンデマンド読み込み用: 訪問済みタブのみをマウント＆メモリ保持（不要な一斉fetchを完全防止）
     const [visitedTabs, setVisitedTabs] = useState<Set<string>>(() => new Set(['broadcast']));
     const [selectedTagForBroadcast, setSelectedTagForBroadcast] = useState<string | null>(null);
     const [initialChatLineUserId, setInitialChatLineUserId] = useState<string | null>(null);
     const [chatBadgeCount, setChatBadgeCount] = useState(0);
+    const [autoReplyActiveCount, setAutoReplyActiveCount] = useState(0);
+    const [isKpiCollapsed, setIsKpiCollapsed] = useState(false);
+    const [kpiHydrated, setKpiHydrated] = useState(false);
+
+    useEffect(() => {
+        try {
+            if (window.localStorage.getItem(LINE_MARKETING_KPI_COLLAPSED_STORAGE_KEY) === 'true') {
+                setIsKpiCollapsed(true);
+            }
+        } catch {
+            // ignore
+        } finally {
+            setKpiHydrated(true);
+        }
+    }, []);
+
+    useEffect(() => {
+        if (!kpiHydrated) return;
+        try {
+            window.localStorage.setItem(LINE_MARKETING_KPI_COLLAPSED_STORAGE_KEY, String(isKpiCollapsed));
+        } catch {
+            // ignore
+        }
+    }, [isKpiCollapsed, kpiHydrated]);
     const [kpi, setKpi] = useState<MarketingKpiData>(() => {
         const localCached = getStaleLocalCache<MarketingKpiData>(KPI_CACHE_KEY);
         return localCached || cachedMarketingKpi || {
@@ -69,15 +98,25 @@ export default function LineMarketingPage() {
         }
     }, [activeTab]);
 
-    // タブ切り替えハンドラ（オンデマンド訪問タブ登録）
-    const handleTabChange = useCallback((tab: string) => {
-        setActiveTab(tab as any);
+    // タブ切り替えハンドラ（オンデマンド訪問タブ登録 + URLクエリ同期）
+    const handleTabChange = useCallback((tab: string, syncUrl = true) => {
+        setActiveTab(tab as LineMarketingTabKey);
         setVisitedTabs(prev => {
             if (prev.has(tab)) return prev;
             const next = new Set(prev);
             next.add(tab);
             return next;
         });
+
+        if (syncUrl && typeof window !== 'undefined') {
+            try {
+                const url = new URL(window.location.href);
+                url.searchParams.set('tab', tab);
+                window.history.replaceState(null, '', url.toString());
+            } catch {
+                // ignore
+            }
+        }
 
         // LIFF分析タブを開いた時のみ事前ロードを実行
         if (tab === 'tracking') {
@@ -112,15 +151,15 @@ export default function LineMarketingPage() {
             const tabParam = params.get('tab');
             const tagParam = params.get('tag');
             const lineUserParam = params.get('lineUserId');
-            if (tabParam && ['chat', 'scenarios', 'broadcast', 'steps', 'activity', 'tracking', 'logs', 'richmenu'].includes(tabParam)) {
-                handleTabChange(tabParam);
+            if (tabParam && (VALID_TABS as readonly string[]).includes(tabParam)) {
+                handleTabChange(tabParam, false);
             }
             if (tagParam) {
                 setSelectedTagForBroadcast(tagParam);
             }
             if (lineUserParam) {
                 setInitialChatLineUserId(lineUserParam);
-                handleTabChange('chat');
+                handleTabChange('chat', false);
             }
         }
     }, [fetchKpi, handleTabChange]);
@@ -160,10 +199,39 @@ export default function LineMarketingPage() {
                 isRefreshing={isLoadingKpi}
             />
 
-            {/* KPIサマリーカード（総配信数、成功率、エラー件数、ステップ配信中生徒数） */}
-            <MarketingKpiCards kpi={kpi} isLoading={isLoadingKpi} />
+            {/* KPIサマリーカード（折りたたみ切替で作業領域を拡張可能） */}
+            <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2 px-0.5">
+                    <span className="text-[11px] font-semibold text-slate-500">
+                        配信KPIサマリー
+                        {isKpiCollapsed && !isLoadingKpi && (
+                            <span className="ml-2 font-mono tabular-nums text-slate-700">
+                                配信 {kpi.totalSent.toLocaleString()}件 / 成功率 {kpi.successRate}% / 進行中 {kpi.inProgressStudentsCount}名
+                            </span>
+                        )}
+                    </span>
+                    <button
+                        type="button"
+                        onClick={() => setIsKpiCollapsed((prev) => !prev)}
+                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition-colors whitespace-nowrap shrink-0"
+                    >
+                        {isKpiCollapsed ? (
+                            <>
+                                <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                <span>KPIを表示</span>
+                            </>
+                        ) : (
+                            <>
+                                <ChevronUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                <span>KPIを折りたたむ</span>
+                            </>
+                        )}
+                    </button>
+                </div>
+                {!isKpiCollapsed && <MarketingKpiCards kpi={kpi} isLoading={isLoadingKpi} />}
+            </div>
 
-            {/* 8大タブ構成（個別トーク / 自動化シナリオ(Make風) / セグメント一括配信 / カード型ステップ配信 / 行動監視ログ / LIFFアクセス分析・タグ / 配信ログ / リッチメニュー設定） */}
+            {/* 9大タブ構成（個別トーク / 自動返信 / 自動化シナリオ / 一括配信 / ステップ配信 / 行動監視ログ / アクセス分析・タグ / 配信ログ / リッチメニュー設定） */}
             <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-4 sm:space-y-6">
                 {/* スマホ時は上部スティッキー＆横1行スクロールで快適なタブ切り替えを実現 */}
                 <div className="sticky top-16 md:top-[61px] z-30 -mx-4 px-4 sm:mx-0 sm:px-0 py-1.5 bg-[#F8FAFC]/95 backdrop-blur-md">
@@ -182,6 +250,18 @@ export default function LineMarketingPage() {
                                 {chatBadgeCount > 0 && (
                                     <span className="ml-1.5 bg-rose-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none tabular-nums">
                                         {chatBadgeCount}
+                                    </span>
+                                )}
+                            </TabsTrigger>
+                            <TabsTrigger
+                                value="auto_reply"
+                                className="shrink-0 snap-start min-h-[44px] sm:min-h-[40px] py-2 px-3 sm:px-3.5 font-semibold text-xs sm:text-sm rounded-lg whitespace-nowrap relative data-[state=active]:bg-white data-[state=active]:text-indigo-600 dark:data-[state=active]:bg-slate-900 dark:data-[state=active]:text-indigo-400 data-[state=active]:shadow-sm data-[state=active]:ring-1 data-[state=active]:ring-slate-200/80 after:content-[''] after:absolute after:bottom-0.5 after:inset-x-3 after:h-0.5 after:rounded-full after:opacity-0 data-[state=active]:after:opacity-100 data-[state=active]:after:bg-current transition-all"
+                            >
+                                <Bot className="h-4 w-4 mr-1.5 text-indigo-600 shrink-0" aria-hidden="true" />
+                                自動返信
+                                {autoReplyActiveCount > 0 && (
+                                    <span className="ml-1.5 bg-indigo-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none tabular-nums">
+                                        {autoReplyActiveCount}
                                     </span>
                                 )}
                             </TabsTrigger>
@@ -251,6 +331,13 @@ export default function LineMarketingPage() {
                             onUnreadCountChange={(unread, needsReply) => setChatBadgeCount(unread || needsReply)}
                             onDeliverySuccess={fetchKpi}
                         />
+                    </TabsContent>
+                )}
+
+                {/* タブ0.5: 自動返信ルール管理 & AI自動作成 */}
+                {visitedTabs.has('auto_reply') && (
+                    <TabsContent value="auto_reply" className="data-[state=inactive]:hidden focus-visible:outline-none">
+                        <AutoReplySettingsTab onActiveCountChange={setAutoReplyActiveCount} />
                     </TabsContent>
                 )}
 

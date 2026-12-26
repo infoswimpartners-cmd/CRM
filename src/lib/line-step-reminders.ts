@@ -423,9 +423,55 @@ export async function handleOfficialLineUnfollow(lineUserId: string): Promise<vo
 }
 
 /**
+ * 公式ラインチャットグループ通知先の Google Chat Webhook URL を解決する（3段階フォールバック）
+ */
+export async function resolveOfficialLineGoogleChatWebhookUrl(): Promise<string | null> {
+    const supabase = createAdminClient()
+    let webhookUrl: string | null = null
+
+    // 1. 管理者設定（email_triggers: line_schedule_detected）を第一優先で参照
+    const { data: adminTrigger } = await supabase
+        .from('email_triggers')
+        .select('google_chat_webhook_url, google_chat_enabled')
+        .eq('id', 'line_schedule_detected')
+        .maybeSingle()
+
+    if (adminTrigger && adminTrigger.google_chat_enabled !== false && adminTrigger.google_chat_webhook_url) {
+        webhookUrl = adminTrigger.google_chat_webhook_url
+    }
+
+    // 2. 未設定の場合、google_chat_webhooksの「公式ラインチャットグループ」をフォールバック検索
+    if (!webhookUrl) {
+        const { data: defaultWebhook } = await supabase
+            .from('google_chat_webhooks')
+            .select('webhook_url')
+            .or('space_name.ilike.%公式ライン%,space_name.ilike.%日程調整%')
+            .eq('active', true)
+            .limit(1)
+            .maybeSingle()
+
+        if (defaultWebhook?.webhook_url) {
+            webhookUrl = defaultWebhook.webhook_url
+        }
+    }
+
+    // 3. 環境変数を最終フォールバック
+    if (!webhookUrl) {
+        webhookUrl = process.env.GOOGLE_CHAT_WEBHOOK_URL || null
+    }
+
+    return webhookUrl
+}
+
+/**
  * ユーザーからのメッセージ受信時にステップ配信を即時停止＆管理者通知
  */
-export async function handleOfficialLineMessage(lineUserId: string, messageText: string, displayName?: string | null): Promise<void> {
+export async function handleOfficialLineMessage(
+    lineUserId: string,
+    messageText: string,
+    displayName?: string | null,
+    options?: { skipGoogleChatNotify?: boolean }
+): Promise<void> {
     const supabase = createAdminClient()
     const state = await getStepLeadState(lineUserId)
     const isRichMenuConsult = isRichMenuConsultPhrase(messageText)
@@ -509,39 +555,13 @@ export async function handleOfficialLineMessage(lineUserId: string, messageText:
         console.error('[Official LINE Step] Failed to stop trial step progress on user message:', trialStopErr)
     }
 
+    // 呼び出し側（Webhook）でAI返信下書き併記のGoogle Chatカードを送る場合は重複通知をスキップ
+    if (options?.skipGoogleChatNotify) {
+        return
+    }
+
     // 管理者専用「公式ラインチャットグループ」へ相談検知通知
-    let webhookUrl: string | null = null
-
-    // 1. 管理者設定（email_triggers: line_schedule_detected）を第一優先で参照
-    const { data: adminTrigger } = await supabase
-        .from('email_triggers')
-        .select('google_chat_webhook_url, google_chat_enabled')
-        .eq('id', 'line_schedule_detected')
-        .maybeSingle()
-
-    if (adminTrigger && adminTrigger.google_chat_enabled !== false && adminTrigger.google_chat_webhook_url) {
-        webhookUrl = adminTrigger.google_chat_webhook_url
-    }
-
-    // 2. 未設定の場合、google_chat_webhooksの「公式ラインチャットグループ」をフォールバック検索
-    if (!webhookUrl) {
-        const { data: defaultWebhook } = await supabase
-            .from('google_chat_webhooks')
-            .select('webhook_url')
-            .or('space_name.ilike.%公式ライン%,space_name.ilike.%日程調整%')
-            .eq('active', true)
-            .limit(1)
-            .maybeSingle()
-
-        if (defaultWebhook?.webhook_url) {
-            webhookUrl = defaultWebhook.webhook_url
-        }
-    }
-
-    // 3. 環境変数を最終フォールバック
-    if (!webhookUrl) {
-        webhookUrl = process.env.GOOGLE_CHAT_WEBHOOK_URL || null
-    }
+    const webhookUrl = await resolveOfficialLineGoogleChatWebhookUrl()
 
     if (webhookUrl) {
         const chatMessage = `💬 *【公式ラインチャットグループ通知】見込み客からメッセージを受信しました*\n` +
