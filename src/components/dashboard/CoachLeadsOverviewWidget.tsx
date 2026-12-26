@@ -20,6 +20,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { classifyLeadArea } from '@/lib/lead-area-grouping'
 import type {
     CoachLeadsData,
     CoachOpenLeadItem,
@@ -300,6 +301,12 @@ export function CoachLeadsOverviewWidget({ data }: CoachLeadsOverviewWidgetProps
                                     lead.candidateLocations.length > 0
                                         ? lead.candidateLocations.join(' / ')
                                         : lead.area || lead.lesson_location || 'エリア未指定'
+                                // 募集案件の広域エリア・大阪サブエリア分類（一覧画面と同一ロジック）
+                                const areaClassification = classifyLeadArea({
+                                    area: lead.area,
+                                    lesson_location: lead.lesson_location,
+                                    candidateLocations: lead.candidateLocations,
+                                })
 
                                 return (
                                     <Link
@@ -315,6 +322,16 @@ export function CoachLeadsOverviewWidget({ data }: CoachLeadsOverviewWidgetProps
                                         <div className="flex items-start justify-between gap-2">
                                             <div className="min-w-0 flex-1 space-y-1.5">
                                                 <div className="flex items-center gap-1.5 flex-wrap">
+                                                    {/* 地域識別バッジ（スマホ幅での崩れ防止のため whitespace-nowrap shrink-0 指定） */}
+                                                    <span
+                                                        className={cn(
+                                                            'inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full border whitespace-nowrap shrink-0',
+                                                            areaClassification.badgeClassName
+                                                        )}
+                                                    >
+                                                        <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                                        <span>{areaClassification.badgeLabel}</span>
+                                                    </span>
                                                     {lead.isAreaMatched && (
                                                         <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap shrink-0">
                                                             <Sparkles className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -402,6 +419,12 @@ export function CoachLeadsOverviewWidget({ data }: CoachLeadsOverviewWidgetProps
                                     lead.lesson_location ||
                                     lead.area ||
                                     '場所未設定'
+                                // 担当確定案件の広域エリア・大阪サブエリア分類
+                                const areaClassification = classifyLeadArea({
+                                    area: lead.area,
+                                    lesson_location: lead.lesson_location,
+                                    confirmed_location: lead.confirmed_location,
+                                })
 
                                 return (
                                     <div
@@ -431,6 +454,16 @@ export function CoachLeadsOverviewWidget({ data }: CoachLeadsOverviewWidgetProps
                                                                 未報告
                                                             </span>
                                                         )}
+                                                        {/* 地域識別バッジ（一覧画面と同じ配色・ラベルで統一） */}
+                                                        <span
+                                                            className={cn(
+                                                                'inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full border whitespace-nowrap shrink-0',
+                                                                areaClassification.badgeClassName
+                                                            )}
+                                                        >
+                                                            <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                                            <span>{areaClassification.badgeLabel}</span>
+                                                        </span>
                                                         {paymentBadge && (
                                                             <span
                                                                 className={cn(

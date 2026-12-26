@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useTransition, useMemo } from 'react'
+import { useState, useEffect, useTransition, useMemo, useCallback } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import {
@@ -51,6 +51,18 @@ import { Badge } from '@/components/ui/badge'
 
 import { assignLeadAction } from '@/actions/leads'
 import { CoachProposeScheduleDialog } from '@/components/coach/CoachProposeScheduleDialog'
+import { LeadAreaFilterBar } from '@/components/leads/LeadAreaFilterBar'
+import {
+    OSAKA_SUB_AREA_ORDER,
+    classifyLeadArea,
+    countLeadsByRegion,
+    countOsakaSubAreas,
+    filterLeadsByRegion,
+    groupLeadsByRegion,
+    type LeadAreaInput,
+    type LeadRegionKey,
+    type OsakaSubAreaKey,
+} from '@/lib/lead-area-grouping'
 import {
     LessonDurationMinutes,
     parseLeadDateTime,
@@ -220,6 +232,11 @@ export function CoachLeadsClient({
 
     const [activeTab, setActiveTab] = useState<ActiveTab>(resolveInitialTab)
     const [openFilter, setOpenFilter] = useState<OpenFilter>('all')
+    // 募集タブ・担当タブそれぞれでエリアフィルタ状態を独立管理する
+    const [openRegionFilter, setOpenRegionFilter] = useState<'all' | LeadRegionKey>('all')
+    const [openOsakaSubFilter, setOpenOsakaSubFilter] = useState<'all' | OsakaSubAreaKey>('all')
+    const [assignedRegionFilter, setAssignedRegionFilter] = useState<'all' | LeadRegionKey>('all')
+    const [assignedOsakaSubFilter, setAssignedOsakaSubFilter] = useState<'all' | OsakaSubAreaKey>('all')
     const [highlightedLeadId, setHighlightedLeadId] = useState<string | null>(leadIdParam)
 
     // アサインダイアログ用の状態
@@ -243,6 +260,12 @@ export function CoachLeadsClient({
     // URLクエリ変化（ディープリンク遷移）に応じたタブ・フィルタ同期とスクロール
     useEffect(() => {
         if (leadIdParam) {
+            // ディープリンク遷移時はエリアフィルタを解除し、対象カードが確実に表示されるようにする
+            setOpenRegionFilter('all')
+            setOpenOsakaSubFilter('all')
+            setAssignedRegionFilter('all')
+            setAssignedOsakaSubFilter('all')
+
             const inAssigned = initialData.myAssignedLeads.some((l) => l.id === leadIdParam)
             const inOpen = initialData.openLeads.some((l) => l.id === leadIdParam)
             if (inAssigned) {
@@ -293,13 +316,146 @@ export function CoachLeadsClient({
         })
     }
 
-    // フィルタ適用済みリスト
-    const filteredOpenLeads = useMemo(() => {
+    const { displaySettings } = initialData
+    const isLessonLocationShown = (displaySettings.lesson_location || 'show') === 'show'
+
+    // 募集案件・担当案件それぞれのエリア分類用入力抽出ヘルパー（サーバー側PIIマスク設定を尊重）
+    const getOpenLeadAreaInput = useCallback(
+        (lead: CoachOpenLeadItem): LeadAreaInput => ({
+            area: lead.area,
+            lesson_location: lead.lesson_location,
+            candidateLocations: isLessonLocationShown ? lead.candidateLocations : [],
+        }),
+        [isLessonLocationShown]
+    )
+
+    const getAssignedLeadAreaInput = useCallback(
+        (lead: CoachAssignedLeadItem): LeadAreaInput => ({
+            area: lead.area,
+            lesson_location: lead.lesson_location,
+            confirmed_location: lead.confirmed_location,
+        }),
+        []
+    )
+
+    // 募集タブ：まず「すべて / エリア適合のみ」を適用してから地域別件数・サブエリアを算出（直交設計）
+    const baseOpenLeads = useMemo(() => {
         if (openFilter === 'matched') {
             return initialData.openLeads.filter((l) => l.isAreaMatched)
         }
         return initialData.openLeads
     }, [initialData.openLeads, openFilter])
+
+    const openRegionCounts = useMemo(
+        () => countLeadsByRegion(baseOpenLeads, getOpenLeadAreaInput),
+        [baseOpenLeads, getOpenLeadAreaInput]
+    )
+
+    const openOsakaSubCounts = useMemo(
+        () => countOsakaSubAreas(baseOpenLeads, getOpenLeadAreaInput),
+        [baseOpenLeads, getOpenLeadAreaInput]
+    )
+
+    const openActiveSubAreaCount = useMemo(
+        () => OSAKA_SUB_AREA_ORDER.filter((key) => openOsakaSubCounts[key] > 0).length,
+        [openOsakaSubCounts]
+    )
+
+    const effectiveOpenOsakaSubFilter: 'all' | OsakaSubAreaKey =
+        openRegionFilter === 'osaka' && openActiveSubAreaCount >= 2 ? openOsakaSubFilter : 'all'
+
+    // 大阪の有効サブエリアが2未満で下段バー非表示時は選択中サブフィルタを自動リセットして0件固着を防ぐ
+    useEffect(() => {
+        if (
+            openOsakaSubFilter !== 'all' &&
+            (openRegionFilter !== 'osaka' || openActiveSubAreaCount < 2)
+        ) {
+            setOpenOsakaSubFilter('all')
+        }
+    }, [openOsakaSubFilter, openRegionFilter, openActiveSubAreaCount])
+
+    const filteredOpenLeads = useMemo(
+        () =>
+            filterLeadsByRegion(
+                baseOpenLeads,
+                getOpenLeadAreaInput,
+                openRegionFilter,
+                effectiveOpenOsakaSubFilter
+            ),
+        [baseOpenLeads, getOpenLeadAreaInput, openRegionFilter, effectiveOpenOsakaSubFilter]
+    )
+
+    const openRegionGroups = useMemo(() => {
+        if (openRegionFilter !== 'all') return []
+        return groupLeadsByRegion(filteredOpenLeads, getOpenLeadAreaInput)
+    }, [filteredOpenLeads, getOpenLeadAreaInput, openRegionFilter])
+
+    // 担当タブ：担当案件が2件以上ある場合のみエリアフィルタを有効化
+    const showAssignedAreaFilter = initialData.myAssignedLeads.length >= 2
+
+    const assignedRegionCounts = useMemo(
+        () => countLeadsByRegion(initialData.myAssignedLeads, getAssignedLeadAreaInput),
+        [initialData.myAssignedLeads, getAssignedLeadAreaInput]
+    )
+
+    const assignedOsakaSubCounts = useMemo(
+        () => countOsakaSubAreas(initialData.myAssignedLeads, getAssignedLeadAreaInput),
+        [initialData.myAssignedLeads, getAssignedLeadAreaInput]
+    )
+
+    const assignedActiveSubAreaCount = useMemo(
+        () => OSAKA_SUB_AREA_ORDER.filter((key) => assignedOsakaSubCounts[key] > 0).length,
+        [assignedOsakaSubCounts]
+    )
+
+    const effectiveAssignedOsakaSubFilter: 'all' | OsakaSubAreaKey =
+        assignedRegionFilter === 'osaka' && assignedActiveSubAreaCount >= 2
+            ? assignedOsakaSubFilter
+            : 'all'
+
+    useEffect(() => {
+        if (
+            assignedOsakaSubFilter !== 'all' &&
+            (!showAssignedAreaFilter ||
+                assignedRegionFilter !== 'osaka' ||
+                assignedActiveSubAreaCount < 2)
+        ) {
+            setAssignedOsakaSubFilter('all')
+        }
+    }, [
+        assignedOsakaSubFilter,
+        showAssignedAreaFilter,
+        assignedRegionFilter,
+        assignedActiveSubAreaCount,
+    ])
+
+    const filteredAssignedLeads = useMemo(() => {
+        if (!showAssignedAreaFilter) {
+            return initialData.myAssignedLeads
+        }
+        return filterLeadsByRegion(
+            initialData.myAssignedLeads,
+            getAssignedLeadAreaInput,
+            assignedRegionFilter,
+            effectiveAssignedOsakaSubFilter
+        )
+    }, [
+        showAssignedAreaFilter,
+        initialData.myAssignedLeads,
+        getAssignedLeadAreaInput,
+        assignedRegionFilter,
+        effectiveAssignedOsakaSubFilter,
+    ])
+
+    const assignedRegionGroups = useMemo(() => {
+        if (!showAssignedAreaFilter || assignedRegionFilter !== 'all') return []
+        return groupLeadsByRegion(filteredAssignedLeads, getAssignedLeadAreaInput)
+    }, [
+        showAssignedAreaFilter,
+        assignedRegionFilter,
+        filteredAssignedLeads,
+        getAssignedLeadAreaInput,
+    ])
 
     // 指定された日付・開始時刻・所要時間から確定日時文字列を再計算・同期するヘルパー
     const syncConfirmedDateTime = (
@@ -431,7 +587,75 @@ export function CoachLeadsClient({
         }
     }
 
-    const { displaySettings } = initialData
+    const handleOpenRegionFilterChange = (next: 'all' | LeadRegionKey) => {
+        setOpenRegionFilter(next)
+        if (next !== 'osaka') {
+            setOpenOsakaSubFilter('all')
+        }
+    }
+
+    const handleAssignedRegionFilterChange = (next: 'all' | LeadRegionKey) => {
+        setAssignedRegionFilter(next)
+        if (next !== 'osaka') {
+            setAssignedOsakaSubFilter('all')
+        }
+    }
+
+    const renderOpenLeadCard = (lead: CoachOpenLeadItem) => (
+        <OpenLeadCard
+            key={lead.id}
+            lead={lead}
+            displaySettings={displaySettings}
+            isHighlighted={highlightedLeadId === lead.id}
+            dialogOpen={dialogOpen && selectedLead?.id === lead.id}
+            onDialogOpenChange={(open) => {
+                setDialogOpen(open)
+                if (open) {
+                    initializeDialogForLead(lead)
+                } else {
+                    setSelectedLead(null)
+                    setSelectedDate('')
+                    setSelectedLocation('')
+                    setProposedLocation('')
+                    setFacilitySearch('')
+                    setLocationProposalNote('')
+                    setUseCustomLocationInput(false)
+                }
+            }}
+            onTriggerClick={() => {
+                initializeDialogForLead(lead)
+                setDialogOpen(true)
+            }}
+            // モーダル制御用 props
+            selectedLead={selectedLead}
+            selectedDateKey={selectedDateKey}
+            startHour={startHour}
+            startMinute={startMinute}
+            customDateStr={customDateStr}
+            selectedDate={selectedDate}
+            selectedLocation={selectedLocation}
+            setSelectedLocation={setSelectedLocation}
+            assigning={assigning}
+            coachFacilities={coachFacilities}
+            allFacilities={allFacilities}
+            locationMode={locationMode}
+            setLocationMode={setLocationMode}
+            proposedLocation={proposedLocation}
+            setProposedLocation={setProposedLocation}
+            facilitySearch={facilitySearch}
+            setFacilitySearch={setFacilitySearch}
+            locationProposalNote={locationProposalNote}
+            setLocationProposalNote={setLocationProposalNote}
+            useCustomLocationInput={useCustomLocationInput}
+            setUseCustomLocationInput={setUseCustomLocationInput}
+            onDateKeyChange={(key) => handleDateKeyChange(key, lead)}
+            onCustomDateChange={(val) => handleCustomDateChange(val, lead)}
+            onStartHourChange={(val) => handleStartHourChange(val, lead)}
+            onStartMinuteChange={(val) => handleStartMinuteChange(val, lead)}
+            onAssign={handleAssign}
+            onProposalCompleted={handleRefresh}
+        />
+    )
 
     return (
         <div className="space-y-4 sm:space-y-6 pb-8 min-w-0">
@@ -567,110 +791,137 @@ export function CoachLeadsClient({
                     aria-labelledby="tab-open-leads"
                     className="space-y-4"
                 >
-                    {/* 1タップ絞り込みチップ */}
-                    <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
-                        <button
-                            type="button"
-                            onClick={() => setOpenFilter('all')}
-                            className={`min-h-[44px] px-4 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
-                                openFilter === 'all'
-                                    ? 'bg-slate-900 text-white border-slate-900'
-                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                            }`}
-                        >
-                            <span>すべて</span>
-                            <span className="tabular-nums opacity-85">({initialData.totalOpenCount})</span>
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setOpenFilter('matched')}
-                            className={`min-h-[44px] px-4 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
-                                openFilter === 'matched'
-                                    ? 'bg-sky-600 text-white border-sky-600'
-                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-sky-50 hover:border-sky-200'
-                            }`}
-                        >
-                            <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                            <span>エリア適合のみ</span>
-                            <span className="tabular-nums opacity-90">({initialData.matchingCount})</span>
-                        </button>
-                    </div>
+                    {/* 共通エリアフィルタバー ＋ 1タップ適合絞り込みチップ */}
+                    <LeadAreaFilterBar
+                        regionFilter={openRegionFilter}
+                        onRegionFilterChange={handleOpenRegionFilterChange}
+                        osakaSubFilter={effectiveOpenOsakaSubFilter}
+                        onOsakaSubFilterChange={setOpenOsakaSubFilter}
+                        regionCounts={openRegionCounts}
+                        osakaSubCounts={openOsakaSubCounts}
+                        totalCount={baseOpenLeads.length}
+                        extraControls={
+                            <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                    type="button"
+                                    aria-pressed={openFilter === 'all'}
+                                    onClick={() => setOpenFilter('all')}
+                                    className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                                        openFilter === 'all'
+                                            ? 'bg-slate-900 text-white border-slate-900'
+                                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                                    }`}
+                                >
+                                    <span>すべて</span>
+                                    <span className="tabular-nums opacity-85">
+                                        ({initialData.totalOpenCount})
+                                    </span>
+                                </button>
+                                <button
+                                    type="button"
+                                    aria-pressed={openFilter === 'matched'}
+                                    onClick={() => setOpenFilter('matched')}
+                                    className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                                        openFilter === 'matched'
+                                            ? 'bg-sky-600 text-white border-sky-600'
+                                            : 'bg-white text-slate-700 border-slate-200 hover:bg-sky-50 hover:border-sky-200'
+                                    }`}
+                                >
+                                    <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                                    <span>エリア適合のみ</span>
+                                    <span className="tabular-nums opacity-90">
+                                        ({initialData.matchingCount})
+                                    </span>
+                                </button>
+                            </div>
+                        }
+                    />
 
                     {filteredOpenLeads.length === 0 ? (
                         <div className="text-center py-12 px-4 border border-slate-200 rounded-2xl bg-white text-slate-500 space-y-3">
                             <p className="text-sm font-medium text-slate-700">
-                                {openFilter === 'matched'
+                                {openRegionFilter !== 'all'
+                                    ? '選択中のエリアに該当する募集案件はありません。'
+                                    : openFilter === 'matched'
                                     ? '現在、あなたの登録エリアに適合する募集案件はありません。'
                                     : '現在アサイン可能な募集案件はありません。'}
                             </p>
-                            {openFilter === 'matched' && initialData.totalOpenCount > 0 && (
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    onClick={() => setOpenFilter('all')}
-                                    className="min-h-[44px] text-xs font-semibold"
+                            <div className="flex flex-col sm:flex-row items-center justify-center gap-2">
+                                {openRegionFilter !== 'all' && (
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        onClick={() => {
+                                            setOpenRegionFilter('all')
+                                            setOpenOsakaSubFilter('all')
+                                        }}
+                                        className="w-full sm:w-auto min-h-[44px] text-xs font-semibold"
+                                    >
+                                        すべてのエリアを見る
+                                    </Button>
+                                )}
+                                {openFilter === 'matched' && initialData.totalOpenCount > 0 && (
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        onClick={() => setOpenFilter('all')}
+                                        className="w-full sm:w-auto min-h-[44px] text-xs font-semibold"
+                                    >
+                                        すべての募集案件（{initialData.totalOpenCount}件）を見る
+                                    </Button>
+                                )}
+                            </div>
+                        </div>
+                    ) : openRegionFilter === 'all' && openRegionGroups.length >= 2 ? (
+                        <div className="space-y-6">
+                            {openRegionGroups.map((group) => (
+                                <section
+                                    key={group.region}
+                                    aria-label={`${group.label}の募集案件`}
+                                    className="space-y-3"
                                 >
-                                    すべての募集案件（{initialData.totalOpenCount}件）を見る
-                                </Button>
-                            )}
+                                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white border border-slate-200/80 px-3.5 py-2 shadow-2xs">
+                                        <div className="flex items-center gap-2 min-w-0">
+                                            <span
+                                                className={`w-1.5 h-5 rounded-full shrink-0 ${group.accentBarClassName}`}
+                                                aria-hidden="true"
+                                            />
+                                            <MapPin
+                                                className="h-4 w-4 text-slate-600 shrink-0"
+                                                aria-hidden="true"
+                                            />
+                                            <h2 className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                                                {group.label}
+                                            </h2>
+                                            <Badge
+                                                variant="outline"
+                                                className={`text-[11px] font-bold tabular-nums ${group.badgeClassName}`}
+                                            >
+                                                {group.items.length}件
+                                            </Badge>
+                                        </div>
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            onClick={() => {
+                                                setOpenRegionFilter(group.region)
+                                                setOpenOsakaSubFilter('all')
+                                            }}
+                                            className="min-h-[44px] px-3 rounded-xl text-xs font-semibold text-sky-700 hover:bg-sky-50 hover:text-sky-800 whitespace-nowrap shrink-0"
+                                        >
+                                            このエリアだけ見る
+                                        </Button>
+                                    </div>
+                                    <div className="grid gap-4 md:grid-cols-2">
+                                        {group.items.map((lead) => renderOpenLeadCard(lead))}
+                                    </div>
+                                </section>
+                            ))}
                         </div>
                     ) : (
                         <div className="grid gap-4 md:grid-cols-2">
-                            {filteredOpenLeads.map((lead) => (
-                                <OpenLeadCard
-                                    key={lead.id}
-                                    lead={lead}
-                                    displaySettings={displaySettings}
-                                    isHighlighted={highlightedLeadId === lead.id}
-                                    dialogOpen={dialogOpen && selectedLead?.id === lead.id}
-                                    onDialogOpenChange={(open) => {
-                                        setDialogOpen(open)
-                                        if (open) {
-                                            initializeDialogForLead(lead)
-                                        } else {
-                                            setSelectedLead(null)
-                                            setSelectedDate('')
-                                            setSelectedLocation('')
-                                            setProposedLocation('')
-                                            setFacilitySearch('')
-                                            setLocationProposalNote('')
-                                            setUseCustomLocationInput(false)
-                                        }
-                                    }}
-                                    onTriggerClick={() => {
-                                        initializeDialogForLead(lead)
-                                        setDialogOpen(true)
-                                    }}
-                                    // モーダル制御用 props
-                                    selectedLead={selectedLead}
-                                    selectedDateKey={selectedDateKey}
-                                    startHour={startHour}
-                                    startMinute={startMinute}
-                                    customDateStr={customDateStr}
-                                    selectedDate={selectedDate}
-                                    selectedLocation={selectedLocation}
-                                    setSelectedLocation={setSelectedLocation}
-                                    assigning={assigning}
-                                    coachFacilities={coachFacilities}
-                                    allFacilities={allFacilities}
-                                    locationMode={locationMode}
-                                    setLocationMode={setLocationMode}
-                                    proposedLocation={proposedLocation}
-                                    setProposedLocation={setProposedLocation}
-                                    facilitySearch={facilitySearch}
-                                    setFacilitySearch={setFacilitySearch}
-                                    locationProposalNote={locationProposalNote}
-                                    setLocationProposalNote={setLocationProposalNote}
-                                    useCustomLocationInput={useCustomLocationInput}
-                                    setUseCustomLocationInput={setUseCustomLocationInput}
-                                    onDateKeyChange={(key) => handleDateKeyChange(key, lead)}
-                                    onCustomDateChange={(val) => handleCustomDateChange(val, lead)}
-                                    onStartHourChange={(val) => handleStartHourChange(val, lead)}
-                                    onStartMinuteChange={(val) => handleStartMinuteChange(val, lead)}
-                                    onAssign={handleAssign}
-                                    onProposalCompleted={handleRefresh}
-                                />
-                            ))}
+                            {filteredOpenLeads.map((lead) => renderOpenLeadCard(lead))}
                         </div>
                     )}
                 </div>
@@ -719,14 +970,100 @@ export function CoachLeadsClient({
                             </div>
                         </div>
                     ) : (
-                        <div className="grid gap-4 md:grid-cols-2">
-                            {initialData.myAssignedLeads.map((lead) => (
-                                <AssignedLeadCard
-                                    key={lead.id}
-                                    lead={lead}
-                                    isHighlighted={highlightedLeadId === lead.id}
+                        <div className="space-y-4">
+                            {showAssignedAreaFilter && (
+                                <LeadAreaFilterBar
+                                    regionFilter={assignedRegionFilter}
+                                    onRegionFilterChange={handleAssignedRegionFilterChange}
+                                    osakaSubFilter={effectiveAssignedOsakaSubFilter}
+                                    onOsakaSubFilterChange={setAssignedOsakaSubFilter}
+                                    regionCounts={assignedRegionCounts}
+                                    osakaSubCounts={assignedOsakaSubCounts}
+                                    totalCount={initialData.myAssignedLeads.length}
                                 />
-                            ))}
+                            )}
+
+                            {filteredAssignedLeads.length === 0 ? (
+                                <div className="text-center py-12 px-4 border border-slate-200 rounded-2xl bg-white text-slate-500 space-y-3">
+                                    <p className="text-sm font-medium text-slate-700">
+                                        選択中のエリアに該当する担当案件はありません。
+                                    </p>
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        onClick={() => {
+                                            setAssignedRegionFilter('all')
+                                            setAssignedOsakaSubFilter('all')
+                                        }}
+                                        className="min-h-[44px] text-xs font-semibold"
+                                    >
+                                        すべてのエリアを見る
+                                    </Button>
+                                </div>
+                            ) : assignedRegionFilter === 'all' && assignedRegionGroups.length >= 2 ? (
+                                <div className="space-y-6">
+                                    {assignedRegionGroups.map((group) => (
+                                        <section
+                                            key={group.region}
+                                            aria-label={`${group.label}の担当案件`}
+                                            className="space-y-3"
+                                        >
+                                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white border border-slate-200/80 px-3.5 py-2 shadow-2xs">
+                                                <div className="flex items-center gap-2 min-w-0">
+                                                    <span
+                                                        className={`w-1.5 h-5 rounded-full shrink-0 ${group.accentBarClassName}`}
+                                                        aria-hidden="true"
+                                                    />
+                                                    <MapPin
+                                                        className="h-4 w-4 text-slate-600 shrink-0"
+                                                        aria-hidden="true"
+                                                    />
+                                                    <h2 className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                                                        {group.label}
+                                                    </h2>
+                                                    <Badge
+                                                        variant="outline"
+                                                        className={`text-[11px] font-bold tabular-nums ${group.badgeClassName}`}
+                                                    >
+                                                        {group.items.length}件
+                                                    </Badge>
+                                                </div>
+                                                <Button
+                                                    type="button"
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    onClick={() => {
+                                                        setAssignedRegionFilter(group.region)
+                                                        setAssignedOsakaSubFilter('all')
+                                                    }}
+                                                    className="min-h-[44px] px-3 rounded-xl text-xs font-semibold text-sky-700 hover:bg-sky-50 hover:text-sky-800 whitespace-nowrap shrink-0"
+                                                >
+                                                    このエリアだけ見る
+                                                </Button>
+                                            </div>
+                                            <div className="grid gap-4 md:grid-cols-2">
+                                                {group.items.map((lead) => (
+                                                    <AssignedLeadCard
+                                                        key={lead.id}
+                                                        lead={lead}
+                                                        isHighlighted={highlightedLeadId === lead.id}
+                                                    />
+                                                ))}
+                                            </div>
+                                        </section>
+                                    ))}
+                                </div>
+                            ) : (
+                                <div className="grid gap-4 md:grid-cols-2">
+                                    {filteredAssignedLeads.map((lead) => (
+                                        <AssignedLeadCard
+                                            key={lead.id}
+                                            lead={lead}
+                                            isHighlighted={highlightedLeadId === lead.id}
+                                        />
+                                    ))}
+                                </div>
+                            )}
                         </div>
                     )}
                 </div>
@@ -824,6 +1161,11 @@ function OpenLeadCard({
 
     const flexInfo = lead.flexibleLocation
     const candidates = lead.candidateLocations
+    const areaClassification = classifyLeadArea({
+        area: lead.area,
+        lesson_location: lead.lesson_location,
+        candidateLocations: locationDisplayMode === 'show' ? lead.candidateLocations : [],
+    })
 
     return (
         <Card
@@ -872,63 +1214,68 @@ function OpenLeadCard({
                     </span>
                 </div>
 
-                {/* 適合理由・柔軟移動バッジ群 */}
-                {(lead.isAreaMatched || lead.hasPastHistoryMatch || lead.matchedDays.length > 0 || (flexInfo.isFlexible && flexInfo.badgeLabel)) && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                        {lead.isAreaMatched && (
-                            <Badge
-                                variant="outline"
-                                className="text-[11px] font-bold bg-sky-100/80 text-sky-800 border-sky-300 gap-1 whitespace-nowrap"
-                            >
-                                <Sparkles className="h-3 w-3 shrink-0" />
-                                <span>エリア一致</span>
-                            </Badge>
-                        )}
-                        {lead.hasPastHistoryMatch && (
-                            <Badge
-                                variant="outline"
-                                className="text-[11px] font-bold bg-emerald-50 text-emerald-800 border-emerald-200 gap-1 whitespace-nowrap"
-                            >
-                                <Check className="h-3 w-3 shrink-0" />
-                                <span>実績あり</span>
-                            </Badge>
-                        )}
-                        {lead.matchedDays.length > 0 && (
-                            <Badge
-                                variant="outline"
-                                className="text-[11px] font-semibold bg-indigo-50 text-indigo-700 border-indigo-200 whitespace-nowrap"
-                            >
-                                曜日一致 ({lead.matchedDays.join('・')})
-                            </Badge>
-                        )}
-                        {flexInfo.isFlexible && flexInfo.badgeLabel && (
-                            <Badge
-                                variant="outline"
-                                className={
-                                    flexInfo.isCarAvailable
-                                        ? 'text-[11px] font-bold bg-amber-50 text-amber-800 border-amber-200 gap-1 whitespace-normal break-words'
-                                        : 'text-[11px] font-bold bg-emerald-50 text-emerald-800 border-emerald-200 gap-1 whitespace-normal break-words'
-                                }
-                            >
-                                {flexInfo.isCarAvailable ? (
-                                    <Car className="h-3 w-3 shrink-0" />
-                                ) : (
-                                    <MapPin className="h-3 w-3 shrink-0" />
-                                )}
-                                <span>{flexInfo.badgeLabel}</span>
-                            </Badge>
-                        )}
-                        {lead.scarceSchedule?.isScarce && lead.scarceSchedule.badgeLabel && (
-                            <Badge
-                                variant="outline"
-                                className="text-[11px] font-bold bg-sky-50 text-sky-800 border-sky-200 gap-1 whitespace-normal break-words"
-                            >
-                                <Calendar className="h-3 w-3 shrink-0" />
-                                <span>{lead.scarceSchedule.badgeLabel}</span>
-                            </Badge>
-                        )}
-                    </div>
-                )}
+                {/* 地域識別バッジ（常時表示）＋ 適合理由・柔軟移動バッジ群 */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge
+                        variant="outline"
+                        className={`text-[11px] font-bold gap-1 whitespace-nowrap ${areaClassification.badgeClassName}`}
+                    >
+                        <MapPin className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>{areaClassification.badgeLabel}</span>
+                    </Badge>
+                    {lead.isAreaMatched && (
+                        <Badge
+                            variant="outline"
+                            className="text-[11px] font-bold bg-sky-100/80 text-sky-800 border-sky-300 gap-1 whitespace-nowrap"
+                        >
+                            <Sparkles className="h-3 w-3 shrink-0" />
+                            <span>エリア一致</span>
+                        </Badge>
+                    )}
+                    {lead.hasPastHistoryMatch && (
+                        <Badge
+                            variant="outline"
+                            className="text-[11px] font-bold bg-emerald-50 text-emerald-800 border-emerald-200 gap-1 whitespace-nowrap"
+                        >
+                            <Check className="h-3 w-3 shrink-0" />
+                            <span>実績あり</span>
+                        </Badge>
+                    )}
+                    {lead.matchedDays.length > 0 && (
+                        <Badge
+                            variant="outline"
+                            className="text-[11px] font-semibold bg-indigo-50 text-indigo-700 border-indigo-200 whitespace-nowrap"
+                        >
+                            曜日一致 ({lead.matchedDays.join('・')})
+                        </Badge>
+                    )}
+                    {flexInfo.isFlexible && flexInfo.badgeLabel && (
+                        <Badge
+                            variant="outline"
+                            className={
+                                flexInfo.isCarAvailable
+                                    ? 'text-[11px] font-bold bg-amber-50 text-amber-800 border-amber-200 gap-1 whitespace-normal break-words'
+                                    : 'text-[11px] font-bold bg-emerald-50 text-emerald-800 border-emerald-200 gap-1 whitespace-normal break-words'
+                            }
+                        >
+                            {flexInfo.isCarAvailable ? (
+                                <Car className="h-3 w-3 shrink-0" />
+                            ) : (
+                                <MapPin className="h-3 w-3 shrink-0" />
+                            )}
+                            <span>{flexInfo.badgeLabel}</span>
+                        </Badge>
+                    )}
+                    {lead.scarceSchedule?.isScarce && lead.scarceSchedule.badgeLabel && (
+                        <Badge
+                            variant="outline"
+                            className="text-[11px] font-bold bg-sky-50 text-sky-800 border-sky-200 gap-1 whitespace-normal break-words"
+                        >
+                            <Calendar className="h-3 w-3 shrink-0" />
+                            <span>{lead.scarceSchedule.badgeLabel}</span>
+                        </Badge>
+                    )}
+                </div>
 
                 {lead.matchReasons.length > 0 && (
                     <p className="text-[11px] text-sky-800 bg-white/80 border border-sky-200/70 rounded-md px-2 py-1 leading-relaxed break-words">
@@ -1599,6 +1946,11 @@ function AssignedLeadCard({
     isHighlighted: boolean
 }) {
     const paymentBadge = getPaymentBadgeMeta(lead.paymentStatus)
+    const areaClassification = classifyLeadArea({
+        area: lead.area,
+        lesson_location: lead.lesson_location,
+        confirmed_location: lead.confirmed_location,
+    })
     const reportHref = lead.nextUnreportedScheduleId
         ? `/coach/report?scheduleId=${lead.nextUnreportedScheduleId}`
         : '/coach/report'
@@ -1641,8 +1993,15 @@ function AssignedLeadCard({
                     </span>
                 </div>
 
-                {/* 報告ステータス・決済ステータスバッジ */}
+                {/* 地域識別・報告ステータス・決済ステータスバッジ */}
                 <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge
+                        variant="outline"
+                        className={`text-[11px] font-bold gap-1 whitespace-nowrap ${areaClassification.badgeClassName}`}
+                    >
+                        <MapPin className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>{areaClassification.badgeLabel}</span>
+                    </Badge>
                     {lead.isAllReported ? (
                         <Badge
                             variant="outline"
