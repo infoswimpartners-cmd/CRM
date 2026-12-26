@@ -3,6 +3,12 @@ import { redirect } from 'next/navigation'
 import { getCachedProfile } from '@/lib/auth-cache'
 import { getCoachLeadsData } from '@/lib/coach-leads'
 import { getCoachLocationsAction } from '@/actions/coach-locations'
+import {
+    buildCoachBoardUrl,
+    createCoachBoardToken,
+    hasProposalTokenSecret,
+} from '@/lib/proposal-token'
+import { getCoachPersonalLineLink } from '@/lib/coach-notification-store'
 import { CoachLeadsClient, CoachLeadsCardSkeleton } from './CoachLeadsClient'
 
 export const dynamic = 'force-dynamic'
@@ -35,13 +41,14 @@ export default async function CoachLeadsPage() {
         redirect('/')
     }
 
-    // 案件データとコーチ施設候補を並列取得
-    const [leadsData, locRes] = await Promise.all([
+    // 案件データ・コーチ施設候補・個人LINE通知連携状態を並列取得
+    const [leadsData, locRes, personalLineLink] = await Promise.all([
         getCoachLeadsData(profile.id),
         getCoachLocationsAction(profile.id).catch(() => ({
             success: false as const,
             data: undefined,
         })),
+        getCoachPersonalLineLink(profile.id).catch(() => null),
     ])
 
     let coachFacilities: string[] = []
@@ -63,12 +70,20 @@ export default async function CoachLeadsPage() {
         coachFacilities = Array.from(new Set(resolvedNames))
     }
 
+    const coachBoardUrl = buildCoachBoardUrl({ coachId: profile.id })
+    const coachBoardToken = hasProposalTokenSecret()
+        ? createCoachBoardToken({ coachId: profile.id })
+        : ''
+
     return (
         <Suspense fallback={<CoachLeadsPageSkeleton />}>
             <CoachLeadsClient
                 initialData={leadsData}
                 coachFacilities={coachFacilities}
                 allFacilities={allFacilities}
+                coachBoardUrl={coachBoardUrl}
+                coachBoardToken={coachBoardToken}
+                initialPersonalLine={personalLineLink}
             />
         </Suspense>
     )

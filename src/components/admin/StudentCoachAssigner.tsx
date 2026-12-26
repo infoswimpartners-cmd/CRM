@@ -2,10 +2,9 @@
 
 import { useState } from 'react'
 import { CoachSelect } from './CoachSelect'
-import { Button } from '@/components/ui/button'
-import { createClient } from '@/lib/supabase/client'
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
+import { updateStudentCoachAction } from '@/actions/student'
 
 interface StudentCoachAssignerProps {
     studentId: string
@@ -16,25 +15,28 @@ export function StudentCoachAssigner({ studentId, currentCoachId }: StudentCoach
     const [coachId, setCoachId] = useState(currentCoachId || '')
     const [loading, setLoading] = useState(false)
     const router = useRouter()
-    const supabase = createClient()
 
     const handleSave = async (newCoachId: string) => {
+        if (loading) return
         setLoading(true)
         try {
-            // Update student
-            const { error } = await supabase
-                .from('students')
-                .update({ coach_id: newCoachId || null })
-                .eq('id', studentId)
+            const normalizedCoachId =
+                !newCoachId || newCoachId === 'unassigned' ? null : newCoachId
+            const res = await updateStudentCoachAction(studentId, normalizedCoachId)
+            if (!res.success) {
+                throw new Error(res.error || '更新に失敗しました')
+            }
 
-            if (error) throw error
-
-            setCoachId(newCoachId)
-            toast.success('担当コーチを更新しました')
+            setCoachId(normalizedCoachId || '')
+            toast.success(
+                normalizedCoachId
+                    ? '担当コーチを更新し、コーチへ通知しました'
+                    : '担当コーチを解除し、前担当コーチへ通知しました'
+            )
             router.refresh()
-        } catch (error) {
+        } catch (error: any) {
             console.error(error)
-            toast.error('更新に失敗しました')
+            toast.error(error?.message || '更新に失敗しました')
         } finally {
             setLoading(false)
         }

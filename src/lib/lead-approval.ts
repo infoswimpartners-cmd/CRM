@@ -18,16 +18,28 @@ export interface ApproveAndDispatchResult {
     error?: string
 }
 
+export interface ApproveAndDispatchOptions {
+    customLocation?: string
+    overrideLocations?: string[]
+    isAdminCuratedLocation?: boolean
+    siteUrl?: string
+    durationMinutes?: LessonDurationMinutes
+}
+
 /**
  * 事務局による案件承認および条件合致コーチ（稼働可能エリア・過去実績）への案内配信
  */
 export async function approveAndDispatchLead(
     leadId: string,
-    options?: { customLocation?: string; siteUrl?: string; durationMinutes?: LessonDurationMinutes }
+    options?: ApproveAndDispatchOptions
 ): Promise<ApproveAndDispatchResult> {
     try {
         const supabase = createAdminClient()
-        const siteUrl = options?.siteUrl || process.env.NEXT_PUBLIC_SITE_URL || 'https://crm.swim-partners.com'
+        const siteUrl =
+            options?.siteUrl ||
+            process.env.NEXT_PUBLIC_APP_URL ||
+            process.env.NEXT_PUBLIC_SITE_URL ||
+            'https://manager.swim-partners.com'
 
         // 1. リード情報の取得
         const { data: lead, error: leadError } = await supabase
@@ -71,9 +83,29 @@ export async function approveAndDispatchLead(
             }
         }
 
-        // 2. レッスン予定場所の選定（カスタム指定 > 既存設定 > マスタ施設から自動選定）
-        let finalLocation = options?.customLocation?.trim() || lead.lesson_location?.trim() || ''
-        if (!finalLocation) {
+        // 2. レッスン予定場所の選定（overrideLocations > customLocation > 既存設定 > マスタ施設から自動選定）
+        const cleanOverrideLocations = Array.isArray(options?.overrideLocations)
+            ? Array.from(
+                  new Set(
+                      options!.overrideLocations
+                          .map((loc) => (loc || '').trim())
+                          .filter((loc) => loc.length > 0)
+                  )
+              )
+            : []
+
+        let finalLocation = ''
+        let isAdminCurated = Boolean(options?.isAdminCuratedLocation)
+
+        if (cleanOverrideLocations.length > 0) {
+            finalLocation = cleanOverrideLocations.join(', ')
+            isAdminCurated = options?.isAdminCuratedLocation ?? true
+        } else if (options?.customLocation?.trim()) {
+            finalLocation = options.customLocation.trim()
+            isAdminCurated = options?.isAdminCuratedLocation ?? true
+        } else if (lead.lesson_location?.trim()) {
+            finalLocation = lead.lesson_location.trim()
+        } else {
             finalLocation = await autoDetectLocationForLead(supabase, lead.area)
         }
 
@@ -111,7 +143,14 @@ export async function approveAndDispatchLead(
         }
 
         // 4. 通知配信の実行（稼働可能エリア・過去レッスン実績に合致するコーチのみへ個別送信）
-        const dispatchResult = await dispatchNewLeadToMatchingCoaches(leadId, { siteUrl })
+        const dispatchOptions: { siteUrl: string; isAdminCuratedLocation?: boolean } = {
+            siteUrl,
+            isAdminCuratedLocation: isAdminCurated,
+        }
+        const dispatchResult = await dispatchNewLeadToMatchingCoaches(
+            leadId,
+            dispatchOptions as Parameters<typeof dispatchNewLeadToMatchingCoaches>[1]
+        )
 
         if (!dispatchResult.success) {
             return {

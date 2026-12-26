@@ -28,6 +28,16 @@ import {
     recordNormalizedLineMessage,
     upsertNormalizedLineContact,
 } from '@/lib/line-channel-store'
+import { lineService } from '@/lib/line'
+import {
+    consumeCoachLineLinkCode,
+    getCoachPersonalLineLink,
+    markCoachNotificationRead,
+} from '@/lib/coach-notification-store'
+import { buildCoachBoardUrl } from '@/lib/proposal-token'
+
+const COACH_LINE_LINK_TEXT_REGEX =
+    /^\s*コーチ(?:通知)?連携\s*[:：]\s*([A-Za-z0-9Ａ-Ｚａ-ｚ０-９\-]{4,16})\s*$/
 
 /**
  * LINEユーザーの表示名を取得する関数
@@ -48,6 +58,41 @@ async function getLineUserProfile(userId: string, accessToken: string): Promise<
         console.error('[LINE Webhook] Failed to fetch profile:', e)
     }
     return null
+}
+
+/**
+ * replyToken が有効な場合は Reply API を優先使用し、失敗・不在時は Push API にフォールバックする
+ */
+async function replyOrPushOfficialLine(params: {
+    replyToken?: string | null
+    lineUserId: string
+    messages: Record<string, any>[]
+    accessToken: string
+}): Promise<boolean> {
+    const cleanReplyToken = (params.replyToken || '').trim()
+    if (
+        cleanReplyToken &&
+        cleanReplyToken !== '00000000000000000000000000000000' &&
+        cleanReplyToken !== 'ffffffffffffffffffffffffffffffff'
+    ) {
+        try {
+            const res = await fetch('https://api.line.me/v2/bot/message/reply', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${params.accessToken}`,
+                },
+                body: JSON.stringify({
+                    replyToken: cleanReplyToken,
+                    messages: params.messages.slice(0, 5),
+                }),
+            })
+            if (res.ok) return true
+        } catch (err) {
+            console.warn('[LINE Webhook] Reply API failed, falling back to Push:', err)
+        }
+    }
+    return lineService.pushMessages(params.lineUserId, params.messages, params.accessToken)
 }
 
 export async function POST(req: NextRequest) {
@@ -316,6 +361,34 @@ export async function POST(req: NextRequest) {
                     const postbackData = event.postback?.data || ''
                     const postbackParams = event.postback?.params || null
                     const activeAccessToken = coachAccessToken || getOfficialLineAccessTokenSync()
+
+                    // 公式LINE上のコーチ個人通知「確認済みにする」ポストバック処理
+                    if (isOfficialBot && postbackData.includes('action=coach_notif_ack')) {
+                        const qs = new URLSearchParams(postbackData)
+                        if (qs.get('action') === 'coach_notif_ack') {
+                            const nid = (qs.get('nid') || '').trim()
+                            const cid = (qs.get('cid') || '').trim()
+                            if (nid && cid) {
+                                const linked = await getCoachPersonalLineLink(cid)
+                                if (linked?.lineUserId === lineUserId) {
+                                    await markCoachNotificationRead(cid, nid)
+                                    await replyOrPushOfficialLine({
+                                        replyToken: event.replyToken,
+                                        lineUserId,
+                                        accessToken: activeAccessToken,
+                                        messages: [
+                                            {
+                                                type: 'text',
+                                                text: '✅ 通知を確認済みにしました',
+                                            },
+                                        ],
+                                    })
+                                    continue
+                                }
+                            }
+                        }
+                    }
+
                     const displayName = await getLineUserProfile(lineUserId, activeAccessToken)
 
                     console.log(`[LINE Webhook] Postback event: ${postbackData} from ${lineUserId}`)
@@ -472,6 +545,127 @@ export async function POST(req: NextRequest) {
                 const direction = event.source.type === 'user' ? 'customer_to_coach' : 'coach_to_customer'
                 const activeAccessToken = coachAccessToken || getOfficialLineAccessTokenSync()
                 const displayName = lineUserId ? await getLineUserProfile(lineUserId, activeAccessToken) : null
+
+                // 事務局公式LINE宛ての「コーチ通知連携:<code>」（または「コーチ連携:<code>」）コマンド処理
+                if (isOfficialBot && lineUserId && direction === 'customer_to_coach') {
+                    const linkMatch = COACH_LINE_LINK_TEXT_REGEX.exec(messageText || '')
+                    if (linkMatch && linkMatch[1]) {
+                        try {
+                            const linkResult = await consumeCoachLineLinkCode(
+                                linkMatch[1],
+                                lineUserId,
+                                displayName
+                            )
+                            if (linkResult.ok && linkResult.coachId) {
+                                const boardUrl = buildCoachBoardUrl({
+                                    coachId: linkResult.coachId,
+                                })
+                                const coachLabel = linkResult.coachName || 'コーチ'
+                                const confirmFlex: Record<string, any> = {
+                                    type: 'flex',
+                                    altText: `✅ ${coachLabel} コーチの個人LINE通知連携が完了しました`,
+                                    contents: {
+                                        type: 'bubble',
+                                        size: 'mega',
+                                        header: {
+                                            type: 'box',
+                                            layout: 'vertical',
+                                            backgroundColor: '#059669',
+                                            paddingAll: '4px',
+                                            contents: [{ type: 'filler' }],
+                                        },
+                                        body: {
+                                            type: 'box',
+                                            layout: 'vertical',
+                                            paddingAll: '20px',
+                                            contents: [
+                                                {
+                                                    type: 'text',
+                                                    text: 'SWIM PARTNERS COACH',
+                                                    size: 'xxs',
+                                                    color: '#059669',
+                                                    weight: 'bold',
+                                                },
+                                                {
+                                                    type: 'text',
+                                                    text: '✅ 個人LINE通知連携が完了しました',
+                                                    size: 'md',
+                                                    color: '#0F172A',
+                                                    weight: 'bold',
+                                                    margin: 'xs',
+                                                    wrap: true,
+                                                },
+                                                {
+                                                    type: 'text',
+                                                    text: `${coachLabel} コーチ専用の案件・確定・キャンセル通知をこのLINEへお届けします（ポータルへのログイン不要で操作できます）。`,
+                                                    size: 'xs',
+                                                    color: '#475569',
+                                                    margin: 'md',
+                                                    wrap: true,
+                                                },
+                                            ],
+                                        },
+                                        footer: {
+                                            type: 'box',
+                                            layout: 'vertical',
+                                            paddingTop: '0px',
+                                            paddingBottom: '18px',
+                                            paddingStart: '20px',
+                                            paddingEnd: '20px',
+                                            contents: [
+                                                {
+                                                    type: 'box',
+                                                    layout: 'vertical',
+                                                    backgroundColor: '#059669',
+                                                    cornerRadius: '8px',
+                                                    paddingAll: '12px',
+                                                    action: {
+                                                        type: 'uri',
+                                                        label: '通知・案件ボードを開く',
+                                                        uri: boardUrl,
+                                                    },
+                                                    contents: [
+                                                        {
+                                                            type: 'text',
+                                                            text: '🗂 マイ通知・案件ボードを開く（ログイン不要）',
+                                                            color: '#FFFFFF',
+                                                            size: 'sm',
+                                                            weight: 'bold',
+                                                            align: 'center',
+                                                            wrap: true,
+                                                        },
+                                                    ],
+                                                },
+                                            ],
+                                        },
+                                    },
+                                }
+
+                                await replyOrPushOfficialLine({
+                                    replyToken: event.replyToken,
+                                    lineUserId,
+                                    accessToken: activeAccessToken,
+                                    messages: [confirmFlex],
+                                })
+                            } else {
+                                await replyOrPushOfficialLine({
+                                    replyToken: event.replyToken,
+                                    lineUserId,
+                                    accessToken: activeAccessToken,
+                                    messages: [
+                                        {
+                                            type: 'text',
+                                            text: '⚠️ 連携コードが無効か、有効期限（30分）が切れています。\nお手数ですが、通知・案件ボード（またはコーチ画面）の「個人LINE通知連携」からもう一度連携ボタンを押してください。',
+                                        },
+                                    ],
+                                })
+                            }
+                        } catch (linkErr) {
+                            console.error('[LINE Webhook] Coach link code error:', linkErr)
+                        }
+                        continue
+                    }
+                }
 
                 // 行動監視アクティビティログへ記録
                 if (lineUserId && direction === 'customer_to_coach') {

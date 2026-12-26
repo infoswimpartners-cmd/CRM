@@ -1,4 +1,17 @@
 import { sendGoogleChatMessage } from '@/lib/google-chat'
+import {
+    notifyCoachAssignmentCancelled,
+    notifyCoachAssignmentConfirmed,
+    notifyCoachLeadRecruitment,
+    resolveCoachGoogleChatDestination,
+} from '@/lib/coach-notification-dispatcher'
+
+export {
+    notifyCoachAssignmentCancelled,
+    notifyCoachAssignmentConfirmed,
+    notifyCoachLeadRecruitment,
+    resolveCoachGoogleChatDestination,
+}
 
 interface LessonReportNotificationParams {
     coachId: string
@@ -53,7 +66,8 @@ function formatJSTDateTime(dateStrOrIso: string, endTimeIso?: string | null) {
 }
 
 /**
- * コーチ専用の Google Chat Webhook URL を解決する共通関数
+ * コーチ専用の Google Chat Webhook URL / スペースリソース名を解決する共通関数
+ * （coach_google_chat_spaces / line_bot_configs / coach_onboarding / google_chat_webhooks の4段階対応）
  */
 export async function getCoachGoogleChatWebhookUrl(
     supabaseAdmin: any,
@@ -62,50 +76,20 @@ export async function getCoachGoogleChatWebhookUrl(
 ): Promise<{ webhookUrl: string | null; coachName: string }> {
     let coachName = coachNameHint || ''
 
-    if (!coachName) {
-        const { data: coachProfile } = await supabaseAdmin
-            .from('profiles')
-            .select('id, full_name')
-            .eq('id', coachId)
-            .maybeSingle()
-        coachName = coachProfile?.full_name || ''
-    }
-
-    let webhookUrl: string | null = null
-
-    // 1. line_bot_configs から該当コーチの gchat_webhook_id を取得
-    const { data: botConfig } = await supabaseAdmin
-        .from('line_bot_configs')
-        .select('gchat_webhook_id, google_chat_webhooks(id, space_name, webhook_url)')
-        .eq('coach_id', coachId)
-        .maybeSingle()
-
-    if (botConfig?.google_chat_webhooks?.webhook_url) {
-        webhookUrl = botConfig.google_chat_webhooks.webhook_url
-    }
-
-    // 2. 未設定の場合は google_chat_webhooks の space_name からコーチ名で検索
-    if (!webhookUrl && coachName) {
-        const cleanCoachName = coachName.replace(/[\s　]+/g, '')
-        const { data: allWebhooks } = await supabaseAdmin
-            .from('google_chat_webhooks')
-            .select('id, space_name, webhook_url')
-            .eq('active', true)
-
-        if (allWebhooks && allWebhooks.length > 0) {
-            const lastName = cleanCoachName.substring(0, 2)
-            const matched = allWebhooks.find((w: any) =>
-                w.space_name && (
-                    w.space_name.includes(cleanCoachName) ||
-                    (lastName.length >= 2 && w.space_name.includes(lastName))
-                )
-            )
-            if (matched?.webhook_url) {
-                webhookUrl = matched.webhook_url
-            }
+    if (!coachName && supabaseAdmin) {
+        try {
+            const { data: coachProfile } = await supabaseAdmin
+                .from('profiles')
+                .select('id, full_name')
+                .eq('id', coachId)
+                .maybeSingle()
+            coachName = coachProfile?.full_name || ''
+        } catch {
+            // 無視
         }
     }
 
+    const webhookUrl = await resolveCoachGoogleChatDestination(coachId, coachName)
     return { webhookUrl, coachName }
 }
 

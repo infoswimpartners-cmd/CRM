@@ -45,6 +45,7 @@ export function AdminLeadsMobileCard({
     coaches,
     facilities,
     allLeadProposals,
+    leadNotificationSummaries = {},
     regionFilter,
     onSelectRegionFilter,
     onResetAllFilters,
@@ -59,6 +60,7 @@ export function AdminLeadsMobileCard({
     onOpenEditDialog,
     onOpenAssignDialog,
     onOpenProposalDialog,
+    onOpenPreDispatchDialog,
     onApproveAndDispatch,
     onCompleteManually,
     onCancelAssignment,
@@ -148,7 +150,9 @@ export function AdminLeadsMobileCard({
                                     ? 'bg-green-50 text-green-700 border border-green-200/60'
                                     : lead.status === '募集開始'
                                       ? 'bg-blue-50 text-blue-700 border border-blue-200/60'
-                                      : 'bg-gray-100 text-gray-700 border border-gray-200/60'
+                                      : lead.status === 'キャンセル'
+                                        ? 'bg-rose-50 text-rose-700 border border-rose-200/60'
+                                        : 'bg-gray-100 text-gray-700 border border-gray-200/60'
                             )}
                         >
                             {lead.status || '未設定'}
@@ -216,9 +220,17 @@ export function AdminLeadsMobileCard({
                     </div>
 
                     {/* 予定プール（候補） */}
-                    <div className="rounded-xl bg-slate-50/70 border border-slate-200/70 p-2.5 space-y-1 min-w-0">
-                        <div className="text-[11px] font-semibold text-slate-500">
-                            予定プール（候補）
+                    <button
+                        type="button"
+                        onClick={() => onOpenPreDispatchDialog?.(lead, 'save_only')}
+                        className="w-full min-h-[44px] text-left rounded-xl bg-slate-50/70 hover:bg-sky-50/70 border border-slate-200/70 hover:border-sky-300 p-2.5 space-y-1 min-w-0 transition-colors cursor-pointer"
+                    >
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-500">
+                            <span>予定プール（候補）</span>
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-sky-700">
+                                <span>{lead.lesson_location ? '選定済・変更する' : 'エリア推定・場所を選ぶ'}</span>
+                                <Pencil className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            </span>
                         </div>
                         <div className="flex items-start gap-1.5 text-xs text-slate-800 min-w-0">
                             <MapPin className="h-3.5 w-3.5 text-blue-600 shrink-0 mt-0.5" aria-hidden="true" />
@@ -226,12 +238,9 @@ export function AdminLeadsMobileCard({
                                 <p className="font-medium text-xs leading-snug break-words">
                                     {autoLoc || '近隣施設より自動選定中'}
                                 </p>
-                                <p className="text-[10px] text-slate-400 mt-0.5">
-                                    {lead.lesson_location ? '（指定・選定済）' : '（エリアから自動推定）'}
-                                </p>
                             </div>
                         </div>
-                    </div>
+                    </button>
 
                     {/* アサインコーチ状態・管理アクション */}
                     <div className="rounded-xl border border-slate-200/80 p-2.5 space-y-2 min-w-0">
@@ -251,6 +260,35 @@ export function AdminLeadsMobileCard({
                                               ? 'オーナー'
                                               : 'コーチ'})
                                     </span>
+                                    {(() => {
+                                        const notifList = leadNotificationSummaries[lead.id] || []
+                                        const confirmedNotif =
+                                            notifList.find(
+                                                (n) =>
+                                                    n.type === 'assignment_confirmed' &&
+                                                    n.coachId === lead.assigned_coach_id
+                                            ) || notifList.find((n) => n.type === 'assignment_confirmed')
+                                        if (!confirmedNotif) return null
+                                        return (
+                                            <span
+                                                className={cn(
+                                                    'inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold border',
+                                                    confirmedNotif.readAt
+                                                        ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                                                        : 'bg-sky-50 text-sky-800 border-sky-200'
+                                                )}
+                                            >
+                                                {confirmedNotif.readAt ? (
+                                                    <CheckCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                                ) : (
+                                                    <Send className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                                )}
+                                                <span>
+                                                    {confirmedNotif.readAt ? '確定通知確認済' : '確定通知済'}
+                                                </span>
+                                            </span>
+                                        )
+                                    })()}
                                 </div>
                                 {lead.confirmed_datetime && (
                                     <p className="text-[11px] text-emerald-700 font-semibold leading-snug break-words">
@@ -302,7 +340,52 @@ export function AdminLeadsMobileCard({
                             </div>
                         ) : (
                             <div className="space-y-2 min-w-0">
-                                <p className="text-xs text-slate-400">未アサイン</p>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    <p className="text-xs text-slate-400">未アサイン</p>
+                                    {(() => {
+                                        const notifList = leadNotificationSummaries[lead.id] || []
+                                        const latestCancel = notifList.find(
+                                            (n) =>
+                                                n.type === 'assignment_cancelled' ||
+                                                n.type === 'assignment_reassigned_away'
+                                        )
+                                        const recruitingNotifs = notifList.filter(
+                                            (n) => n.type === 'lead_recruiting'
+                                        )
+                                        const uniqueRecruitedCoaches = new Set(
+                                            recruitingNotifs.map((n) => n.coachId)
+                                        ).size
+                                        const readRecruitedCount = new Set(
+                                            recruitingNotifs
+                                                .filter((n) => Boolean(n.readAt))
+                                                .map((n) => n.coachId)
+                                        ).size
+                                        return (
+                                            <>
+                                                {latestCancel && (
+                                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                                                        {latestCancel.readAt && (
+                                                            <CheckCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                                        )}
+                                                        <span>
+                                                            {latestCancel.readAt
+                                                                ? 'キャンセル通知既読'
+                                                                : 'キャンセル通知済'}
+                                                        </span>
+                                                    </span>
+                                                )}
+                                                {uniqueRecruitedCoaches > 0 && (
+                                                    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                                                        案内済 {uniqueRecruitedCoaches}名
+                                                        {readRecruitedCount > 0
+                                                            ? ` (既読${readRecruitedCount})`
+                                                            : ''}
+                                                    </span>
+                                                )}
+                                            </>
+                                        )
+                                    })()}
+                                </div>
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                     <Button
                                         type="button"

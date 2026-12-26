@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useTransition, useMemo, useCallback } from 'react'
+import { useState, useEffect, useTransition, useMemo, useCallback, useRef } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import {
@@ -24,6 +24,14 @@ import {
     RefreshCw,
     SlidersHorizontal,
     AlertCircle,
+    AlertTriangle,
+    Bookmark,
+    Copy,
+    ExternalLink,
+    Loader2,
+    MessageCircle,
+    Unlink,
+    XCircle,
 } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -49,7 +57,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 
-import { assignLeadAction } from '@/actions/leads'
+import { assignLeadAction, coachCancelOwnLeadAssignmentAction } from '@/actions/leads'
 import { CoachProposeScheduleDialog } from '@/components/coach/CoachProposeScheduleDialog'
 import { LeadAreaFilterBar } from '@/components/leads/LeadAreaFilterBar'
 import {
@@ -86,6 +94,13 @@ interface CoachLeadsClientProps {
     initialData: CoachLeadsData
     coachFacilities: string[]
     allFacilities: Array<{ id: string; name: string }>
+    coachBoardUrl?: string
+    coachBoardToken?: string
+    initialPersonalLine?: {
+        lineUserId: string
+        displayName?: string | null
+        linkedAt: string
+    } | null
 }
 
 type ActiveTab = 'open' | 'assigned'
@@ -209,6 +224,9 @@ export function CoachLeadsClient({
     initialData,
     coachFacilities,
     allFacilities,
+    coachBoardUrl,
+    coachBoardToken,
+    initialPersonalLine,
 }: CoachLeadsClientProps) {
     const router = useRouter()
     const searchParams = useSearchParams()
@@ -238,6 +256,21 @@ export function CoachLeadsClient({
     const [assignedRegionFilter, setAssignedRegionFilter] = useState<'all' | LeadRegionKey>('all')
     const [assignedOsakaSubFilter, setAssignedOsakaSubFilter] = useState<'all' | OsakaSubAreaKey>('all')
     const [highlightedLeadId, setHighlightedLeadId] = useState<string | null>(leadIdParam)
+
+    // ログイン不要ボード・個人LINE通知連携用の状態
+    const [personalLine, setPersonalLine] = useState(initialPersonalLine || null)
+    const [lineLinkDraft, setLineLinkDraft] = useState<{
+        code: string
+        expiresAt: string
+        lineDeepLinkUrl: string
+    } | null>(null)
+    const [lineLoading, setLineLoading] = useState(false)
+
+    // 担当アサインキャンセル（辞退）モーダル用の状態
+    const cancelDialogRef = useRef<HTMLDialogElement | null>(null)
+    const [cancelTargetLead, setCancelTargetLead] = useState<CoachAssignedLeadItem | null>(null)
+    const [cancelReason, setCancelReason] = useState('')
+    const [cancelling, setCancelling] = useState(false)
 
     // アサインダイアログ用の状態
     const [selectedLead, setSelectedLead] = useState<CoachOpenLeadItem | null>(null)
@@ -657,6 +690,162 @@ export function CoachLeadsClient({
         />
     )
 
+    const copyToClipboard = async (text: string, label: string) => {
+        try {
+            await navigator.clipboard.writeText(text)
+            toast.success(label)
+        } catch {
+            toast.error('コピーに失敗しました。URLを長押ししてコピーしてください。')
+        }
+    }
+
+    const handleCreateLineLink = async () => {
+        if (!coachBoardToken) return
+        setLineLoading(true)
+        try {
+            const res = await fetch('/api/proposals/coach-board-action', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    token: coachBoardToken,
+                    action: 'create_line_link',
+                }),
+            })
+            const data = await res.json()
+            if (res.ok && data.success) {
+                setLineLinkDraft({
+                    code: data.code,
+                    expiresAt: data.expiresAt,
+                    lineDeepLinkUrl: data.lineDeepLinkUrl,
+                })
+            } else {
+                toast.error(data.error || 'LINE連携コードの発行に失敗しました')
+            }
+        } catch {
+            toast.error('通信エラーが発生しました')
+        } finally {
+            setLineLoading(false)
+        }
+    }
+
+    const handleCheckLineLink = async () => {
+        if (!coachBoardToken) return
+        setLineLoading(true)
+        try {
+            const res = await fetch('/api/proposals/coach-board-action', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    token: coachBoardToken,
+                    action: 'check_line_link',
+                }),
+            })
+            const data = await res.json()
+            if (res.ok && data.success) {
+                if (data.personalLine) {
+                    setPersonalLine(data.personalLine)
+                    setLineLinkDraft(null)
+                    toast.success('個人LINE通知の連携が完了しました！')
+                } else {
+                    toast.info('まだ連携メッセージが確認できていません。LINEで送信後にもう一度押してください。')
+                }
+            }
+        } catch {
+            toast.error('通信エラーが発生しました')
+        } finally {
+            setLineLoading(false)
+        }
+    }
+
+    const handleUnlinkLine = async () => {
+        if (!coachBoardToken) return
+        setLineLoading(true)
+        try {
+            const res = await fetch('/api/proposals/coach-board-action', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    token: coachBoardToken,
+                    action: 'unlink_line',
+                }),
+            })
+            const data = await res.json()
+            if (res.ok && data.success) {
+                setPersonalLine(null)
+                toast.success('個人LINE通知の連携を解除しました')
+            }
+        } catch {
+            toast.error('通信エラーが発生しました')
+        } finally {
+            setLineLoading(false)
+        }
+    }
+
+    const openCancelModalForLead = (lead: CoachAssignedLeadItem) => {
+        setCancelTargetLead(lead)
+        setCancelReason('')
+        if (cancelDialogRef.current && !cancelDialogRef.current.open) {
+            cancelDialogRef.current.returnValue = ''
+            cancelDialogRef.current.showModal()
+        }
+    }
+
+    const closeCancelModal = () => {
+        if (cancelDialogRef.current && cancelDialogRef.current.open) {
+            cancelDialogRef.current.returnValue = ''
+            cancelDialogRef.current.close()
+        }
+        setCancelTargetLead(null)
+    }
+
+    const handleConfirmCancelAssignment = async () => {
+        if (!cancelTargetLead || !cancelReason.trim()) {
+            toast.error('キャンセル（辞退）の理由を選択または入力してください')
+            return
+        }
+        setCancelling(true)
+        try {
+            let ok = false
+            let errMsg = ''
+            if (coachBoardToken) {
+                const res = await fetch('/api/proposals/coach-board-action', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        token: coachBoardToken,
+                        action: 'cancel_assignment',
+                        leadId: cancelTargetLead.id,
+                        reason: cancelReason.trim(),
+                    }),
+                })
+                const data = await res.json()
+                ok = res.ok && Boolean(data.success)
+                errMsg = data.error || ''
+            } else {
+                const res = await coachCancelOwnLeadAssignmentAction({
+                    leadId: cancelTargetLead.id,
+                    reason: cancelReason.trim(),
+                })
+                ok = Boolean(res.success)
+                errMsg = res.error || ''
+            }
+
+            if (ok) {
+                closeCancelModal()
+                toast.success('アサインを解除し、本部へ通知しました')
+                startTransition(() => {
+                    router.refresh()
+                })
+            } else {
+                toast.error(errMsg || 'アサイン解除に失敗しました')
+            }
+        } catch {
+            toast.error('通信エラーが発生しました')
+        } finally {
+            setCancelling(false)
+        }
+    }
+
     return (
         <div className="space-y-4 sm:space-y-6 pb-8 min-w-0">
             {/* ヘッダー行 */}
@@ -693,6 +882,135 @@ export function CoachLeadsClient({
                     <RefreshCw className={`h-4 w-4 text-slate-600 ${isRefreshing ? 'animate-spin' : ''}`} />
                 </Button>
             </div>
+
+            {/* ログイン不要の通知・案件ボード ＆ 個人LINE通知連携バー */}
+            {coachBoardUrl && (
+                <div className="rounded-2xl border border-sky-200/90 bg-white p-3.5 sm:p-4 shadow-xs space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="space-y-0.5 min-w-0">
+                            <div className="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-slate-900">
+                                <Bookmark className="h-4 w-4 text-sky-600 shrink-0" />
+                                <span>ログイン不要の通知・案件ボード（ブックマーク推奨）</span>
+                            </div>
+                            <p className="text-[11px] sm:text-xs text-slate-500 leading-relaxed">
+                                ポータルに毎回ログインしなくても、アサイン確定・解除通知の履歴や担当案件を1タップで確認できます。
+                            </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() =>
+                                    copyToClipboard(
+                                        coachBoardUrl,
+                                        'ログイン不要ボードのURLをコピーしました（ブックマークやLINE Keepメモに保存できます）'
+                                    )
+                                }
+                                className="min-h-[40px] text-xs font-semibold bg-white"
+                            >
+                                <Copy className="h-3.5 w-3.5 mr-1.5 shrink-0" />
+                                URLをコピー
+                            </Button>
+                            <Button
+                                asChild
+                                size="sm"
+                                className="min-h-[40px] bg-sky-600 text-white hover:bg-sky-700 text-xs font-bold"
+                            >
+                                <a href={coachBoardUrl} target="_blank" rel="noopener noreferrer">
+                                    <ExternalLink className="h-3.5 w-3.5 mr-1.5 shrink-0" />
+                                    ボードを開く
+                                </a>
+                            </Button>
+                            {coachBoardToken &&
+                                (personalLine ? (
+                                    <div className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-900">
+                                        <MessageCircle className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                                        <span>
+                                            個人LINE通知：連携済
+                                            {personalLine.displayName
+                                                ? `（${personalLine.displayName}）`
+                                                : ''}
+                                        </span>
+                                        <button
+                                            type="button"
+                                            disabled={lineLoading}
+                                            onClick={handleUnlinkLine}
+                                            className="ml-1 text-[11px] text-slate-500 hover:text-rose-700 underline"
+                                        >
+                                            解除
+                                        </button>
+                                    </div>
+                                ) : (
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        disabled={lineLoading}
+                                        onClick={handleCreateLineLink}
+                                        className="min-h-[40px] border-emerald-300 bg-emerald-50/70 text-emerald-900 hover:bg-emerald-100/80 text-xs font-bold"
+                                    >
+                                        {lineLoading ? (
+                                            <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin shrink-0" />
+                                        ) : (
+                                            <MessageCircle className="h-3.5 w-3.5 mr-1.5 text-emerald-600 shrink-0" />
+                                        )}
+                                        個人LINE通知を連携
+                                    </Button>
+                                ))}
+                        </div>
+                    </div>
+
+                    {lineLinkDraft && !personalLine && (
+                        <div className="rounded-xl border border-emerald-300 bg-emerald-50/80 p-3 space-y-2 text-xs text-emerald-950">
+                            <p className="font-bold">
+                                下のボタンから公式LINEを開き、表示される連携メッセージをそのまま送信すると完了します。
+                            </p>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <Button
+                                    asChild
+                                    size="sm"
+                                    className="min-h-[40px] bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-bold"
+                                >
+                                    <a
+                                        href={lineLinkDraft.lineDeepLinkUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                    >
+                                        <ExternalLink className="h-3.5 w-3.5 mr-1.5 shrink-0" />
+                                        LINEを開いて連携送信
+                                    </a>
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={lineLoading}
+                                    onClick={handleCheckLineLink}
+                                    className="min-h-[40px] bg-white border-emerald-300 text-emerald-900 text-xs font-semibold"
+                                >
+                                    連携完了を確認
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() =>
+                                        copyToClipboard(
+                                            `コーチ通知連携:${lineLinkDraft.code}`,
+                                            '連携コードをコピーしました。公式LINEに貼り付けて送信してください'
+                                        )
+                                    }
+                                    className="min-h-[40px] text-xs font-semibold"
+                                >
+                                    <Copy className="h-3.5 w-3.5 mr-1" />
+                                    コード({lineLinkDraft.code})をコピー
+                                </Button>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            )}
 
             {/* 設定未完了時の控えめなリマインド（マッチング精度・自動通知向上） */}
             {(!initialData.hasLocationPreferences || !initialData.hasLineUrl) && (
@@ -1047,6 +1365,7 @@ export function CoachLeadsClient({
                                                         key={lead.id}
                                                         lead={lead}
                                                         isHighlighted={highlightedLeadId === lead.id}
+                                                        onCancelRequest={() => openCancelModalForLead(lead)}
                                                     />
                                                 ))}
                                             </div>
@@ -1060,6 +1379,7 @@ export function CoachLeadsClient({
                                             key={lead.id}
                                             lead={lead}
                                             isHighlighted={highlightedLeadId === lead.id}
+                                            onCancelRequest={() => openCancelModalForLead(lead)}
                                         />
                                     ))}
                                 </div>
@@ -1068,6 +1388,103 @@ export function CoachLeadsClient({
                     )}
                 </div>
             )}
+
+            {/* 担当アサインキャンセル（辞退）確認モーダル（ネイティブ <dialog>） */}
+            <dialog
+                ref={cancelDialogRef}
+                aria-labelledby="coach-portal-cancel-title"
+                className="m-auto w-[calc(100vw-1.5rem)] max-w-md rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-xl backdrop:bg-slate-950/50 [overscroll-behavior:contain] backdrop:[overscroll-behavior:contain]"
+            >
+                <div className="p-5 space-y-4">
+                    <div className="flex items-start gap-3">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-rose-100 text-rose-700 shrink-0">
+                            <AlertTriangle className="h-5 w-5" />
+                        </div>
+                        <div className="space-y-1">
+                            <h1 id="coach-portal-cancel-title" className="text-base font-bold text-slate-900">
+                                {cancelTargetLead
+                                    ? `${cancelTargetLead.name} 様のアサインを解除しますか？`
+                                    : 'アサインをキャンセル（辞退）しますか？'}
+                            </h1>
+                            <p className="text-xs text-slate-600 leading-relaxed">
+                                解除すると案件は「募集開始」へ戻り、本部およびあなた宛てにキャンセル通知が自動送信されます。
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="space-y-2">
+                        <span className="text-xs font-bold text-slate-700 block">
+                            よく使う理由から選択（または下欄に入力）
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                            {[
+                                '急用・体調不良のため担当できなくなった',
+                                '施設（プール）の利用制限・休館が判明したため',
+                                '既存スケジュールとの重複が判明したため',
+                                'お客様から別日程・再調整のご相談があったため',
+                            ].map((preset) => (
+                                <button
+                                    key={preset}
+                                    type="button"
+                                    onClick={() => setCancelReason(preset)}
+                                    className={`min-h-[40px] px-2.5 py-1.5 rounded-lg border text-left text-xs transition-colors ${
+                                        cancelReason === preset
+                                            ? 'bg-rose-600 text-white border-rose-600 font-semibold'
+                                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                    }`}
+                                >
+                                    {preset}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                        <label
+                            htmlFor="coach-portal-cancel-reason"
+                            className="text-xs font-bold text-slate-700 block"
+                        >
+                            キャンセル理由（必須）
+                        </label>
+                        <Input
+                            id="coach-portal-cancel-reason"
+                            type="text"
+                            value={cancelReason}
+                            onChange={(e) => setCancelReason(e.target.value)}
+                            placeholder="理由を入力してください"
+                            className="h-11 min-h-[44px] text-xs sm:text-sm"
+                        />
+                    </div>
+
+                    <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            autoFocus
+                            disabled={cancelling}
+                            onClick={closeCancelModal}
+                            className="min-h-[44px] text-xs font-semibold"
+                        >
+                            戻る（担当を維持）
+                        </Button>
+                        <Button
+                            type="button"
+                            disabled={cancelling || !cancelReason.trim()}
+                            onClick={handleConfirmCancelAssignment}
+                            className="min-h-[44px] bg-rose-600 text-white hover:bg-rose-700 text-xs font-bold"
+                        >
+                            {cancelling ? (
+                                <>
+                                    <Loader2 className="h-4 w-4 mr-1.5 animate-spin shrink-0" />
+                                    解除処理中...
+                                </>
+                            ) : (
+                                'アサインを解除して本部へ通知'
+                            )}
+                        </Button>
+                    </div>
+                </div>
+            </dialog>
         </div>
     )
 }
@@ -1321,14 +1738,32 @@ function OpenLeadCard({
                             </div>
                         )}
                         {locationDisplayMode !== 'hide' && (
-                            <div className="space-y-1 min-w-0">
-                                <span className="text-xs text-slate-500 font-medium">レッスン予定場所</span>
-                                <div className="flex items-start gap-1.5 text-slate-800 min-w-0">
-                                    <MapPin className="h-4 w-4 text-sky-600 shrink-0 mt-0.5" />
-                                    <span className="font-semibold text-sky-700 break-words min-w-0 flex-1">
-                                        {lead.lesson_location || '未設定'}
-                                    </span>
-                                </div>
+                            <div className="space-y-1.5 min-w-0">
+                                <span className="text-xs text-slate-500 font-medium">
+                                    レッスン予定場所（選定プール）
+                                </span>
+                                {candidates.length > 0 ? (
+                                    <div className="flex flex-wrap gap-1.5">
+                                        {candidates.map((loc, idx) => (
+                                            <span
+                                                key={loc}
+                                                className="inline-flex items-center gap-1 rounded-lg bg-sky-50 border border-sky-200 px-2 py-1 text-xs font-bold text-sky-900"
+                                            >
+                                                <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-sky-600 text-[10px] font-bold text-white shrink-0">
+                                                    {idx + 1}
+                                                </span>
+                                                <span className="break-words">{loc}</span>
+                                            </span>
+                                        ))}
+                                    </div>
+                                ) : (
+                                    <div className="flex items-start gap-1.5 text-slate-800 min-w-0">
+                                        <MapPin className="h-4 w-4 text-sky-600 shrink-0 mt-0.5" />
+                                        <span className="font-semibold text-sky-700 break-words min-w-0 flex-1">
+                                            {lead.lesson_location || '未設定'}
+                                        </span>
+                                    </div>
+                                )}
                             </div>
                         )}
                     </div>
@@ -1941,9 +2376,11 @@ function OpenLeadCard({
 function AssignedLeadCard({
     lead,
     isHighlighted,
+    onCancelRequest,
 }: {
     lead: CoachAssignedLeadItem
     isHighlighted: boolean
+    onCancelRequest?: () => void
 }) {
     const paymentBadge = getPaymentBadgeMeta(lead.paymentStatus)
     const areaClassification = classifyLeadArea({
@@ -2192,40 +2629,55 @@ function AssignedLeadCard({
 
             {/* フッター導線（すべて44px以上のタップ領域確保） */}
             <CardFooter className="bg-slate-50 border-t border-slate-100 p-4">
-                <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-stretch sm:items-center justify-end gap-2 w-full">
-                    {lead.studentId && (
+                <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-stretch sm:items-center justify-between gap-2 w-full">
+                    <div>
+                        {!lead.isAllReported && onCancelRequest && (
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                onClick={onCancelRequest}
+                                className="w-full sm:w-auto min-h-[44px] rounded-xl text-xs font-semibold text-rose-700 hover:bg-rose-50 hover:text-rose-800 whitespace-nowrap"
+                            >
+                                <XCircle className="h-4 w-4 mr-1.5 shrink-0" />
+                                アサインをキャンセル（辞退）
+                            </Button>
+                        )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-stretch sm:items-center justify-end gap-2">
+                        {lead.studentId && (
+                            <Button
+                                variant="outline"
+                                asChild
+                                className="w-full sm:w-auto min-h-[44px] rounded-xl text-xs font-semibold bg-white whitespace-nowrap"
+                            >
+                                <Link href={`/students?studentId=${lead.studentId}`}>
+                                    <UserCheck className="h-4 w-4 mr-1.5 shrink-0" />
+                                    カルテを見る
+                                </Link>
+                            </Button>
+                        )}
                         <Button
                             variant="outline"
                             asChild
                             className="w-full sm:w-auto min-h-[44px] rounded-xl text-xs font-semibold bg-white whitespace-nowrap"
                         >
-                            <Link href={`/students?studentId=${lead.studentId}`}>
-                                <UserCheck className="h-4 w-4 mr-1.5 shrink-0" />
-                                カルテを見る
+                            <Link href="/coach/schedule">
+                                <Calendar className="h-4 w-4 mr-1.5 shrink-0" />
+                                スケジュールで確認
                             </Link>
                         </Button>
-                    )}
-                    <Button
-                        variant="outline"
-                        asChild
-                        className="w-full sm:w-auto min-h-[44px] rounded-xl text-xs font-semibold bg-white whitespace-nowrap"
-                    >
-                        <Link href="/coach/schedule">
-                            <Calendar className="h-4 w-4 mr-1.5 shrink-0" />
-                            スケジュールで確認
-                        </Link>
-                    </Button>
-                    {!lead.isAllReported && (
-                        <Button
-                            asChild
-                            className="w-full sm:w-auto min-h-[44px] rounded-xl text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 whitespace-nowrap"
-                        >
-                            <Link href={reportHref}>
-                                <FileText className="h-4 w-4 mr-1.5 shrink-0" />
-                                報告を入力
-                            </Link>
-                        </Button>
-                    )}
+                        {!lead.isAllReported && (
+                            <Button
+                                asChild
+                                className="w-full sm:w-auto min-h-[44px] rounded-xl text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 whitespace-nowrap"
+                            >
+                                <Link href={reportHref}>
+                                    <FileText className="h-4 w-4 mr-1.5 shrink-0" />
+                                    報告を入力
+                                </Link>
+                            </Button>
+                        )}
+                    </div>
                 </div>
             </CardFooter>
         </Card>

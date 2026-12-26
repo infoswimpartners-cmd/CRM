@@ -1,11 +1,16 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
 import { stripe } from '@/lib/stripe'
 import { emailService } from '@/lib/email'
 import { formatStudentNames } from '@/lib/utils'
 import { syncLineDisplayNameForStudent } from '@/lib/line-display-name-service'
+import {
+    notifyCoachAssignmentCancelled,
+    notifyCoachAssignmentConfirmed,
+} from '@/lib/coach-notification-dispatcher'
 
 export async function updateStudent(id: string, formData: any) {
     const supabase = await createClient()
@@ -577,11 +582,11 @@ export async function updateStudentDistantOption(studentId: string, isDefaultDis
 }
 
 // 担当コーチを変更するアクション
-// students.coach_id と student_coaches テーブルを同期して更新する
+// students.coach_id と student_coaches テーブルを同期して更新し、新旧コーチへ通知する
 export async function updateStudentCoachAction(studentId: string, coachId: string | null) {
     const supabase = await createClient()
 
-    // 管理者チェック
+    // 管理者チェック（admin / owner）
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return { success: false, error: 'Unauthorized' }
 
@@ -591,46 +596,51 @@ export async function updateStudentCoachAction(studentId: string, coachId: strin
         .eq('id', user.id)
         .single()
 
-    if (adminCheck?.role !== 'admin') {
+    if (!adminCheck || !['admin', 'owner'].includes(adminCheck.role || '')) {
         return { success: false, error: '管理者権限が必要です' }
     }
 
+    const supabaseAdmin = createAdminClient()
+    const normalizedCoachId = coachId && coachId !== 'unassigned' ? coachId : null
+
     try {
-        const { data: prevStudent } = await supabase
+        const { data: prevStudent } = await supabaseAdmin
             .from('students')
-            .select('full_name, status, coach_id, line_user_id')
+            .select('full_name, full_name_kana, status, coach_id, line_user_id')
             .eq('id', studentId)
             .maybeSingle()
 
+        const prevCoachId = prevStudent?.coach_id || null
+
         // 1. students テーブルの coach_id を更新
-        const { error: studentUpdateError } = await supabase
+        const { error: studentUpdateError } = await supabaseAdmin
             .from('students')
-            .update({ coach_id: coachId })
+            .update({ coach_id: normalizedCoachId })
             .eq('id', studentId)
 
         if (studentUpdateError) throw studentUpdateError
 
-        if (coachId) {
+        if (normalizedCoachId) {
             // 2. student_coaches テーブルの既存 main ロールを削除して新規登録
             //    （メインコーチは1名のみとする）
-            await supabase
+            await supabaseAdmin
                 .from('student_coaches')
                 .delete()
                 .eq('student_id', studentId)
                 .eq('role', 'main')
 
             // 3. 新しいメインコーチを登録（重複を避けるため upsert）
-            const { error: relError } = await supabase
+            const { error: relError } = await supabaseAdmin
                 .from('student_coaches')
                 .upsert(
-                    { student_id: studentId, coach_id: coachId, role: 'main' },
+                    { student_id: studentId, coach_id: normalizedCoachId, role: 'main' },
                     { onConflict: 'student_id,coach_id' }
                 )
 
             if (relError) throw relError
         } else {
             // coachId が null の場合は main ロールのコーチを解除する
-            await supabase
+            await supabaseAdmin
                 .from('student_coaches')
                 .delete()
                 .eq('student_id', studentId)
@@ -645,19 +655,78 @@ export async function updateStudentCoachAction(studentId: string, coachId: strin
                     name: prevStudent.full_name,
                     lineUserId: prevStudent.line_user_id,
                     status: prevStudent.status,
-                    coachId: prevStudent.coach_id || null,
+                    coachId: prevCoachId,
                 },
                 next: {
                     name: prevStudent.full_name,
                     lineUserId: prevStudent.line_user_id,
                     status: prevStudent.status,
-                    coachId: coachId || null,
+                    coachId: normalizedCoachId,
                 },
             })
         }
 
+        // 4. 担当変更・解除・新規アサイン時のコーチ通知（非ブロッキング）
+        const studentName = prevStudent?.full_name || '生徒'
+        const notifyTasks: Promise<unknown>[] = []
+
+        if (prevCoachId && prevCoachId !== normalizedCoachId) {
+            notifyTasks.push(
+                (async () => {
+                    const { data: oldCoach } = await supabaseAdmin
+                        .from('profiles')
+                        .select('full_name, email')
+                        .eq('id', prevCoachId)
+                        .maybeSingle()
+                    await notifyCoachAssignmentCancelled({
+                        coachId: prevCoachId,
+                        coachName: oldCoach?.full_name || null,
+                        coachEmail: oldCoach?.email || null,
+                        studentId,
+                        studentName,
+                        reason: normalizedCoachId
+                            ? '事務局による担当コーチ変更のため'
+                            : '事務局による担当コーチ解除のため',
+                        cancelledByLabel: '事務局（顧客管理）',
+                        isReassigned: Boolean(normalizedCoachId),
+                    })
+                })().catch((e) =>
+                    console.warn('[updateStudentCoachAction] Old coach cancel notify warning:', e)
+                )
+            )
+        }
+
+        if (normalizedCoachId && normalizedCoachId !== prevCoachId) {
+            notifyTasks.push(
+                (async () => {
+                    const { data: newCoach } = await supabaseAdmin
+                        .from('profiles')
+                        .select('full_name, email')
+                        .eq('id', normalizedCoachId)
+                        .maybeSingle()
+                    await notifyCoachAssignmentConfirmed({
+                        coachId: normalizedCoachId,
+                        coachName: newCoach?.full_name || null,
+                        coachEmail: newCoach?.email || null,
+                        studentId,
+                        studentName,
+                        studentKana: prevStudent?.full_name_kana || null,
+                        sourceLabel: '顧客カルテ・担当コーチ設定',
+                    })
+                })().catch((e) =>
+                    console.warn('[updateStudentCoachAction] New coach confirm notify warning:', e)
+                )
+            )
+        }
+
+        if (notifyTasks.length > 0) {
+            await Promise.allSettled(notifyTasks)
+        }
+
         revalidatePath(`/customers/${studentId}`)
         revalidatePath('/customers')
+        revalidatePath('/coach')
+        revalidatePath('/admin')
         return { success: true }
     } catch (error: any) {
         console.error('Update Student Coach Error:', error)
@@ -670,18 +739,49 @@ export async function saveStudentCoachesWithFeesAction(
     assignedCoaches: { coach_id: string; option_reward_fee?: number; option_reward_note?: string | null }[]
 ) {
     const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return { success: false, error: 'Unauthorized' }
+
+    const { data: myProfile } = await supabase
+        .from('profiles')
+        .select('role')
+        .eq('id', user.id)
+        .maybeSingle()
+
+    if (!myProfile || !['admin', 'owner'].includes(myProfile.role || '')) {
+        return { success: false, error: '管理者権限が必要です' }
+    }
+
+    const supabaseAdmin = createAdminClient()
 
     try {
-        const { data: prevStudent } = await supabase
-            .from('students')
-            .select('full_name, status, coach_id, line_user_id')
-            .eq('id', studentId)
-            .maybeSingle()
+        const [{ data: prevStudent }, { data: prevRelations }] = await Promise.all([
+            supabaseAdmin
+                .from('students')
+                .select('full_name, full_name_kana, status, coach_id, line_user_id')
+                .eq('id', studentId)
+                .maybeSingle(),
+            supabaseAdmin
+                .from('student_coaches')
+                .select('coach_id')
+                .eq('student_id', studentId),
+        ])
+
+        const prevCoachSet = new Set<string>(
+            (prevRelations || []).map((r: { coach_id: string }) => r.coach_id).filter(Boolean)
+        )
+        if (prevStudent?.coach_id) {
+            prevCoachSet.add(prevStudent.coach_id)
+        }
 
         const primaryCoachId = assignedCoaches.length > 0 ? assignedCoaches[0].coach_id : null
+        const nextCoachIds = Array.from(
+            new Set(assignedCoaches.map((c) => c.coach_id).filter(Boolean))
+        )
+        const nextCoachSet = new Set<string>(nextCoachIds)
 
         // 1. Update students table
-        const { error: studentError } = await supabase
+        const { error: studentError } = await supabaseAdmin
             .from('students')
             .update({ coach_id: primaryCoachId })
             .eq('id', studentId)
@@ -689,7 +789,7 @@ export async function saveStudentCoachesWithFeesAction(
         if (studentError) throw studentError
 
         // 2. Clear existing student_coaches
-        await supabase.from('student_coaches').delete().eq('student_id', studentId)
+        await supabaseAdmin.from('student_coaches').delete().eq('student_id', studentId)
 
         // 3. Insert new student_coaches
         if (assignedCoaches.length > 0) {
@@ -701,7 +801,7 @@ export async function saveStudentCoachesWithFeesAction(
                 option_reward_note: c.option_reward_note || null
             }))
 
-            const { error: insertError } = await supabase.from('student_coaches').insert(records)
+            const { error: insertError } = await supabaseAdmin.from('student_coaches').insert(records)
             if (insertError) throw insertError
         }
 
@@ -722,6 +822,72 @@ export async function saveStudentCoachesWithFeesAction(
                     coachId: primaryCoachId || null,
                 },
             })
+        }
+
+        // 4. 新規追加コーチへ確定通知・解除されたコーチへ解除通知
+        const addedCoachIds = nextCoachIds.filter((id) => !prevCoachSet.has(id))
+        const removedCoachIds = Array.from(prevCoachSet).filter((id) => !nextCoachSet.has(id))
+        const allAffectedIds = [...addedCoachIds, ...removedCoachIds]
+
+        if (allAffectedIds.length > 0) {
+            const { data: affectedProfiles } = await supabaseAdmin
+                .from('profiles')
+                .select('id, full_name, email')
+                .in('id', allAffectedIds)
+            const profileMap = new Map<string, { full_name: string | null; email: string | null }>()
+            for (const p of (affectedProfiles || []) as Array<{
+                id: string
+                full_name: string | null
+                email: string | null
+            }>) {
+                profileMap.set(p.id, { full_name: p.full_name, email: p.email })
+            }
+
+            const studentName = prevStudent?.full_name || '生徒'
+            const notifyTasks: Promise<unknown>[] = []
+
+            for (const removedId of removedCoachIds) {
+                const prof = profileMap.get(removedId)
+                notifyTasks.push(
+                    notifyCoachAssignmentCancelled({
+                        coachId: removedId,
+                        coachName: prof?.full_name || null,
+                        coachEmail: prof?.email || null,
+                        studentId,
+                        studentName,
+                        reason:
+                            nextCoachIds.length > 0
+                                ? '事務局による担当コーチ編成変更のため'
+                                : '事務局による担当コーチ解除のため',
+                        cancelledByLabel: '事務局（顧客カルテ）',
+                        isReassigned: nextCoachIds.length > 0,
+                    }).catch((e) =>
+                        console.warn('[saveStudentCoachesWithFeesAction] Cancel notify warning:', e)
+                    )
+                )
+            }
+
+            for (const addedId of addedCoachIds) {
+                const prof = profileMap.get(addedId)
+                const isMain = addedId === primaryCoachId
+                notifyTasks.push(
+                    notifyCoachAssignmentConfirmed({
+                        coachId: addedId,
+                        coachName: prof?.full_name || null,
+                        coachEmail: prof?.email || null,
+                        studentId,
+                        studentName,
+                        studentKana: prevStudent?.full_name_kana || null,
+                        sourceLabel: isMain
+                            ? '顧客カルテ・メイン担当コーチ設定'
+                            : '顧客カルテ・サブ担当コーチ設定',
+                    }).catch((e) =>
+                        console.warn('[saveStudentCoachesWithFeesAction] Confirm notify warning:', e)
+                    )
+                )
+            }
+
+            await Promise.allSettled(notifyTasks)
         }
 
         revalidatePath(`/customers/${studentId}`)

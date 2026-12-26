@@ -52,9 +52,15 @@ import {
     approveAndDispatchLeadAction,
     getLeadApprovalWebhookConfigAction,
     saveLeadApprovalWebhookConfigAction,
-    testSendLeadApprovalMessageAction
+    testSendLeadApprovalMessageAction,
+    getLeadNotificationSummariesAction,
+    type LeadNotificationSummaryItem,
 } from '@/actions/leads'
 import { suggestCandidateLocations } from '@/lib/location-matcher'
+import {
+    isPlaceholderLocation,
+    parseCandidateLocations,
+} from '@/lib/lead-location-proposal'
 import { getAdminLeadProposalsAction } from '@/actions/lead-proposals'
 import {
     LeadProposalsDialog,
@@ -76,6 +82,8 @@ import {
     type LeadRegionKey,
     type OsakaSubAreaKey,
 } from '@/lib/lead-area-grouping'
+import { PreDispatchLocationDialog } from '@/components/admin/PreDispatchLocationDialog'
+import { CancelLeadAssignmentDialog } from '@/components/admin/CancelLeadAssignmentDialog'
 import {
     LessonDurationMinutes,
     isNinetyMinuteLead,
@@ -151,6 +159,8 @@ function calculateAge(birthDateString: string | null | undefined): number | null
 interface Facility {
     id: string
     name: string
+    facility_fee?: number | null
+    is_facility_fee_applied?: boolean | null
 }
 
 interface Webhook {
@@ -263,6 +273,17 @@ function AdminLeadsContent() {
     const [allLeadProposals, setAllLeadProposals] = useState<AdminProposalRow[]>([])
     const [proposalDialogLead, setProposalDialogLead] = useState<Lead | null>(null)
     const [isProposalDialogOpen, setIsProposalDialogOpen] = useState(false)
+
+    // 案件通知前の場所確認・選択モーダル＆アサイン解除モーダル＆コーチ通知履歴サマリーのステート
+    const [preDispatchDialogLead, setPreDispatchDialogLead] = useState<Lead | null>(null)
+    const [preDispatchDialogMode, setPreDispatchDialogMode] = useState<'dispatch' | 'save_only'>('dispatch')
+    const [isPreDispatchDialogOpen, setIsPreDispatchDialogOpen] = useState(false)
+    const [cancelDialogLead, setCancelDialogLead] = useState<Lead | null>(null)
+    const [isCancelDialogOpen, setIsCancelDialogOpen] = useState(false)
+    const [leadNotificationSummaries, setLeadNotificationSummaries] = useState<
+        Record<string, LeadNotificationSummaryItem[]>
+    >({})
+    const [editFacilitySearchOpen, setEditFacilitySearchOpen] = useState(false)
 
     // 案件編集用のステート
     const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
@@ -688,6 +709,21 @@ function AdminLeadsContent() {
     const fetchData = async () => {
         setLoading(true)
         try {
+            const fetchFacilitiesWithFallback = async (): Promise<{ data: Facility[] | null }> => {
+                const res = await supabase
+                    .from('facilities')
+                    .select('id, name, facility_fee, is_facility_fee_applied')
+                    .order('name', { ascending: true })
+                if (!res.error && res.data) {
+                    return { data: res.data as Facility[] }
+                }
+                const fallback = await supabase
+                    .from('facilities')
+                    .select('id, name')
+                    .order('name', { ascending: true })
+                return { data: (fallback.data as Facility[]) || null }
+            }
+
             // リード一覧表示に必要なデータを最優先で並列取得
             const primaryPromise = Promise.all([
                 supabase
@@ -697,10 +733,7 @@ function AdminLeadsContent() {
                 supabase
                     .from('profiles')
                     .select('id, full_name, role'),
-                supabase
-                    .from('facilities')
-                    .select('id, name')
-                    .order('name', { ascending: true }),
+                fetchFacilitiesWithFallback(),
                 supabase
                     .from('google_chat_webhooks')
                     .select('*')
@@ -751,6 +784,15 @@ function AdminLeadsContent() {
                     locations[l.id] = l.lesson_location || suggestCandidateLocations(l.area, facilityNames)
                 })
                 setSelectedLocations(locations)
+
+                // 各案件のコーチ通知送信履歴・既読状況を非ブロッキング取得
+                getLeadNotificationSummariesAction(leadsData.map((l) => l.id))
+                    .then((notifRes) => {
+                        if (notifRes.success) {
+                            setLeadNotificationSummaries(notifRes.summaries || {})
+                        }
+                    })
+                    .catch(() => {})
             }
 
             if (webhooksData) {
@@ -1157,24 +1199,23 @@ function AdminLeadsContent() {
         }
     }
 
-    const handleCancelAssignment = async (leadId: string) => {
-        if (!confirm('この案件のアサインを解除してもよろしいですか？\n担当コーチの紐付けが解除され、生徒のステータスも「体験予定」に戻ります。')) return
+    const handleOpenPreDispatchDialog = (
+        lead: Lead,
+        mode: 'dispatch' | 'save_only' = 'dispatch',
+        draftLocationOverride?: string
+    ) => {
+        setPreDispatchDialogLead(
+            draftLocationOverride !== undefined
+                ? { ...lead, lesson_location: draftLocationOverride }
+                : lead
+        )
+        setPreDispatchDialogMode(mode)
+        setIsPreDispatchDialogOpen(true)
+    }
 
-        setCancelingStates(prev => ({ ...prev, [leadId]: true }))
-        try {
-            const res = await cancelLeadAssignmentAction(leadId)
-            if (res.success) {
-                toast.success('アサインを解除しました')
-                await fetchData()
-            } else {
-                toast.error(res.error || 'アサイン解除に失敗しました')
-            }
-        } catch (error) {
-            toast.error('エラーが発生しました')
-            console.error(error)
-        } finally {
-            setCancelingStates(prev => ({ ...prev, [leadId]: false }))
-        }
+    const handleOpenCancelDialog = (lead: Lead) => {
+        setCancelDialogLead(lead)
+        setIsCancelDialogOpen(true)
     }
 
     const handleOpenAssignDialog = (lead: Lead) => {
@@ -1241,7 +1282,7 @@ function AdminLeadsContent() {
                     if (l.id === assigningLead.id) {
                         return {
                             ...l,
-                            status: 'scheduled',
+                            status: '体験確定',
                             assigned_coach_id: assignTargetCoachId,
                             assigned_at: new Date().toISOString(),
                             confirmed_datetime: assignConfirmedDate.trim(),
@@ -2088,32 +2129,48 @@ function AdminLeadsContent() {
                                                     </SelectContent>
                                                 </Select>
                                             </div>
-                                            {/* 担当コーチ確認・再アサイン導線 */}
+                                            {/* 担当コーチ確認・再アサイン・解除導線 */}
                                             {(() => {
                                                 const currentLead = leads.find(l => l.id === editingLeadId)
                                                 const assignedCoach = currentLead?.assigned_coach_id ? coaches.find(c => c.id === currentLead.assigned_coach_id) : null
                                                 return (
                                                     <div className="space-y-1.5">
                                                         <Label className="text-xs font-semibold text-gray-700">担当コーチ（アサイン）</Label>
-                                                        <div className="flex items-center gap-2 h-9 px-3 bg-gray-50/50 border border-gray-200 rounded-md text-xs justify-between">
+                                                        <div className="flex items-center gap-1.5 h-9 px-3 bg-gray-50/50 border border-gray-200 rounded-md text-xs justify-between">
                                                             <span className="font-medium text-gray-900 truncate">
                                                                 {assignedCoach ? `${assignedCoach.full_name} コーチ` : '未アサイン'}
                                                             </span>
-                                                            <Button
-                                                                type="button"
-                                                                size="sm"
-                                                                variant="outline"
-                                                                className="h-6 text-[10px] font-bold text-blue-700 border-blue-200 hover:bg-blue-50 px-2 shrink-0 flex items-center gap-1 cursor-pointer"
-                                                                onClick={() => {
-                                                                    if (currentLead) {
-                                                                        setIsEditDialogOpen(false)
-                                                                        handleOpenAssignDialog(currentLead)
-                                                                    }
-                                                                }}
-                                                            >
-                                                                <UserCheck className="h-3 w-3 text-blue-600" />
-                                                                {assignedCoach ? '再アサイン' : 'アサインする'}
-                                                            </Button>
+                                                            <div className="flex items-center gap-1 shrink-0">
+                                                                <Button
+                                                                    type="button"
+                                                                    size="sm"
+                                                                    variant="outline"
+                                                                    className="h-6 text-[10px] font-bold text-blue-700 border-blue-200 hover:bg-blue-50 px-2 flex items-center gap-1 cursor-pointer"
+                                                                    onClick={() => {
+                                                                        if (currentLead) {
+                                                                            setIsEditDialogOpen(false)
+                                                                            handleOpenAssignDialog(currentLead)
+                                                                        }
+                                                                    }}
+                                                                >
+                                                                    <UserCheck className="h-3 w-3 text-blue-600" />
+                                                                    {assignedCoach ? '再アサイン' : 'アサインする'}
+                                                                </Button>
+                                                                {assignedCoach && currentLead && (
+                                                                    <Button
+                                                                        type="button"
+                                                                        size="sm"
+                                                                        variant="outline"
+                                                                        className="h-6 text-[10px] font-bold text-rose-700 border-rose-200 hover:bg-rose-50 px-2 cursor-pointer"
+                                                                        onClick={() => {
+                                                                            setIsEditDialogOpen(false)
+                                                                            handleOpenCancelDialog(currentLead)
+                                                                        }}
+                                                                    >
+                                                                        解除
+                                                                    </Button>
+                                                                )}
+                                                            </div>
                                                         </div>
                                                     </div>
                                                 )
@@ -2136,11 +2193,119 @@ function AdminLeadsContent() {
                                                 />
                                             </div>
                                             <div className="space-y-1.5">
-                                                <Label htmlFor="editLessonLocation" className="text-xs font-semibold text-gray-700">希望レッスン場所</Label>
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <Label htmlFor="editLessonLocation" className="text-xs font-semibold text-gray-700">
+                                                        予定プール・候補施設（複数選択可）
+                                                    </Label>
+                                                    <button
+                                                        type="button"
+                                                        className="text-[10px] font-semibold text-sky-700 hover:underline cursor-pointer"
+                                                        onClick={() => {
+                                                            const rec = suggestCandidateLocations(editFormArea, facilities)
+                                                            if (rec) setEditFormLessonLocation(rec)
+                                                        }}
+                                                    >
+                                                        エリア推奨を自動セット
+                                                    </button>
+                                                </div>
+                                                <Popover open={editFacilitySearchOpen} onOpenChange={setEditFacilitySearchOpen} modal={false}>
+                                                    <PopoverTrigger asChild>
+                                                        <Button
+                                                            type="button"
+                                                            variant="outline"
+                                                            className="w-full justify-between h-9 text-xs bg-gray-50/50 border-gray-200 font-normal"
+                                                        >
+                                                            <span className="truncate">
+                                                                {editFormLessonLocation || '施設マスタから候補プールを選択...'}
+                                                            </span>
+                                                            <ChevronsUpDown className="ml-2 h-3.5 w-3.5 shrink-0 opacity-50" />
+                                                        </Button>
+                                                    </PopoverTrigger>
+                                                    <PopoverContent className="w-[340px] p-0" align="start">
+                                                        <Command>
+                                                            <CommandInput placeholder="プール・施設名で検索..." className="h-8 text-xs" />
+                                                            <CommandList className="max-h-64 overflow-y-auto">
+                                                                <CommandEmpty className="py-2 text-center text-xs text-gray-500">
+                                                                    該当する施設が見つかりません
+                                                                </CommandEmpty>
+                                                                {(() => {
+                                                                    const recRaw = suggestCandidateLocations(editFormArea, facilities)
+                                                                    const recList = parseCandidateLocations(recRaw).filter(
+                                                                        (loc) => !isPlaceholderLocation(loc)
+                                                                    )
+                                                                    const recSet = new Set(recList)
+                                                                    const selectedList = parseCandidateLocations(editFormLessonLocation)
+
+                                                                    const toggleEditFacility = (name: string) => {
+                                                                        const clean = name.trim()
+                                                                        const exists = selectedList.includes(clean)
+                                                                        const next = exists
+                                                                            ? selectedList.filter((n) => n !== clean)
+                                                                            : [
+                                                                                  ...selectedList.filter(
+                                                                                      (n) => !isPlaceholderLocation(n)
+                                                                                  ),
+                                                                                  clean,
+                                                                              ]
+                                                                        setEditFormLessonLocation(next.join(', '))
+                                                                    }
+
+                                                                    return (
+                                                                        <>
+                                                                            {recList.length > 0 && (
+                                                                                <CommandGroup heading="希望エリアからの推奨プール">
+                                                                                    {recList.map((recName) => {
+                                                                                        const isChecked = selectedList.includes(recName)
+                                                                                        return (
+                                                                                            <CommandItem
+                                                                                                key={`edit-rec-${recName}`}
+                                                                                                value={`推奨 ${recName}`}
+                                                                                                onSelect={() => toggleEditFacility(recName)}
+                                                                                                className="text-xs flex items-center justify-between cursor-pointer py-1.5 px-2"
+                                                                                            >
+                                                                                                <span className="font-semibold text-sky-900">
+                                                                                                    ★ {recName}
+                                                                                                </span>
+                                                                                                {isChecked && (
+                                                                                                    <Check className="h-3.5 w-3.5 text-sky-600 shrink-0" />
+                                                                                                )}
+                                                                                            </CommandItem>
+                                                                                        )
+                                                                                    })}
+                                                                                </CommandGroup>
+                                                                            )}
+                                                                            <CommandGroup heading="全施設マスタ">
+                                                                                {facilities
+                                                                                    .filter((f) => !recSet.has(f.name.trim()))
+                                                                                    .map((facility) => {
+                                                                                        const cleanName = facility.name.trim()
+                                                                                        const isChecked = selectedList.includes(cleanName)
+                                                                                        return (
+                                                                                            <CommandItem
+                                                                                                key={facility.id}
+                                                                                                value={cleanName}
+                                                                                                onSelect={() => toggleEditFacility(cleanName)}
+                                                                                                className="text-xs flex items-center justify-between cursor-pointer py-1.5 px-2"
+                                                                                            >
+                                                                                                <span className="truncate">{cleanName}</span>
+                                                                                                {isChecked && (
+                                                                                                    <Check className="h-3.5 w-3.5 text-primary shrink-0" />
+                                                                                                )}
+                                                                                            </CommandItem>
+                                                                                        )
+                                                                                    })}
+                                                                            </CommandGroup>
+                                                                        </>
+                                                                    )
+                                                                })()}
+                                                            </CommandList>
+                                                        </Command>
+                                                    </PopoverContent>
+                                                </Popover>
                                                 <Input
                                                     id="editLessonLocation"
-                                                    placeholder="例: ○○体育館プール"
-                                                    className="text-xs h-9 bg-gray-50/50 border-gray-200"
+                                                    placeholder="自由入力・カンマ区切りで複数指定も可能です"
+                                                    className="text-[11px] h-8 bg-gray-50/50 border-gray-200 mt-1"
                                                     value={editFormLessonLocation}
                                                     onChange={(e) => setEditFormLessonLocation(e.target.value)}
                                                 />
@@ -2377,14 +2542,32 @@ function AdminLeadsContent() {
                                                         size="sm"
                                                         className="text-xs h-9 px-4 font-semibold bg-blue-600 hover:bg-blue-700 text-white gap-1 w-full sm:w-auto"
                                                         disabled={isSending}
-                                                        onClick={() => handleApproveAndDispatch(currentLead.id, editFormLessonLocation, editFormIs90Min ? 90 : 60)}
+                                                        onClick={() => {
+                                                            setApprovalDurations((prev) => ({
+                                                                ...prev,
+                                                                [currentLead.id]: editFormIs90Min ? 90 : 60,
+                                                            }))
+                                                            setIsEditDialogOpen(false)
+                                                            handleOpenPreDispatchDialog(
+                                                                {
+                                                                    ...currentLead,
+                                                                    area: editFormArea.trim() || currentLead.area,
+                                                                    notes: applyLeadDurationTag(
+                                                                        editFormNotes.trim() || currentLead.notes,
+                                                                        editFormIs90Min ? 90 : 60
+                                                                    ),
+                                                                },
+                                                                'dispatch',
+                                                                editFormLessonLocation
+                                                            )
+                                                        }}
                                                     >
                                                         {isSending ? (
                                                             <Loader2 className="h-3 w-3 animate-spin" />
                                                         ) : (
                                                             <Send className="h-3 w-3" />
                                                         )}
-                                                        {currentLead.status === '募集開始' ? 'コーチへ再案内する' : 'コーチ陣へ一斉案内（承認）'}
+                                                        {currentLead.status === '募集開始' ? '場所を確認して再案内' : '場所を確認して一斉案内（承認）'}
                                                     </Button>
                                                 )
                                             })()}
@@ -2929,6 +3112,7 @@ function AdminLeadsContent() {
                         coaches={coaches}
                         facilities={facilities}
                         allLeadProposals={allLeadProposals}
+                        leadNotificationSummaries={leadNotificationSummaries}
                         regionFilter={regionFilter}
                         onSelectRegionFilter={(next) => {
                             setRegionFilter(next)
@@ -2953,9 +3137,18 @@ function AdminLeadsContent() {
                             setProposalDialogLead(lead)
                             setIsProposalDialogOpen(true)
                         }}
-                        onApproveAndDispatch={(leadId) => handleApproveAndDispatch(leadId)}
+                        onOpenPreDispatchDialog={(lead, mode) =>
+                            handleOpenPreDispatchDialog(lead, mode)
+                        }
+                        onApproveAndDispatch={(leadId) => {
+                            const target = leads.find((l) => l.id === leadId)
+                            if (target) handleOpenPreDispatchDialog(target, 'dispatch')
+                        }}
                         onCompleteManually={handleCompleteManually}
-                        onCancelAssignment={handleCancelAssignment}
+                        onCancelAssignment={(leadId) => {
+                            const target = leads.find((l) => l.id === leadId)
+                            if (target) handleOpenCancelDialog(target)
+                        }}
                         onCopyPaymentUrl={handleCopyPaymentUrl}
                     />
 
@@ -2966,6 +3159,7 @@ function AdminLeadsContent() {
                         coaches={coaches}
                         facilities={facilities}
                         allLeadProposals={allLeadProposals}
+                        leadNotificationSummaries={leadNotificationSummaries}
                         regionFilter={regionFilter}
                         onSelectRegionFilter={(next) => {
                             setRegionFilter(next)
@@ -2990,9 +3184,18 @@ function AdminLeadsContent() {
                             setProposalDialogLead(lead)
                             setIsProposalDialogOpen(true)
                         }}
-                        onApproveAndDispatch={(leadId) => handleApproveAndDispatch(leadId)}
+                        onOpenPreDispatchDialog={(lead, mode) =>
+                            handleOpenPreDispatchDialog(lead, mode)
+                        }
+                        onApproveAndDispatch={(leadId) => {
+                            const target = leads.find((l) => l.id === leadId)
+                            if (target) handleOpenPreDispatchDialog(target, 'dispatch')
+                        }}
                         onCompleteManually={handleCompleteManually}
-                        onCancelAssignment={handleCancelAssignment}
+                        onCancelAssignment={(leadId) => {
+                            const target = leads.find((l) => l.id === leadId)
+                            if (target) handleOpenCancelDialog(target)
+                        }}
                         onCopyPaymentUrl={handleCopyPaymentUrl}
                     />
                 </TabsContent>
@@ -3727,6 +3930,57 @@ function AdminLeadsContent() {
                 coaches={coaches}
                 facilities={facilities}
                 onUpdated={fetchData}
+                onRequestCancelAssignment={
+                    proposalDialogLead?.assigned_coach_id
+                        ? () => handleOpenCancelDialog(proposalDialogLead)
+                        : undefined
+                }
+            />
+
+            {/* 案件通知前の場所（予定プール・施設）確認・選択＆マッチングプレビューモーダル */}
+            <PreDispatchLocationDialog
+                open={isPreDispatchDialogOpen}
+                onOpenChange={setIsPreDispatchDialogOpen}
+                lead={preDispatchDialogLead}
+                facilities={facilities}
+                mode={preDispatchDialogMode}
+                initialDurationMinutes={
+                    preDispatchDialogLead
+                        ? approvalDurations[preDispatchDialogLead.id] ??
+                          (isNinetyMinuteLead(preDispatchDialogLead.notes) ? 90 : 60)
+                        : 60
+                }
+                onCompleted={fetchData}
+            />
+
+            {/* アサイン解除（キャンセル）確認＆前担当コーチ通知モーダル */}
+            <CancelLeadAssignmentDialog
+                open={isCancelDialogOpen}
+                onOpenChange={setIsCancelDialogOpen}
+                lead={cancelDialogLead}
+                coachName={
+                    cancelDialogLead?.assigned_coach_id
+                        ? coaches.find((c) => c.id === cancelDialogLead.assigned_coach_id)
+                              ?.full_name || null
+                        : null
+                }
+                onCancelled={async ({ leadId, nextStatus, openRedispatchDialog }) => {
+                    const snapshot = cancelDialogLead
+                    await fetchData()
+                    if (openRedispatchDialog && nextStatus === '募集開始' && snapshot) {
+                        handleOpenPreDispatchDialog(
+                            {
+                                ...snapshot,
+                                id: leadId,
+                                status: '募集開始',
+                                assigned_coach_id: null,
+                                confirmed_datetime: null,
+                                confirmed_location: null,
+                            },
+                            'dispatch'
+                        )
+                    }
+                }}
             />
         </div>
     )
@@ -3745,5 +3999,6 @@ export default function AdminLeadsPage() {
         </Suspense>
     )
 }
+
 
 

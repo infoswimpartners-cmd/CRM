@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import {
     Calendar,
+    CalendarX2,
     CheckCircle2,
     Clock,
     Copy,
@@ -81,6 +82,10 @@ interface AdminLeadMinimal {
     datetime3: string | null
     available_times: string | null
     notes: string | null
+    status?: string | null
+    assigned_coach_id?: string | null
+    confirmed_datetime?: string | null
+    confirmed_location?: string | null
     proposal_status?: string | null
     proposal_admin_message?: string | null
     proposal_customer_replied_at?: string | null
@@ -94,6 +99,7 @@ interface LeadProposalsDialogProps {
     coaches: Array<{ id: string; full_name: string | null; role?: string | null }>
     facilities: Array<{ id: string; name: string }>
     onUpdated: () => void
+    onRequestCancelAssignment?: () => void
 }
 
 function getJstTomorrow(): string {
@@ -112,6 +118,7 @@ export function LeadProposalsDialog({
     coaches,
     facilities,
     onUpdated,
+    onRequestCancelAssignment,
 }: LeadProposalsDialogProps) {
     const [proposals, setProposals] = useState<AdminProposalRow[]>([])
     const [loading, setLoading] = useState(false)
@@ -306,6 +313,38 @@ export function LeadProposalsDialog({
                 </DialogHeader>
 
                 <div className="space-y-4 py-2">
+                    {/* アサイン確定済みの場合は確定情報と解除（再調整）ボタンを表示 */}
+                    {lead.assigned_coach_id && (
+                        <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="space-y-0.5 text-emerald-950">
+                                <div className="font-bold flex items-center gap-1.5">
+                                    <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                                    <span>
+                                        担当確定済：{coachNameMap.get(lead.assigned_coach_id) || '担当コーチ'} コーチ
+                                    </span>
+                                </div>
+                                <div className="text-[11px] text-emerald-800">
+                                    日時：{lead.confirmed_datetime || '未設定'} ／ 会場：{lead.confirmed_location || '未設定'}
+                                </div>
+                            </div>
+                            {onRequestCancelAssignment && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => {
+                                        onOpenChange(false)
+                                        onRequestCancelAssignment()
+                                    }}
+                                    className="h-8 text-xs font-bold border-rose-300 text-rose-700 bg-white hover:bg-rose-50 shrink-0 gap-1"
+                                >
+                                    <CalendarX2 className="h-3.5 w-3.5" />
+                                    アサインを解除して再調整
+                                </Button>
+                            )}
+                        </div>
+                    )}
+
                     {/* 案件の元条件サマリー */}
                     <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs space-y-1 text-slate-700">
                         <div>

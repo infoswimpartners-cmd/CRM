@@ -1,15 +1,19 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getCoachGoogleChatWebhookUrl } from '@/lib/coach-notifications'
-import { sendGoogleChatMessage } from '@/lib/google-chat'
+import { notifyCoachLeadRecruitment } from '@/lib/coach-notification-dispatcher'
+import { getCoachPersonalLineLink } from '@/lib/coach-notification-store'
 import { autoDetectLocationForLead } from '@/lib/location-matcher'
-import { formatFlexibleLocationChatNotice } from '@/lib/lead-location-proposal'
-import { formatScarceScheduleChatNotice } from '@/lib/lead-schedule-proposal'
-import { buildCoachQuickProposeUrl } from '@/lib/proposal-token'
+import { parseCandidateLocations } from '@/lib/lead-location-proposal'
+import {
+    COACH_ACTIVITY_STATUS_PREFIX,
+    normalizeCoachActivityStatus,
+} from '@/lib/coach-activity-status'
 import { PREFECTURES } from '@/lib/constants/area-stations'
 
 export interface MatchCandidate {
     coachId: string
     coachName: string
+    coachEmail?: string | null
     webhookUrl: string
     score: number
     matchedReasons: string[]
@@ -35,20 +39,6 @@ const DAY_MAP: Record<string, string> = {
     '4': '木', 'thu': '木', 'thursday': '木', '木曜日': '木', '木': '木',
     '5': '金', 'fri': '金', 'friday': '金', '金曜日': '金', '金': '金',
     '6': '土', 'sat': '土', 'saturday': '土', '土曜日': '土', '土': '土',
-}
-
-// 年齢を計算するヘルパー関数
-function calculateAge(birthDateString: string | null | undefined): number | null {
-    if (!birthDateString) return null
-    const birthDate = new Date(birthDateString)
-    if (isNaN(birthDate.getTime())) return null
-    const today = new Date()
-    let age = today.getFullYear() - birthDate.getFullYear()
-    const m = today.getMonth() - birthDate.getMonth()
-    if (m < 0 || (m === 0 && today.getDate() < birthDate.getDate())) {
-        age--
-    }
-    return age
 }
 
 /**
@@ -1009,7 +999,7 @@ export async function selectMatchingCoachesForLead(
     // 1. アクティブな全コーチを取得
     const { data: coaches, error: coachError } = await supabaseAdmin
         .from('profiles')
-        .select('id, full_name, base_area, role')
+        .select('id, full_name, email, base_area, role')
         .in('role', ['coach', 'admin'])
         .eq('status', 'active')
 
@@ -1020,6 +1010,20 @@ export async function selectMatchingCoachesForLead(
             allActiveCoachesCount: 0,
             mode: 'no_match',
             reason: 'アクティブなコーチが見つかりませんでした',
+        }
+    }
+
+    // 1.5 非稼働設定（coach_activity_status === 'inactive'）のコーチを除外
+    const { data: activityConfigs } = await supabaseAdmin
+        .from('app_configs')
+        .select('key, value')
+        .like('key', `${COACH_ACTIVITY_STATUS_PREFIX}%`)
+
+    const inactiveCoachIds = new Set<string>()
+    for (const row of activityConfigs || []) {
+        const cid = String(row.key || '').replace(COACH_ACTIVITY_STATUS_PREFIX, '')
+        if (cid && normalizeCoachActivityStatus(row.value) === 'inactive') {
+            inactiveCoachIds.add(cid)
         }
     }
 
@@ -1075,15 +1079,27 @@ export async function selectMatchingCoachesForLead(
         ...extractDaysFromDateStr(lead.available_times),
     ]))
 
-    // 各コーチの個別 Webhook URL を解決しながらマッチングスコアを計算
+    // 各コーチの送信先（Google Chat / Email / 個人LINE）を解決しながらマッチングスコアを計算
     const candidates: MatchCandidate[] = []
-    const allValidCoachesWithWebhook: MatchCandidate[] = []
+    const allValidReachableCoaches: MatchCandidate[] = []
 
-    for (const coach of coaches) {
-        // コーチ専用の Google Chat Webhook を解決
-        const { webhookUrl, coachName } = await getCoachGoogleChatWebhookUrl(supabaseAdmin, coach.id, coach.full_name)
-        if (!webhookUrl) {
-            // Webhook未設定のコーチは送信先がないためスキップ
+    for (const coach of coaches as Array<{
+        id: string
+        full_name: string | null
+        email?: string | null
+        base_area: string | null
+        role: string | null
+    }>) {
+        if (inactiveCoachIds.has(coach.id)) continue
+
+        const [{ webhookUrl, coachName }, personalLine] = await Promise.all([
+            getCoachGoogleChatWebhookUrl(supabaseAdmin, coach.id, coach.full_name || undefined),
+            getCoachPersonalLineLink(coach.id).catch(() => null),
+        ])
+
+        const coachEmail = coach.email?.trim() || null
+        if (!webhookUrl && !coachEmail && !personalLine?.lineUserId) {
+            // いずれの通知チャネル（Google Chat・メール・個人LINE）も未登録の場合のみスキップ
             continue
         }
 
@@ -1117,7 +1133,8 @@ export async function selectMatchingCoachesForLead(
         const candidateBase: MatchCandidate = {
             coachId: coach.id,
             coachName: coachName || coach.full_name || 'コーチ',
-            webhookUrl,
+            coachEmail,
+            webhookUrl: webhookUrl || '',
             score: evaluation.score,
             matchedReasons: evaluation.matchedReasons,
             matchedStations: evaluation.matchedStations,
@@ -1125,7 +1142,7 @@ export async function selectMatchingCoachesForLead(
             matchedDays: evaluation.matchedDays,
         }
 
-        allValidCoachesWithWebhook.push(candidateBase)
+        allValidReachableCoaches.push(candidateBase)
 
         // 稼働可能エリアまたは過去レッスン実績に合致したコーチのみを候補に選定（該当しないコーチは除外）
         if (evaluation.isAreaMatched) {
@@ -1141,7 +1158,7 @@ export async function selectMatchingCoachesForLead(
         return {
             leadId: lead.id,
             selectedCoaches: candidates,
-            allActiveCoachesCount: allValidCoachesWithWebhook.length,
+            allActiveCoachesCount: allValidReachableCoaches.length,
             mode: 'matched',
             reason: `稼働可能エリア・過去レッスン実績に合致するコーチが ${candidates.length} 名見つかりました。`,
         }
@@ -1149,7 +1166,7 @@ export async function selectMatchingCoachesForLead(
         return {
             leadId: lead.id,
             selectedCoaches: [],
-            allActiveCoachesCount: allValidCoachesWithWebhook.length,
+            allActiveCoachesCount: allValidReachableCoaches.length,
             mode: 'no_match',
             reason: '稼働可能エリアおよび過去のレッスン実績に合致するコーチが見つかりませんでした。',
         }
@@ -1157,11 +1174,11 @@ export async function selectMatchingCoachesForLead(
 }
 
 /**
- * 新規案件を適格コーチの個別 Google Chat スペースへ自動送信する
+ * 新規案件を適格コーチへマルチチャネル（Google Chat Card v2 ＋ HTML/テキストメール ＋ 個人LINE Flex）で自動配信＆履歴記録する
  */
 export async function dispatchNewLeadToMatchingCoaches(
     leadId: string,
-    options?: { siteUrl?: string }
+    options?: { siteUrl?: string; isAdminCuratedLocation?: boolean }
 ): Promise<{
     success: boolean
     sentCount: number
@@ -1193,9 +1210,9 @@ export async function dispatchNewLeadToMatchingCoaches(
 
         // 2. レッスン予定場所の自動選定（未設定の場合、顧客エリアから自動検出してマッチングにも反映）
         let candidateLocation = lead.lesson_location?.trim() || ''
+        const hadExplicitLocation = Boolean(candidateLocation)
         if (!candidateLocation) {
             candidateLocation = await autoDetectLocationForLead(supabaseAdmin, lead.area)
-            // 自動選定した候補プールをリード情報に保存
             try {
                 await supabaseAdmin
                     .from('leads')
@@ -1206,15 +1223,19 @@ export async function dispatchNewLeadToMatchingCoaches(
             }
         }
 
+        const candidateLocations = parseCandidateLocations(candidateLocation)
+        const isAdminCuratedLocation =
+            options?.isAdminCuratedLocation !== undefined
+                ? Boolean(options.isAdminCuratedLocation)
+                : hadExplicitLocation
+
         // 3. マッチング実行
-        const matchResult = await selectMatchingCoachesForLead(
-            { ...lead, lesson_location: candidateLocation },
-            supabaseAdmin
-        )
+        const enrichedLead = { ...lead, lesson_location: candidateLocation }
+        const matchResult = await selectMatchingCoachesForLead(enrichedLead, supabaseAdmin)
         const targetCoaches = matchResult.selectedCoaches
 
         if (targetCoaches.length === 0) {
-            console.warn(`[Dispatch Lead] No matching coaches with webhooks found for lead: ${leadId}`)
+            console.warn(`[Dispatch Lead] No matching coaches found for lead: ${leadId}`)
             return {
                 success: true,
                 sentCount: 0,
@@ -1224,97 +1245,49 @@ export async function dispatchNewLeadToMatchingCoaches(
             }
         }
 
-        const siteUrl = options?.siteUrl || process.env.NEXT_PUBLIC_SITE_URL || 'https://crm.swim-partners.com'
-        const assignUrl = `${siteUrl}/coach/leads`
-
-        // 3. app_configs から「案件通知テンプレート（lead_notification_template）」を取得
-        const { data: templateConfig } = await supabaseAdmin
-            .from('app_configs')
-            .select('value')
-            .eq('key', 'lead_notification_template')
-            .maybeSingle()
-
-        const defaultTemplate = `📢 *【新規レッスン案件のお知らせ】*
-コーチの皆様、新規のレッスン案件が登録されました。
-担当をご希望の方は、案件紹介ページよりアサインを行ってください。
-
-*■ 案件詳細*
-名前： {{name}}　様
-性別： {{gender}}
-年齢： {{age}}
-レベル・目標： {{skill_level}}
-希望エリア/最寄駅： {{area}}
-予定プール（候補）： {{location}}
-希望頻度： {{frequency}}
-可能な曜日・時間帯： {{available_times}}
-その他： {{notes}}
-
-希望日時：
-① {{datetime1}}
-② {{datetime2}}
-③ {{datetime3}}
-{{second_student_info}}
-
-※予定プールは生徒様の希望エリアから算出した推奨候補です。当日の実施場所はアサイン後に生徒様とご相談・変更可能です。
-
-▼ 案件確認・アサインはこちら
-{{assign_url}}`
-
-        const baseTemplate = templateConfig?.value?.trim() || defaultTemplate
-
-        const age = calculateAge(lead.birth_date)
-        const ageStr = age !== null ? `${age}歳` : '未設定'
-
-        let secondStudentInfo = ''
-        if (lead.second_student_name) {
-            const secondAge = calculateAge(lead.second_student_birth_date)
-            const secondAgeStr = secondAge !== null ? `${secondAge}歳` : '未設定'
-            secondStudentInfo = `\n\n【2人目の情報】\n名前： ${lead.second_student_name}\n性別： ${lead.second_student_gender || '未設定'}\n年齢： ${secondAgeStr}`
-        }
-
-        // 4. 各コーチ個別スペースへの送信メッセージ作成と送信
+        // 4. 各適格コーチへポータルログイン不要のリッチ通知（Google Chat + メール + 個人LINE）を配信
         const recipientNames: string[] = []
         let sentCount = 0
 
         for (const candidate of targetCoaches) {
-            // 案件通知テンプレートの変数置換
-            const renderedTemplate = baseTemplate
-                .replace(/\{\{coach_name\}\}/g, candidate.coachName)
-                .replace(/\{\{area\}\}/g, lead.area || '未設定')
-                .replace(/\{\{location\}\}/g, candidateLocation || lead.area || '近隣公営プール（相談可能）')
-                .replace(/\{\{datetime1\}\}/g, lead.datetime1 || '未指定')
-                .replace(/\{\{datetime2\}\}/g, lead.datetime2 || '未指定')
-                .replace(/\{\{datetime3\}\}/g, lead.datetime3 || '未指定')
-                .replace(/\{\{skill_level\}\}/g, lead.skill_level || lead.concern || '未設定')
-                .replace(/\{\{frequency\}\}/g, lead.frequency || '未設定')
-                .replace(/\{\{notes\}\}/g, lead.notes || 'なし')
-                .replace(/\{\{assign_url\}\}/g, assignUrl)
-                .replace(/\{\{name\}\}/g, lead.name || '未設定')
-                .replace(/\{\{gender\}\}/g, lead.gender || '未設定')
-                .replace(/\{\{age\}\}/g, ageStr)
-                .replace(/\{\{second_student_info\}\}/g, secondStudentInfo)
-                .replace(/\{\{available_times\}\}/g, lead.available_times || '未設定')
-
-            const flexibleNotice = formatFlexibleLocationChatNotice(lead)
-            const quickProposeUrl = buildCoachQuickProposeUrl(lead.id, candidate.coachId, siteUrl)
-            const scheduleProposalNotice = formatScarceScheduleChatNotice(lead, quickProposeUrl)
-            const message = renderedTemplate + flexibleNotice + scheduleProposalNotice
-
             try {
-                const sent = await sendGoogleChatMessage(candidate.webhookUrl, message)
-                if (sent) {
+                const dispatchRes = await notifyCoachLeadRecruitment({
+                    coachId: candidate.coachId,
+                    coachName: candidate.coachName,
+                    coachEmail: candidate.coachEmail,
+                    lead: enrichedLead,
+                    candidateLocations:
+                        candidateLocations.length > 0
+                            ? candidateLocations
+                            : candidateLocation
+                              ? [candidateLocation]
+                              : [],
+                    isAdminCuratedLocation,
+                    matchReasons: candidate.matchedReasons,
+                })
+
+                if (dispatchRes.gchatSent || dispatchRes.emailSent || dispatchRes.lineSent) {
                     sentCount++
                     recipientNames.push(candidate.coachName)
-                    console.log(`[Dispatch Lead] Sent to coach individual space: ${candidate.coachName} (${candidate.coachId})`)
+                    console.log(
+                        `[Dispatch Lead] Sent recruitment notification to ${candidate.coachName} (${candidate.coachId}) [gchat=${dispatchRes.gchatSent}, email=${dispatchRes.emailSent}, line=${dispatchRes.lineSent}]`
+                    )
                 } else {
-                    console.warn(`[Dispatch Lead] Failed to send to coach space: ${candidate.coachName}`)
+                    console.warn(
+                        `[Dispatch Lead] All channels skipped/failed for coach: ${candidate.coachName} (${candidate.coachId})`
+                    )
                 }
             } catch (postErr) {
-                console.error(`[Dispatch Lead] Error posting to webhook for coach ${candidate.coachName}:`, postErr)
+                console.error(
+                    `[Dispatch Lead] Error dispatching recruitment notification for coach ${candidate.coachName}:`,
+                    postErr
+                )
             }
         }
 
-        console.log(`[Dispatch Lead] Complete! Mode: ${matchResult.mode}, Sent: ${sentCount}/${targetCoaches.length} coaches.`)
+        console.log(
+            `[Dispatch Lead] Complete! Mode: ${matchResult.mode}, Sent: ${sentCount}/${targetCoaches.length} coaches.`
+        )
 
         return {
             success: true,

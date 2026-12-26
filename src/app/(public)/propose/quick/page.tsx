@@ -1,9 +1,27 @@
 import type { Metadata } from 'next'
 import Image from 'next/image'
 import Link from 'next/link'
-import { AlertCircle, CheckCircle2, Clock, LogIn } from 'lucide-react'
+import { AlertCircle, Clock, LogIn } from 'lucide-react'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { verifyCoachQuickProposeToken } from '@/lib/proposal-token'
+import {
+    buildCalendarEventIcsUrl,
+    buildCoachBoardUrl,
+    createCoachCaseQuickToken,
+    createCoachQuickProposeToken,
+    verifyCoachCaseQuickToken,
+    verifyCoachQuickProposeToken,
+} from '@/lib/proposal-token'
+import {
+    listCoachNotifications,
+    markCoachNotificationRead,
+} from '@/lib/coach-notification-store'
+import {
+    buildCoachReportUrl,
+    buildCoachStudentUrl,
+    computeAgeFromBirthDate,
+    computeGradeLabelFromBirthDate,
+    sanitizeCoachVisibleNotes,
+} from '@/lib/quick-coach-links'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -14,12 +32,18 @@ import {
     parseCandidateLocations,
 } from '@/lib/lead-location-proposal'
 import { detectScarceScheduleLead } from '@/lib/lead-schedule-proposal'
-import { QuickScheduleProposalForm } from '@/components/forms/QuickScheduleProposalForm'
+import {
+    QuickCoachCasePortalClient,
+    type QuickCaseAssignedDetail,
+    type QuickCaseCancelSummary,
+    type QuickCaseInitialMode,
+    type QuickCaseStateKind,
+} from '@/components/forms/QuickCoachCasePortalClient'
 
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
-    title: '体験レッスン別日程の提案｜Swim Partners',
+    title: '案件詳細・クイック回答｜Swim Partners',
     robots: {
         index: false,
         follow: false,
@@ -32,21 +56,52 @@ function maskNameSimple(name: string | null | undefined): string {
     return `${t[0]}*`
 }
 
-function calculateAgeSimple(birthDateString: string | null | undefined): number | null {
-    if (!birthDateString) return null
-    const d = new Date(birthDateString)
+function formatGoogleCalUtc(iso: string): string | null {
+    const d = new Date(iso)
     if (isNaN(d.getTime())) return null
-    const today = new Date()
-    let age = today.getFullYear() - d.getFullYear()
-    const m = today.getMonth() - d.getMonth()
-    if (m < 0 || (m === 0 && today.getDate() < d.getDate())) age--
-    return age
+    const pad = (n: number) => String(n).padStart(2, '0')
+    return (
+        d.getUTCFullYear() +
+        pad(d.getUTCMonth() + 1) +
+        pad(d.getUTCDate()) +
+        'T' +
+        pad(d.getUTCHours()) +
+        pad(d.getUTCMinutes()) +
+        pad(d.getUTCSeconds()) +
+        'Z'
+    )
+}
+
+function buildGoogleCalendarTemplateUrl(params: {
+    title: string
+    startTimeIso: string
+    endTimeIso: string | null
+    location: string | null
+    details: string
+}): string | null {
+    const startUtc = formatGoogleCalUtc(params.startTimeIso)
+    if (!startUtc) return null
+    const fallbackEndIso =
+        params.endTimeIso ||
+        new Date(new Date(params.startTimeIso).getTime() + 60 * 60 * 1000).toISOString()
+    const endUtc = formatGoogleCalUtc(fallbackEndIso)
+    if (!endUtc) return null
+
+    const qs = new URLSearchParams({
+        action: 'TEMPLATE',
+        text: params.title,
+        dates: `${startUtc}/${endUtc}`,
+        location: params.location || '',
+        details: params.details,
+    })
+    return `https://calendar.google.com/calendar/render?${qs.toString()}`
 }
 
 /**
- * コーチ専用・ログイン不要クイック日程提案ページ (/propose/quick?t=...)
- * - HMAC-SHA256 署名付きトークンでコーチ本人・対象案件を検証
- * - lead_display_settings のマスク方針に準拠して個人情報漏洩を防止
+ * コーチ専用・ログイン不要クイック案件確認＆アサイン／提案／キャンセルページ (/propose/quick?t=...)
+ * - verifyCoachCaseQuickToken とレガシー verifyCoachQuickProposeToken の両方をシームレスに検証
+ * - 募集中時は「予定プール（選定候補）の明示＋希望日時で即アサイン確定」と「別日程・別会場提案」の両方を提供
+ * - 担当確定時は生徒詳細・カレンダー追加(.ics / Google Cal)・カルテ・報告・辞退をログイン不要で完結
  */
 export default async function CoachQuickProposePage({
     searchParams,
@@ -54,20 +109,49 @@ export default async function CoachQuickProposePage({
     searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }) {
     const params = await searchParams
-    const token = typeof params.t === 'string' ? params.t.trim() : ''
-    const verified = token
-        ? verifyCoachQuickProposeToken(token)
-        : ({ valid: false, reason: 'invalid' } as const)
+    const rawToken = typeof params.t === 'string' ? params.t.trim() : ''
+    const rawMode = typeof params.mode === 'string' ? params.mode.trim() : ''
+    const rawNid = typeof params.nid === 'string' ? params.nid.trim() : ''
 
-    if (!verified.valid) {
-        const isExpired = verified.reason === 'expired'
+    const initialMode: QuickCaseInitialMode =
+        rawMode === 'assign' || rawMode === 'propose' || rawMode === 'cancel' || rawMode === 'view'
+            ? rawMode
+            : 'view'
+
+    let isValid = false
+    let isExpired = false
+    let leadId = ''
+    let coachId = ''
+
+    if (rawToken) {
+        const verifiedCase = verifyCoachCaseQuickToken(rawToken)
+        if (verifiedCase.ok) {
+            isValid = true
+            leadId = verifiedCase.leadId
+            coachId = verifiedCase.coachId
+        } else {
+            const verifiedLegacy = verifyCoachQuickProposeToken(rawToken)
+            if (verifiedLegacy.valid) {
+                isValid = true
+                leadId = verifiedLegacy.leadId
+                coachId = verifiedLegacy.coachId
+            } else {
+                isExpired =
+                    verifiedCase.reason === 'expired' || verifiedLegacy.reason === 'expired'
+            }
+        }
+    }
+
+    if (!isValid) {
         return (
             <CoachQuickShell>
                 <Card className="overflow-hidden">
                     <CardHeader className="text-center space-y-3">
                         <div
                             className={`mx-auto flex h-12 w-12 items-center justify-center rounded-full ${
-                                isExpired ? 'bg-amber-100 text-amber-700' : 'bg-rose-100 text-rose-700'
+                                isExpired
+                                    ? 'bg-amber-100 text-amber-700'
+                                    : 'bg-rose-100 text-rose-700'
                             }`}
                         >
                             {isExpired ? (
@@ -77,10 +161,10 @@ export default async function CoachQuickProposePage({
                             )}
                         </div>
                         <CardTitle className="text-lg">
-                            {isExpired ? '提案リンクの有効期限が切れています' : '無効な提案リンクです'}
+                            {isExpired ? 'リンクの有効期限が切れています' : '無効なリンクです'}
                         </CardTitle>
                         <CardDescription className="text-xs sm:text-sm leading-relaxed">
-                            お手数ですが、コーチ管理画面へログインして案件一覧からご提案ください。
+                            最新の通知メッセージ内のリンクを開くか、コーチ管理画面へログインしてご確認ください。
                         </CardDescription>
                     </CardHeader>
                     <CardContent>
@@ -96,41 +180,64 @@ export default async function CoachQuickProposePage({
         )
     }
 
+    // ?nid=<id> が付与されている場合は開封時に既読を記録（非ブロッキング保護）
+    if (rawNid) {
+        await markCoachNotificationRead(coachId, rawNid).catch(() => false)
+    }
+
     const supabaseAdmin = createAdminClient()
 
-    const [leadRes, coachRes, configsRes, facilitiesRes, coachLessonsRes, existingProposalsRes] =
-        await Promise.all([
-            supabaseAdmin.from('leads').select('*').eq('id', verified.leadId).maybeSingle(),
-            supabaseAdmin
-                .from('profiles')
-                .select('id, full_name, google_refresh_token')
-                .eq('id', verified.coachId)
-                .maybeSingle(),
-            supabaseAdmin
-                .from('app_configs')
-                .select('key, value')
-                .in('key', ['lead_display_settings', `coach_locations:${verified.coachId}`]),
-            supabaseAdmin.from('facilities').select('id, name').order('name', { ascending: true }),
-            supabaseAdmin
-                .from('lessons')
-                .select('location')
-                .eq('coach_id', verified.coachId)
-                .not('location', 'is', null)
-                .limit(200),
-            supabaseAdmin
-                .from('lead_schedule_proposals')
-                .select(
-                    'id, formatted_datetime, location, status, expires_at, preset_tags, is_location_proposal'
-                )
-                .eq('lead_id', verified.leadId)
-                .eq('coach_id', verified.coachId)
-                .in('status', ['pending_admin', 'open'])
-                .gt('expires_at', new Date().toISOString())
-                .order('start_time', { ascending: true }),
-        ])
+    const [
+        leadRes,
+        coachRes,
+        configsRes,
+        facilitiesRes,
+        coachLessonsRes,
+        existingProposalsRes,
+        linkedSchedulesRes,
+        notifications,
+    ] = await Promise.all([
+        supabaseAdmin.from('leads').select('*').eq('id', leadId).maybeSingle(),
+        supabaseAdmin
+            .from('profiles')
+            .select('id, full_name, google_refresh_token')
+            .eq('id', coachId)
+            .maybeSingle(),
+        supabaseAdmin
+            .from('app_configs')
+            .select('key, value')
+            .in('key', ['lead_display_settings', `coach_locations:${coachId}`]),
+        supabaseAdmin.from('facilities').select('id, name').order('name', { ascending: true }),
+        supabaseAdmin
+            .from('lessons')
+            .select('location')
+            .eq('coach_id', coachId)
+            .not('location', 'is', null)
+            .limit(200),
+        supabaseAdmin
+            .from('lead_schedule_proposals')
+            .select(
+                'id, formatted_datetime, location, status, expires_at, preset_tags, is_location_proposal'
+            )
+            .eq('lead_id', leadId)
+            .eq('coach_id', coachId)
+            .in('status', ['pending_admin', 'open'])
+            .gt('expires_at', new Date().toISOString())
+            .order('start_time', { ascending: true }),
+        supabaseAdmin
+            .from('lesson_schedules')
+            .select(
+                'id, title, start_time, end_time, location, billing_status, status, is_reported, attendance_type, student_id, notes'
+            )
+            .eq('coach_id', coachId)
+            .ilike('notes', `%案件ID: ${leadId}%`)
+            .order('start_time', { ascending: true }),
+        listCoachNotifications(coachId, 50).catch(() => []),
+    ])
 
     const lead = leadRes.data
     const coach = coachRes.data
+    const boardUrl = buildCoachBoardUrl({ coachId })
 
     if (!lead || !coach) {
         return (
@@ -142,9 +249,9 @@ export default async function CoachQuickProposePage({
                             案件が削除されたか、リンクが正しくありません。
                         </CardDescription>
                     </CardHeader>
-                    <CardContent>
+                    <CardContent className="space-y-2">
                         <Button asChild className="w-full min-h-[44px]">
-                            <Link href="/coach/leads">案件一覧を開く</Link>
+                            <a href={boardUrl}>マイ通知・担当ボード（ログイン不要）を開く</a>
                         </Button>
                     </CardContent>
                 </Card>
@@ -152,43 +259,71 @@ export default async function CoachQuickProposePage({
         )
     }
 
-    // すでに別コーチ含め確定済みの場合
-    if (lead.assigned_coach_id || lead.status === '体験確定') {
-        const isSelfWinner = lead.assigned_coach_id === verified.coachId
-        return (
-            <CoachQuickShell>
-                <Card className="overflow-hidden">
-                    <CardHeader className="text-center space-y-3">
-                        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
-                            <CheckCircle2 className="h-7 w-7 shrink-0" />
-                        </div>
-                        <CardTitle className="text-lg">
-                            {isSelfWinner
-                                ? 'あなたの担当で日程が確定しています'
-                                : 'この案件は募集が終了しました'}
-                        </CardTitle>
-                        <CardDescription className="text-xs sm:text-sm leading-relaxed">
-                            {isSelfWinner
-                                ? `確定日時：${lead.confirmed_datetime || '-'} ／ 会場：${lead.confirmed_location || '-'}`
-                                : '他日程にて担当コーチが確定いたしました。ご確認ありがとうございました。'}
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <Button asChild className="w-full min-h-[44px]">
-                            <Link href="/coach/leads">コーチ案件管理へ進む</Link>
-                        </Button>
-                    </CardContent>
-                </Card>
-            </CoachQuickShell>
-        )
+    // この案件に紐づく通知履歴（既読状況およびキャンセル・担当変更履歴の特定）
+    const leadNotifications = notifications.filter((n) => n.leadId === lead.id)
+    const unreadLeadNotificationCount = leadNotifications.filter((n) => !n.readAt).length
+    const targetNotif = rawNid ? notifications.find((n) => n.id === rawNid) : leadNotifications[0]
+    const initialAcknowledged = targetNotif
+        ? Boolean(targetNotif.readAt)
+        : unreadLeadNotificationCount === 0
+
+    const latestCancelNotif = leadNotifications.find(
+        (n) => n.type === 'assignment_cancelled' || n.type === 'assignment_reassigned_away'
+    )
+
+    let cancelSummary: QuickCaseCancelSummary | null = null
+    if (latestCancelNotif) {
+        const d = latestCancelNotif.details || {}
+        const cancelScheduleId =
+            latestCancelNotif.scheduleId ||
+            (typeof d.scheduleId === 'string' ? d.scheduleId : null)
+        cancelSummary = {
+            notificationId: latestCancelNotif.id,
+            title: latestCancelNotif.title || 'アサイン解除（キャンセル）のお知らせ',
+            reason:
+                (typeof d.reason === 'string' && d.reason.trim()) ||
+                latestCancelNotif.summary ||
+                null,
+            previousDatetime:
+                (typeof d.previousDatetime === 'string' && d.previousDatetime) || null,
+            previousLocation:
+                (typeof d.previousLocation === 'string' && d.previousLocation) || null,
+            isReassigned:
+                latestCancelNotif.type === 'assignment_reassigned_away' ||
+                Boolean(d.isReassigned),
+            calendarRemoved: d.calendarRemoved !== false,
+            cancelledAt: latestCancelNotif.createdAt,
+            cancelIcsUrl: cancelScheduleId
+                ? buildCalendarEventIcsUrl({
+                      scheduleId: cancelScheduleId,
+                      coachId,
+                      method: 'CANCEL',
+                  })
+                : null,
+        }
     }
 
-    // 表示設定（個人情報マスク）をサーバー側で厳格適用
+    // ケース状態の判定
+    let caseState: QuickCaseStateKind = 'open'
+    if (lead.status === 'キャンセル') {
+        caseState = 'cancelled'
+    } else if (lead.assigned_coach_id === coachId) {
+        caseState = 'assigned_self'
+    } else if (lead.assigned_coach_id || lead.status === '体験確定') {
+        caseState = 'assigned_other'
+    }
+
+    // 表示設定（募集中時の個人情報マスク）をサーバー側で厳格適用
     const configMap = new Map<string, string | null>()
     for (const row of (configsRes.data || []) as Array<{ key: string; value: string | null }>) {
         configMap.set(row.key, row.value)
     }
-    let displaySettings: Record<string, string> = { name: 'mask', age: 'show', gender: 'show' }
+    let displaySettings: Record<string, string> = {
+        name: 'mask',
+        age: 'show',
+        gender: 'show',
+        notes: 'show',
+    }
     try {
         const rawSettings = configMap.get('lead_display_settings')
         if (rawSettings) displaySettings = { ...displaySettings, ...JSON.parse(rawSettings) }
@@ -204,8 +339,8 @@ export default async function CoachQuickProposePage({
               ? `${maskNameSimple(lead.name)} 氏`
               : `${lead.name || 'お客様'} 様`
 
-    const ageVal = calculateAgeSimple(lead.birth_date)
-    const ageLabel =
+    const ageVal = computeAgeFromBirthDate(lead.birth_date)
+    const maskedAgeLabel =
         displaySettings.age === 'hide'
             ? null
             : ageVal === null
@@ -219,7 +354,7 @@ export default async function CoachQuickProposePage({
     const facMap = new Map(allFacilities.map((f) => [f.id, f.name.trim()]))
     const coachFacilitySet = new Set<string>()
     try {
-        const rawLoc = configMap.get(`coach_locations:${verified.coachId}`)
+        const rawLoc = configMap.get(`coach_locations:${coachId}`)
         if (rawLoc) {
             const parsed = JSON.parse(rawLoc)
             for (const fid of Array.isArray(parsed.facilityIds) ? parsed.facilityIds : []) {
@@ -246,17 +381,137 @@ export default async function CoachQuickProposePage({
     const flexibleLocation = detectFlexibleLocationLead(lead)
     const scarceSchedule = detectScarceScheduleLead(lead)
 
+    // 自己担当確定時の詳細構築（自分が担当確定している場合のみ生氏名・カルテリンクを展開）
+    let assignedDetail: QuickCaseAssignedDetail | null = null
+    if (caseState === 'assigned_self') {
+        const rawSchedules = ((linkedSchedulesRes.data || []) as Array<{
+            id: string
+            title: string | null
+            start_time: string
+            end_time: string | null
+            location: string | null
+            billing_status: string | null
+            status?: string | null
+            is_reported: boolean
+            attendance_type: string | null
+            student_id: string | null
+            notes: string | null
+        }>).filter((s) => s.status !== 'cancelled' && s.billing_status !== 'cancelled')
+
+        let resolvedStudentId: string | null =
+            rawSchedules.find((s) => Boolean(s.student_id))?.student_id || null
+
+        if (!resolvedStudentId && (lead.line_user_id || lead.email || lead.phone)) {
+            if (lead.line_user_id) {
+                const { data: st } = await supabaseAdmin
+                    .from('students')
+                    .select('id')
+                    .eq('line_user_id', lead.line_user_id)
+                    .maybeSingle()
+                if (st?.id) resolvedStudentId = st.id
+            }
+            if (!resolvedStudentId && lead.email) {
+                const { data: st } = await supabaseAdmin
+                    .from('students')
+                    .select('id')
+                    .ilike('contact_email', lead.email.trim())
+                    .maybeSingle()
+                if (st?.id) resolvedStudentId = st.id
+            }
+        }
+
+        const proposalMatch = (lead.notes || '').match(/【コーチ提案会場】([^\n]+)/)
+        const secondAge = computeAgeFromBirthDate(lead.second_student_birth_date)
+
+        const schedules = rawSchedules.map((sch) => {
+            const sid = sch.student_id || resolvedStudentId
+            const reportUrl = buildCoachReportUrl(sch.id, coachId)
+            const studentUrl = sid
+                ? buildCoachStudentUrl(sch.id, coachId, sid, 'chart', sch.start_time)
+                : null
+            const calendarIcsUrl = buildCalendarEventIcsUrl({
+                scheduleId: sch.id,
+                coachId,
+                method: 'PUBLISH',
+            })
+            const googleCalendarTemplateUrl = buildGoogleCalendarTemplateUrl({
+                title: `体験レッスン（${lead.name || '生徒'}様）`,
+                startTimeIso: sch.start_time,
+                endTimeIso: sch.end_time,
+                location: sch.location || lead.confirmed_location || lead.lesson_location || null,
+                details: [
+                    `生徒: ${lead.name || 'お客様'} 様`,
+                    `会場: ${sch.location || lead.confirmed_location || lead.lesson_location || '未定'}`,
+                    `レッスン報告(ログイン不要): ${reportUrl}`,
+                    `マイ通知・担当ボード: ${boardUrl}`,
+                ].join('\n'),
+            })
+            return {
+                id: sch.id,
+                title: sch.title,
+                startTime: sch.start_time,
+                endTime: sch.end_time,
+                location: sch.location,
+                billingStatus: sch.billing_status,
+                isReported: Boolean(sch.is_reported),
+                attendanceType: sch.attendance_type,
+                calendarIcsUrl,
+                googleCalendarTemplateUrl,
+                reportUrl,
+                studentUrl,
+            }
+        })
+
+        const isAllReported =
+            schedules.length > 0 && schedules.every((s) => s.isReported)
+
+        assignedDetail = {
+            studentFullName: lead.name || 'お客様',
+            studentKana: lead.full_name_kana || null,
+            gender: lead.gender || null,
+            ageLabel: ageVal !== null ? `${ageVal}歳` : null,
+            gradeLabel: computeGradeLabelFromBirthDate(lead.birth_date),
+            area: lead.area || null,
+            confirmedDatetime: lead.confirmed_datetime || null,
+            confirmedLocation: lead.confirmed_location || lead.lesson_location || null,
+            isLocationProposal: Boolean(proposalMatch),
+            proposalNote: proposalMatch ? proposalMatch[1].trim() : null,
+            skillLevel: lead.skill_level || null,
+            concern: lead.concern || null,
+            frequency: lead.frequency || null,
+            availableTimes: lead.available_times || null,
+            sanitizedNotes: sanitizeCoachVisibleNotes(lead.notes) || null,
+            secondStudentName: lead.second_student_name || null,
+            secondStudentGender: lead.second_student_gender || null,
+            secondStudentAgeLabel: secondAge !== null ? `${secondAge}歳` : null,
+            assignedAt: lead.assigned_at || null,
+            studentId: resolvedStudentId,
+            isAllReported,
+            schedules,
+        }
+    }
+
+    const activeCaseToken = createCoachCaseQuickToken({ leadId: lead.id, coachId })
+    const activeProposalToken = createCoachQuickProposeToken(lead.id, coachId)
+
     return (
         <CoachQuickShell coachName={coach.full_name || 'コーチ'}>
-            <QuickScheduleProposalForm
-                token={token}
+            <QuickCoachCasePortalClient
+                token={activeCaseToken}
+                proposalToken={activeProposalToken}
                 coachName={coach.full_name || 'コーチ'}
+                boardUrl={boardUrl}
+                initialMode={initialMode}
+                notificationId={rawNid || null}
+                initialAcknowledged={initialAcknowledged}
+                unreadLeadNotificationCount={unreadLeadNotificationCount}
+                caseState={caseState}
                 hasGoogleCalendarConnected={Boolean(coach.google_refresh_token)}
                 leadSummary={{
                     id: lead.id,
                     displayName,
                     gender: displaySettings.gender === 'hide' ? null : lead.gender || null,
-                    ageLabel,
+                    ageLabel: maskedAgeLabel,
                     area: lead.area || null,
                     lessonLocation: lead.lesson_location || null,
                     datetime1: lead.datetime1 || null,
@@ -264,13 +519,19 @@ export default async function CoachQuickProposePage({
                     datetime3: lead.datetime3 || null,
                     availableTimes: lead.available_times || null,
                     skillLevel: lead.skill_level || null,
-                    notes: displaySettings.notes === 'hide' ? null : lead.notes || null,
+                    concern: displaySettings.skill_level === 'hide' ? null : lead.concern || null,
+                    notes:
+                        displaySettings.notes === 'hide'
+                            ? null
+                            : sanitizeCoachVisibleNotes(lead.notes) || null,
                     isNinetyMinutes: isNinetyMinuteLead(lead.notes),
                     hasSecondStudent: Boolean(lead.second_student_name),
                     candidateLocations,
                     isFlexibleLocation: flexibleLocation.isFlexible,
                     scarceBadgeLabel: scarceSchedule.badgeLabel,
                 }}
+                assignedDetail={assignedDetail}
+                cancelSummary={cancelSummary}
                 coachFacilities={Array.from(coachFacilitySet)}
                 allFacilities={allFacilities}
                 existingProposals={(existingProposalsRes.data || []) as any[]}
@@ -301,7 +562,7 @@ function CoachQuickShell({
                     </div>
                     <div className="flex flex-wrap items-center justify-center gap-2">
                         <p className="text-sm font-bold text-slate-800">
-                            体験レッスン 別日程の提案フォーム
+                            案件確認・クイック回答ポータル
                         </p>
                         <Badge
                             variant="secondary"
@@ -317,7 +578,7 @@ function CoachQuickShell({
                 {children}
                 <div className="text-center text-xs pt-2">
                     <Link href="/coach/leads" className="text-sky-700 hover:underline font-medium">
-                        コーチ案件一覧画面（ログイン）を開く
+                        コーチポータル画面（ログイン版）を開く
                     </Link>
                 </div>
             </div>

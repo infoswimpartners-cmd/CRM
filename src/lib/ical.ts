@@ -12,6 +12,15 @@ export interface IcsEventItem {
     endTime: string | Date
     url?: string
     updatedAt?: string | Date | null
+    status?: 'CONFIRMED' | 'CANCELLED' | 'TENTATIVE'
+    sequence?: number
+}
+
+export interface BuildSingleEventIcsOptions {
+    calendarName?: string
+    method?: 'PUBLISH' | 'REQUEST' | 'CANCEL'
+    status?: 'CONFIRMED' | 'CANCELLED' | 'TENTATIVE'
+    sequence?: number
 }
 
 /**
@@ -85,10 +94,22 @@ function foldIcsLine(line: string): string {
 /**
  * イベント1件分の VEVENT ブロックを生成
  */
-function buildVEvent(event: IcsEventItem): string[] {
+function buildVEvent(
+    event: IcsEventItem,
+    overrides?: { status?: 'CONFIRMED' | 'CANCELLED' | 'TENTATIVE'; sequence?: number }
+): string[] {
     const dtStamp = formatIcsDateUtc(event.updatedAt || new Date())
     const dtStart = formatIcsDateUtc(event.startTime)
     const dtEnd = formatIcsDateUtc(event.endTime)
+    const resolvedStatus = overrides?.status || event.status || 'CONFIRMED'
+    const resolvedSequence =
+        overrides?.sequence !== undefined
+            ? overrides.sequence
+            : event.sequence !== undefined
+              ? event.sequence
+              : resolvedStatus === 'CANCELLED'
+                ? 1
+                : 0
 
     const lines: string[] = [
         'BEGIN:VEVENT',
@@ -96,6 +117,7 @@ function buildVEvent(event: IcsEventItem): string[] {
         `DTSTAMP:${dtStamp}`,
         `DTSTART:${dtStart}`,
         `DTEND:${dtEnd}`,
+        `SEQUENCE:${resolvedSequence}`,
         foldIcsLine(`SUMMARY:${escapeIcsText(event.summary)}`),
     ]
 
@@ -111,7 +133,7 @@ function buildVEvent(event: IcsEventItem): string[] {
         lines.push(foldIcsLine(`URL:${event.url}`))
     }
 
-    lines.push('STATUS:CONFIRMED')
+    lines.push(`STATUS:${resolvedStatus}`)
     lines.push('END:VEVENT')
     return lines
 }
@@ -121,14 +143,20 @@ function buildVEvent(event: IcsEventItem): string[] {
  */
 export function buildCalendarFeedIcs(
     calendarName: string,
-    events: IcsEventItem[]
+    events: IcsEventItem[],
+    options?: {
+        method?: 'PUBLISH' | 'REQUEST' | 'CANCEL'
+        status?: 'CONFIRMED' | 'CANCELLED' | 'TENTATIVE'
+        sequence?: number
+    }
 ): string {
+    const method = options?.method || 'PUBLISH'
     const lines: string[] = [
         'BEGIN:VCALENDAR',
         'VERSION:2.0',
         'PRODID:-//Swim Partners//Coach Schedule//JP',
         'CALSCALE:GREGORIAN',
-        'METHOD:PUBLISH',
+        `METHOD:${method}`,
         foldIcsLine(`X-WR-CALNAME:${escapeIcsText(calendarName)}`),
         'X-WR-TIMEZONE:Asia/Tokyo',
         'REFRESH-INTERVAL;VALUE=DURATION:PT1H',
@@ -136,7 +164,12 @@ export function buildCalendarFeedIcs(
     ]
 
     for (const ev of events) {
-        lines.push(...buildVEvent(ev))
+        lines.push(
+            ...buildVEvent(ev, {
+                status: options?.status,
+                sequence: options?.sequence,
+            })
+        )
     }
 
     lines.push('END:VCALENDAR')
@@ -145,9 +178,29 @@ export function buildCalendarFeedIcs(
 
 /**
  * 単一イベントの .ics ファイル文字列を生成
+ * method: 'PUBLISH' | 'REQUEST' | 'CANCEL', status: 'CONFIRMED' | 'CANCELLED' に対応
  */
-export function buildSingleEventIcs(event: IcsEventItem): string {
-    return buildCalendarFeedIcs('Swim Partners レッスン予定', [event])
+export function buildSingleEventIcs(
+    event: IcsEventItem,
+    optionsOrMethod?: BuildSingleEventIcsOptions | 'PUBLISH' | 'REQUEST' | 'CANCEL'
+): string {
+    const opts: BuildSingleEventIcsOptions =
+        typeof optionsOrMethod === 'string'
+            ? { method: optionsOrMethod }
+            : optionsOrMethod || {}
+
+    const method = opts.method || 'PUBLISH'
+    const status =
+        opts.status ||
+        event.status ||
+        (method === 'CANCEL' ? 'CANCELLED' : 'CONFIRMED')
+    const calendarName = opts.calendarName || 'Swim Partners レッスン予定'
+
+    return buildCalendarFeedIcs(calendarName, [event], {
+        method,
+        status,
+        sequence: opts.sequence,
+    })
 }
 
 /**

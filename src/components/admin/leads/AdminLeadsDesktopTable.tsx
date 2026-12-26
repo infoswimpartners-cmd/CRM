@@ -23,6 +23,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table'
+import type { LeadNotificationSummaryItem } from '@/actions/leads'
 import type { AdminProposalRow } from '@/components/admin/LeadProposalsPanel'
 import {
     classifyLeadArea,
@@ -82,6 +83,8 @@ export interface AdminCoachOption {
 export interface AdminFacilityOption {
     id: string
     name: string
+    facility_fee?: number | null
+    is_facility_fee_applied?: boolean | null
 }
 
 export interface AdminLeadsDesktopTableProps {
@@ -90,6 +93,7 @@ export interface AdminLeadsDesktopTableProps {
     coaches: AdminCoachOption[]
     facilities: AdminFacilityOption[]
     allLeadProposals: AdminProposalRow[]
+    leadNotificationSummaries?: Record<string, LeadNotificationSummaryItem[]>
     regionFilter: 'all' | LeadRegionKey
     onSelectRegionFilter: (region: 'all' | LeadRegionKey) => void
     onResetAllFilters?: () => void
@@ -104,6 +108,7 @@ export interface AdminLeadsDesktopTableProps {
     onOpenEditDialog: (lead: AdminLeadRecord) => void
     onOpenAssignDialog: (lead: AdminLeadRecord) => void
     onOpenProposalDialog: (lead: AdminLeadRecord) => void
+    onOpenPreDispatchDialog?: (lead: AdminLeadRecord, mode?: 'dispatch' | 'save_only') => void
     onApproveAndDispatch: (leadId: string) => void
     onCompleteManually: (leadId: string) => void
     onCancelAssignment: (leadId: string) => void
@@ -123,6 +128,7 @@ export function AdminLeadsDesktopTable({
     coaches,
     facilities,
     allLeadProposals,
+    leadNotificationSummaries = {},
     regionFilter,
     onSelectRegionFilter,
     onResetAllFilters,
@@ -137,6 +143,7 @@ export function AdminLeadsDesktopTable({
     onOpenEditDialog,
     onOpenAssignDialog,
     onOpenProposalDialog,
+    onOpenPreDispatchDialog,
     onApproveAndDispatch,
     onCompleteManually,
     onCancelAssignment,
@@ -236,17 +243,25 @@ export function AdminLeadsDesktopTable({
                 {/* 予定プール（候補） */}
                 <TableCell className="align-middle whitespace-normal">
                     <div className="w-[194px] min-w-[194px] flex flex-col gap-1">
-                        <div className="flex items-start gap-1.5 text-xs text-gray-800 bg-gray-50/80 border border-gray-200/80 rounded-md p-2">
+                        <button
+                            type="button"
+                            onClick={() => onOpenPreDispatchDialog?.(lead, 'save_only')}
+                            title="クリックして予定プール（候補施設）を確認・選択"
+                            className="w-full text-left flex items-start gap-1.5 text-xs text-gray-800 bg-gray-50/80 hover:bg-sky-50/70 border border-gray-200/80 hover:border-sky-300 rounded-md p-2 transition-colors cursor-pointer group"
+                        >
                             <MapPin className="h-3.5 w-3.5 text-blue-600 shrink-0 mt-0.5" aria-hidden="true" />
-                            <div className="flex flex-col gap-0.5 overflow-hidden min-w-0">
+                            <div className="flex-1 flex flex-col gap-0.5 overflow-hidden min-w-0">
                                 <span className="font-medium text-[11px] leading-tight break-words">
                                     {autoLoc || '近隣施設より自動選定中'}
                                 </span>
-                                <span className="text-[9px] text-gray-400">
-                                    {lead.lesson_location ? '（指定・選定済）' : '（エリアから自動推定）'}
+                                <span className="text-[9px] text-sky-700 font-semibold flex items-center gap-1">
+                                    <span>
+                                        {lead.lesson_location ? '選定済・変更する' : 'エリア推定・場所を選ぶ'}
+                                    </span>
+                                    <Pencil className="h-2.5 w-2.5 opacity-70 group-hover:opacity-100 shrink-0" aria-hidden="true" />
                                 </span>
                             </div>
-                        </div>
+                        </button>
                         {flexInfo.isFlexible && (
                             <span
                                 className={cn(
@@ -282,7 +297,9 @@ export function AdminLeadsDesktopTable({
                                     ? 'bg-green-50 text-green-700 border border-green-200/60'
                                     : lead.status === '募集開始'
                                       ? 'bg-blue-50 text-blue-700 border border-blue-200/60'
-                                      : 'bg-gray-50 text-gray-700 border border-gray-200/60'
+                                      : lead.status === 'キャンセル'
+                                        ? 'bg-rose-50 text-rose-700 border border-rose-200/60'
+                                        : 'bg-gray-50 text-gray-700 border border-gray-200/60'
                             )}
                         >
                             {lead.status}
@@ -296,6 +313,23 @@ export function AdminLeadsDesktopTable({
                         {lead.assigned_coach_id ? (
                             (() => {
                                 const coach = coaches.find((c) => c.id === lead.assigned_coach_id)
+                                const notifList = leadNotificationSummaries[lead.id] || []
+                                const confirmedNotif =
+                                    notifList.find(
+                                        (n) =>
+                                            n.type === 'assignment_confirmed' &&
+                                            n.coachId === lead.assigned_coach_id
+                                    ) || notifList.find((n) => n.type === 'assignment_confirmed')
+                                const channelSummary = confirmedNotif
+                                    ? [
+                                          confirmedNotif.channels.gchat === 'sent' ? 'Chat送信済' : null,
+                                          confirmedNotif.channels.email === 'sent' ? 'メール送信済' : null,
+                                          confirmedNotif.channels.line === 'sent' ? 'LINE送信済' : null,
+                                      ]
+                                          .filter(Boolean)
+                                          .join(' / ')
+                                    : ''
+
                                 return (
                                     <div className="flex flex-col gap-0.5">
                                         <span className="font-semibold text-xs text-gray-950 break-words">
@@ -308,6 +342,30 @@ export function AdminLeadsDesktopTable({
                                                   ? 'オーナー'
                                                   : 'コーチ'}
                                         </span>
+                                        {confirmedNotif && (
+                                            <span
+                                                title={
+                                                    confirmedNotif.readAt
+                                                        ? `コーチ確認済 (${new Date(confirmedNotif.readAt).toLocaleString('ja-JP')}) ${channelSummary}`
+                                                        : `アサイン確定通知済 (${channelSummary || '履歴記録済'})`
+                                                }
+                                                className={cn(
+                                                    'inline-flex items-center gap-1 w-fit px-1.5 py-0.5 rounded text-[9px] font-bold border mt-0.5',
+                                                    confirmedNotif.readAt
+                                                        ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                                                        : 'bg-sky-50 text-sky-800 border-sky-200'
+                                                )}
+                                            >
+                                                {confirmedNotif.readAt ? (
+                                                    <CheckCircle className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                                                ) : (
+                                                    <Send className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                                                )}
+                                                <span>
+                                                    {confirmedNotif.readAt ? '確定通知確認済' : '確定通知済'}
+                                                </span>
+                                            </span>
+                                        )}
                                         {lead.confirmed_datetime && (
                                             <span
                                                 className="text-[10px] text-emerald-700 font-semibold mt-0.5 leading-normal break-words"
@@ -343,7 +401,7 @@ export function AdminLeadsDesktopTable({
                                                 className="h-6 text-[10px] text-rose-600 hover:bg-rose-50 hover:text-rose-700 px-1.5 font-semibold cursor-pointer"
                                                 disabled={cancelingStates[lead.id]}
                                                 onClick={() => onCancelAssignment(lead.id)}
-                                                title="アサインを解除して募集開始に戻す"
+                                                title="アサインを解除・キャンセルして前担当コーチへ通知する"
                                             >
                                                 解除
                                             </Button>
@@ -369,6 +427,56 @@ export function AdminLeadsDesktopTable({
                         ) : (
                             <div className="flex flex-col gap-1.5 items-start">
                                 <span className="text-xs text-gray-400">未アサイン</span>
+                                {(() => {
+                                    const notifList = leadNotificationSummaries[lead.id] || []
+                                    const latestCancel = notifList.find(
+                                        (n) =>
+                                            n.type === 'assignment_cancelled' ||
+                                            n.type === 'assignment_reassigned_away'
+                                    )
+                                    const recruitingNotifs = notifList.filter(
+                                        (n) => n.type === 'lead_recruiting'
+                                    )
+                                    const uniqueRecruitedCoaches = new Set(
+                                        recruitingNotifs.map((n) => n.coachId)
+                                    ).size
+                                    const readRecruitedCount = new Set(
+                                        recruitingNotifs
+                                            .filter((n) => Boolean(n.readAt))
+                                            .map((n) => n.coachId)
+                                    ).size
+
+                                    return (
+                                        <>
+                                            {latestCancel && (
+                                                <span
+                                                    title={`前担当（${latestCancel.coachName || 'コーチ'}）へ解除通知送信済`}
+                                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-50 text-rose-700 border border-rose-200"
+                                                >
+                                                    {latestCancel.readAt && (
+                                                        <CheckCircle className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                                                    )}
+                                                    <span>
+                                                        {latestCancel.readAt
+                                                            ? 'キャンセル通知既読'
+                                                            : 'キャンセル通知済'}
+                                                    </span>
+                                                </span>
+                                            )}
+                                            {uniqueRecruitedCoaches > 0 && (
+                                                <span
+                                                    title="案件案内通知を配信済みのコーチ数"
+                                                    className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold bg-slate-100 text-slate-700 border border-slate-200"
+                                                >
+                                                    案内済 {uniqueRecruitedCoaches}名
+                                                    {readRecruitedCount > 0
+                                                        ? ` (既読${readRecruitedCount})`
+                                                        : ''}
+                                                </span>
+                                            )}
+                                        </>
+                                    )
+                                })()}
                                 <Button
                                     type="button"
                                     size="sm"

@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
 import { toast } from 'sonner'
 import { Search } from 'lucide-react'
+import { updateStudentCoachAction } from '@/actions/student'
 
 interface AssignStudentsDialogProps {
     targetCoachId: string
@@ -70,20 +71,23 @@ export function AssignStudentsDialog({ targetCoachId, open, onOpenChange, onSucc
 
         setLoading(true)
         try {
-            const { error } = await supabase
-                .from('students')
-                .update({ coach_id: targetCoachId })
-                .in('id', selectedIds)
+            const results = await Promise.all(
+                selectedIds.map((studentId) =>
+                    updateStudentCoachAction(studentId, targetCoachId)
+                )
+            )
+            const failed = results.filter((r) => !r.success)
+            if (failed.length > 0) {
+                throw new Error(failed[0].error || '一部生徒の担当更新に失敗しました')
+            }
 
-            if (error) throw error
-
-            toast.success(`${selectedIds.length}名の生徒を追加しました`)
+            toast.success(`${selectedIds.length}名の生徒を担当に追加し、コーチへ通知しました`)
             onSuccess()
             onOpenChange(false)
             router.refresh()
-        } catch (error) {
+        } catch (error: any) {
             console.error(error)
-            toast.error('追加に失敗しました')
+            toast.error(error?.message || '追加に失敗しました')
         } finally {
             setLoading(false)
         }

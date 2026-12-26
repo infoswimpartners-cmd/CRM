@@ -4,13 +4,20 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { sendGoogleChatMessage, replaceVariables } from '@/lib/google-chat'
 import { lineService } from '@/lib/line'
 
-interface EmailOptions {
+export interface EmailIcalEventOption {
+    filename?: string
+    method?: string
+    content: string
+}
+
+export interface EmailOptions {
     to: string
     subject: string
     text: string
     html?: string
     bcc?: string
     requireApproval?: boolean
+    icalEvent?: EmailIcalEventOption
 }
 
 export class EmailService {
@@ -37,21 +44,31 @@ export class EmailService {
         })
     }
 
-    async _sendInternalEmail({ to, subject, text, html, bcc }: EmailOptions): Promise<boolean> {
+    async _sendInternalEmail({ to, subject, text, html, bcc, icalEvent }: EmailOptions): Promise<boolean> {
         if (!process.env.SMTP_USER) {
             console.error('Cannot send email: SMTP configuration missing')
             return false
         }
 
         try {
-            const info = await this.transporter.sendMail({
+            const mailOptions: nodemailer.SendMailOptions = {
                 from: process.env.SMTP_FROM || process.env.SMTP_USER, // Check generic FROM or default to USER
                 to,
                 bcc,
                 subject,
                 text,
                 html,
-            })
+            }
+
+            if (icalEvent?.content) {
+                mailOptions.icalEvent = {
+                    filename: icalEvent.filename || 'lesson-schedule.ics',
+                    method: (icalEvent.method || 'PUBLISH').toUpperCase(),
+                    content: icalEvent.content,
+                }
+            }
+
+            const info = await this.transporter.sendMail(mailOptions)
 
             console.log('Internal Message sent: %s', info.messageId)
             return true
@@ -61,9 +78,9 @@ export class EmailService {
         }
     }
 
-    async sendEmail({ to, subject, text, html, bcc }: EmailOptions): Promise<boolean> {
+    async sendEmail({ to, subject, text, html, bcc, icalEvent }: EmailOptions): Promise<boolean> {
         // 承認フローは不要のため、常に直接即時送信します
-        return this._sendInternalEmail({ to, subject, text, html, bcc })
+        return this._sendInternalEmail({ to, subject, text, html, bcc, icalEvent })
     }
 
     async sendTemplateEmail(key: string, to: string, variables: Record<string, string>): Promise<boolean> {
