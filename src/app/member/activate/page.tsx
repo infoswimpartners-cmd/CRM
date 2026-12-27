@@ -19,8 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { MemberBrandLogo } from '@/components/member/MemberBrandLogo';
-import { verifyMemberForActivation } from '@/actions/member/auth';
-import { createClient } from '@/lib/supabase/client';
+import { verifyMemberForActivation, activateMemberAccount } from '@/actions/member/auth';
 
 /**
  * 初回利用時の会員アカウント有効化画面（3ステップ）
@@ -30,10 +29,12 @@ export default function MemberActivatePage() {
     const [loading, setLoading] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
     const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+    const [autoLoginSucceeded, setAutoLoginSucceeded] = useState(false);
     const [verifiedData, setVerifiedData] = useState<{
         studentId: string;
         fullName: string;
         email: string;
+        phone: string;
     } | null>(null);
 
     // ステップ1: 登録済みメールアドレス・電話番号で本人確認
@@ -51,6 +52,7 @@ export default function MemberActivatePage() {
                     studentId: result.studentId,
                     fullName: result.fullName || '',
                     email: result.email || email,
+                    phone: phone.trim(),
                 });
                 setStep(2);
                 toast.success('本人確認が完了しました');
@@ -64,7 +66,7 @@ export default function MemberActivatePage() {
         }
     };
 
-    // ステップ2: パスワード設定（Supabase Auth 登録）
+    // ステップ2: パスワード設定（サーバー側で即時有効化・生徒データ紐づけ）
     const handleActivate = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
         setLoading(true);
@@ -85,21 +87,18 @@ export default function MemberActivatePage() {
         }
 
         try {
-            const supabase = createClient();
+            const result = await activateMemberAccount(
+                verifiedData!.email,
+                verifiedData!.phone,
+                password
+            );
 
-            const { error: signUpError } = await supabase.auth.signUp({
-                email: verifiedData!.email,
-                password: password,
-                options: {
-                    data: {
-                        full_name: verifiedData!.fullName,
-                    },
-                    emailRedirectTo: `${window.location.origin}/auth/callback?next=/member/dashboard`,
-                },
-            });
+            if (!result.success) {
+                toast.error(result.message || '有効化に失敗しました');
+                return;
+            }
 
-            if (signUpError) throw signUpError;
-
+            setAutoLoginSucceeded(Boolean(result.autoLoginSucceeded));
             setStep(3);
             toast.success('アカウントが有効化されました');
         } catch (error: unknown) {
@@ -371,10 +370,7 @@ export default function MemberActivatePage() {
                                 準備が整いました
                             </h2>
                             <p className="text-sm text-[#4A657C] leading-relaxed">
-                                アカウントの有効化が完了しました。ご入力いただいたメールアドレスに確認メールをお送りしましたので、ご確認ください。
-                            </p>
-                            <p className="text-xs text-[#4A657C] bg-[#F3FAFE] border border-[#CFE7F5] rounded-xl p-4 leading-relaxed text-left">
-                                確認メール内のリンクをクリックせずログインできる場合もありますが、安全のためメールのご確認をお願いいたします。
+                                アカウントの有効化が完了しました。メール確認のお手続きは不要で、このまま会員マイページをご利用いただけます。
                             </p>
                         </div>
 
@@ -382,7 +378,9 @@ export default function MemberActivatePage() {
                             asChild
                             className="w-full min-h-[48px] px-5 bg-[#0277B6] hover:bg-[#036096] active:scale-[0.98] text-white font-bold text-sm sm:text-base rounded-full whitespace-nowrap inline-flex items-center justify-center transition-all"
                         >
-                            <Link href="/member/login">ログイン画面へ</Link>
+                            <Link href={autoLoginSucceeded ? '/member/dashboard' : '/member/login'}>
+                                {autoLoginSucceeded ? '会員マイページへ進む' : 'ログイン画面へ'}
+                            </Link>
                         </Button>
                     </div>
                 )}

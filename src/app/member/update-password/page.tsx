@@ -6,6 +6,10 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { Loader2, Lock, ShieldCheck, CheckCircle2, Eye, EyeOff, AlertCircle } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import {
+    verifyMemberPasswordResetToken,
+    completeMemberPasswordResetWithToken,
+} from '@/actions/member/auth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -21,14 +25,34 @@ export default function UpdatePasswordPage() {
     const [showConfirmPassword, setShowConfirmPassword] = useState(false);
     const [checking, setChecking] = useState(true);
     const [sessionError, setSessionError] = useState<string | null>(null);
+    const [resetToken, setResetToken] = useState<string | null>(null);
+    const [redirectTarget, setRedirectTarget] = useState('/member/login');
     const router = useRouter();
 
-    // 認証セッションの初期化と確認
+    // 認証セッションまたは署名付き再設定トークンの初期化と確認
     useEffect(() => {
         const initSession = async () => {
             try {
-                const supabase = createClient();
                 const params = new URLSearchParams(window.location.search);
+                const token = params.get('token');
+
+                // 署名付きワンタイムトークン方式（別ブラウザ・LINE内ブラウザ対応）
+                if (token) {
+                    const result = await verifyMemberPasswordResetToken(token);
+                    if (!result.valid) {
+                        const message =
+                            result.error ||
+                            '認証に失敗しました。リンクが無効または期限切れの可能性があります。';
+                        setSessionError(message);
+                        toast.error(message);
+                        return;
+                    }
+                    setResetToken(token);
+                    return;
+                }
+
+                // 従来の Supabase セッション / PKCE code 方式（後方互換）
+                const supabase = createClient();
                 const code = params.get('code');
 
                 const {
@@ -65,9 +89,44 @@ export default function UpdatePasswordPage() {
         const password = formData.get('password') as string;
         const confirmPassword = formData.get('confirmPassword') as string;
 
-        const supabase = createClient();
+        if (password !== confirmPassword) {
+            toast.error('パスワードが一致しません');
+            setLoading(false);
+            return;
+        }
+
+        if (password.length < 8) {
+            toast.error('パスワードは8文字以上で設定してください');
+            setLoading(false);
+            return;
+        }
 
         try {
+            // 署名付きワンタイムトークン方式での更新
+            if (resetToken) {
+                const result = await completeMemberPasswordResetWithToken(
+                    resetToken,
+                    password,
+                    confirmPassword
+                );
+                if (!result.success) {
+                    toast.error(result.error || 'パスワードの更新に失敗しました');
+                    setLoading(false);
+                    return;
+                }
+
+                const nextPath = result.autoLoginSucceeded ? '/member/dashboard' : '/member/login';
+                setRedirectTarget(nextPath);
+                setSuccess(true);
+                toast.success('パスワードを更新しました');
+                setTimeout(() => {
+                    router.push(nextPath);
+                }, 2000);
+                return;
+            }
+
+            // 従来の Supabase セッション方式での更新（後方互換）
+            const supabase = createClient();
             const {
                 data: { session },
             } = await supabase.auth.getSession();
@@ -77,18 +136,13 @@ export default function UpdatePasswordPage() {
                 );
             }
 
-            if (password !== confirmPassword) {
-                toast.error('パスワードが一致しません');
-                setLoading(false);
-                return;
-            }
-
             const { error } = await supabase.auth.updateUser({
                 password: password,
             });
 
             if (error) throw error;
 
+            setRedirectTarget('/member/login');
             setSuccess(true);
             toast.success('パスワードを更新しました');
             setTimeout(() => {
@@ -143,14 +197,20 @@ export default function UpdatePasswordPage() {
                                 パスワードの設定が完了しました
                             </p>
                             <p className="text-sm text-[#4A657C] leading-relaxed">
-                                自動的にログイン画面へ移動します。切り替わらない場合は下のボタンから移動してください。
+                                {redirectTarget === '/member/dashboard'
+                                    ? '自動的に会員マイページへ移動します。切り替わらない場合は下のボタンから移動してください。'
+                                    : '自動的にログイン画面へ移動します。切り替わらない場合は下のボタンから移動してください。'}
                             </p>
                         </div>
                         <Button
                             asChild
                             className="w-full min-h-[48px] px-5 bg-[#0277B6] hover:bg-[#036096] active:scale-[0.98] text-white font-bold text-sm rounded-full whitespace-nowrap transition-all"
                         >
-                            <Link href="/member/login">ログイン画面へ</Link>
+                            <Link href={redirectTarget}>
+                                {redirectTarget === '/member/dashboard'
+                                    ? '会員マイページへ進む'
+                                    : 'ログイン画面へ'}
+                            </Link>
                         </Button>
                     </div>
                 ) : sessionError ? (

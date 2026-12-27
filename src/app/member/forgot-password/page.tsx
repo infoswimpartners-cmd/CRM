@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { Loader2, Mail, ArrowLeft, Send } from 'lucide-react';
-import { createClient } from '@/lib/supabase/client';
+import { requestMemberPasswordReset } from '@/actions/member/auth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -25,23 +25,19 @@ export default function ForgotPasswordPage() {
         const email = formData.get('email') as string;
 
         try {
-            const supabase = createClient();
-            const { error } = await supabase.auth.resetPasswordForEmail(email, {
-                redirectTo: `${window.location.origin}/auth/callback?next=/member/update-password`,
-            });
+            const result = await requestMemberPasswordReset(email);
 
-            if (error) throw error;
+            if (result.error) {
+                toast.error(result.error);
+                return;
+            }
 
             setSuccess(true);
             toast.success('パスワード再設定メールを送信しました');
         } catch (error: unknown) {
             console.error('Reset password error:', error);
             const message = error instanceof Error ? error.message : '送信に失敗しました';
-            if (message.includes('rate limit exceeded')) {
-                toast.error('送信制限を超えました。数分待ってから再度お試しください。');
-            } else {
-                toast.error(message);
-            }
+            toast.error(message);
         } finally {
             setLoading(false);
         }
