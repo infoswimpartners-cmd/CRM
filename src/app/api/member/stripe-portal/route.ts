@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { stripe } from '@/lib/stripe'
 import { getCachedMemberData } from '@/lib/member-data'
+import { getMemberPortalBaseUrl } from '@/lib/auth/password-reset-token'
 
 export const dynamic = 'force-dynamic'
 
@@ -9,8 +10,8 @@ export const dynamic = 'force-dynamic'
  * Stripe Billing Portal セッションを作成して返却する共通ヘルパー
  */
 async function createPortalResponse(stripeCustomerId: string, studentName: string) {
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://manager.swim-partners.com'
-    const returnUrl = `${appUrl}/member/billing`
+    const memberPortalUrl = getMemberPortalBaseUrl()
+    const returnUrl = `${memberPortalUrl}/member/billing`
 
     const portalSession = await stripe.billingPortal.sessions.create({
         customer: stripeCustomerId,

@@ -3,6 +3,7 @@ import { updateSession } from '@/lib/supabase/middleware'
 import {
     isLineChatHost,
     isManagerOnlyPath,
+    isMemberPortalHost,
     isPublicSiteHost,
     isPublicSiteSubpath,
     isWwwPublicHost,
@@ -81,10 +82,12 @@ export async function proxy(request: NextRequest) {
         // 順序3: 公開サイトホスト（swim-partners.com / site.localhost）の場合の振り分け
         if (isPublicHost) {
             if (isManagerOnlyPath(pathname)) {
-                const managerUrl = new URL(
-                    `https://manager.swim-partners.com${pathname}${search}`
-                )
-                return NextResponse.redirect(managerUrl, { status: 307 })
+                const isMemberPath = pathname === '/member' || pathname.startsWith('/member/')
+                const targetOrigin = isMemberPath
+                    ? 'https://member.swim-partners.com'
+                    : 'https://manager.swim-partners.com'
+                const targetUrl = new URL(`${targetOrigin}${pathname}${search}`)
+                return NextResponse.redirect(targetUrl, { status: 307 })
             }
 
             if (
@@ -161,6 +164,28 @@ export async function proxy(request: NextRequest) {
             if (!isAllowedLineChatPath) {
                 const redirectUrl = request.nextUrl.clone()
                 redirectUrl.pathname = '/line-chat'
+                const redirectResponse = NextResponse.redirect(redirectUrl, { status: 307 })
+                for (const cookie of response.cookies.getAll()) {
+                    redirectResponse.cookies.set(cookie)
+                }
+                return redirectResponse
+            }
+        }
+
+        // 順序6: 顧客マイページ専用サブドメイン（member.swim-partners.com / member.localhost）の振り分け
+        if (isMemberPortalHost(host)) {
+            const isAllowedMemberPortalPath =
+                pathname === '/member' ||
+                pathname.startsWith('/member/') ||
+                pathname === '/trio' ||
+                pathname.startsWith('/trio/') ||
+                pathname.startsWith('/auth/') ||
+                pathname.startsWith('/api/')
+
+            if (pathname === '/' || !isAllowedMemberPortalPath) {
+                const redirectUrl = request.nextUrl.clone()
+                redirectUrl.pathname = '/member/dashboard'
+                redirectUrl.search = ''
                 const redirectResponse = NextResponse.redirect(redirectUrl, { status: 307 })
                 for (const cookie of response.cookies.getAll()) {
                     redirectResponse.cookies.set(cookie)

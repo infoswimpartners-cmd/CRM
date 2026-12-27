@@ -2,6 +2,7 @@ import crypto from 'crypto'
 import { createAdminClient } from '@/lib/supabase/admin'
 
 const PRODUCTION_FALLBACK_URL = 'https://manager.swim-partners.com'
+const MEMBER_PORTAL_PRODUCTION_URL = 'https://member.swim-partners.com'
 const DEFAULT_TTL_MS = 60 * 60 * 1000 // 60分
 
 export interface ParsedPasswordResetToken {
@@ -38,6 +39,26 @@ export function getAppBaseUrl(): string {
     if (process.env.NODE_ENV === 'production') {
         if (!raw || isLocal) {
             return PRODUCTION_FALLBACK_URL
+        }
+        return raw
+    }
+
+    return raw || 'http://localhost:3000'
+}
+
+/**
+ * 顧客マイページ専用のベースURLを安全に解決する
+ * 本番環境では member.swim-partners.com を返し、localhost へのフォールバックを禁止する
+ */
+export function getMemberPortalBaseUrl(): string {
+    const raw = (process.env.NEXT_PUBLIC_MEMBER_PORTAL_URL || '')
+        .trim()
+        .replace(/\/$/, '')
+    const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(raw)
+
+    if (process.env.NODE_ENV === 'production') {
+        if (!raw || isLocal) {
+            return MEMBER_PORTAL_PRODUCTION_URL
         }
         return raw
     }

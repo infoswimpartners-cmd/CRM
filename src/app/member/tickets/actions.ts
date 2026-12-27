@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server';
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 import { createAdminClient } from '@/lib/supabase/admin';
+import { getMemberPortalBaseUrl } from '@/lib/auth/password-reset-token';
 import { redirect } from 'next/navigation';
 
 export async function purchaseTicket(formData: FormData) {
@@ -58,7 +59,7 @@ export async function purchaseTicket(formData: FormData) {
     }
 
     // Create Checkout Session
-    const origin = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+    const origin = getMemberPortalBaseUrl();
 
     // Config for checkout
     const sessionConfig: any = {

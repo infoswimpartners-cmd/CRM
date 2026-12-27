@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getCachedMemberData } from '@/lib/member-data'
+import { getMemberPortalBaseUrl } from '@/lib/auth/password-reset-token'
 
 /**
  * 会員本人の基本情報を更新（Supabase Auth / NextAuth LINE 両対応）
@@ -77,12 +78,12 @@ export async function createStripePortalSession() {
             return { error: 'お支払い情報が登録されていません。' }
         }
 
-        const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://manager.swim-partners.com'
+        const memberPortalUrl = getMemberPortalBaseUrl()
 
         // ポータルセッションの作成（戻り先は契約・決済ページ）
         const portalSession = await stripe.billingPortal.sessions.create({
             customer: student.stripe_customer_id,
-            return_url: `${appUrl}/member/billing`,
+            return_url: `${memberPortalUrl}/member/billing`,
         })
 
         return { url: portalSession.url }

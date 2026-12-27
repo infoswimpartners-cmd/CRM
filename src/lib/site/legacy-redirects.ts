@@ -78,6 +78,13 @@ export function isLineChatHost(host: string): boolean {
 }
 
 /**
+ * 顧客マイページ専用ポータルとして振る舞うホストかどうかを判定
+ */
+export function isMemberPortalHost(host: string): boolean {
+    return host === 'member.swim-partners.com' || host === 'member.localhost';
+}
+
+/**
  * 公開サイト専用のサブパスかどうかを判定
  */
 export function isPublicSiteSubpath(pathname: string): boolean {

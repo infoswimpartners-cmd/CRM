@@ -7,7 +7,7 @@ import { redirect } from 'next/navigation';
 import { emailService } from '@/lib/email';
 import { sanitizeEmail, isValidEmailFormat } from '@/lib/utils/emailValidation';
 import {
-    getAppBaseUrl,
+    getMemberPortalBaseUrl,
     signPasswordResetToken,
     verifyPasswordResetTokenWithSupabase,
 } from '@/lib/auth/password-reset-token';
@@ -531,7 +531,7 @@ export async function requestMemberPasswordReset(
             userUpdatedAt,
         });
 
-        const baseUrl = getAppBaseUrl();
+        const baseUrl = getMemberPortalBaseUrl();
         const resetUrl = `${baseUrl}/member/update-password?token=${encodeURIComponent(token)}`;
         const displayName = student.full_name?.trim() || '会員';
 
