@@ -1,14 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { verifyCustomerScheduleSelectToken } from '@/lib/proposal-token'
-import { acceptLeadScheduleProposalCore } from '@/lib/lead-assignment-core'
+import {
+    acceptLeadScheduleProposalCore,
+    listConsultationThreadCore,
+    postConsultationMessageCore,
+} from '@/lib/lead-assignment-core'
 import { submitCustomerDeclineAndReproposeCore } from '@/lib/proposal-submission-core'
+import { formatTrialAvailableTimes } from '@/lib/trial-form-utils'
 
 export const dynamic = 'force-dynamic'
 
 /**
- * お客様専用・日程選択API (/trial/select 用)
- * - action = 'accept': 選択された候補枠を排他ロック付きで確定し、既存確定パイプラインを自動発火
- * - action = 'decline': どれも合わない場合の追加希望条件を受け付け、2周目再募集へ回す
+ * お客様専用・日程選択＆日程相談API (/trial/select 用)
+ * - action = 'accept': 選択された候補枠を排他ロック付きで確定し、確定パイプラインを発火
+ * - action = 'decline': 提示された候補枠がどれも合わない場合の再調整リクエスト
+ * - action = 'consultation_message': 候補到着前または「日程相談中」の希望条件追記・相談メッセージ送信
  */
 export async function POST(request: NextRequest) {
     try {
@@ -73,6 +79,67 @@ export async function POST(request: NextRequest) {
             })
 
             return NextResponse.json(result, { status: result.success ? 200 : 400 })
+        }
+
+        if (action === 'consultation_message') {
+            const preferredTimeSlots = Array.isArray(body?.preferredTimeSlots)
+                ? (body.preferredTimeSlots as string[]).filter(
+                      (s): s is string => typeof s === 'string' && Boolean(s.trim())
+                  )
+                : []
+            const preferredStartTiming =
+                typeof body?.preferredStartTiming === 'string' && body.preferredStartTiming.trim()
+                    ? body.preferredStartTiming.trim()
+                    : null
+            const message =
+                typeof body?.message === 'string' && body.message.trim()
+                    ? body.message.trim()
+                    : null
+
+            const updatedAvailableTimes =
+                preferredTimeSlots.length > 0 || preferredStartTiming
+                    ? formatTrialAvailableTimes({
+                          selectedTimeSlots: preferredTimeSlots,
+                          selectedStartTiming: preferredStartTiming,
+                      })
+                    : null
+
+            if (!updatedAvailableTimes && !message) {
+                return NextResponse.json(
+                    {
+                        success: false,
+                        error: 'ご希望の曜日・時間帯、またはご相談メッセージを1つ以上ご入力ください。',
+                    },
+                    { status: 400 }
+                )
+            }
+
+            const result = await postConsultationMessageCore({
+                leadId: verified.leadId,
+                senderRole: 'customer',
+                senderId: null,
+                senderName: null,
+                message,
+                updatedAvailableTimes,
+            })
+
+            if (!result.success) {
+                return NextResponse.json(
+                    {
+                        success: false,
+                        error: result.error || 'メッセージの送信に失敗しました。',
+                    },
+                    { status: 400 }
+                )
+            }
+
+            const thread = await listConsultationThreadCore(verified.leadId).catch(() => [])
+            return NextResponse.json({
+                success: true,
+                notifiedCount: result.notifiedCount ?? 0,
+                updatedAvailableTimes,
+                thread,
+            })
         }
 
         return NextResponse.json(

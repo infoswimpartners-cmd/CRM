@@ -9,6 +9,7 @@ import {
     Clock,
     Loader2,
     MapPin,
+    MessageSquare,
     Plus,
     Trash2,
 } from 'lucide-react'
@@ -72,6 +73,7 @@ interface QuickScheduleProposalFormProps {
     coachFacilities: string[]
     allFacilities: Array<{ id: string; name: string }>
     existingProposals: ExistingProposalItem[]
+    hideLeadSummaryCard?: boolean
 }
 
 interface DraftSlot {
@@ -84,16 +86,94 @@ interface DraftSlot {
     presetTags: ProposalPresetTagId[]
 }
 
-function getJstDateOffsetStr(daysOffset: number): string {
-    return new Intl.DateTimeFormat('sv-SE', {
+const COACH_COMMENT_PRESETS = [
+    '開始時間の前後30分は柔軟に調整可能です',
+    '比較的空いていて泳ぎやすい時間帯です',
+    '他のお時間帯・曜日もご相談いただけます',
+    '無料または近隣駐車場が使いやすい施設です',
+] as const
+
+function getJstDateInfo(daysOffset: number): { dateStr: string; dayOfWeek: number } {
+    const targetMs = Date.now() + daysOffset * 24 * 60 * 60 * 1000
+    const dateStr = new Intl.DateTimeFormat('sv-SE', {
         timeZone: 'Asia/Tokyo',
-    }).format(new Date(Date.now() + daysOffset * 24 * 60 * 60 * 1000))
+    }).format(new Date(targetMs))
+    const [y, m, d] = dateStr.split('-').map(Number)
+    const dayOfWeek = new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+    return { dateStr, dayOfWeek }
 }
 
 /**
- * コーチ用・ログイン不要10秒入力の日程提案フォーム
- * - 品質事故防止のため自由記述を廃止し、定型タグチップ選択のみ採用
- * - Googleカレンダー連携済みコーチへは仮押さえ自動登録＆自動削除の安心案内を表示
+ * お客様の available_times（「土日午前」「平日夕方」「水曜・木曜」等）を解析して
+ * 提案しやすい直近の曜日・時間帯をスマート初期値として算出する
+ */
+function computeSmartInitialSlot(
+    availableTimes: string | null | undefined,
+    slotOrderIndex: number
+): { dateStr: string; startHour: number; startMinute: number } {
+    const text = (availableTimes || '').trim()
+
+    // 時間帯ヒント
+    let startHour = 16
+    let startMinute = 0
+    if (text.includes('午前')) {
+        startHour = 10
+    } else if (text.includes('夕方') || text.includes('15:') || text.includes('16:')) {
+        startHour = 16
+    } else if (text.includes('午後') || text.includes('13:') || text.includes('14:')) {
+        startHour = 14
+    } else if (text.includes('夜') || text.includes('18:') || text.includes('19:')) {
+        startHour = 18
+        startMinute = 30
+    }
+
+    // 曜日ヒント（0:日 〜 6:土）
+    const allowedDays = new Set<number>()
+    if (text.includes('土日') || text.includes('週末')) {
+        allowedDays.add(0)
+        allowedDays.add(6)
+    }
+    if (text.includes('平日')) {
+        allowedDays.add(1)
+        allowedDays.add(2)
+        allowedDays.add(3)
+        allowedDays.add(4)
+        allowedDays.add(5)
+    }
+    const dayMap: Array<[string, number]> = [
+        ['日曜', 0],
+        ['月曜', 1],
+        ['火曜', 2],
+        ['水曜', 3],
+        ['木曜', 4],
+        ['金曜', 5],
+        ['土曜', 6],
+    ]
+    for (const [kw, dow] of dayMap) {
+        if (text.includes(kw)) allowedDays.add(dow)
+    }
+
+    if (allowedDays.size > 0) {
+        let matchedCount = 0
+        for (let offset = 2; offset <= 28; offset++) {
+            const info = getJstDateInfo(offset)
+            if (allowedDays.has(info.dayOfWeek)) {
+                if (matchedCount === slotOrderIndex) {
+                    return { dateStr: info.dateStr, startHour, startMinute }
+                }
+                matchedCount++
+            }
+        }
+    }
+
+    const fallback = getJstDateInfo(2 + slotOrderIndex)
+    return { dateStr: fallback.dateStr, startHour, startMinute }
+}
+
+/**
+ * コーチ用・ログイン不要の日程候補提案フォーム
+ * - お客様の希望曜日・時間帯に応じたスマート初期日時プリセット
+ * - 定型タグ＋コーチからの丁寧な補足コメント送信に対応
  */
 export function QuickScheduleProposalForm({
     token,
@@ -102,21 +182,26 @@ export function QuickScheduleProposalForm({
     coachFacilities,
     allFacilities,
     existingProposals: initialExisting,
+    hideLeadSummaryCard = false,
 }: QuickScheduleProposalFormProps) {
     const defaultLocation =
         leadSummary.candidateLocations[0] || coachFacilities[0] || ''
 
-    const createInitialDraft = (daysOffset = 2): DraftSlot => ({
-        dateStr: getJstDateOffsetStr(daysOffset),
-        startHour: 16,
-        startMinute: 0,
-        location: defaultLocation,
-        isLocationProposal: leadSummary.candidateLocations.length === 0,
-        splitIndividual: true,
-        presetTags: [],
-    })
+    const createInitialDraft = (slotOrderIndex = 0): DraftSlot => {
+        const smart = computeSmartInitialSlot(leadSummary.availableTimes, slotOrderIndex)
+        return {
+            dateStr: smart.dateStr,
+            startHour: smart.startHour,
+            startMinute: smart.startMinute,
+            location: defaultLocation,
+            isLocationProposal: leadSummary.candidateLocations.length === 0,
+            splitIndividual: true,
+            presetTags: [],
+        }
+    }
 
-    const [draftSlots, setDraftSlots] = useState<DraftSlot[]>([createInitialDraft(2)])
+    const [draftSlots, setDraftSlots] = useState<DraftSlot[]>(() => [createInitialDraft(0)])
+    const [coachComment, setCoachComment] = useState<string>('')
     const [existingProposals, setExistingProposals] =
         useState<ExistingProposalItem[]>(initialExisting)
     const [submitting, setSubmitting] = useState(false)
@@ -155,7 +240,7 @@ export function QuickScheduleProposalForm({
         setDraftSlots((prev) => [
             ...prev,
             {
-                ...createInitialDraft(prev.length + 2),
+                ...createInitialDraft(prev.length),
                 location: last?.location || defaultLocation,
                 isLocationProposal: last?.isLocationProposal ?? false,
                 presetTags: [...(last?.presetTags || [])],
@@ -166,6 +251,21 @@ export function QuickScheduleProposalForm({
     const removeSlot = (idx: number) => {
         if (draftSlots.length <= 1) return
         setDraftSlots((prev) => prev.filter((_, i) => i !== idx))
+    }
+
+    const toggleCommentPreset = (preset: string) => {
+        setCoachComment((prev) => {
+            const cur = prev.trim()
+            if (!cur) return preset
+            if (cur.includes(preset)) {
+                return cur
+                    .split('／')
+                    .map((s) => s.trim())
+                    .filter((s) => s && s !== preset)
+                    .join(' ／ ')
+            }
+            return `${cur} ／ ${preset}`.slice(0, 300)
+        })
     }
 
     const handleSubmit = async (e: React.FormEvent) => {
@@ -192,6 +292,7 @@ export function QuickScheduleProposalForm({
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     token,
+                    coachComment: coachComment.trim() || null,
                     slots: draftSlots.map((s) => ({
                         dateStr: s.dateStr,
                         startHour: s.startHour,
@@ -230,7 +331,8 @@ export function QuickScheduleProposalForm({
                 requiresAdminApproval: Boolean(data.requiresAdminApproval),
                 warnings: warningTexts,
             })
-            setDraftSlots([createInitialDraft(3)])
+            setDraftSlots([createInitialDraft(1)])
+            setCoachComment('')
         } catch {
             setErrorMsg('通信エラーが発生しました。時間をおいて再度お試しください。')
         } finally {
@@ -270,79 +372,81 @@ export function QuickScheduleProposalForm({
 
     return (
         <div className="space-y-4">
-            {/* 案件サマリーカード */}
-            <Card className="overflow-hidden border-slate-200">
-                <CardHeader className="bg-sky-50/60 border-b border-sky-100 py-3.5 px-4 space-y-1.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                        <CardTitle className="text-base font-bold text-slate-900">
-                            {leadSummary.displayName}
-                        </CardTitle>
-                        <div className="flex flex-wrap gap-1.5">
-                            {leadSummary.scarceBadgeLabel && (
-                                <Badge
-                                    variant="outline"
-                                    className="bg-amber-50 text-amber-800 border-amber-200 text-[11px]"
-                                >
-                                    {leadSummary.scarceBadgeLabel}
-                                </Badge>
-                            )}
-                            {leadSummary.isNinetyMinutes && (
-                                <Badge
-                                    variant="outline"
-                                    className="bg-amber-50 text-amber-800 border-amber-200 text-[11px]"
-                                >
-                                    90分体験希望
-                                </Badge>
-                            )}
-                            {leadSummary.hasSecondStudent && (
-                                <Badge
-                                    variant="outline"
-                                    className="bg-sky-50 text-sky-800 border-sky-200 text-[11px]"
-                                >
-                                    2名受講
-                                </Badge>
+            {/* 案件サマリーカード（単独表示時のみ） */}
+            {!hideLeadSummaryCard && (
+                <Card className="overflow-hidden border-slate-200">
+                    <CardHeader className="bg-sky-50/60 border-b border-sky-100 py-3.5 px-4 space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <CardTitle className="text-base font-bold text-slate-900">
+                                {leadSummary.displayName}
+                            </CardTitle>
+                            <div className="flex flex-wrap gap-1.5">
+                                {leadSummary.scarceBadgeLabel && (
+                                    <Badge
+                                        variant="outline"
+                                        className="bg-amber-50 text-amber-800 border-amber-200 text-[11px]"
+                                    >
+                                        {leadSummary.scarceBadgeLabel}
+                                    </Badge>
+                                )}
+                                {leadSummary.isNinetyMinutes && (
+                                    <Badge
+                                        variant="outline"
+                                        className="bg-amber-50 text-amber-800 border-amber-200 text-[11px]"
+                                    >
+                                        90分体験希望
+                                    </Badge>
+                                )}
+                                {leadSummary.hasSecondStudent && (
+                                    <Badge
+                                        variant="outline"
+                                        className="bg-sky-50 text-sky-800 border-sky-200 text-[11px]"
+                                    >
+                                        2名受講
+                                    </Badge>
+                                )}
+                            </div>
+                        </div>
+                        <CardDescription className="text-xs text-slate-600 flex flex-wrap gap-x-3 gap-y-1">
+                            {leadSummary.gender && <span>性別：{leadSummary.gender}</span>}
+                            {leadSummary.ageLabel && <span>年齢：{leadSummary.ageLabel}</span>}
+                            {leadSummary.area && <span>エリア：{leadSummary.area}</span>}
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent className="p-4 space-y-3 text-xs">
+                        <div className="rounded-lg bg-slate-50 border border-slate-200/80 p-3 space-y-1">
+                            <div className="font-semibold text-slate-700 flex items-center gap-1">
+                                <Calendar className="h-3.5 w-3.5 text-sky-600 shrink-0" />
+                                <span>お客様の元希望日時・可能な時間帯</span>
+                            </div>
+                            <div className="font-mono text-slate-700 space-y-0.5">
+                                <div>① {leadSummary.datetime1 || '未指定'}</div>
+                                {leadSummary.datetime2 && <div>② {leadSummary.datetime2}</div>}
+                                {leadSummary.datetime3 && <div>③ {leadSummary.datetime3}</div>}
+                            </div>
+                            {leadSummary.availableTimes && (
+                                <div className="pt-1 border-t border-slate-200/70 text-slate-700 whitespace-pre-wrap">
+                                    <span className="font-semibold">調整可能な曜日・時間：</span>
+                                    {leadSummary.availableTimes}
+                                </div>
                             )}
                         </div>
-                    </div>
-                    <CardDescription className="text-xs text-slate-600 flex flex-wrap gap-x-3 gap-y-1">
-                        {leadSummary.gender && <span>性別：{leadSummary.gender}</span>}
-                        {leadSummary.ageLabel && <span>年齢：{leadSummary.ageLabel}</span>}
-                        {leadSummary.area && <span>エリア：{leadSummary.area}</span>}
-                    </CardDescription>
-                </CardHeader>
-                <CardContent className="p-4 space-y-3 text-xs">
-                    <div className="rounded-lg bg-slate-50 border border-slate-200/80 p-3 space-y-1">
-                        <div className="font-semibold text-slate-700 flex items-center gap-1">
-                            <Calendar className="h-3.5 w-3.5 text-sky-600 shrink-0" />
-                            <span>お客様の元希望日時・可能な時間帯</span>
-                        </div>
-                        <div className="font-mono text-slate-700 space-y-0.5">
-                            <div>① {leadSummary.datetime1 || '未指定'}</div>
-                            {leadSummary.datetime2 && <div>② {leadSummary.datetime2}</div>}
-                            {leadSummary.datetime3 && <div>③ {leadSummary.datetime3}</div>}
-                        </div>
-                        {leadSummary.availableTimes && (
-                            <div className="pt-1 border-t border-slate-200/70 text-slate-700 whitespace-pre-wrap">
-                                <span className="font-semibold">調整可能な曜日・時間：</span>
-                                {leadSummary.availableTimes}
+
+                        {leadSummary.skillLevel && (
+                            <div className="text-slate-700 leading-relaxed">
+                                <span className="font-semibold text-slate-500">泳力・目標：</span>
+                                {leadSummary.skillLevel}
                             </div>
                         )}
-                    </div>
-
-                    {leadSummary.skillLevel && (
-                        <div className="text-slate-700 leading-relaxed">
-                            <span className="font-semibold text-slate-500">泳力・目標：</span>
-                            {leadSummary.skillLevel}
-                        </div>
-                    )}
-                    {leadSummary.notes && (
-                        <div className="text-slate-700 leading-relaxed whitespace-pre-wrap bg-slate-50 rounded-lg p-2.5 border border-slate-100">
-                            <span className="font-semibold text-slate-500 block mb-0.5">ご要望・備考：</span>
-                            {leadSummary.notes}
-                        </div>
-                    )}
-                </CardContent>
-            </Card>
+                        {leadSummary.notes && (
+                            <div className="text-slate-700 leading-relaxed whitespace-pre-wrap bg-slate-50 rounded-lg p-2.5 border border-slate-100">
+                                <span className="font-semibold text-slate-500 block mb-0.5">ご要望・備考：</span>
+                                {leadSummary.notes}
+                            </div>
+                        )}
+                    </CardContent>
+                </Card>
+            )}
 
             {/* 登録済みの自分の提案枠（仮押さえ中） */}
             {existingProposals.length > 0 && (
@@ -416,8 +520,8 @@ export function QuickScheduleProposalForm({
                     </div>
                     <p className="leading-relaxed">
                         {successInfo.requiresAdminApproval
-                            ? '事務局へ通知しました。確認後にお客様へご案内されます。お客様が確定された場合や別日程で決まった場合はGoogle Chatへ自動通知されます。'
-                            : 'お客様へ自動案内されます。確定または解除時はGoogle Chatへ自動通知されます。'}
+                            ? '事務局へ通知しました。確認後にお客様へご案内されます。お客様が確定された場合や別日程で決まった場合は自動通知されます。'
+                            : 'お客様の日程選択ページ・LINE／メールへご案内されました！お客様がタップして確定すると予約確定通知が届きます。'}
                     </p>
                     {successInfo.warnings.length > 0 && (
                         <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-amber-900 space-y-1">
@@ -672,7 +776,7 @@ export function QuickScheduleProposalForm({
                                         </datalist>
                                     </div>
 
-                                    {/* 品質担保のための定型補足タグ（自由記述なし） */}
+                                    {/* 品質担保のための定型補足タグ */}
                                     <div className="space-y-1.5">
                                         <span className="text-xs font-semibold text-slate-700 block">
                                             会場・条件の補足タグ（任意・定型選択）
@@ -713,6 +817,46 @@ export function QuickScheduleProposalForm({
                                 別の候補日時を追加する（残り {5 - draftSlots.length} 枠）
                             </Button>
                         )}
+
+                        {/* コーチからの補足コメント（定型チップ＋任意テキスト） */}
+                        <div className="rounded-xl border border-sky-200/80 bg-sky-50/40 p-3.5 space-y-2.5">
+                            <label
+                                htmlFor="quick-coach-comment"
+                                className="text-xs font-bold text-slate-800 flex items-center gap-1.5"
+                            >
+                                <MessageSquare className="h-3.5 w-3.5 text-sky-600 shrink-0" />
+                                <span>お客様への補足コメント（任意・日程相談の参考に表示されます）</span>
+                            </label>
+                            <div className="flex flex-wrap gap-1.5">
+                                {COACH_COMMENT_PRESETS.map((preset) => {
+                                    const active = coachComment.includes(preset)
+                                    return (
+                                        <button
+                                            key={preset}
+                                            type="button"
+                                            aria-pressed={active}
+                                            onClick={() => toggleCommentPreset(preset)}
+                                            className={`text-[11px] px-2.5 py-1.5 rounded-full border font-medium transition-colors text-left ${
+                                                active
+                                                    ? 'bg-sky-600 text-white border-sky-600 font-bold'
+                                                    : 'bg-white text-slate-700 border-slate-200 hover:border-sky-300'
+                                            }`}
+                                        >
+                                            {active ? `✓ ${preset}` : `＋ ${preset}`}
+                                        </button>
+                                    )
+                                })}
+                            </div>
+                            <Input
+                                id="quick-coach-comment"
+                                type="text"
+                                maxLength={300}
+                                value={coachComment}
+                                onChange={(e) => setCoachComment(e.target.value)}
+                                placeholder="例：水曜・金曜の17時以降も調整可能です"
+                                className="h-11 bg-white text-xs sm:text-sm"
+                            />
+                        </div>
 
                         <Button
                             type="submit"

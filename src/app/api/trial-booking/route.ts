@@ -38,6 +38,8 @@ import {
   syncLineDisplayNameForLead,
   syncLineDisplayNameForStudent,
 } from "@/lib/line-display-name-service";
+import { buildCustomerScheduleSelectUrl } from "@/lib/proposal-token";
+import { createCustomerLineLinkCode } from "@/lib/coach-notification-store";
 
 export const maxDuration = 60;
 
@@ -519,6 +521,24 @@ export async function POST(req: Request) {
         console.warn('[Trial Booking] Failed to enrich attribution from matched line user:', attrErr);
       }
     }
+    const customerSelectUrl = savedLeadId
+      ? buildCustomerScheduleSelectUrl(String(savedLeadId), 1)
+      : null;
+
+    let lineLinkUrl: string | null = null;
+    if (!effectiveLineUserId && savedLeadId) {
+      try {
+        const linkRes = await createCustomerLineLinkCode({
+          leadId: String(savedLeadId),
+          studentId: targetStudent?.id ? String(targetStudent.id) : null,
+          customerName: (payload.name || '').trim() || null,
+        });
+        lineLinkUrl = linkRes?.lineDeepLinkUrl || null;
+      } catch (linkErr) {
+        console.warn('[Trial Booking] Failed to generate customer LINE link code:', linkErr);
+      }
+    }
+
     // DB保存完了後の外部連携・通知処理を並列実行（個別失敗や遅延で他通知やAPI応答が止まらないよう保護）
     await Promise.allSettled([
       // 3.1〜3.3. 公式LINEステップ配信停止・表示名変更・CV記録・受付カード送信
@@ -585,6 +605,7 @@ export async function POST(req: Request) {
               datetime3: payload.datetime3 || null,
               station: payload.station || null,
               secondStudentName: payload.name2 || null,
+              customerSelectUrl,
             });
 
             const lineSent = await lineService.pushMessages(effectiveLineUserId, lineMessages, token);
@@ -896,6 +917,24 @@ export async function POST(req: Request) {
         if (payload.email && !skipExternalNotifications) {
           try {
             const formattedName = payload.name2 ? `${payload.name}・${payload.name2}` : (payload.name || 'お客様');
+            const effectiveLineJoinUrl = lineLinkUrl || 'https://lin.ee/qBxQj0v';
+            const footerBlocks: string[] = [];
+            if (!effectiveLineUserId) {
+              footerBlocks.push(
+                '【重要】公式LINEとの申込連携のお願い（1タップで完了）\n' +
+                '体験レッスンの日程調整や担当コーチ決定のご案内は、公式LINEにて迅速にお届けしております。\n' +
+                '下記リンクを開き、自動入力される連携メッセージをそのまま1回送信してください。\n' +
+                '▼ 公式LINEと申込を連携する\n' +
+                effectiveLineJoinUrl
+              );
+            }
+            if (customerSelectUrl) {
+              footerBlocks.push(
+                '▼ ご希望条件の追記・進行状況の確認はこちら（ログイン不要）\n' +
+                customerSelectUrl
+              );
+            }
+
             await emailService.sendTriggerEmail('reception_completed', payload.email, {
               name: formattedName,
               email: payload.email,
@@ -909,21 +948,19 @@ export async function POST(req: Request) {
               第三希望: payload.datetime3 || '未指定',
               skill_level: payload.skillLevel || '',
               notes: combinedNotes || '',
+              schedule_select_url: customerSelectUrl || '',
+              line_link_url: effectiveLineJoinUrl,
               guide_url: `${(process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_SITE_URL || 'https://manager.swim-partners.com').replace(/\/$/, '')}/for-firsttime`,
             }, undefined, {
               forceEmail: true,
-              ...(!effectiveLineUserId
+              ...(footerBlocks.length > 0
                 ? {
                     appendFooterIfMissing: {
-                      marker: 'lin.ee',
+                      marker: customerSelectUrl ? '/trial/select' : 'oaMessage',
                       text:
                         '━━━━━━━━━━━━━━━━━━\n' +
-                        '【重要】公式LINE友だち追加のお願い（必須）\n' +
-                        '体験レッスンの日程調整や担当コーチからのご連絡は、すべて公式LINEにて行っております。\n' +
-                        'まだご登録がお済みでない方は、下記リンクより友だち追加のうえ、お名前を1通お送りください。\n' +
-                        '▼ 公式LINE 友だち追加\n' +
-                        'https://lin.ee/qBxQj0v\n' +
-                        '━━━━━━━━━━━━━━━━━━',
+                        footerBlocks.join('\n\n') +
+                        '\n━━━━━━━━━━━━━━━━━━',
                     },
                   }
                 : {}),
@@ -971,7 +1008,12 @@ export async function POST(req: Request) {
       })(),
     ]);
 
-    return NextResponse.json({ success: true, leadId: savedLeadId });
+    return NextResponse.json({
+      success: true,
+      leadId: savedLeadId,
+      lineLinkUrl,
+      customerSelectUrl,
+    });
   } catch (error) {
     console.error("API Route Error:", error);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });

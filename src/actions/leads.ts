@@ -20,11 +20,19 @@ import {
     notifyCoachAssignmentConfirmed,
 } from '@/lib/coach-notification-dispatcher'
 import {
+    assignCoachForConsultationCore,
     cancelLeadAssignmentCore,
     cleanupScheduleCalendarEventsCore,
     closePendingProposalsOnExternalAssign,
+    finalizeConsultedLeadCore,
+    listConsultationThreadCore,
+    listPendingConsultationClaimsCore,
+    postConsultationMessageCore,
     selfAssignLeadCore,
+    type ConsultationMessageItem,
 } from '@/lib/lead-assignment-core'
+import { hasConfirmedTimeRange } from '@/lib/lead-datetime'
+import { isUndecidedScheduleLead } from '@/lib/lead-schedule-proposal'
 
 // 年齢を計算するヘルパー関数
 function calculateAge(birthDateString: string | null | undefined): number | null {
@@ -1048,6 +1056,18 @@ export async function adminAssignLeadAction(
 
         if (!currentProfile || (currentProfile.role !== 'admin' && currentProfile.role !== 'owner')) {
             throw new Error('権限エラー: 管理者のみ実行できます')
+        }
+
+        const trimmedConfirmedDate = (confirmedDate || '').trim()
+        if (
+            !trimmedConfirmedDate ||
+            !hasConfirmedTimeRange(trimmedConfirmedDate) ||
+            isUndecidedScheduleLead({ datetime1: trimmedConfirmedDate })
+        ) {
+            return {
+                success: false,
+                error: '「体験確定」には具体的な日時（例: 2026-12-28 10:00〜11:00）が必要です。日時未定のまま担当コーチを割り当てる場合は「日程相談中として担当割当」を選択してください。',
+            }
         }
 
         // アサイン先コーチのプロフィールを取得
@@ -3199,6 +3219,252 @@ export async function testSendLeadApprovalMessageAction(webhookId: string) {
     }
 }
 
+// ============================================================================
+// Wave 3: 先行担当決定・日程相談モード（status = '日程相談中'）向け Server Actions
+// ============================================================================
 
+/**
+ * 管理者による先行コーチ割当（「日程相談中」へ移行し、決済リンクなしでコーチ公式LINE＋Web相談URLを顧客へ案内）
+ */
+export async function adminAssignCoachForConsultationAction(params: {
+    leadId: string
+    coachId: string
+    note?: string | null
+}) {
+    const supabase = await createClient()
+    const {
+        data: { user },
+    } = await supabase.auth.getUser()
+    if (!user) return { success: false, error: '認証エラー: ログインしてください' }
 
+    const { data: profile } = await supabase
+        .from('profiles')
+        .select('role')
+        .eq('id', user.id)
+        .maybeSingle()
 
+    if (!profile || !['admin', 'owner'].includes(profile.role || '')) {
+        return { success: false, error: '権限エラー: 管理者のみ実行できます' }
+    }
+
+    return await assignCoachForConsultationCore({
+        leadId: params.leadId,
+        coachId: params.coachId,
+        assignedByRole: 'admin',
+        allowSensitiveOverride: true,
+        note: params.note ?? null,
+    })
+}
+
+/**
+ * 管理者による「日程相談中」立候補コーチのワンクリック承認（女性希望・指名あり案件向け）
+ */
+export async function adminApproveConsultationClaimAction(params: {
+    leadId: string
+    coachId: string
+    note?: string | null
+}) {
+    return await adminAssignCoachForConsultationAction(params)
+}
+
+/**
+ * 管理者による「日程相談中」案件の体験日時本確定（体験確定＋スケジュール・カレンダー＋¥6,000決済リンク送信）
+ */
+export async function adminFinalizeConsultedLeadAction(params: {
+    leadId: string
+    coachId: string
+    confirmedDate: string
+    confirmedStartTime: string
+    durationMinutes?: 60 | 90
+    splitIndividual?: boolean
+    confirmedLocation: string
+    isLocationProposal?: boolean
+    locationProposalNote?: string | null
+}) {
+    const supabase = await createClient()
+    const {
+        data: { user },
+    } = await supabase.auth.getUser()
+    if (!user) return { success: false, error: '認証エラー: ログインしてください' }
+
+    const { data: profile } = await supabase
+        .from('profiles')
+        .select('role')
+        .eq('id', user.id)
+        .maybeSingle()
+
+    if (!profile || !['admin', 'owner'].includes(profile.role || '')) {
+        return { success: false, error: '権限エラー: 管理者のみ実行できます' }
+    }
+
+    return await finalizeConsultedLeadCore({
+        ...params,
+        finalizedByRole: 'admin',
+    })
+}
+
+/**
+ * 管理画面用：未アサインリードへの「日程相談の担当立候補（承認待ち）」一覧を一括取得する
+ */
+export async function getPendingConsultationClaimsAction(leadIds: string[]): Promise<{
+    success: boolean
+    claims: Record<
+        string,
+        Array<{ coachId: string; coachName: string; note?: string | null; requestedAt: string }>
+    >
+    error?: string
+}> {
+    try {
+        if (!Array.isArray(leadIds) || leadIds.length === 0) {
+            return { success: true, claims: {} }
+        }
+        const supabase = await createClient()
+        const {
+            data: { user },
+        } = await supabase.auth.getUser()
+        if (!user) return { success: false, claims: {}, error: '認証エラー' }
+
+        const { data: profile } = await supabase
+            .from('profiles')
+            .select('role')
+            .eq('id', user.id)
+            .maybeSingle()
+
+        if (!profile || !['admin', 'owner'].includes(profile.role || '')) {
+            return { success: false, claims: {}, error: '権限エラー' }
+        }
+
+        const claims = await listPendingConsultationClaimsCore(leadIds)
+        return { success: true, claims }
+    } catch {
+        return { success: true, claims: {} }
+    }
+}
+
+/**
+ * ログイン済みコーチによる「担当として日程相談を引き受ける（または立候補）」Server Action
+ */
+export async function coachClaimLeadConsultationAction(params: {
+    leadId: string
+    note?: string | null
+}) {
+    const supabase = await createClient()
+    const {
+        data: { user },
+    } = await supabase.auth.getUser()
+    if (!user) return { success: false, error: '認証エラー: ログインしてください' }
+
+    const { data: profile } = await supabase
+        .from('profiles')
+        .select('role')
+        .eq('id', user.id)
+        .maybeSingle()
+
+    if (!profile || !['coach', 'admin', 'owner'].includes(profile.role || '')) {
+        return { success: false, error: '権限エラー' }
+    }
+
+    return await assignCoachForConsultationCore({
+        leadId: params.leadId,
+        coachId: user.id,
+        assignedByRole: 'coach',
+        note: params.note ?? null,
+    })
+}
+
+/**
+ * ログイン済みコーチによる「日程相談中」案件の本確定 Server Action
+ */
+export async function coachFinalizeConsultedLeadAction(params: {
+    leadId: string
+    confirmedDate: string
+    confirmedStartTime: string
+    durationMinutes?: 60 | 90
+    splitIndividual?: boolean
+    confirmedLocation: string
+    isLocationProposal?: boolean
+    locationProposalNote?: string | null
+}) {
+    const supabase = await createClient()
+    const {
+        data: { user },
+    } = await supabase.auth.getUser()
+    if (!user) return { success: false, error: '認証エラー: ログインしてください' }
+
+    const { data: profile } = await supabase
+        .from('profiles')
+        .select('role')
+        .eq('id', user.id)
+        .maybeSingle()
+
+    if (!profile || !['coach', 'admin', 'owner'].includes(profile.role || '')) {
+        return { success: false, error: '権限エラー' }
+    }
+
+    return await finalizeConsultedLeadCore({
+        ...params,
+        coachId: user.id,
+        finalizedByRole: 'coach',
+    })
+}
+
+/**
+ * ログイン済みコーチまたは管理者からWeb日程相談メッセージを送信する Server Action
+ */
+export async function sendLeadConsultationMessageAction(params: {
+    leadId: string
+    message: string
+}) {
+    const supabase = await createClient()
+    const {
+        data: { user },
+    } = await supabase.auth.getUser()
+    if (!user) return { success: false, error: '認証エラー: ログインしてください' }
+
+    const { data: profile } = await supabase
+        .from('profiles')
+        .select('role, full_name')
+        .eq('id', user.id)
+        .maybeSingle()
+
+    if (!profile || !['coach', 'admin', 'owner'].includes(profile.role || '')) {
+        return { success: false, error: '権限エラー' }
+    }
+
+    const isAdmin = ['admin', 'owner'].includes(profile.role || '')
+    return await postConsultationMessageCore({
+        leadId: params.leadId,
+        senderRole: isAdmin ? 'admin' : 'coach',
+        senderId: user.id,
+        senderName: profile.full_name || (isAdmin ? '事務局' : '担当コーチ'),
+        message: params.message,
+    })
+}
+
+/**
+ * ログイン済みコーチまたは管理者が指定リードのWeb日程相談スレッドを取得する Server Action
+ */
+export async function getLeadConsultationThreadAction(leadId: string): Promise<{
+    success: boolean
+    thread: ConsultationMessageItem[]
+    error?: string
+}> {
+    const supabase = await createClient()
+    const {
+        data: { user },
+    } = await supabase.auth.getUser()
+    if (!user) return { success: false, thread: [], error: '認証エラー' }
+
+    const { data: profile } = await supabase
+        .from('profiles')
+        .select('role')
+        .eq('id', user.id)
+        .maybeSingle()
+
+    if (!profile || !['coach', 'admin', 'owner'].includes(profile.role || '')) {
+        return { success: false, thread: [], error: '権限エラー' }
+    }
+
+    const thread = await listConsultationThreadCore(leadId)
+    return { success: true, thread }
+}

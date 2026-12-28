@@ -10,6 +10,11 @@ export type CoachNotificationType =
     | 'proposal_hold_released'
     | 'student_coach_assigned'
     | 'student_coach_unassigned'
+    | 'consultation_assigned'
+    | 'consultation_claim_requested'
+    | 'consultation_customer_message'
+    | 'lead_conditions_updated'
+    | 'consultation_stalled_reminder'
 
 export type NotificationChannelDeliveryStatus = 'sent' | 'skipped' | 'failed'
 
@@ -1033,3 +1038,507 @@ export async function getScheduleCalendarEventIds(
 
     return null
 }
+
+// ============================================================================
+// Customer Web -> Official LINE (@607ekntf) 1-Tap & Name-Based Auto-Linking
+// ============================================================================
+
+const CUSTOMER_LINE_LINK_TTL_MS = 7 * 24 * 60 * 60 * 1000 // 7日間有効
+
+function customerLineLinkCodeKey(code: string): string {
+    return `customer_line_link:${code.trim().toUpperCase()}`
+}
+
+function normalizeCustomerNameForMatch(raw: string | null | undefined): string {
+    if (!raw || typeof raw !== 'string') return ''
+    return raw
+        .replace(/[\u200B-\u200D\uFEFF]/g, '')
+        .replace(/[\s　]+/g, '')
+        .trim()
+        .toLowerCase()
+}
+
+function toKatakanaNormalized(raw: string | null | undefined): string {
+    const base = normalizeCustomerNameForMatch(raw)
+    if (!base) return ''
+    return base.replace(/[ぁ-んゔ]/g, (ch) => {
+        if (ch === 'ゔ') return 'ヴ'
+        return String.fromCharCode(ch.charCodeAt(0) + 0x60)
+    })
+}
+
+function extractCandidateNameFromLineMessage(rawText: string): string | null {
+    if (!rawText || typeof rawText !== 'string') return null
+    const singleLine = rawText.trim()
+    // 複数行の長文メッセージやURLを含む場合は氏名単体送信ではないため除外
+    if (!singleLine || singleLine.includes('\n') || singleLine.length > 40 || /https?:\/\//i.test(singleLine)) {
+        return null
+    }
+
+    const stripped = singleLine
+        .replace(/^(こんにちは|こんばんは|はじめまして|お世話になります|体験申し込みました|体験申込した|申し込んだ)[、,。!！\s　]*/i, '')
+        .replace(/(と申します|といいます|と言います|です|だよ|になります|様)[。!！.、,\s　]*$/i, '')
+        .replace(/[。!！.、,「」『』【】()（）\s　]+/g, '')
+        .trim()
+
+    if (stripped.length < 2 || stripped.length > 24) {
+        return null
+    }
+    return stripped
+}
+
+/**
+ * 顧客の公式LINE User ID を leads & students に紐付け、重複 friend_only 生徒レコードを統合・ステップ配信を停止する内部共通処理
+ */
+async function applyCustomerLineLinkToLeadAndStudent(params: {
+    supabaseAdmin: ReturnType<typeof createAdminClient>
+    lead: {
+        id: string
+        name?: string | null
+        email?: string | null
+        phone?: string | null
+        status?: string | null
+        assigned_coach_id?: string | null
+    }
+    explicitStudentId?: string | null
+    lineUserId: string
+    displayName?: string | null
+}): Promise<{
+    studentId: string | null
+    leadStatus: string | null
+    assignedCoachId: string | null
+}> {
+    const { supabaseAdmin, lead } = params
+    const cleanLineUserId = params.lineUserId.trim()
+
+    // 1. leads.line_user_id を更新
+    await supabaseAdmin
+        .from('leads')
+        .update({ line_user_id: cleanLineUserId })
+        .eq('id', lead.id)
+
+    // 2. Web申込時に作成された本命の students レコードを特定
+    let targetStudentId: string | null = params.explicitStudentId?.trim() || null
+
+    if (!targetStudentId && lead.email?.trim()) {
+        const { data: byEmail } = await supabaseAdmin
+            .from('students')
+            .select('id, status')
+            .ilike('contact_email', lead.email.trim())
+            .order('created_at', { ascending: false })
+            .limit(5)
+
+        const best =
+            (byEmail || []).find((s: any) => s.status !== 'friend_only') || byEmail?.[0]
+        if (best?.id) targetStudentId = String(best.id)
+    }
+
+    if (!targetStudentId && lead.phone?.trim()) {
+        const cleanLeadPhone = lead.phone.replace(/[-\s　]/g, '')
+        if (cleanLeadPhone.length >= 9) {
+            const { data: recentStudents } = await supabaseAdmin
+                .from('students')
+                .select('id, contact_phone, status')
+                .not('contact_phone', 'is', null)
+                .order('created_at', { ascending: false })
+                .limit(100)
+
+            const matchedPhone = (recentStudents || []).find((s: any) => {
+                const sp = String(s.contact_phone || '').replace(/[-\s　]/g, '')
+                return sp && (sp === cleanLeadPhone || sp.endsWith(cleanLeadPhone) || cleanLeadPhone.endsWith(sp))
+            })
+            if (matchedPhone?.id) targetStudentId = String(matchedPhone.id)
+        }
+    }
+
+    if (!targetStudentId && lead.name?.trim()) {
+        const normLeadName = normalizeCustomerNameForMatch(lead.name)
+        const { data: recentByName } = await supabaseAdmin
+            .from('students')
+            .select('id, full_name, status')
+            .order('created_at', { ascending: false })
+            .limit(200)
+
+        const matchedByName = (recentByName || []).find(
+            (s: any) =>
+                s.status !== 'friend_only' &&
+                normalizeCustomerNameForMatch(s.full_name) === normLeadName
+        )
+        if (matchedByName?.id) targetStudentId = String(matchedByName.id)
+    }
+
+    // 3. 同一 line_user_id で自動作成された重複 friend_only / inquired レコードを確認・統合
+    const { data: lineBoundStudents } = await supabaseAdmin
+        .from('students')
+        .select('id, full_name, status')
+        .eq('line_user_id', cleanLineUserId)
+        .order('created_at', { ascending: false })
+
+    if (targetStudentId) {
+        const duplicateRows = (lineBoundStudents || []).filter(
+            (s: any) =>
+                String(s.id) !== targetStudentId &&
+                (s.status === 'friend_only' || s.status === 'inquired')
+        )
+
+        for (const dup of duplicateRows) {
+            const dupId = String(dup.id)
+            // 外部参照を本命の targetStudentId へ付け替えてから重複 friend_only 行を削除
+            try {
+                await supabaseAdmin
+                    .from('line_contacts')
+                    .update({ student_id: targetStudentId, lead_id: lead.id })
+                    .eq('student_id', dupId)
+            } catch {
+                // 未適用環境では無視
+            }
+            try {
+                await supabaseAdmin
+                    .from('line_chat_messages')
+                    .update({ student_id: targetStudentId })
+                    .eq('student_id', dupId)
+            } catch {
+                // 無視
+            }
+            try {
+                await supabaseAdmin.from('students').delete().eq('id', dupId)
+            } catch {
+                // 外部キー制約等で削除できない場合は line_user_id のみ外して衝突回避
+                await supabaseAdmin
+                    .from('students')
+                    .update({ line_user_id: null })
+                    .eq('id', dupId)
+            }
+        }
+
+        const studentPatch: Record<string, any> = {
+            line_user_id: cleanLineUserId,
+        }
+        if (lead.name?.trim()) {
+            studentPatch.full_name = lead.name.trim()
+        }
+        await supabaseAdmin
+            .from('students')
+            .update(studentPatch)
+            .eq('id', targetStudentId)
+    } else if (lineBoundStudents && lineBoundStudents.length > 0) {
+        // Web側 student が見つからず、LINE友だち追加レコードのみ存在する場合はそれを昇格利用
+        const primaryLineStd = lineBoundStudents[0]
+        targetStudentId = String(primaryLineStd.id)
+        const nextStdStatus =
+            primaryLineStd.status === 'friend_only' || primaryLineStd.status === 'inquired'
+                ? 'applied'
+                : primaryLineStd.status
+        await supabaseAdmin
+            .from('students')
+            .update({
+                full_name: lead.name?.trim() || primaryLineStd.full_name,
+                status: nextStdStatus,
+                ...(lead.email?.trim() ? { contact_email: lead.email.trim() } : {}),
+                ...(lead.phone?.trim() ? { contact_phone: lead.phone.trim() } : {}),
+            })
+            .eq('id', targetStudentId)
+    }
+
+    // 4. line_contacts（専用LINEチャット右ペイン）の lead_id / student_id を即時同期
+    try {
+        await supabaseAdmin
+            .from('line_contacts')
+            .update({
+                lead_id: lead.id,
+                ...(targetStudentId ? { student_id: targetStudentId } : {}),
+                ...(lead.name?.trim() ? { display_name: lead.name.trim() } : {}),
+            })
+            .eq('line_user_id', cleanLineUserId)
+    } catch {
+        // テーブル未適用環境では無視
+    }
+
+    // 5. 未申込者向けステップ配信（line_step:<lineUserId>）を確実に停止
+    try {
+        const stepKey = `line_step:${cleanLineUserId}`
+        const { data: stepRow } = await supabaseAdmin
+            .from('app_configs')
+            .select('value')
+            .eq('key', stepKey)
+            .maybeSingle()
+
+        const nowIso = new Date().toISOString()
+        const existingStep = safeParseJson<Record<string, any> | null>(stepRow?.value, null)
+        const nextStep = {
+            line_user_id: cleanLineUserId,
+            display_name: lead.name?.trim() || params.displayName || existingStep?.display_name || null,
+            status: 'applied',
+            step_stage: -1,
+            followed_at: existingStep?.followed_at || nowIso,
+            next_send_at: null,
+            last_sent_at: existingStep?.last_sent_at || null,
+            is_blocked: false,
+        }
+        await supabaseAdmin.from('app_configs').upsert(
+            {
+                key: stepKey,
+                value: JSON.stringify(nextStep),
+                description: `LINE公式ステップ配信状態: ${nextStep.display_name || cleanLineUserId} (applied)`,
+                updated_at: nowIso,
+            },
+            { onConflict: 'key' }
+        )
+    } catch (stepErr) {
+        console.warn('[CoachNotificationStore] Failed to stop step reminder on customer link:', stepErr)
+    }
+
+    return {
+        studentId: targetStudentId,
+        leadStatus: lead.status || null,
+        assignedCoachId: lead.assigned_coach_id || null,
+    }
+}
+
+/**
+ * Web直接申込（LINE未連携）顧客向けに、公式LINE（@607ekntf）と1タップで予約紐付けできるコード＆URLを発行する（7日間有効）
+ */
+export async function createCustomerLineLinkCode(params: {
+    leadId: string
+    studentId?: string | null
+    customerName?: string | null
+}): Promise<{ code: string; expiresAt: string; lineDeepLinkUrl: string }> {
+    const cleanLeadId = (params.leadId || '').trim()
+    if (!cleanLeadId) {
+        throw new Error('leadId は必須です')
+    }
+
+    const supabaseAdmin = createAdminClient()
+    const bytes = crypto.randomBytes(6)
+    let code = ''
+    for (let i = 0; i < 6; i++) {
+        code += LINK_CODE_ALPHABET[bytes[i] % LINK_CODE_ALPHABET.length]
+    }
+
+    const now = Date.now()
+    const createdAt = new Date(now).toISOString()
+    const expiresAt = new Date(now + CUSTOMER_LINE_LINK_TTL_MS).toISOString()
+
+    await supabaseAdmin.from('app_configs').upsert(
+        {
+            key: customerLineLinkCodeKey(code),
+            value: JSON.stringify({
+                leadId: cleanLeadId,
+                studentId: params.studentId?.trim() || null,
+                customerName: params.customerName?.trim() || null,
+                createdAt,
+                expiresAt,
+            }),
+            description: `顧客Web申込→公式LINE連携コード (lead=${cleanLeadId})`,
+            updated_at: createdAt,
+        },
+        { onConflict: 'key' }
+    )
+
+    const officialBasicId =
+        process.env.NEXT_PUBLIC_LINE_OFFICIAL_BASIC_ID?.trim() || OFFICIAL_BOT_BASIC_ID
+    const normalizedBasicId = officialBasicId.startsWith('@')
+        ? officialBasicId
+        : `@${officialBasicId}`
+    const prefilledMessage = `申込確認:${code}`
+    const lineDeepLinkUrl = `https://line.me/R/oaMessage/${encodeURIComponent(normalizedBasicId)}/?${encodeURIComponent(prefilledMessage)}`
+
+    return {
+        code,
+        expiresAt,
+        lineDeepLinkUrl,
+    }
+}
+
+/**
+ * 公式LINEで受信した「申込確認:<code>」を検証・消費し、leads と students に line_user_id を紐付ける
+ */
+export async function consumeCustomerLineLinkCode(
+    code: string,
+    lineUserId: string,
+    displayName?: string | null
+): Promise<{
+    ok: boolean
+    leadId?: string
+    studentId?: string | null
+    leadStatus?: string | null
+    assignedCoachId?: string | null
+}> {
+    const cleanCode = normalizeLinkCodeInput(code)
+    const cleanLineUserId = (lineUserId || '').trim()
+    if (!cleanCode || cleanCode.length < 4 || !cleanLineUserId) {
+        return { ok: false }
+    }
+
+    const supabaseAdmin = createAdminClient()
+    const key = customerLineLinkCodeKey(cleanCode)
+
+    try {
+        const { data: row } = await supabaseAdmin
+            .from('app_configs')
+            .select('value')
+            .eq('key', key)
+            .maybeSingle()
+
+        if (!row?.value) {
+            return { ok: false }
+        }
+
+        const parsed = safeParseJson<{
+            leadId?: string
+            studentId?: string | null
+            expiresAt?: string
+            consumedBy?: string | null
+        } | null>(row.value, null)
+
+        if (!parsed?.leadId || !parsed?.expiresAt) {
+            await supabaseAdmin.from('app_configs').delete().eq('key', key)
+            return { ok: false }
+        }
+
+        const expMs = new Date(parsed.expiresAt).getTime()
+        if (!Number.isFinite(expMs) || expMs < Date.now()) {
+            await supabaseAdmin.from('app_configs').delete().eq('key', key)
+            return { ok: false }
+        }
+
+        // 別ユーザーによるコード再利用を遮断（同一ユーザーの誤2回送信は許容）
+        if (parsed.consumedBy && parsed.consumedBy !== cleanLineUserId) {
+            return { ok: false }
+        }
+
+        const { data: lead } = await supabaseAdmin
+            .from('leads')
+            .select('id, name, email, phone, status, assigned_coach_id, line_user_id')
+            .eq('id', parsed.leadId.trim())
+            .maybeSingle()
+
+        if (!lead?.id) {
+            await supabaseAdmin.from('app_configs').delete().eq('key', key)
+            return { ok: false }
+        }
+
+        await supabaseAdmin.from('app_configs').upsert(
+            {
+                key,
+                value: JSON.stringify({
+                    ...parsed,
+                    consumedBy: cleanLineUserId,
+                    consumedAt: new Date().toISOString(),
+                }),
+                description: `顧客Web申込→公式LINE連携済 (lead=${lead.id})`,
+                updated_at: new Date().toISOString(),
+            },
+            { onConflict: 'key' }
+        )
+
+        const linked = await applyCustomerLineLinkToLeadAndStudent({
+            supabaseAdmin,
+            lead,
+            explicitStudentId: parsed.studentId || null,
+            lineUserId: cleanLineUserId,
+            displayName,
+        })
+
+        return {
+            ok: true,
+            leadId: String(lead.id),
+            studentId: linked.studentId,
+            leadStatus: linked.leadStatus,
+            assignedCoachId: linked.assignedCoachId,
+        }
+    } catch (err) {
+        console.error('[CoachNotificationStore] consumeCustomerLineLinkCode error:', err)
+        return { ok: false }
+    }
+}
+
+/**
+ * 公式LINEに送信されたお名前テキストから、直近14日以内のLINE未連携申込リード（一意一致のみ）を自動紐付けする
+ */
+export async function tryAutoLinkRecentUnlinkedLeadByMessage(
+    lineUserId: string,
+    messageText: string
+): Promise<{
+    matched: boolean
+    leadId?: string
+    studentId?: string | null
+    leadStatus?: string | null
+    assignedCoachId?: string | null
+}> {
+    const cleanLineUserId = (lineUserId || '').trim()
+    if (!cleanLineUserId) return { matched: false }
+
+    const candidateName = extractCandidateNameFromLineMessage(messageText)
+    if (!candidateName) return { matched: false }
+
+    const normCandidate = normalizeCustomerNameForMatch(candidateName)
+    const kanaCandidate = toKatakanaNormalized(candidateName)
+    if (!normCandidate || normCandidate.length < 2) {
+        return { matched: false }
+    }
+
+    const supabaseAdmin = createAdminClient()
+
+    try {
+        // すでにこの lineUserId に紐付いたリードが存在する場合はスキップ
+        const { data: alreadyLinked } = await supabaseAdmin
+            .from('leads')
+            .select('id')
+            .eq('line_user_id', cleanLineUserId)
+            .limit(1)
+
+        if (alreadyLinked && alreadyLinked.length > 0) {
+            return { matched: false }
+        }
+
+        const fourteenDaysAgoIso = new Date(
+            Date.now() - 14 * 24 * 60 * 60 * 1000
+        ).toISOString()
+
+        const { data: unlinkedLeads } = await supabaseAdmin
+            .from('leads')
+            .select('id, name, full_name_kana, email, phone, status, assigned_coach_id, created_at')
+            .is('line_user_id', null)
+            .gte('created_at', fourteenDaysAgoIso)
+            .order('created_at', { ascending: false })
+            .limit(100)
+
+        if (!unlinkedLeads || unlinkedLeads.length === 0) {
+            return { matched: false }
+        }
+
+        const exactMatches = unlinkedLeads.filter((l: any) => {
+            if (l.status === 'キャンセル') return false
+            const leadNormName = normalizeCustomerNameForMatch(l.name)
+            const leadNormKana = toKatakanaNormalized(l.full_name_kana)
+            if (leadNormName && leadNormName === normCandidate) return true
+            if (leadNormKana && kanaCandidate && leadNormKana === kanaCandidate) return true
+            return false
+        })
+
+        // 同姓同名による誤紐付けを防ぐため、一意（1件のみ）一致したときだけ自動リンク
+        if (exactMatches.length !== 1) {
+            return { matched: false }
+        }
+
+        const targetLead = exactMatches[0]
+        const linked = await applyCustomerLineLinkToLeadAndStudent({
+            supabaseAdmin,
+            lead: targetLead,
+            lineUserId: cleanLineUserId,
+        })
+
+        return {
+            matched: true,
+            leadId: String(targetLead.id),
+            studentId: linked.studentId,
+            leadStatus: linked.leadStatus,
+            assignedCoachId: linked.assignedCoachId,
+        }
+    } catch (err) {
+        console.warn('[CoachNotificationStore] tryAutoLinkRecentUnlinkedLeadByMessage warning:', err)
+        return { matched: false }
+    }
+}
+

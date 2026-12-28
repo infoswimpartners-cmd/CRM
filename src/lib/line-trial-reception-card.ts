@@ -12,6 +12,13 @@ export interface TrialReceptionCardParams {
     station?: string | null
     secondStudentName?: string | null
     guideUrl?: string | null
+    customerSelectUrl?: string | null
+}
+
+function isValidHttpUrl(url: string | null | undefined): url is string {
+    if (!url || typeof url !== 'string') return false
+    const trimmed = url.trim()
+    return trimmed.startsWith('https://') || trimmed.startsWith('http://')
 }
 
 /**
@@ -33,6 +40,9 @@ export function buildTrialReceptionLineMessages(params: TrialReceptionCardParams
         'https://manager.swim-partners.com'
     ).replace(/\/$/, '')
     const resolvedGuideUrl = (params.guideUrl || `${defaultAppUrl}/for-firsttime`).trim()
+    const resolvedCustomerSelectUrl = isValidHttpUrl(params.customerSelectUrl)
+        ? params.customerSelectUrl.trim()
+        : null
 
     // 体験確定・お支払い案内カードと統一した水色調カラー設計
     const accentSky = '#0EA5E9'
@@ -50,7 +60,7 @@ export function buildTrialReceptionLineMessages(params: TrialReceptionCardParams
 ご希望内容を確認いたしましたので、日程は担当コーチとご相談のうえ調整してまいります。
 
 ご案内まで最大3日以内に、こちらのLINEより改めてご連絡いたします。
-ご希望の曜日・時間帯の追記やご不明点などがございましたら、このままご返信ください。`
+ご希望の曜日・時間帯の追記やご不明点などがございましたら、下記のボタンまたはこのままLINE返信にてお知らせください。`
         : `${customerName} 様
 
 体験レッスンへのお申し込みありがとうございます。
@@ -82,13 +92,15 @@ export function buildTrialReceptionLineMessages(params: TrialReceptionCardParams
         createStepRow(
             '01',
             '担当コーチ・日程の調整',
-            '最大3日以内に公式LINEより確定をご案内します',
+            isDateUndecided
+                ? '担当コーチ決定後、LINEまたは専用画面にて日程をご相談いただけます'
+                : '最大3日以内に公式LINEより確定をご案内します',
             textSky
         ),
         createStepRow(
             '02',
             'コーチLINE追加・体験料のお支払い',
-            '確定案内よりお手続きをお願いいたします',
+            '日程確定後のご案内よりお手続きをお願いいたします',
             textSky
         ),
         createStepRow(
@@ -98,6 +110,71 @@ export function buildTrialReceptionLineMessages(params: TrialReceptionCardParams
             textSky
         ),
     ]
+
+    const footerContents: Record<string, any>[] = []
+
+    if (resolvedCustomerSelectUrl) {
+        footerContents.push({
+            type: 'box',
+            layout: 'vertical',
+            backgroundColor: accentSky,
+            cornerRadius: '8px',
+            paddingAll: '13px',
+            action: {
+                type: 'uri',
+                label: '希望曜日・相談内容を追記する',
+                uri: resolvedCustomerSelectUrl,
+            },
+            contents: [
+                {
+                    type: 'text',
+                    text: isDateUndecided
+                        ? '希望曜日・相談内容の追記はこちら'
+                        : '希望条件の追記・進行状況を確認する',
+                    color: '#FFFFFF',
+                    size: 'sm',
+                    weight: 'bold',
+                    align: 'center',
+                    wrap: true,
+                },
+            ],
+        })
+    }
+
+    footerContents.push(
+        {
+            type: 'box',
+            layout: 'vertical',
+            backgroundColor: '#F3F9FB',
+            borderColor: '#0E4D64',
+            borderWidth: '1px',
+            cornerRadius: '8px',
+            paddingAll: '12px',
+            action: {
+                type: 'uri',
+                label: '初めての方へガイドを確認する',
+                uri: resolvedGuideUrl,
+            },
+            contents: [
+                {
+                    type: 'text',
+                    text: '初めての方へガイド（持ち物・注意事項）',
+                    color: '#0E4D64',
+                    size: 'sm',
+                    weight: 'bold',
+                    align: 'center',
+                },
+            ],
+        },
+        {
+            type: 'text',
+            text: '日程のご変更やご質問がございましたら、こちらのトークへそのままご返信ください。',
+            size: 'xxs',
+            color: '#94A3B8',
+            wrap: true,
+            lineSpacing: '4px',
+        }
+    )
 
     const cardBubble: Record<string, any> = {
         type: 'bubble',
@@ -191,40 +268,7 @@ export function buildTrialReceptionLineMessages(params: TrialReceptionCardParams
             paddingStart: '22px',
             paddingEnd: '22px',
             spacing: 'sm',
-            contents: [
-                {
-                    type: 'box',
-                    layout: 'vertical',
-                    backgroundColor: '#F3F9FB',
-                    borderColor: '#0E4D64',
-                    borderWidth: '1px',
-                    cornerRadius: '8px',
-                    paddingAll: '12px',
-                    action: {
-                        type: 'uri',
-                        label: '初めての方へガイドを確認する',
-                        uri: resolvedGuideUrl,
-                    },
-                    contents: [
-                        {
-                            type: 'text',
-                            text: '初めての方へガイド（持ち物・注意事項）',
-                            color: '#0E4D64',
-                            size: 'sm',
-                            weight: 'bold',
-                            align: 'center',
-                        },
-                    ],
-                },
-                {
-                    type: 'text',
-                    text: '日程のご変更やご質問がございましたら、こちらのトークへそのままご返信ください。',
-                    size: 'xxs',
-                    color: '#94A3B8',
-                    wrap: true,
-                    lineSpacing: '4px',
-                },
-            ],
+            contents: footerContents,
         },
     }
 
@@ -250,6 +294,9 @@ export function buildTrialReceptionLineMessages(params: TrialReceptionCardParams
         '02. コーチLINE追加・体験料のお支払い（確定案内よりお手続きをお願いいたします）',
         '03. 体験レッスン当日（担当コーチと集合場所を確認のうえ実施します）',
         '',
+        resolvedCustomerSelectUrl
+            ? `ご希望条件の追記・進行状況: ${resolvedCustomerSelectUrl}`
+            : null,
         `初めての方へガイド: ${resolvedGuideUrl}`,
     ].filter((line): line is string => line !== null)
 
@@ -351,3 +398,215 @@ function createStepRow(
         ],
     }
 }
+
+/**
+ * 顧客向け「担当コーチ決定・日程ご相談カード」（案A：コーチ公式LINE先行開示＋Web相談導線）のLINEメッセージ配列を構築する
+ * ※ Client Component バンドルからも安全にツリーシェイクできるよう Node 依存ゼロの純粋ビルダーとして定義
+ */
+export function buildCustomerConsultationAssignedLineMessages(params: {
+    customerName: string
+    coachName: string
+    coachTitle?: string | null
+    coachLineFriendUrl?: string | null
+    requestedArea?: string | null
+    candidatePool?: string | null
+    customerSelectUrl?: string | null
+}): { messages: Record<string, any>[]; historyText: string } {
+    const customerName = (params.customerName || '').trim() || 'お客様'
+    const cleanCoachName = ((params.coachName || '').trim() || '担当').replace(/\s*コーチ$/, '')
+    const coachTitle = (params.coachTitle || '').trim() || null
+    const coachLineUrl = isValidHttpUrl(params.coachLineFriendUrl)
+        ? params.coachLineFriendUrl.trim()
+        : null
+    const selectUrl = isValidHttpUrl(params.customerSelectUrl)
+        ? params.customerSelectUrl.trim()
+        : null
+    const area = (params.requestedArea || '').trim() || null
+    const rawPool = (params.candidatePool || '').trim()
+    const pool =
+        rawPool &&
+        !rawPool.includes('相談') &&
+        !rawPool.includes('未定') &&
+        !rawPool.includes('未設定')
+            ? rawPool
+            : null
+
+    const accentSky = '#0EA5E9'
+    const textSky = '#0284C7'
+    const headingSky = '#0C4A6E'
+    const dividerColor = '#E0F2FE'
+
+    const introText = coachLineUrl
+        ? `${customerName} 様\n\n体験レッスンの担当コーチが「${cleanCoachName} コーチ」に決定いたしました。\n\nご希望の日時や実施プールにつきまして、担当コーチと直接LINEでご相談いただけます。\n下記の緑色のボタンより担当コーチのLINEを追加のうえ、「お名前（フルネーム）」と「ご都合のよい曜日・時間帯」を1通お送りください。\n\n※体験日時が決まるまで料金は発生いたしません。日時が確定しましたら、改めてご予約確定とお支払いのご案内をお送りいたします。`
+        : `${customerName} 様\n\n体験レッスンの担当コーチが「${cleanCoachName} コーチ」に決定いたしました。\n現在、ご希望エリア・時間帯に合わせて候補日程を準備しております。下記の専用ページよりご希望日時の追記やメッセージ送信が可能です。`
+
+    const infoRows: Record<string, any>[] = [
+        createInfoRow(
+            '担当コーチ',
+            `${cleanCoachName} コーチ${coachTitle ? `（${coachTitle}）` : ''}`
+        ),
+    ]
+    if (area) {
+        infoRows.push(createInfoRow('ご希望エリア', area))
+    }
+    if (pool) {
+        infoRows.push(createInfoRow('候補プール', pool))
+    }
+    infoRows.push(
+        createInfoRow(
+            'お支払いについて',
+            '体験日時が確定するまで料金は発生いたしません（確定後にご案内します）'
+        )
+    )
+
+    const footerButtons: Record<string, any>[] = []
+    if (coachLineUrl) {
+        footerButtons.push({
+            type: 'box',
+            layout: 'vertical',
+            backgroundColor: '#05A847',
+            cornerRadius: '999px',
+            paddingAll: '13px',
+            action: {
+                type: 'uri',
+                label: '担当コーチのLINEを追加して相談',
+                uri: coachLineUrl,
+            },
+            contents: [
+                {
+                    type: 'text',
+                    text: '担当コーチの公式LINEを追加して相談する',
+                    color: '#FFFFFF',
+                    size: 'sm',
+                    weight: 'bold',
+                    align: 'center',
+                    wrap: true,
+                },
+            ],
+        })
+    }
+    if (selectUrl) {
+        footerButtons.push({
+            type: 'box',
+            layout: 'vertical',
+            backgroundColor: '#F3F9FB',
+            borderColor: '#0E4D64',
+            borderWidth: '1px',
+            cornerRadius: '999px',
+            paddingAll: '12px',
+            action: {
+                type: 'uri',
+                label: 'Web画面で希望条件・候補を見る',
+                uri: selectUrl,
+            },
+            contents: [
+                {
+                    type: 'text',
+                    text: 'Web画面で希望条件を送る・候補を見る',
+                    color: '#0E4D64',
+                    size: 'xs',
+                    weight: 'bold',
+                    align: 'center',
+                    wrap: true,
+                },
+            ],
+        })
+    }
+    footerButtons.push({
+        type: 'text',
+        text: coachLineUrl
+            ? '担当コーチのLINE追加後、お名前（フルネーム）を1通お送りいただくとスムーズです。'
+            : 'ご不明な点がございましたら、こちらのトークへそのままご返信ください。',
+        size: 'xxs',
+        color: '#64748B',
+        wrap: true,
+        margin: 'xs',
+    })
+
+    const flexMessage: Record<string, any> = {
+        type: 'flex',
+        altText: `担当コーチ決定（${cleanCoachName}コーチ）｜日程ご相談のご案内`,
+        contents: {
+            type: 'bubble',
+            size: 'mega',
+            header: {
+                type: 'box',
+                layout: 'vertical',
+                backgroundColor: accentSky,
+                paddingAll: '3px',
+                contents: [{ type: 'filler' }],
+            },
+            body: {
+                type: 'box',
+                layout: 'vertical',
+                backgroundColor: '#FFFFFF',
+                paddingAll: '22px',
+                contents: [
+                    {
+                        type: 'text',
+                        text: 'SWIM PARTNERS',
+                        size: 'xxs',
+                        color: textSky,
+                        weight: 'bold',
+                    },
+                    {
+                        type: 'text',
+                        text: '担当コーチ決定・日程のご相談',
+                        size: 'lg',
+                        color: headingSky,
+                        weight: 'bold',
+                        margin: 'xs',
+                        wrap: true,
+                    },
+                    {
+                        type: 'text',
+                        text: '担当コーチと直接日程・プールをご相談いただけます',
+                        size: 'xs',
+                        color: '#64748B',
+                        margin: 'xs',
+                        wrap: true,
+                    },
+                    {
+                        type: 'separator',
+                        color: dividerColor,
+                        margin: 'lg',
+                    },
+                    {
+                        type: 'box',
+                        layout: 'vertical',
+                        spacing: 'md',
+                        margin: 'lg',
+                        contents: infoRows,
+                    },
+                ],
+            },
+            footer: {
+                type: 'box',
+                layout: 'vertical',
+                backgroundColor: '#FFFFFF',
+                paddingTop: '4px',
+                paddingBottom: '20px',
+                paddingStart: '22px',
+                paddingEnd: '22px',
+                spacing: 'sm',
+                contents: footerButtons,
+            },
+        },
+    }
+
+    const historyText = [
+        introText,
+        '',
+        `担当コーチ: ${cleanCoachName} コーチ`,
+        coachLineUrl ? `担当コーチLINE: ${coachLineUrl}` : null,
+        selectUrl ? `日程調整ページ: ${selectUrl}` : null,
+    ]
+        .filter(Boolean)
+        .join('\n')
+
+    return {
+        messages: [{ type: 'text', text: introText }, flexMessage],
+        historyText,
+    }
+}
+

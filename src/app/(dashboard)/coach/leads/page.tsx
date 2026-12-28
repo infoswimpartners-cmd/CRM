@@ -5,6 +5,7 @@ import { getCoachLeadsData } from '@/lib/coach-leads'
 import { getCoachLocationsAction } from '@/actions/coach-locations'
 import {
     buildCoachBoardUrl,
+    buildCoachCaseQuickUrl,
     createCoachBoardToken,
     hasProposalTokenSecret,
 } from '@/lib/proposal-token'
@@ -75,6 +76,30 @@ export default async function CoachLeadsPage() {
         ? createCoachBoardToken({ coachId: profile.id })
         : ''
 
+    const quickUrlsByLeadId: Record<
+        string,
+        { consultUrl: string; finalizeUrl: string; proposeUrl: string }
+    > = {}
+    for (const l of [...leadsData.openLeads, ...leadsData.myAssignedLeads]) {
+        quickUrlsByLeadId[l.id] = {
+            consultUrl: buildCoachCaseQuickUrl({
+                leadId: l.id,
+                coachId: profile.id,
+                mode: 'consult',
+            }),
+            finalizeUrl: buildCoachCaseQuickUrl({
+                leadId: l.id,
+                coachId: profile.id,
+                mode: 'finalize',
+            }),
+            proposeUrl: buildCoachCaseQuickUrl({
+                leadId: l.id,
+                coachId: profile.id,
+                mode: 'propose',
+            }),
+        }
+    }
+
     return (
         <Suspense fallback={<CoachLeadsPageSkeleton />}>
             <CoachLeadsClient
@@ -84,6 +109,7 @@ export default async function CoachLeadsPage() {
                 coachBoardUrl={coachBoardUrl}
                 coachBoardToken={coachBoardToken}
                 initialPersonalLine={personalLineLink}
+                quickUrlsByLeadId={quickUrlsByLeadId}
             />
         </Suspense>
     )

@@ -4,7 +4,6 @@ import { useMemo, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import {
     AlertTriangle,
-    Bell,
     Bookmark,
     Calendar,
     CalendarPlus,
@@ -17,6 +16,7 @@ import {
     Copy,
     ExternalLink,
     FileText,
+    Hand,
     Loader2,
     MapPin,
     MessageCircle,
@@ -28,7 +28,7 @@ import {
     XCircle,
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -56,6 +56,8 @@ export interface BoardAssignedLeadView {
     gender: string | null
     ageLabel: string | null
     area: string | null
+    isConsultationMode: boolean
+    availableTimes: string | null
     confirmedDatetime: string | null
     confirmedLocation: string | null
     isLocationProposal: boolean
@@ -69,6 +71,8 @@ export interface BoardAssignedLeadView {
     paymentStatus: AssignedPaymentStatus
     isAllReported: boolean
     quickCaseUrl: string
+    quickFinalizeUrl: string
+    quickConsultUrl: string
     schedules: BoardAssignedScheduleView[]
 }
 
@@ -86,12 +90,15 @@ export interface BoardOpenLeadView {
     availableTimes: string | null
     skillLevel: string | null
     isNinetyMinutes: boolean
+    isUndecidedSchedule: boolean
+    requiresConsultationApproval: boolean
     hasSecondStudent: boolean
     isAreaMatched: boolean
     matchReasons: string[]
     isFlexibleLocation: boolean
     activeProposalCount: number
     quickAssignUrl: string
+    quickConsultClaimUrl: string
     quickProposeUrl: string
 }
 
@@ -119,7 +126,13 @@ export interface CoachPortalFreeBoardClientProps {
     } | null
 }
 
-type NotificationFilter = 'all' | 'unread' | 'confirmed' | 'cancelled' | 'recruiting'
+type NotificationFilter =
+    | 'all'
+    | 'unread'
+    | 'consultation'
+    | 'confirmed'
+    | 'cancelled'
+    | 'recruiting'
 
 const CANCEL_REASON_PRESETS = [
     '急用・体調不良のため担当できなくなった',
@@ -154,6 +167,31 @@ function getNotificationTypeMeta(type: CoachNotificationType): {
                 label: 'アサイン確定',
                 badgeClass: 'bg-emerald-600 text-white hover:bg-emerald-600',
                 borderClass: 'border-emerald-200',
+            }
+        case 'consultation_assigned':
+            return {
+                label: '担当決定・日程相談中',
+                badgeClass: 'bg-indigo-600 text-white hover:bg-indigo-600',
+                borderClass: 'border-indigo-200',
+            }
+        case 'consultation_claim_requested':
+            return {
+                label: '日程相談・立候補中',
+                badgeClass: 'bg-indigo-500 text-white hover:bg-indigo-500',
+                borderClass: 'border-indigo-200',
+            }
+        case 'consultation_customer_message':
+        case 'lead_conditions_updated':
+            return {
+                label: type === 'consultation_customer_message' ? 'お客様から相談返信' : '希望条件の更新',
+                badgeClass: 'bg-amber-600 text-white hover:bg-amber-600',
+                borderClass: 'border-amber-200',
+            }
+        case 'consultation_stalled_reminder':
+            return {
+                label: '日程相談リマインド',
+                badgeClass: 'bg-amber-700 text-white hover:bg-amber-700',
+                borderClass: 'border-amber-300',
             }
         case 'assignment_cancelled':
         case 'assignment_reassigned_away':
@@ -259,6 +297,15 @@ export function CoachPortalFreeBoardClient({
     const filteredNotifications = useMemo(() => {
         return notifications.filter((n) => {
             if (notifFilter === 'unread') return !n.readAt
+            if (notifFilter === 'consultation') {
+                return (
+                    n.type === 'consultation_assigned' ||
+                    n.type === 'consultation_claim_requested' ||
+                    n.type === 'consultation_customer_message' ||
+                    n.type === 'lead_conditions_updated' ||
+                    n.type === 'consultation_stalled_reminder'
+                )
+            }
             if (notifFilter === 'confirmed') {
                 return n.type === 'assignment_confirmed' || n.type === 'student_coach_assigned'
             }
@@ -399,7 +446,9 @@ export function CoachPortalFreeBoardClient({
                     setLineLinkDraft(null)
                     toast.success('個人LINE通知の連携が確認できました！')
                 } else {
-                    toast.info('まだ連携メッセージが確認できていません。LINEで送信後にもう一度お試しください。')
+                    toast.info(
+                        'まだ連携メッセージが確認できていません。LINEで送信後にもう一度お試しください。'
+                    )
                 }
             }
         } catch {
@@ -504,12 +553,12 @@ export function CoachPortalFreeBoardClient({
                 const targetId = cancelTargetLead.id
                 setCancelledLeadIds((prev) => new Set(prev).add(targetId))
                 closeCancelDialog()
-                toast.success('アサインを解除し、本部へ通知しました')
+                toast.success('担当を解除し、本部へ通知しました')
                 startTransition(() => {
                     router.refresh()
                 })
             } else {
-                toast.error(data.error || 'キャンセル処理に失敗しました')
+                toast.error(data.error || '解除処理に失敗しました')
             }
         } catch {
             toast.error('通信エラーが発生しました')
@@ -529,7 +578,7 @@ export function CoachPortalFreeBoardClient({
 
     return (
         <div className="space-y-4">
-            {/* ポータルレス確認手段ユーティリティバー（個人LINE連携・カレンダー購読・ブックマークコピー） */}
+            {/* ポータルレス確認手段ユーティリティバー */}
             <Card className="border-slate-200/90 bg-white shadow-xs overflow-hidden">
                 <CardContent className="p-3.5 sm:p-4 space-y-3">
                     <div className="flex items-center justify-between gap-2">
@@ -576,7 +625,6 @@ export function CoachPortalFreeBoardClient({
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-slate-100">
-                        {/* 1. 個人LINE通知連携 */}
                         {personalLine ? (
                             <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 flex items-center justify-between gap-2">
                                 <div className="flex items-center gap-2 min-w-0 text-xs text-emerald-900">
@@ -621,7 +669,6 @@ export function CoachPortalFreeBoardClient({
                             </Button>
                         )}
 
-                        {/* 2. スマホカレンダー自動同期（iCal購読） */}
                         <Button
                             type="button"
                             variant="outline"
@@ -640,7 +687,6 @@ export function CoachPortalFreeBoardClient({
                         </Button>
                     </div>
 
-                    {/* LINE連携コード案内パネル */}
                     {lineLinkDraft && !personalLine && (
                         <div className="rounded-xl border border-emerald-300 bg-emerald-50/80 p-3.5 space-y-2.5 text-xs text-emerald-950">
                             <p className="font-bold">
@@ -693,7 +739,6 @@ export function CoachPortalFreeBoardClient({
                         </div>
                     )}
 
-                    {/* iCal カレンダー自動同期パネル */}
                     {icalPanelOpen && (
                         <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3.5 space-y-2.5 text-xs text-sky-950">
                             <p className="leading-relaxed">
@@ -736,7 +781,7 @@ export function CoachPortalFreeBoardClient({
                 </CardContent>
             </Card>
 
-            {/* メイン 3タブ切替（単一行横スクロール対応・色だけに依存しない下線インジケータ） */}
+            {/* メイン 3タブ切替 */}
             <div
                 role="tablist"
                 aria-label="通知と案件の表示切り替え"
@@ -780,7 +825,7 @@ export function CoachPortalFreeBoardClient({
                             : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                     }`}
                 >
-                    <span>担当確定</span>
+                    <span>担当中</span>
                     <span
                         className={`inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold tabular-nums ${
                             activeTab === 'assigned'
@@ -829,6 +874,7 @@ export function CoachPortalFreeBoardClient({
                                     [
                                         { id: 'all', label: 'すべて' },
                                         { id: 'unread', label: `未読 (${unreadCount})` },
+                                        { id: 'consultation', label: '日程相談・返信' },
                                         { id: 'confirmed', label: 'アサイン確定' },
                                         { id: 'cancelled', label: 'キャンセル・解除' },
                                         { id: 'recruiting', label: '新規案件' },
@@ -871,7 +917,7 @@ export function CoachPortalFreeBoardClient({
                         {filteredNotifications.length === 0 ? (
                             <Card className="border-slate-200">
                                 <CardContent className="py-10 text-center text-xs sm:text-sm text-slate-500">
-                                    該当する通知はありません。アサイン確定・解除・新規案件案内が届くとここに即時表示されます。
+                                    該当する通知はありません。アサイン確定・日程相談・解除・新規案件案内が届くとここに即時表示されます。
                                 </CardContent>
                             </Card>
                         ) : (
@@ -924,12 +970,13 @@ export function CoachPortalFreeBoardClient({
                                                     </p>
                                                 </div>
 
-                                                {/* 詳細情報サマリーボックス */}
                                                 {(d.confirmedDatetime ||
                                                     d.confirmedLocation ||
                                                     d.previousDatetime ||
                                                     d.previousLocation ||
                                                     d.reason ||
+                                                    d.updatedAvailableTimes ||
+                                                    d.message ||
                                                     Array.isArray(d.candidateLocations)) && (
                                                     <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 text-xs space-y-1">
                                                         {d.studentName && (
@@ -989,6 +1036,26 @@ export function CoachPortalFreeBoardClient({
                                                                 </span>
                                                                 <span className="font-bold text-rose-700">
                                                                     {String(d.reason)}
+                                                                </span>
+                                                            </div>
+                                                        )}
+                                                        {d.updatedAvailableTimes && (
+                                                            <div className="whitespace-pre-wrap">
+                                                                <span className="text-slate-500 mr-1.5">
+                                                                    希望時間帯:
+                                                                </span>
+                                                                <span className="font-semibold text-indigo-900">
+                                                                    {String(d.updatedAvailableTimes)}
+                                                                </span>
+                                                            </div>
+                                                        )}
+                                                        {d.message && (
+                                                            <div className="whitespace-pre-wrap">
+                                                                <span className="text-slate-500 mr-1.5">
+                                                                    メッセージ:
+                                                                </span>
+                                                                <span className="text-slate-800">
+                                                                    {String(d.message)}
                                                                 </span>
                                                             </div>
                                                         )}
@@ -1081,7 +1148,7 @@ export function CoachPortalFreeBoardClient({
             )}
 
             {/* =========================================================
-                タブ2: 担当確定案件 (assigned)
+                タブ2: 担当中案件 (assigned: 日程相談中 ＋ 体験確定)
                ========================================================= */}
             {activeTab === 'assigned' && (
                 <div role="tabpanel" aria-labelledby="board-tab-assigned">
@@ -1090,16 +1157,123 @@ export function CoachPortalFreeBoardClient({
                             <Card className="border-slate-200">
                                 <CardContent className="py-10 text-center space-y-2">
                                     <p className="text-sm font-semibold text-slate-800">
-                                        現在、未報告の担当確定案件はありません
+                                        現在、対応中の担当案件はありません
                                     </p>
                                     <p className="text-xs text-slate-500">
-                                        新しくアサインが確定すると、ここに詳細と報告リンクが表示されます。
+                                        日程相談の担当決定やアサイン確定があると、ここに表示されます。
                                     </p>
                                 </CardContent>
                             </Card>
                         ) : (
                             visibleAssignedLeads.map((lead) => {
                                 const payMeta = getPaymentLabel(lead.paymentStatus)
+
+                                if (lead.isConsultationMode) {
+                                    return (
+                                        <Card
+                                            key={lead.id}
+                                            className="border-indigo-300 bg-white shadow-xs overflow-hidden"
+                                        >
+                                            <CardHeader className="bg-indigo-50/70 border-b border-indigo-100 py-3.5 px-4 space-y-1.5">
+                                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                                        <Badge className="bg-indigo-600 text-white hover:bg-indigo-600 text-[11px] font-bold">
+                                                            💬 日程相談中（決済前）
+                                                        </Badge>
+                                                        {lead.secondStudentName && (
+                                                            <Badge
+                                                                variant="outline"
+                                                                className="bg-indigo-50 text-indigo-800 border-indigo-200 text-[11px]"
+                                                            >
+                                                                2名同時
+                                                            </Badge>
+                                                        )}
+                                                    </div>
+                                                    <a
+                                                        href={lead.quickCaseUrl}
+                                                        className="text-xs font-semibold text-indigo-700 hover:underline"
+                                                    >
+                                                        詳細を開く →
+                                                    </a>
+                                                </div>
+                                                <CardTitle className="text-base font-bold text-slate-900">
+                                                    {lead.name} 様
+                                                    {lead.fullNameKana && (
+                                                        <span className="ml-2 text-xs font-normal text-slate-500">
+                                                            ({lead.fullNameKana})
+                                                        </span>
+                                                    )}
+                                                </CardTitle>
+                                            </CardHeader>
+
+                                            <CardContent className="p-4 space-y-3 text-xs">
+                                                <div className="rounded-xl bg-emerald-50/80 border border-emerald-200 p-2.5 text-emerald-950 leading-relaxed">
+                                                    お客様へあなたの公式LINE URL（＋Web相談ページ）をご案内済みです。日時が決まったら下のボタンから「体験確定」にしてください。
+                                                </div>
+
+                                                <div className="rounded-xl bg-sky-50/80 border border-sky-200 p-3 space-y-1.5">
+                                                    {lead.confirmedLocation && (
+                                                        <div className="flex items-start gap-2">
+                                                            <MapPin className="h-4 w-4 text-sky-700 shrink-0 mt-0.5" />
+                                                            <div>
+                                                                <span className="text-sky-700 font-semibold block text-[11px]">
+                                                                    予定プール候補
+                                                                </span>
+                                                                <span className="font-bold text-slate-900">
+                                                                    {lead.confirmedLocation}
+                                                                </span>
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                    {lead.availableTimes && (
+                                                        <div className="whitespace-pre-wrap text-slate-800 pt-1 border-t border-sky-200/60">
+                                                            <span className="font-bold text-sky-900 block">
+                                                                ご希望の曜日・時間帯:
+                                                            </span>
+                                                            {lead.availableTimes}
+                                                        </div>
+                                                    )}
+                                                </div>
+
+                                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                                                    <Button
+                                                        asChild
+                                                        className="min-h-[44px] bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-bold"
+                                                    >
+                                                        <a href={lead.quickFinalizeUrl}>
+                                                            <CheckCircle2 className="h-3.5 w-3.5 mr-1.5 shrink-0" />
+                                                            合意日時で「体験確定」へ
+                                                        </a>
+                                                    </Button>
+                                                    <Button
+                                                        asChild
+                                                        variant="outline"
+                                                        className="min-h-[44px] border-indigo-300 text-indigo-800 bg-indigo-50/50 hover:bg-indigo-100/70 text-xs font-bold"
+                                                    >
+                                                        <a href={lead.quickConsultUrl}>
+                                                            <MessageCircle className="h-3.5 w-3.5 mr-1.5 shrink-0" />
+                                                            Web相談・候補枠を送る
+                                                        </a>
+                                                    </Button>
+                                                </div>
+
+                                                <div className="border-t border-slate-100 pt-2 flex justify-end">
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        onClick={() => openCancelDialogForLead(lead)}
+                                                        className="min-h-[40px] text-xs font-semibold text-rose-700 hover:bg-rose-50 hover:text-rose-800"
+                                                    >
+                                                        <XCircle className="h-3.5 w-3.5 mr-1 shrink-0" />
+                                                        担当を辞退して再募集に戻す
+                                                    </Button>
+                                                </div>
+                                            </CardContent>
+                                        </Card>
+                                    )
+                                }
+
                                 return (
                                     <Card
                                         key={lead.id}
@@ -1109,7 +1283,7 @@ export function CoachPortalFreeBoardClient({
                                             <div className="flex flex-wrap items-center justify-between gap-2">
                                                 <div className="flex items-center gap-1.5 flex-wrap">
                                                     <Badge className="bg-emerald-600 text-white hover:bg-emerald-600 text-[11px]">
-                                                        担当確定
+                                                        体験確定
                                                     </Badge>
                                                     <Badge
                                                         variant="outline"
@@ -1320,6 +1494,11 @@ export function CoachPortalFreeBoardClient({
                                                     エリア適合
                                                 </Badge>
                                             )}
+                                            {lead.isUndecidedSchedule && (
+                                                <Badge className="bg-indigo-600 text-white hover:bg-indigo-600 text-[11px] font-bold">
+                                                    日程未定（相談希望）
+                                                </Badge>
+                                            )}
                                             {lead.isNinetyMinutes && (
                                                 <Badge
                                                     variant="outline"
@@ -1369,7 +1548,6 @@ export function CoachPortalFreeBoardClient({
                                     </CardHeader>
 
                                     <CardContent className="p-4 space-y-3 text-xs">
-                                        {/* 予定プール（選定候補） */}
                                         <div className="rounded-xl bg-sky-50/80 border border-sky-200/80 p-3 space-y-1.5">
                                             <div className="font-bold text-sky-900 flex items-center justify-between gap-2 flex-wrap">
                                                 <span className="flex items-center gap-1">
@@ -1400,23 +1578,42 @@ export function CoachPortalFreeBoardClient({
                                             )}
                                         </div>
 
-                                        {/* 希望日時 */}
-                                        <div className="rounded-lg bg-slate-50 p-2.5 space-y-0.5 text-slate-700">
+                                        <div className="rounded-lg bg-slate-50 p-2.5 space-y-1 text-slate-700">
                                             <div>① {lead.datetime1 || '-'}</div>
                                             {lead.datetime2 && <div>② {lead.datetime2}</div>}
                                             {lead.datetime3 && <div>③ {lead.datetime3}</div>}
+                                            {lead.availableTimes && (
+                                                <div className="text-indigo-900 pt-1 border-t border-slate-200/70 whitespace-pre-wrap">
+                                                    <span className="font-semibold">希望時間帯: </span>
+                                                    {lead.availableTimes}
+                                                </div>
+                                            )}
                                         </div>
 
                                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                                            <Button
-                                                asChild
-                                                className="min-h-[44px] bg-slate-900 text-white hover:bg-slate-800 text-xs font-bold"
-                                            >
-                                                <a href={lead.quickAssignUrl}>
-                                                    <CheckCircle2 className="h-3.5 w-3.5 mr-1.5 shrink-0" />
-                                                    希望日時で即アサイン
-                                                </a>
-                                            </Button>
+                                            {lead.isUndecidedSchedule ? (
+                                                <Button
+                                                    asChild
+                                                    className="min-h-[44px] bg-indigo-600 text-white hover:bg-indigo-700 text-xs font-bold"
+                                                >
+                                                    <a href={lead.quickConsultClaimUrl}>
+                                                        <Hand className="h-3.5 w-3.5 mr-1.5 shrink-0" />
+                                                        {lead.requiresConsultationApproval
+                                                            ? '日程相談の担当に立候補'
+                                                            : '担当として日程相談を開始'}
+                                                    </a>
+                                                </Button>
+                                            ) : (
+                                                <Button
+                                                    asChild
+                                                    className="min-h-[44px] bg-slate-900 text-white hover:bg-slate-800 text-xs font-bold"
+                                                >
+                                                    <a href={lead.quickAssignUrl}>
+                                                        <CheckCircle2 className="h-3.5 w-3.5 mr-1.5 shrink-0" />
+                                                        希望日時で即アサイン
+                                                    </a>
+                                                </Button>
+                                            )}
                                             <Button
                                                 asChild
                                                 variant="outline"
@@ -1424,7 +1621,7 @@ export function CoachPortalFreeBoardClient({
                                             >
                                                 <a href={lead.quickProposeUrl}>
                                                     <Calendar className="h-3.5 w-3.5 mr-1.5 shrink-0" />
-                                                    別日程・別会場を提案
+                                                    候補日程を提案する
                                                 </a>
                                             </Button>
                                         </div>
@@ -1436,7 +1633,7 @@ export function CoachPortalFreeBoardClient({
                 </div>
             )}
 
-            {/* ネイティブ <dialog> によるアサインキャンセルモーダル */}
+            {/* ネイティブ <dialog> によるキャンセルモーダル */}
             <dialog
                 ref={cancelDialogRef}
                 aria-labelledby="board-cancel-dialog-title"
@@ -1448,10 +1645,13 @@ export function CoachPortalFreeBoardClient({
                             <AlertTriangle className="h-5 w-5" />
                         </div>
                         <div className="space-y-1">
-                            <h1 id="board-cancel-dialog-title" className="text-base font-bold text-slate-900">
+                            <h1
+                                id="board-cancel-dialog-title"
+                                className="text-base font-bold text-slate-900"
+                            >
                                 {cancelTargetLead
-                                    ? `${cancelTargetLead.name} 様のアサインを解除しますか？`
-                                    : 'アサインを解除しますか？'}
+                                    ? `${cancelTargetLead.name} 様の担当を解除しますか？`
+                                    : '担当を解除しますか？'}
                             </h1>
                             <p className="text-xs text-slate-600 leading-relaxed">
                                 解除すると案件は「募集開始」へ戻り、本部およびあなたの通知履歴・メールへキャンセル通知が送信されます。
@@ -1516,7 +1716,7 @@ export function CoachPortalFreeBoardClient({
                                     処理中...
                                 </>
                             ) : (
-                                'アサインを解除する'
+                                '担当を解除する'
                             )}
                         </Button>
                     </div>

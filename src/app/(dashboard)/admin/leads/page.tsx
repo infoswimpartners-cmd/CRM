@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { ChevronLeft, Send, MapPin, AlertCircle, Plus, Trash2, CheckCircle, CreditCard, Copy, ExternalLink, Loader2, UserCheck, ChevronsUpDown, Check, Search, X } from 'lucide-react'
+import { ChevronLeft, Send, MapPin, AlertCircle, Plus, Trash2, CheckCircle, CreditCard, Copy, ExternalLink, Loader2, UserCheck, ChevronsUpDown, Check, Search, X, MessageCircle, CalendarCheck } from 'lucide-react'
 import Link from 'next/link'
 import {
     Table,
@@ -47,6 +47,10 @@ import {
     updateLeadAction,
     cancelLeadAssignmentAction,
     adminAssignLeadAction,
+    adminAssignCoachForConsultationAction,
+    adminFinalizeConsultedLeadAction,
+    adminApproveConsultationClaimAction,
+    getPendingConsultationClaimsAction,
     getLeadWebhookMappingsAction,
     getOrCreateTrialPaymentUrlAction,
     approveAndDispatchLeadAction,
@@ -61,6 +65,10 @@ import {
     isPlaceholderLocation,
     parseCandidateLocations,
 } from '@/lib/lead-location-proposal'
+import {
+    LEAD_CONSULTATION_STATUS,
+    isUndecidedScheduleLead,
+} from '@/lib/lead-schedule-proposal'
 import { getAdminLeadProposalsAction } from '@/actions/lead-proposals'
 import {
     LeadProposalsDialog,
@@ -71,6 +79,7 @@ import { LeadAreaFilterBar } from '@/components/leads/LeadAreaFilterBar'
 import {
     AdminLeadsDesktopTable,
     type AdminLeadRecord,
+    type PendingConsultationClaimItem,
 } from '@/components/admin/leads/AdminLeadsDesktopTable'
 import { AdminLeadsMobileCard } from '@/components/admin/leads/AdminLeadsMobileCard'
 import {
@@ -89,6 +98,7 @@ import {
     isNinetyMinuteLead,
     applyLeadDurationTag,
     parseLeadDateTime,
+    hasConfirmedTimeRange,
     START_HOUR_OPTIONS,
     START_MINUTE_OPTIONS,
     getInitialStartTime,
@@ -257,6 +267,8 @@ function AdminLeadsContent() {
     // 管理者直接アサイン用のステート
     const [isAssignDialogOpen, setIsAssignDialogOpen] = useState(false)
     const [assigningLead, setAssigningLead] = useState<Lead | null>(null)
+    const [assignMode, setAssignMode] = useState<'confirmed' | 'consultation'>('confirmed')
+    const [assignConsultationNote, setAssignConsultationNote] = useState('')
     const [assignTargetCoachId, setAssignTargetCoachId] = useState('')
     const [assignConfirmedDate, setAssignConfirmedDate] = useState('')
     const [assignDatePart, setAssignDatePart] = useState('')
@@ -283,6 +295,10 @@ function AdminLeadsContent() {
     const [leadNotificationSummaries, setLeadNotificationSummaries] = useState<
         Record<string, LeadNotificationSummaryItem[]>
     >({})
+    const [pendingConsultationClaims, setPendingConsultationClaims] = useState<
+        Record<string, PendingConsultationClaimItem[]>
+    >({})
+    const [approvingClaimStates, setApprovingClaimStates] = useState<Record<string, boolean>>({})
     const [editFacilitySearchOpen, setEditFacilitySearchOpen] = useState(false)
 
     // 案件編集用のステート
@@ -785,11 +801,19 @@ function AdminLeadsContent() {
                 })
                 setSelectedLocations(locations)
 
-                // 各案件のコーチ通知送信履歴・既読状況を非ブロッキング取得
-                getLeadNotificationSummariesAction(leadsData.map((l) => l.id))
+                // 各案件のコーチ通知送信履歴・既読状況および担当立候補状況を非ブロッキング取得
+                const leadIdsForMeta = leadsData.map((l) => l.id)
+                getLeadNotificationSummariesAction(leadIdsForMeta)
                     .then((notifRes) => {
                         if (notifRes.success) {
                             setLeadNotificationSummaries(notifRes.summaries || {})
+                        }
+                    })
+                    .catch(() => {})
+                getPendingConsultationClaimsAction(leadIdsForMeta)
+                    .then((claimsRes) => {
+                        if (claimsRes.success) {
+                            setPendingConsultationClaims(claimsRes.claims || {})
                         }
                     })
                     .catch(() => {})
@@ -1221,24 +1245,79 @@ function AdminLeadsContent() {
     const handleOpenAssignDialog = (lead: Lead) => {
         setAssigningLead(lead)
         setAssignTargetCoachId(lead.assigned_coach_id || '')
+        setAssignConsultationNote('')
+
+        const leadIsUndecided = isUndecidedScheduleLead(lead)
+        const isAlreadyConsulting = lead.status === LEAD_CONSULTATION_STATUS
+
+        // 未アサインかつ日程未定の案件は「日程相談中として担当割当」を初期選択にし、未合意の誤確定・誤請求を防止
+        // すでに「日程相談中」の案件で「本確定（日時入力）」を押した際は「体験確定」モードを初期選択にする
+        setAssignMode(
+            isAlreadyConsulting
+                ? 'confirmed'
+                : !lead.assigned_coach_id && leadIsUndecided
+                  ? 'consultation'
+                  : 'confirmed'
+        )
+
         const duration: LessonDurationMinutes =
             isNinetyMinuteLead(lead.notes) || lead.confirmed_datetime?.includes('90分') ? 90 : 60
-        const baseDt = lead.confirmed_datetime || lead.datetime1 || ''
-        const parsed = parseLeadDateTime(baseDt)
-        const initTime = getInitialStartTime(baseDt)
+
+        const concreteBaseDt =
+            [lead.confirmed_datetime, lead.datetime1, lead.datetime2, lead.datetime3].find(
+                (dt) => dt && !isUndecidedScheduleLead({ datetime1: dt })
+            ) || ''
+
+        const parsed = parseLeadDateTime(concreteBaseDt)
+        const initTime = getInitialStartTime(concreteBaseDt)
         const initDatePart = parsed?.dateStr || ''
         setAssignDatePart(initDatePart)
         setAssignStartHour(initTime.hour)
         setAssignStartMinute(initTime.minute)
         setAssignConfirmedDate(
-            lead.confirmed_datetime ||
-                (initDatePart
-                    ? buildConfirmedDateTime(initDatePart, initTime.hour, initTime.minute, duration)
-                    : baseDt)
+            lead.confirmed_datetime && !isUndecidedScheduleLead({ datetime1: lead.confirmed_datetime })
+                ? lead.confirmed_datetime
+                : initDatePart
+                  ? buildConfirmedDateTime(initDatePart, initTime.hour, initTime.minute, duration)
+                  : hasConfirmedTimeRange(concreteBaseDt)
+                    ? concreteBaseDt
+                    : ''
         )
-        setAssignConfirmedLocation(lead.confirmed_location || lead.lesson_location || lead.area || '')
+
+        const firstCleanCandidate = parseCandidateLocations(lead.lesson_location).find(
+            (loc) => !isPlaceholderLocation(loc)
+        )
+        setAssignConfirmedLocation(
+            lead.confirmed_location || firstCleanCandidate || lead.lesson_location || lead.area || ''
+        )
         setAssignSplitIndividual(!!lead.second_student_name)
         setIsAssignDialogOpen(true)
+    }
+
+    const handleApproveConsultationClaim = async (
+        leadId: string,
+        coachId: string,
+        coachName: string
+    ) => {
+        const key = `${leadId}:${coachId}`
+        if (approvingClaimStates[key]) return
+        setApprovingClaimStates((prev) => ({ ...prev, [key]: true }))
+        try {
+            const res = await adminApproveConsultationClaimAction({ leadId, coachId })
+            if (res.success) {
+                toast.success(
+                    `${coachName} コーチを「日程相談中」の担当に承認しました！（お客様へコーチ公式LINEを案内済）`
+                )
+                await fetchData()
+            } else {
+                toast.error(res.error || '立候補の承認に失敗しました')
+            }
+        } catch (err) {
+            console.error(err)
+            toast.error('承認処理中にエラーが発生しました')
+        } finally {
+            setApprovingClaimStates((prev) => ({ ...prev, [key]: false }))
+        }
     }
 
     const handleExecuteAdminAssign = async () => {
@@ -1247,21 +1326,122 @@ function AdminLeadsContent() {
             toast.error('担当コーチを選択してください')
             return
         }
-        if (!assignConfirmedDate.trim()) {
-            toast.error('確定体験日時を入力してください')
+
+        // モードA：日時未定のまま「日程相談中」として担当割当（決済リンクなし・コーチ公式LINE先行案内）
+        if (assignMode === 'consultation') {
+            setIsAssigning(true)
+            try {
+                const res = await adminAssignCoachForConsultationAction({
+                    leadId: assigningLead.id,
+                    coachId: assignTargetCoachId,
+                    note: assignConsultationNote.trim() || null,
+                })
+
+                if (res.success) {
+                    toast.success(
+                        `${res.coachName || '担当'} コーチを「日程相談中」として割り当てました（お客様へコーチ公式LINEを案内済）`
+                    )
+                    setLeads((prev) =>
+                        prev.map((l) =>
+                            l.id === assigningLead.id
+                                ? {
+                                      ...l,
+                                      status: LEAD_CONSULTATION_STATUS,
+                                      assigned_coach_id: assignTargetCoachId,
+                                      assigned_at: new Date().toISOString(),
+                                      confirmed_datetime: null,
+                                      confirmed_location: null,
+                                  }
+                                : l
+                        )
+                    )
+                    setIsAssignDialogOpen(false)
+                    setAssigningLead(null)
+                    fetchData()
+                } else {
+                    toast.error(res.error || '日程相談担当の割り当てに失敗しました')
+                }
+            } catch (err) {
+                console.error(err)
+                toast.error('エラーが発生しました')
+            } finally {
+                setIsAssigning(false)
+            }
+            return
+        }
+
+        // モードB：合意済み日時で「体験確定」（スケジュール・Googleカレンダー登録・¥6,000決済リンク送信）
+        const trimmedDate = assignConfirmedDate.trim()
+        if (
+            !trimmedDate ||
+            !hasConfirmedTimeRange(trimmedDate) ||
+            isUndecidedScheduleLead({ datetime1: trimmedDate })
+        ) {
+            toast.error(
+                '具体的な体験日時（日付と開始〜終了時刻）を選択してください。日時未定のまま割り当てる場合は「日程相談中として担当割当」を選択してください。'
+            )
             return
         }
         if (!assignConfirmedLocation.trim()) {
-            toast.error('確定体験場所を入力してください')
+            toast.error('確定体験場所を入力または選択してください')
             return
         }
 
         setIsAssigning(true)
         try {
+            const isFinalizingSameConsultingCoach =
+                assigningLead.status === LEAD_CONSULTATION_STATUS &&
+                assigningLead.assigned_coach_id &&
+                String(assigningLead.assigned_coach_id) === String(assignTargetCoachId)
+
+            if (isFinalizingSameConsultingCoach) {
+                const startTimeStr = `${String(assignStartHour).padStart(2, '0')}:${String(assignStartMinute).padStart(2, '0')}`
+                const duration: 60 | 90 =
+                    isNinetyMinuteLead(assigningLead.notes) ||
+                    assigningLead.confirmed_datetime?.includes('90分')
+                        ? 90
+                        : 60
+                const finRes = await adminFinalizeConsultedLeadAction({
+                    leadId: assigningLead.id,
+                    coachId: assignTargetCoachId,
+                    confirmedDate: assignDatePart || trimmedDate,
+                    confirmedStartTime: startTimeStr,
+                    durationMinutes: duration,
+                    splitIndividual: assignSplitIndividual,
+                    confirmedLocation: assignConfirmedLocation.trim(),
+                })
+
+                if (finRes.success) {
+                    toast.success(
+                        '体験日時を本確定しました！（スケジュール登録・お客様への予約確定＆決済リンク送信完了）'
+                    )
+                    setLeads((prev) =>
+                        prev.map((l) =>
+                            l.id === assigningLead.id
+                                ? {
+                                      ...l,
+                                      status: '体験確定',
+                                      assigned_coach_id: assignTargetCoachId,
+                                      confirmed_datetime: finRes.confirmedDatetime || trimmedDate,
+                                      confirmed_location:
+                                          finRes.confirmedLocation || assignConfirmedLocation.trim(),
+                                  }
+                                : l
+                        )
+                    )
+                    setIsAssignDialogOpen(false)
+                    setAssigningLead(null)
+                    fetchData()
+                } else {
+                    toast.error(finRes.error || '本確定に失敗しました')
+                }
+                return
+            }
+
             const res = await adminAssignLeadAction(
                 assigningLead.id,
                 assignTargetCoachId,
-                assignConfirmedDate.trim(),
+                trimmedDate,
                 assignConfirmedLocation.trim(),
                 assignSplitIndividual
             )
@@ -1277,20 +1457,21 @@ function AdminLeadsContent() {
                     toast.success(`${res.coachName} コーチにアサインしました`)
                 }
 
-                // 楽観的UI更新（即時にテーブル反映してモーダルを閉じる）
-                setLeads(prev => prev.map(l => {
-                    if (l.id === assigningLead.id) {
-                        return {
-                            ...l,
-                            status: '体験確定',
-                            assigned_coach_id: assignTargetCoachId,
-                            assigned_at: new Date().toISOString(),
-                            confirmed_datetime: assignConfirmedDate.trim(),
-                            confirmed_location: assignConfirmedLocation.trim()
+                setLeads((prev) =>
+                    prev.map((l) => {
+                        if (l.id === assigningLead.id) {
+                            return {
+                                ...l,
+                                status: '体験確定',
+                                assigned_coach_id: assignTargetCoachId,
+                                assigned_at: new Date().toISOString(),
+                                confirmed_datetime: trimmedDate,
+                                confirmed_location: assignConfirmedLocation.trim(),
+                            }
                         }
-                    }
-                    return l
-                }))
+                        return l
+                    })
+                )
 
                 setIsAssignDialogOpen(false)
                 setAssigningLead(null)
@@ -2604,38 +2785,105 @@ function AdminLeadsContent() {
                             <DialogContent className="max-w-md">
                                 {(() => {
                                     const isCurrentAssigned = Boolean(assigningLead?.assigned_coach_id)
+                                    const isConsultingLead = assigningLead?.status === LEAD_CONSULTATION_STATUS
                                     const currentCoach = assigningLead?.assigned_coach_id ? coaches.find(c => c.id === assigningLead.assigned_coach_id) : null
                                     const selectedCoach = coaches.find(c => c.id === assignTargetCoachId)
                                     const isChangingCoach = Boolean(isCurrentAssigned && assignTargetCoachId && assignTargetCoachId !== assigningLead?.assigned_coach_id)
+                                    const leadIsUndecided = assigningLead ? isUndecidedScheduleLead(assigningLead) : false
 
                                     return (
                                         <>
                                             <DialogHeader>
                                                 <DialogTitle className="text-base font-bold flex items-center gap-2">
-                                                    {isCurrentAssigned ? (
+                                                    {isConsultingLead ? (
+                                                        <>
+                                                            <CalendarCheck className="h-4 w-4 text-indigo-600 shrink-0" />
+                                                            <span>日程相談中の本確定 ／ 担当変更</span>
+                                                        </>
+                                                    ) : isCurrentAssigned ? (
                                                         <>
                                                             <span className="p-1 rounded bg-blue-100 text-blue-700">🔄</span>
                                                             担当コーチの変更（再アサイン）
                                                         </>
                                                     ) : (
-                                                        '体験レッスンのアサイン'
+                                                        '体験レッスンの担当アサイン'
                                                     )}
                                                 </DialogTitle>
                                                 <p className="text-xs text-gray-500 mt-1">
-                                                    {isCurrentAssigned 
-                                                        ? 'アサイン済みの案件です。別のコーチに変更してスケジュールと通知を更新します。'
-                                                        : '担当コーチと確定日時・場所を指定してアサインします。'}
+                                                    {isConsultingLead
+                                                        ? '相談で決まった日時・会場を入力して「体験確定（決済リンク送信）」にするか、別のコーチへ変更できます。'
+                                                        : isCurrentAssigned
+                                                          ? 'アサイン済みの案件です。別のコーチに変更してスケジュールと通知を更新します。'
+                                                          : '「日程相談中として担当先行割当（コーチLINE開示）」または「合意済み日時で体験確定（決済リンク送信）」を選べます。'}
                                                 </p>
                                             </DialogHeader>
 
                                             {assigningLead && (
                                                 <div className="space-y-4 py-2">
+                                                    {/* アサインモード選択（未確定案件または日程相談中案件で切替可能） */}
+                                                    {assigningLead.status !== '体験確定' && (
+                                                        <div className="space-y-1.5">
+                                                            <Label className="text-xs font-semibold text-gray-700">
+                                                                アサイン方式を選択
+                                                            </Label>
+                                                            <div className="grid grid-cols-1 gap-2">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setAssignMode('consultation')}
+                                                                    className={`text-left rounded-xl border p-2.5 transition-all cursor-pointer ${
+                                                                        assignMode === 'consultation'
+                                                                            ? 'border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-500'
+                                                                            : 'border-slate-200 bg-white hover:bg-slate-50'
+                                                                    }`}
+                                                                >
+                                                                    <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-950">
+                                                                        <MessageCircle className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
+                                                                        <span>
+                                                                            日時未定のまま「日程相談中」として担当割当
+                                                                        </span>
+                                                                        {leadIsUndecided && !isConsultingLead && (
+                                                                            <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded bg-indigo-600 text-white font-bold">
+                                                                                推奨
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
+                                                                    <p className="text-[11px] text-slate-600 mt-1 leading-snug">
+                                                                        担当コーチの公式LINE URLをお客様へ先行案内し、直接日程・プールを相談してもらいます（決済リンクはまだ送りません）。
+                                                                    </p>
+                                                                </button>
+
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setAssignMode('confirmed')}
+                                                                    className={`text-left rounded-xl border p-2.5 transition-all cursor-pointer ${
+                                                                        assignMode === 'confirmed'
+                                                                            ? 'border-emerald-600 bg-emerald-50/60 ring-1 ring-emerald-600'
+                                                                            : 'border-slate-200 bg-white hover:bg-slate-50'
+                                                                    }`}
+                                                                >
+                                                                    <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-950">
+                                                                        <CalendarCheck className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                                                                        <span>
+                                                                            合意済み日時で「体験確定」（決済リンク送信）
+                                                                        </span>
+                                                                    </div>
+                                                                    <p className="text-[11px] text-slate-600 mt-1 leading-snug">
+                                                                        具体的な日時・会場を確定し、スケジュール・Googleカレンダー登録と¥6,000事前決済リンクの送信を行います。
+                                                                    </p>
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    )}
+
                                                     {/* アサイン済みアラート表示 */}
                                                     {isCurrentAssigned && currentCoach && (
                                                         <div className="p-2.5 rounded-lg bg-blue-50/80 border border-blue-200 text-xs space-y-1">
                                                             <div className="flex items-center justify-between">
-                                                                <span className="text-[11px] font-bold text-blue-800">現在のアサイン先:</span>
-                                                                <span className="font-bold text-blue-950 text-xs">{currentCoach.full_name} コーチ</span>
+                                                                <span className="text-[11px] font-bold text-blue-800">現在の担当:</span>
+                                                                <span className="font-bold text-blue-950 text-xs">
+                                                                    {currentCoach.full_name} コーチ
+                                                                    {isConsultingLead ? '（日程相談中）' : ''}
+                                                                </span>
                                                             </div>
                                                             {isChangingCoach && selectedCoach && (
                                                                 <div className="pt-1 text-[11px] font-bold text-emerald-700 flex items-center gap-1 border-t border-blue-200/60">
@@ -2663,6 +2911,11 @@ function AdminLeadsContent() {
                                                                 <span>希望エリア: {assigningLead.area}</span>
                                                             </div>
                                                         )}
+                                                        {assigningLead.available_times && (
+                                                            <div className="text-[11px] text-indigo-800 font-medium whitespace-pre-wrap">
+                                                                希望時間帯: {assigningLead.available_times}
+                                                            </div>
+                                                        )}
                                                         {assigningLead.skill_level && (
                                                             <div className="text-[11px] text-gray-500">
                                                                 泳力: {assigningLead.skill_level}
@@ -2673,7 +2926,7 @@ function AdminLeadsContent() {
                                                     {/* 担当コーチ選択（検索・自動フィルタリング対応） */}
                                                     <div className="space-y-1.5">
                                                         <Label htmlFor="assignCoachSelect" className="text-xs font-semibold text-gray-700">
-                                                            {isCurrentAssigned ? '新しい担当コーチを選択' : '担当コーチ'} <span className="text-destructive">*</span>
+                                                            {isCurrentAssigned && !isConsultingLead ? '新しい担当コーチを選択' : '担当コーチ'} <span className="text-destructive">*</span>
                                                         </Label>
                                                         <Popover open={assignCoachSearchOpen} onOpenChange={setAssignCoachSearchOpen} modal={false}>
                                                             <PopoverTrigger asChild>
@@ -2743,288 +2996,326 @@ function AdminLeadsContent() {
                                                         </Popover>
                                                     </div>
 
-                                                    {/* 2名申込時の受講形式選択 */}
-                                                    {assigningLead.second_student_name && (
-                                                        <div className="space-y-2 p-2.5 bg-blue-50/60 rounded-md border border-blue-200">
-                                                            <div className="flex items-center justify-between">
-                                                                <Label className="text-xs font-bold text-blue-900">
-                                                                    受講形式（2名申込）
-                                                                </Label>
-                                                                <span className="text-[10px] text-blue-600 bg-blue-100 px-1.5 py-0.5 rounded font-medium">
-                                                                    2人目: {assigningLead.second_student_name} 様
-                                                                </span>
+                                                    {assignMode === 'consultation' ? (
+                                                        <div className="space-y-3">
+                                                            <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 text-xs text-indigo-950 space-y-1">
+                                                                <p className="font-bold">
+                                                                    日程相談開始時の自動アクション
+                                                                </p>
+                                                                <p className="text-[11px] text-indigo-900 leading-relaxed">
+                                                                    ・お客様へ担当コーチの公式LINE追加ボタン＋Web日程相談URLを自動送信します。
+                                                                    <br />
+                                                                    ・担当コーチへお客様詳細と「日時本確定（ログイン不要）」リンクを送信します。
+                                                                    <br />
+                                                                    ・日時が決まるまで体験料の請求スケジュールは作成されません。
+                                                                </p>
                                                             </div>
-                                                            <RadioGroup
-                                                                value={assignSplitIndividual ? 'individual' : 'pair'}
-                                                                onValueChange={(val) => setAssignSplitIndividual(val === 'individual')}
-                                                                className="space-y-1.5"
-                                                            >
-                                                                <div className="flex items-start space-x-2 bg-white p-2 rounded border border-blue-100 cursor-pointer">
-                                                                    <RadioGroupItem value="individual" id="r-indiv" className="mt-0.5" />
-                                                                    <Label htmlFor="r-indiv" className="text-xs cursor-pointer flex-1">
-                                                                        <div className="font-semibold text-gray-900">
-                                                                            一人ずつ1時間（個別受講・計2時間）
-                                                                        </div>
-                                                                        <div className="text-[10px] text-gray-500 mt-0.5 leading-snug">
-                                                                            1人目 1時間 / 2人目 1時間 でスケジュールを2枠連続で自動登録します。
-                                                                        </div>
-                                                                    </Label>
-                                                                </div>
-                                                                <div className="flex items-start space-x-2 bg-white p-2 rounded border border-gray-100 cursor-pointer">
-                                                                    <RadioGroupItem value="pair" id="r-pair" className="mt-0.5" />
-                                                                    <Label htmlFor="r-pair" className="text-xs cursor-pointer flex-1">
-                                                                        <div className="font-semibold text-gray-900">
-                                                                            2名同時受講（ペアレッスン・1枠）
-                                                                        </div>
-                                                                        <div className="text-[10px] text-gray-500 mt-0.5 leading-snug">
-                                                                            1つの枠（60分または90分）で2名同時に受講します。
-                                                                        </div>
-                                                                    </Label>
-                                                                </div>
-                                                            </RadioGroup>
+                                                            <div className="space-y-1">
+                                                                <Label htmlFor="assignConsultNote" className="text-xs font-semibold text-gray-700">
+                                                                    引き継ぎ・相談メモ（任意）
+                                                                </Label>
+                                                                <Textarea
+                                                                    id="assignConsultNote"
+                                                                    rows={2}
+                                                                    value={assignConsultationNote}
+                                                                    onChange={(e) => setAssignConsultationNote(e.target.value)}
+                                                                    placeholder="例：土曜午前または水曜夕方で調整ご希望です"
+                                                                    className="text-xs bg-white border-gray-200"
+                                                                />
+                                                            </div>
                                                         </div>
-                                                    )}
-
-                                                    {/* 確定体験日時 */}
-                                                    {(() => {
-                                                        const assignDuration: LessonDurationMinutes =
-                                                            isNinetyMinuteLead(assigningLead.notes) ||
-                                                            assigningLead.confirmed_datetime?.includes('90分')
-                                                                ? 90
-                                                                : 60
-                                                        const endTimeLabel = minutesToTime(
-                                                            assignStartHour * 60 + assignStartMinute + assignDuration
-                                                        )
-
-                                                        return (
-                                                            <div className="space-y-2">
-                                                                <div className="flex flex-wrap items-center justify-between gap-1">
-                                                                    <Label htmlFor="assignDate" className="text-xs font-semibold text-gray-700">
-                                                                        確定体験日時 <span className="text-destructive">*</span>
-                                                                    </Label>
-                                                                    {assignDuration === 90 ? (
-                                                                        <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded whitespace-nowrap">
-                                                                            90分希望案件（自動設定）
+                                                    ) : (
+                                                        <>
+                                                            {/* 2名申込時の受講形式選択 */}
+                                                            {assigningLead.second_student_name && (
+                                                                <div className="space-y-2 p-2.5 bg-blue-50/60 rounded-md border border-blue-200">
+                                                                    <div className="flex items-center justify-between">
+                                                                        <Label className="text-xs font-bold text-blue-900">
+                                                                            受講形式（2名申込）
+                                                                        </Label>
+                                                                        <span className="text-[10px] text-blue-600 bg-blue-100 px-1.5 py-0.5 rounded font-medium">
+                                                                            2人目: {assigningLead.second_student_name} 様
                                                                         </span>
-                                                                    ) : (
-                                                                        <span className="text-[10px] text-gray-400">
-                                                                            標準60分・開始時刻を選ぶと自動反映
-                                                                        </span>
-                                                                    )}
-                                                                </div>
-
-                                                                {/* 希望日時ボタン */}
-                                                                <div className="flex flex-wrap gap-1">
-                                                                    {[
-                                                                        { label: '第1希望', val: assigningLead.datetime1 },
-                                                                        { label: '第2希望', val: assigningLead.datetime2 },
-                                                                        { label: '第3希望', val: assigningLead.datetime3 },
-                                                                    ].filter(d => d.val).map((d, idx) => (
-                                                                        <button
-                                                                            key={idx}
-                                                                            type="button"
-                                                                            className="text-[10px] px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-100 hover:bg-blue-100 transition-colors text-left cursor-pointer font-medium"
-                                                                            onClick={() => {
-                                                                                const parsed = parseLeadDateTime(d.val)
-                                                                                const initTime = getInitialStartTime(d.val)
-                                                                                const nextDatePart = parsed?.dateStr || assignDatePart
-                                                                                setAssignDatePart(nextDatePart)
-                                                                                setAssignStartHour(initTime.hour)
-                                                                                setAssignStartMinute(initTime.minute)
-                                                                                if (nextDatePart) {
-                                                                                    setAssignConfirmedDate(
-                                                                                        buildConfirmedDateTime(
-                                                                                            nextDatePart,
-                                                                                            initTime.hour,
-                                                                                            initTime.minute,
-                                                                                            assignDuration
-                                                                                        )
-                                                                                    )
-                                                                                } else if (d.val) {
-                                                                                    setAssignConfirmedDate(d.val)
-                                                                                }
-                                                                            }}
-                                                                        >
-                                                                            {d.label}: {d.val}
-                                                                        </button>
-                                                                    ))}
-                                                                </div>
-
-                                                                {/* 日付＋開始時刻（時・分）設定UI */}
-                                                                <div className="rounded-md border border-slate-200 bg-slate-50/70 p-2.5 space-y-2">
-                                                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-center">
-                                                                        <div>
-                                                                            <span className="text-[10px] font-semibold text-gray-600 block mb-1">レッスン日</span>
-                                                                            <Input
-                                                                                type="date"
-                                                                                value={assignDatePart}
-                                                                                onChange={(e) => {
-                                                                                    const nextDate = e.target.value
-                                                                                    setAssignDatePart(nextDate)
-                                                                                    setAssignConfirmedDate(
-                                                                                        buildConfirmedDateTime(
-                                                                                            nextDate,
-                                                                                            assignStartHour,
-                                                                                            assignStartMinute,
-                                                                                            assignDuration
-                                                                                        )
-                                                                                    )
-                                                                                }}
-                                                                                className="h-8 text-xs bg-white border-gray-200"
-                                                                            />
+                                                                    </div>
+                                                                    <RadioGroup
+                                                                        value={assignSplitIndividual ? 'individual' : 'pair'}
+                                                                        onValueChange={(val) => setAssignSplitIndividual(val === 'individual')}
+                                                                        className="space-y-1.5"
+                                                                    >
+                                                                        <div className="flex items-start space-x-2 bg-white p-2 rounded border border-blue-100 cursor-pointer">
+                                                                            <RadioGroupItem value="individual" id="r-indiv" className="mt-0.5" />
+                                                                            <Label htmlFor="r-indiv" className="text-xs cursor-pointer flex-1">
+                                                                                <div className="font-semibold text-gray-900">
+                                                                                    一人ずつ1時間（個別受講・計2時間）
+                                                                                </div>
+                                                                                <div className="text-[10px] text-gray-500 mt-0.5 leading-snug">
+                                                                                    1人目 1時間 / 2人目 1時間 でスケジュールを2枠連続で自動登録します。
+                                                                                </div>
+                                                                            </Label>
                                                                         </div>
-                                                                        <div>
-                                                                            <span className="text-[10px] font-semibold text-gray-600 block mb-1">開始時刻</span>
-                                                                            <div className="flex items-center gap-1">
-                                                                                <Select
-                                                                                    value={String(assignStartHour)}
-                                                                                    onValueChange={(val) => {
-                                                                                        const nextH = Number(val)
-                                                                                        setAssignStartHour(nextH)
-                                                                                        if (assignDatePart) {
+                                                                        <div className="flex items-start space-x-2 bg-white p-2 rounded border border-gray-100 cursor-pointer">
+                                                                            <RadioGroupItem value="pair" id="r-pair" className="mt-0.5" />
+                                                                            <Label htmlFor="r-pair" className="text-xs cursor-pointer flex-1">
+                                                                                <div className="font-semibold text-gray-900">
+                                                                                    2名同時受講（ペアレッスン・1枠）
+                                                                                </div>
+                                                                                <div className="text-[10px] text-gray-500 mt-0.5 leading-snug">
+                                                                                    1つの枠（60分または90分）で2名同時に受講します。
+                                                                                </div>
+                                                                            </Label>
+                                                                        </div>
+                                                                    </RadioGroup>
+                                                                </div>
+                                                            )}
+
+                                                            {/* 確定体験日時 */}
+                                                            {(() => {
+                                                                const assignDuration: LessonDurationMinutes =
+                                                                    isNinetyMinuteLead(assigningLead.notes) ||
+                                                                    assigningLead.confirmed_datetime?.includes('90分')
+                                                                        ? 90
+                                                                        : 60
+                                                                const endTimeLabel = minutesToTime(
+                                                                    assignStartHour * 60 + assignStartMinute + assignDuration
+                                                                )
+                                                                const concreteChoices = [
+                                                                    { label: '第1希望', val: assigningLead.datetime1 },
+                                                                    { label: '第2希望', val: assigningLead.datetime2 },
+                                                                    { label: '第3希望', val: assigningLead.datetime3 },
+                                                                ].filter(
+                                                                    (d) =>
+                                                                        d.val &&
+                                                                        !isUndecidedScheduleLead({ datetime1: d.val })
+                                                                )
+
+                                                                return (
+                                                                    <div className="space-y-2">
+                                                                        <div className="flex flex-wrap items-center justify-between gap-1">
+                                                                            <Label htmlFor="assignDate" className="text-xs font-semibold text-gray-700">
+                                                                                確定体験日時 <span className="text-destructive">*</span>
+                                                                            </Label>
+                                                                            {assignDuration === 90 ? (
+                                                                                <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded whitespace-nowrap">
+                                                                                    90分希望案件（自動設定）
+                                                                                </span>
+                                                                            ) : (
+                                                                                <span className="text-[10px] text-gray-400">
+                                                                                    標準60分・開始時刻を選ぶと自動反映
+                                                                                </span>
+                                                                            )}
+                                                                        </div>
+
+                                                                        {concreteChoices.length > 0 && (
+                                                                            <div className="flex flex-wrap gap-1">
+                                                                                {concreteChoices.map((d, idx) => (
+                                                                                    <button
+                                                                                        key={idx}
+                                                                                        type="button"
+                                                                                        className="text-[10px] px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-100 hover:bg-blue-100 transition-colors text-left cursor-pointer font-medium"
+                                                                                        onClick={() => {
+                                                                                            const parsed = parseLeadDateTime(d.val)
+                                                                                            const initTime = getInitialStartTime(d.val)
+                                                                                            const nextDatePart = parsed?.dateStr || assignDatePart
+                                                                                            setAssignDatePart(nextDatePart)
+                                                                                            setAssignStartHour(initTime.hour)
+                                                                                            setAssignStartMinute(initTime.minute)
+                                                                                            if (nextDatePart) {
+                                                                                                setAssignConfirmedDate(
+                                                                                                    buildConfirmedDateTime(
+                                                                                                        nextDatePart,
+                                                                                                        initTime.hour,
+                                                                                                        initTime.minute,
+                                                                                                        assignDuration
+                                                                                                    )
+                                                                                                )
+                                                                                            } else if (d.val && hasConfirmedTimeRange(d.val)) {
+                                                                                                setAssignConfirmedDate(d.val)
+                                                                                            }
+                                                                                        }}
+                                                                                    >
+                                                                                        {d.label}: {d.val}
+                                                                                    </button>
+                                                                                ))}
+                                                                            </div>
+                                                                        )}
+
+                                                                        {/* 日付＋開始時刻（時・分）設定UI */}
+                                                                        <div className="rounded-md border border-slate-200 bg-slate-50/70 p-2.5 space-y-2">
+                                                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-center">
+                                                                                <div>
+                                                                                    <span className="text-[10px] font-semibold text-gray-600 block mb-1">レッスン日</span>
+                                                                                    <Input
+                                                                                        type="date"
+                                                                                        value={assignDatePart}
+                                                                                        onChange={(e) => {
+                                                                                            const nextDate = e.target.value
+                                                                                            setAssignDatePart(nextDate)
                                                                                             setAssignConfirmedDate(
                                                                                                 buildConfirmedDateTime(
-                                                                                                    assignDatePart,
-                                                                                                    nextH,
+                                                                                                    nextDate,
+                                                                                                    assignStartHour,
                                                                                                     assignStartMinute,
                                                                                                     assignDuration
                                                                                                 )
                                                                                             )
-                                                                                        }
-                                                                                    }}
-                                                                                >
-                                                                                    <SelectTrigger className="h-8 text-xs bg-white border-gray-200 flex-1">
-                                                                                        <SelectValue />
-                                                                                    </SelectTrigger>
-                                                                                    <SelectContent className="max-h-56">
-                                                                                        {START_HOUR_OPTIONS.map((h) => (
-                                                                                            <SelectItem key={h} value={String(h)} className="text-xs">
-                                                                                                {String(h).padStart(2, '0')}時
-                                                                                            </SelectItem>
-                                                                                        ))}
-                                                                                    </SelectContent>
-                                                                                </Select>
-                                                                                <span className="text-xs font-bold text-slate-500">:</span>
-                                                                                <Select
-                                                                                    value={String(assignStartMinute)}
-                                                                                    onValueChange={(val) => {
-                                                                                        const nextM = Number(val)
-                                                                                        setAssignStartMinute(nextM)
-                                                                                        if (assignDatePart) {
-                                                                                            setAssignConfirmedDate(
-                                                                                                buildConfirmedDateTime(
-                                                                                                    assignDatePart,
-                                                                                                    assignStartHour,
-                                                                                                    nextM,
-                                                                                                    assignDuration
-                                                                                                )
-                                                                                            )
-                                                                                        }
-                                                                                    }}
-                                                                                >
-                                                                                    <SelectTrigger className="h-8 text-xs bg-white border-gray-200 flex-1">
-                                                                                        <SelectValue />
-                                                                                    </SelectTrigger>
-                                                                                    <SelectContent className="max-h-56">
-                                                                                        {START_MINUTE_OPTIONS.map((m) => (
-                                                                                            <SelectItem key={m} value={String(m)} className="text-xs">
-                                                                                                {String(m).padStart(2, '0')}分
-                                                                                            </SelectItem>
-                                                                                        ))}
-                                                                                    </SelectContent>
-                                                                                </Select>
+                                                                                        }}
+                                                                                        className="h-8 text-xs bg-white border-gray-200"
+                                                                                    />
+                                                                                </div>
+                                                                                <div>
+                                                                                    <span className="text-[10px] font-semibold text-gray-600 block mb-1">開始時刻</span>
+                                                                                    <div className="flex items-center gap-1">
+                                                                                        <Select
+                                                                                            value={String(assignStartHour)}
+                                                                                            onValueChange={(val) => {
+                                                                                                const nextH = Number(val)
+                                                                                                setAssignStartHour(nextH)
+                                                                                                if (assignDatePart) {
+                                                                                                    setAssignConfirmedDate(
+                                                                                                        buildConfirmedDateTime(
+                                                                                                            assignDatePart,
+                                                                                                            nextH,
+                                                                                                            assignStartMinute,
+                                                                                                            assignDuration
+                                                                                                        )
+                                                                                                    )
+                                                                                                }
+                                                                                            }}
+                                                                                        >
+                                                                                            <SelectTrigger className="h-8 text-xs bg-white border-gray-200 flex-1">
+                                                                                                <SelectValue />
+                                                                                            </SelectTrigger>
+                                                                                            <SelectContent className="max-h-56">
+                                                                                                {START_HOUR_OPTIONS.map((h) => (
+                                                                                                    <SelectItem key={h} value={String(h)} className="text-xs">
+                                                                                                        {String(h).padStart(2, '0')}時
+                                                                                                    </SelectItem>
+                                                                                                ))}
+                                                                                            </SelectContent>
+                                                                                        </Select>
+                                                                                        <span className="text-xs font-bold text-slate-500">:</span>
+                                                                                        <Select
+                                                                                            value={String(assignStartMinute)}
+                                                                                            onValueChange={(val) => {
+                                                                                                const nextM = Number(val)
+                                                                                                setAssignStartMinute(nextM)
+                                                                                                if (assignDatePart) {
+                                                                                                    setAssignConfirmedDate(
+                                                                                                        buildConfirmedDateTime(
+                                                                                                            assignDatePart,
+                                                                                                            assignStartHour,
+                                                                                                            nextM,
+                                                                                                            assignDuration
+                                                                                                        )
+                                                                                                    )
+                                                                                                }
+                                                                                            }}
+                                                                                        >
+                                                                                            <SelectTrigger className="h-8 text-xs bg-white border-gray-200 flex-1">
+                                                                                                <SelectValue />
+                                                                                            </SelectTrigger>
+                                                                                            <SelectContent className="max-h-56">
+                                                                                                {START_MINUTE_OPTIONS.map((m) => (
+                                                                                                    <SelectItem key={m} value={String(m)} className="text-xs">
+                                                                                                        {String(m).padStart(2, '0')}分
+                                                                                                    </SelectItem>
+                                                                                                ))}
+                                                                                            </SelectContent>
+                                                                                        </Select>
+                                                                                    </div>
+                                                                                </div>
+                                                                            </div>
+                                                                            <div className="text-[11px] font-semibold text-slate-700">
+                                                                                終了時刻（自動）: 〜 {endTimeLabel}（{assignDuration}分）
                                                                             </div>
                                                                         </div>
-                                                                    </div>
-                                                                    <div className="text-[11px] font-semibold text-slate-700">
-                                                                        終了時刻（自動）: 〜 {endTimeLabel}（{assignDuration}分）
-                                                                    </div>
-                                                                </div>
 
-                                                                <Input
-                                                                    id="assignDate"
-                                                                    placeholder="例: 2026-12-06 10:00〜11:00"
-                                                                    className="text-xs h-9 bg-white border-gray-200"
-                                                                    value={assignConfirmedDate}
-                                                                    onChange={(e) => setAssignConfirmedDate(e.target.value)}
-                                                                />
-                                                            </div>
-                                                        )
-                                                    })()}
+                                                                        <Input
+                                                                            id="assignDate"
+                                                                            placeholder="上のカレンダーからレッスン日を選択してください（例: 2026-12-28 10:00〜11:00）"
+                                                                            className="text-xs h-9 bg-white border-gray-200"
+                                                                            value={assignConfirmedDate}
+                                                                            onChange={(e) => setAssignConfirmedDate(e.target.value)}
+                                                                        />
+                                                                    </div>
+                                                                )
+                                                            })()}
 
-                                                    {/* 確定体験場所（施設マスタから検索・自動フィルタリング選択） */}
-                                                    <div className="space-y-1.5">
-                                                        <div className="flex items-center justify-between">
-                                                            <Label htmlFor="assignLocation" className="text-xs font-semibold text-gray-700">
-                                                                確定体験場所 <span className="text-destructive">*</span>
-                                                            </Label>
-                                                            {assigningLead.lesson_location && (
-                                                                <button
-                                                                    type="button"
-                                                                    className="text-[10px] text-blue-600 hover:underline cursor-pointer"
-                                                                    onClick={() => setAssignConfirmedLocation(assigningLead.lesson_location || '')}
-                                                                >
-                                                                    設定済場所を反映
-                                                                </button>
-                                                            )}
-                                                        </div>
-                                                        <Popover open={assignLocationSearchOpen} onOpenChange={setAssignLocationSearchOpen} modal={false}>
-                                                            <PopoverTrigger asChild>
-                                                                <Button
-                                                                    id="assignLocation"
-                                                                    type="button"
-                                                                    variant="outline"
-                                                                    role="combobox"
-                                                                    aria-expanded={assignLocationSearchOpen}
-                                                                    className="w-full justify-between text-xs h-9 bg-white border-gray-200 font-normal"
-                                                                >
-                                                                    {assignConfirmedLocation ? (
-                                                                        <span className="truncate font-medium">
-                                                                            {assignConfirmedLocation}
-                                                                        </span>
-                                                                    ) : (
-                                                                        <span className="text-muted-foreground">施設マスタから選択してください</span>
+                                                            {/* 確定体験場所（施設マスタから検索・自動フィルタリング選択） */}
+                                                            <div className="space-y-1.5">
+                                                                <div className="flex items-center justify-between">
+                                                                    <Label htmlFor="assignLocation" className="text-xs font-semibold text-gray-700">
+                                                                        確定体験場所 <span className="text-destructive">*</span>
+                                                                    </Label>
+                                                                    {assigningLead.lesson_location && (
+                                                                        <button
+                                                                            type="button"
+                                                                            className="text-[10px] text-blue-600 hover:underline cursor-pointer"
+                                                                            onClick={() => setAssignConfirmedLocation(assigningLead.lesson_location || '')}
+                                                                        >
+                                                                            設定済場所を反映
+                                                                        </button>
                                                                     )}
-                                                                    <ChevronsUpDown className="ml-2 h-3.5 w-3.5 shrink-0 opacity-50" />
-                                                                </Button>
-                                                            </PopoverTrigger>
-                                                            <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
-                                                                <Command>
-                                                                    <CommandInput placeholder="施設名で検索..." className="h-8 text-xs" autoFocus />
-                                                                    <CommandList className="max-h-60 overflow-y-auto">
-                                                                        <CommandEmpty className="py-3 text-center text-xs text-gray-500">
-                                                                            該当する施設が見つかりません
-                                                                        </CommandEmpty>
-                                                                        <CommandGroup>
-                                                                            {facilities.map((facility) => {
-                                                                                const isSelected = assignConfirmedLocation === facility.name
-                                                                                return (
-                                                                                    <CommandItem
-                                                                                        key={facility.id}
-                                                                                        value={facility.name}
-                                                                                        onSelect={() => {
-                                                                                            setAssignConfirmedLocation(facility.name)
-                                                                                            setAssignLocationSearchOpen(false)
-                                                                                        }}
-                                                                                        className="text-xs flex items-center justify-between cursor-pointer py-2 px-2"
-                                                                                    >
-                                                                                        <div className="flex items-center gap-1.5 min-w-0">
-                                                                                            <Check
-                                                                                                className={`h-3.5 w-3.5 shrink-0 ${isSelected ? 'opacity-100 text-primary' : 'opacity-0'}`}
-                                                                                            />
-                                                                                            <span className="font-medium truncate">
-                                                                                                {facility.name}
-                                                                                            </span>
-                                                                                        </div>
-                                                                                    </CommandItem>
-                                                                                )
-                                                                            })}
-                                                                        </CommandGroup>
-                                                                    </CommandList>
-                                                                </Command>
-                                                            </PopoverContent>
-                                                        </Popover>
-                                                    </div>
+                                                                </div>
+                                                                <Popover open={assignLocationSearchOpen} onOpenChange={setAssignLocationSearchOpen} modal={false}>
+                                                                    <PopoverTrigger asChild>
+                                                                        <Button
+                                                                            id="assignLocation"
+                                                                            type="button"
+                                                                            variant="outline"
+                                                                            role="combobox"
+                                                                            aria-expanded={assignLocationSearchOpen}
+                                                                            className="w-full justify-between text-xs h-9 bg-white border-gray-200 font-normal"
+                                                                        >
+                                                                            {assignConfirmedLocation ? (
+                                                                                <span className="truncate font-medium">
+                                                                                    {assignConfirmedLocation}
+                                                                                </span>
+                                                                            ) : (
+                                                                                <span className="text-muted-foreground">施設マスタから選択してください</span>
+                                                                            )}
+                                                                            <ChevronsUpDown className="ml-2 h-3.5 w-3.5 shrink-0 opacity-50" />
+                                                                        </Button>
+                                                                    </PopoverTrigger>
+                                                                    <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
+                                                                        <Command>
+                                                                            <CommandInput placeholder="施設名で検索..." className="h-8 text-xs" autoFocus />
+                                                                            <CommandList className="max-h-60 overflow-y-auto">
+                                                                                <CommandEmpty className="py-3 text-center text-xs text-gray-500">
+                                                                                    該当する施設が見つかりません
+                                                                                </CommandEmpty>
+                                                                                <CommandGroup>
+                                                                                    {facilities.map((facility) => {
+                                                                                        const isSelected = assignConfirmedLocation === facility.name
+                                                                                        return (
+                                                                                            <CommandItem
+                                                                                                key={facility.id}
+                                                                                                value={facility.name}
+                                                                                                onSelect={() => {
+                                                                                                    setAssignConfirmedLocation(facility.name)
+                                                                                                    setAssignLocationSearchOpen(false)
+                                                                                                }}
+                                                                                                className="text-xs flex items-center justify-between cursor-pointer py-2 px-2"
+                                                                                            >
+                                                                                                <div className="flex items-center gap-1.5 min-w-0">
+                                                                                                    <Check
+                                                                                                        className={`h-3.5 w-3.5 shrink-0 ${isSelected ? 'opacity-100 text-primary' : 'opacity-0'}`}
+                                                                                                    />
+                                                                                                    <span className="font-medium truncate">
+                                                                                                        {facility.name}
+                                                                                                    </span>
+                                                                                                </div>
+                                                                                            </CommandItem>
+                                                                                        )
+                                                                                    })}
+                                                                                </CommandGroup>
+                                                                            </CommandList>
+                                                                        </Command>
+                                                                    </PopoverContent>
+                                                                </Popover>
+                                                            </div>
+                                                        </>
+                                                    )}
                                                 </div>
                                             )}
 
@@ -3044,14 +3335,22 @@ function AdminLeadsContent() {
                                                     disabled={isAssigning}
                                                     onClick={handleExecuteAdminAssign}
                                                     className={`text-xs h-9 px-5 font-semibold ${
-                                                        isCurrentAssigned 
-                                                            ? 'bg-blue-600 hover:bg-blue-700 text-white' 
-                                                            : ''
+                                                        assignMode === 'consultation'
+                                                            ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                                                            : isCurrentAssigned && !isConsultingLead
+                                                              ? 'bg-blue-600 hover:bg-blue-700 text-white'
+                                                              : ''
                                                     }`}
                                                 >
-                                                    {isAssigning 
-                                                        ? (isCurrentAssigned ? '担当変更中...' : 'アサイン中...') 
-                                                        : (isCurrentAssigned ? '別のコーチに変更して確定する' : 'アサインを確定する')}
+                                                    {isAssigning
+                                                        ? '処理中...'
+                                                        : assignMode === 'consultation'
+                                                          ? '「日程相談中」として担当割当する'
+                                                          : isConsultingLead && !isChangingCoach
+                                                            ? 'この日時・場所で体験確定する'
+                                                            : isCurrentAssigned
+                                                              ? '別のコーチに変更して確定する'
+                                                              : '体験確定としてアサインする'}
                                                 </Button>
                                             </DialogFooter>
                                         </>
@@ -3113,6 +3412,9 @@ function AdminLeadsContent() {
                         facilities={facilities}
                         allLeadProposals={allLeadProposals}
                         leadNotificationSummaries={leadNotificationSummaries}
+                        pendingConsultationClaims={pendingConsultationClaims}
+                        approvingClaimStates={approvingClaimStates}
+                        onApproveConsultationClaim={handleApproveConsultationClaim}
                         regionFilter={regionFilter}
                         onSelectRegionFilter={(next) => {
                             setRegionFilter(next)
@@ -3160,6 +3462,9 @@ function AdminLeadsContent() {
                         facilities={facilities}
                         allLeadProposals={allLeadProposals}
                         leadNotificationSummaries={leadNotificationSummaries}
+                        pendingConsultationClaims={pendingConsultationClaims}
+                        approvingClaimStates={approvingClaimStates}
+                        onApproveConsultationClaim={handleApproveConsultationClaim}
                         regionFilter={regionFilter}
                         onSelectRegionFilter={(next) => {
                             setRegionFilter(next)
@@ -3922,7 +4227,7 @@ function AdminLeadsContent() {
                     </div>
                 </TabsContent>
             </Tabs>
-            {/* 日程逆提案管理モーダル（品質ゲート確認・1タップ送信・代理登録・代理確定） */}
+            {/* 日程逆提案管理モーダル（品質ゲート確認・1タップ送信・代理登録・代理確定・相談スレッド） */}
             <LeadProposalsDialog
                 open={isProposalDialogOpen}
                 onOpenChange={setIsProposalDialogOpen}
@@ -3933,6 +4238,11 @@ function AdminLeadsContent() {
                 onRequestCancelAssignment={
                     proposalDialogLead?.assigned_coach_id
                         ? () => handleOpenCancelDialog(proposalDialogLead)
+                        : undefined
+                }
+                onRequestFinalizeConsultation={
+                    proposalDialogLead?.status === LEAD_CONSULTATION_STATUS
+                        ? () => handleOpenAssignDialog(proposalDialogLead)
                         : undefined
                 }
             />

@@ -10,17 +10,22 @@ import {
     releaseCoachProposalHolds,
     type ReleasedProposalHold,
 } from '@/lib/proposal-availability'
-import { formatCustomerFirstDisplayName } from '@/lib/lead-schedule-proposal'
+import {
+    LEAD_CONSULTATION_STATUS,
+    formatCustomerFirstDisplayName,
+} from '@/lib/lead-schedule-proposal'
 import { resolveProposalAppUrl } from '@/lib/proposal-token'
+import { notifyCoachConsultationStalled } from '@/lib/coach-notification-dispatcher'
 
 /**
  * 体験レッスン日程逆提案システム 定期バッチ処理（/api/cron/lead-proposal-dispatcher）
  *
- * 4つのジョブを冪等・安全に順次実行する:
+ * 5つのジョブを冪等・安全に順次実行する:
  *   1. 期限切れ枠の自動失効 ＋ Googleカレンダー仮押さえ削除 ＋ コーチ解除通知
  *   2. 自動送信モード案件の集約ディスパッチ（proposal_notify_after <= now）
  *   3. 未回答かつ公式LINE返信なしの顧客への期限前リマインド（最大1回）
  *   4. 例外エスカレーション（24h提案0件 / 48h無反応・全失効）の管理者通知
+ *   5. 「日程相談中」のまま48時間以上体験確定に至っていない案件の担当コーチ催促＋管理者通知（冪等1回）
  */
 
 export interface LeadProposalBatchSummary {
@@ -32,6 +37,7 @@ export interface LeadProposalBatchSummary {
     autoDispatchedLeadsCount: number
     remindedLeadsCount: number
     escalatedLeadsCount: number
+    stalledConsultationLeadsCount?: number
     skippedDetails: string[]
     errors: string[]
 }
@@ -495,6 +501,104 @@ export async function runLeadProposalDispatcherBatch(options?: {
         }
     } catch (err: any) {
         summary.errors.push(`Job4(escalate) exception: ${err?.message || String(err)}`)
+    }
+
+    // =========================================================================
+    // Job 5: 「日程相談中」48h停滞チェック（担当コーチへ本確定リマインド＋本部共有・冪等1回）
+    // =========================================================================
+    summary.stalledConsultationLeadsCount = 0
+    try {
+        const fortyEightHoursAgoIso = new Date(now.getTime() - 48 * 60 * 60 * 1000).toISOString()
+        const fourteenDaysAgoIso = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000).toISOString()
+
+        const { data: stalledCandidates, error: stallErr } = await supabaseAdmin
+            .from('leads')
+            .select('*')
+            .eq('status', LEAD_CONSULTATION_STATUS)
+            .not('assigned_coach_id', 'is', null)
+            .lte('assigned_at', fortyEightHoursAgoIso)
+            .gte('created_at', fourteenDaysAgoIso)
+            .limit(50)
+
+        if (stallErr) {
+            summary.errors.push(`Job5(stalledConsultation) query error: ${stallErr.message}`)
+        } else if (stalledCandidates && stalledCandidates.length > 0) {
+            const candidateLeadIds = stalledCandidates.map((l: any) => String(l.id))
+            const { data: existingReminders } = await supabaseAdmin
+                .from('lead_proposal_events')
+                .select('lead_id')
+                .in('lead_id', candidateLeadIds)
+                .eq('event_type', 'consultation_stalled_reminder')
+
+            const alreadyRemindedSet = new Set<string>(
+                ((existingReminders || []) as any[]).map((r) => String(r.lead_id))
+            )
+            const adminWebhookUrl = await resolveAdminApprovalWebhookUrl(supabaseAdmin)
+
+            for (const lead of stalledCandidates as any[]) {
+                if (alreadyRemindedSet.has(String(lead.id))) continue
+
+                const assignedMs = new Date(lead.assigned_at || lead.created_at).getTime()
+                if (isNaN(assignedMs)) continue
+                const elapsedHours = Math.max(
+                    48,
+                    Math.floor((now.getTime() - assignedMs) / (60 * 60 * 1000))
+                )
+
+                if (dryRun) {
+                    summary.stalledConsultationLeadsCount =
+                        (summary.stalledConsultationLeadsCount || 0) + 1
+                    continue
+                }
+
+                const { data: coachProf } = await supabaseAdmin
+                    .from('profiles')
+                    .select('id, full_name, email')
+                    .eq('id', lead.assigned_coach_id)
+                    .maybeSingle()
+
+                const coachName = coachProf?.full_name || '担当コーチ'
+
+                await notifyCoachConsultationStalled({
+                    coachId: String(lead.assigned_coach_id),
+                    coachName,
+                    coachEmail: coachProf?.email || null,
+                    lead,
+                    elapsedHours,
+                })
+
+                await recordLeadProposalEvent({
+                    supabaseAdmin,
+                    leadId: lead.id,
+                    actorType: 'system',
+                    eventType: 'consultation_stalled_reminder',
+                    payload: {
+                        coach_id: lead.assigned_coach_id,
+                        coach_name: coachName,
+                        elapsed_hours: elapsedHours,
+                    },
+                })
+
+                if (adminWebhookUrl) {
+                    const adminUrl = `${appUrl}/admin/leads?adjust_lead=${encodeURIComponent(lead.id)}`
+                    await sendGoogleChatMessage(
+                        adminWebhookUrl,
+                        [
+                            `⏰ *【要確認：「日程相談中」から${elapsedHours}時間未確定】*`,
+                            `・お客様：${lead.name || '未設定'} 様（エリア：${lead.area || '未設定'}）`,
+                            `・担当コーチ：${coachName} コーチ`,
+                            `・担当コーチへ確定入力リマインドを自動送信しました。公式LINEのやり取り状況をご確認いただくか、必要に応じて再募集へ戻してください。`,
+                            `▼ 管理画面で確認・操作する\n${adminUrl}`,
+                        ].join('\n')
+                    )
+                }
+
+                summary.stalledConsultationLeadsCount =
+                    (summary.stalledConsultationLeadsCount || 0) + 1
+            }
+        }
+    } catch (err: any) {
+        summary.errors.push(`Job5(stalledConsultation) exception: ${err?.message || String(err)}`)
     }
 
     return summary

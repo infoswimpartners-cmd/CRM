@@ -8,7 +8,10 @@ import {
     type FlexibleLocationDetection,
 } from '@/lib/lead-location-proposal'
 import {
+    LEAD_CONSULTATION_STATUS,
     detectScarceScheduleLead,
+    isUndecidedScheduleLead,
+    requiresConsultationAdminApproval,
     type ScarceScheduleDetection,
 } from '@/lib/lead-schedule-proposal'
 import { isNinetyMinuteLead, parseLeadDateTime } from '@/lib/lead-datetime'
@@ -78,6 +81,8 @@ export interface CoachOpenLeadItem {
     isDatetimeMasked: boolean
     isDatetimeHidden: boolean
     isNinetyMinutes: boolean
+    isUndecidedSchedule: boolean
+    requiresConsultationApproval: boolean
     candidateLocations: string[]
     flexibleLocation: FlexibleLocationDetection
     scarceSchedule: ScarceScheduleDetection
@@ -119,7 +124,7 @@ export interface CoachAssignedScheduleItem {
 /** 担当案件の体験料決済ステータス集約値 */
 export type AssignedPaymentStatus = 'paid' | 'partial' | 'awaiting_payment' | 'none'
 
-/** 担当確定済み案件アイテム */
+/** 担当確定済み・または担当決定（日程相談中）案件アイテム */
 export interface CoachAssignedLeadItem {
     id: string
     name: string
@@ -133,6 +138,7 @@ export interface CoachAssignedLeadItem {
     assigned_at: string | null
     created_at: string
     status: string | null
+    isConsultationMode: boolean
     skill_level: string | null
     concern: string | null
     frequency: string | null
@@ -538,6 +544,7 @@ export const getCoachLeadsData = cache(async (coachId: string): Promise<CoachLea
     const [
         openLeadsRes,
         assignedLeadsRes,
+        consultationLeadsRes,
         coachProfileRes,
         configsRes,
         availabilitiesRes,
@@ -559,6 +566,13 @@ export const getCoachLeadsData = cache(async (coachId: string): Promise<CoachLea
             .select('*')
             .eq('assigned_coach_id', coachId)
             .eq('status', '体験確定')
+            .order('assigned_at', { ascending: false }),
+        // 自分の担当先行・日程相談中案件（assigned_coach_id = coachId かつ status = '日程相談中'）
+        supabaseAdmin
+            .from('leads')
+            .select('*')
+            .eq('assigned_coach_id', coachId)
+            .eq('status', LEAD_CONSULTATION_STATUS)
             .order('assigned_at', { ascending: false }),
         // コーチのエリア設定・LINE URL
         supabaseAdmin
@@ -612,7 +626,16 @@ export const getCoachLeadsData = cache(async (coachId: string): Promise<CoachLea
     }
 
     const rawOpenLeads = (openLeadsRes.data || []) as RawLeadRow[]
-    const rawAssignedLeads = (assignedLeadsRes.data || []) as RawLeadRow[]
+    const rawAssignedMap = new Map<string, RawLeadRow>()
+    for (const row of [
+        ...((consultationLeadsRes.data || []) as RawLeadRow[]),
+        ...((assignedLeadsRes.data || []) as RawLeadRow[]),
+    ]) {
+        if (!rawAssignedMap.has(row.id)) {
+            rawAssignedMap.set(row.id, row)
+        }
+    }
+    const rawAssignedLeads = Array.from(rawAssignedMap.values())
     const coachProfile = coachProfileRes.data as { id: string; base_area: string | null; line_friend_url: string | null } | null
 
     // 2. 設定値のパース
@@ -919,6 +942,14 @@ export const getCoachLeadsData = cache(async (coachId: string): Promise<CoachLea
             isDatetimeMasked: datetimeMode === 'mask',
             isDatetimeHidden: datetimeMode === 'hide',
             isNinetyMinutes,
+            isUndecidedSchedule: isUndecidedScheduleLead({
+                datetime1: lead.datetime1,
+                datetime2: lead.datetime2,
+                datetime3: lead.datetime3,
+            }),
+            requiresConsultationApproval: requiresConsultationAdminApproval(
+                lead as unknown as Record<string, any>
+            ),
             candidateLocations,
             flexibleLocation,
             scarceSchedule,
@@ -953,8 +984,9 @@ export const getCoachLeadsData = cache(async (coachId: string): Promise<CoachLea
         return new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
     })
 
-    // 6. 自分の担当確定案件：連動スケジュール集約（1対多）＆報告・決済状態算出
+    // 6. 自分の担当確定・日程相談中案件：連動スケジュール集約（1対多）＆報告・決済状態算出
     const allAssignedLeads: CoachAssignedLeadItem[] = rawAssignedLeads.map((lead) => {
+        const isConsultationMode = lead.status === LEAD_CONSULTATION_STATUS
         const linkedSchedules: CoachAssignedScheduleItem[] = rawSchedules
             .filter((s) => (s.notes || '').includes(`案件ID: ${lead.id}`))
             .map((s) => ({
@@ -993,19 +1025,29 @@ export const getCoachLeadsData = cache(async (coachId: string): Promise<CoachLea
             matchedStudent?.id ??
             null
 
-        const { isAllReported, unreportedCount, nextUnreportedScheduleId } =
-            evaluateAssignedLeadReported({
-                lead,
-                linkedSchedules,
-                matchedStudent,
-                coachLessons: rawCoachLessons,
-            })
+        const reportEval = isConsultationMode
+            ? {
+                  isAllReported: false,
+                  unreportedCount: 0,
+                  nextUnreportedScheduleId: null,
+              }
+            : evaluateAssignedLeadReported({
+                  lead,
+                  linkedSchedules,
+                  matchedStudent,
+                  coachLessons: rawCoachLessons,
+              })
+        const { isAllReported, unreportedCount, nextUnreportedScheduleId } = reportEval
 
-        const sortTimestamp = resolveConfirmedDateTimestamp(
+        const baseTimestamp = resolveConfirmedDateTimestamp(
             lead.confirmed_datetime,
             linkedSchedules,
             lead.assigned_at || lead.created_at
         )
+        // 日程相談中（未確定）の担当案件は最上部に並ぶよう負オフセットを付与
+        const sortTimestamp = isConsultationMode
+            ? Math.floor(baseTimestamp / 1000)
+            : baseTimestamp
 
         return {
             id: lead.id,
@@ -1020,6 +1062,7 @@ export const getCoachLeadsData = cache(async (coachId: string): Promise<CoachLea
             assigned_at: lead.assigned_at ?? null,
             created_at: lead.created_at,
             status: lead.status ?? null,
+            isConsultationMode,
             skill_level: lead.skill_level ?? null,
             concern: lead.concern ?? null,
             frequency: lead.frequency ?? null,

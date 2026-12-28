@@ -1,8 +1,9 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { sendGoogleChatMessage } from '@/lib/google-chat'
-import { getCoachGoogleChatWebhookUrl } from '@/lib/coach-notifications'
+import { notifyCoachCustomerConsultationMessage } from '@/lib/coach-notification-dispatcher'
 import { hasFemaleOrNominationRequest } from '@/lib/trial-booking-gchat-card'
 import {
+    LEAD_CONSULTATION_STATUS,
     buildProposalSlotTimes,
     formatCustomerFirstDisplayName,
     formatProposalDeadlineJst,
@@ -13,20 +14,17 @@ import {
     checkCoachSlotAvailability,
     createProposalCalendarHold,
     deleteProposalCalendarHold,
-    releaseCoachProposalHolds,
     type ReleasedProposalHold,
     type SlotConflictDetail,
 } from '@/lib/proposal-availability'
 import {
+    dispatchProposalsToCustomerCore,
     getLeadProposalAutomationSettings,
     notifyAdminOfNewScheduleProposals,
     recordLeadProposalEvent,
     resolveAdminApprovalWebhookUrl,
 } from '@/lib/lead-assignment-core'
-import {
-    buildCoachQuickProposeUrl,
-    resolveProposalAppUrl,
-} from '@/lib/proposal-token'
+import { resolveProposalAppUrl } from '@/lib/proposal-token'
 
 /**
  * 提案枠の登録・取り下げ・顧客再調整リクエストの共通コアロジック
@@ -49,6 +47,7 @@ export interface SubmitScheduleProposalsResult {
     success: boolean
     createdCount: number
     requiresAdminApproval: boolean
+    autoDispatchedToCustomer?: boolean
     createdProposals: Array<{
         id: string
         formattedDatetime: string
@@ -73,6 +72,8 @@ export async function submitScheduleProposalsCore(params: {
     proposedByRole: 'coach' | 'admin'
     proposedByUserId: string
     slots: ProposalSlotSubmitInput[]
+    /** コーチからお客様へ添える補足コメント（日程相談回答や時間帯アドバイス等） */
+    coachComment?: string | null
     /** 管理者代理登録時に即座に open 状態で登録するか */
     forceOpenStatus?: boolean
     skipAdminNotification?: boolean
@@ -128,7 +129,12 @@ export async function submitScheduleProposalsCore(params: {
         }
     }
 
-    if (lead.assigned_coach_id || lead.status === '体験確定') {
+    const isAssignedConsultingCoach =
+        lead.status === LEAD_CONSULTATION_STATUS &&
+        Boolean(lead.assigned_coach_id) &&
+        String(lead.assigned_coach_id) === String(params.coachId)
+
+    if (lead.status === '体験確定' || (lead.assigned_coach_id && !isAssignedConsultingCoach)) {
         return {
             success: false,
             createdCount: 0,
@@ -262,17 +268,18 @@ export async function submitScheduleProposalsCore(params: {
         }
     }
 
-    // 3. 安全品質ゲート判定（原則 pending_admin。全体設定かつリード許可かつ非女性希望時のみ自動集約へ）
+    // 3. 安全品質ゲート判定（「日程相談中」の担当コーチ本人からの送信は即時 open にして自動送信）
     const isFemaleOrNomination = hasFemaleOrNominationRequest(lead.notes)
     const allowAutoMode =
         !params.forceOpenStatus &&
         settings.autoSendEnabled &&
         lead.auto_proposal_enabled === true &&
         !isFemaleOrNomination
-    const requiresAdminApproval = params.forceOpenStatus ? false : !allowAutoMode
+    const requiresAdminApproval =
+        params.forceOpenStatus || isAssignedConsultingCoach ? false : !allowAutoMode
     const initialSlotStatus = requiresAdminApproval ? 'pending_admin' : 'open'
 
-    // 4. Googleカレンダー仮押さえイベントを並列作成してDBへ保存
+    // 4. Googleカレンダー仮押さえイベントを作成してDBへ保存
     const customerShortName = formatCustomerFirstDisplayName(lead.name)
     const createdProposals: SubmitScheduleProposalsResult['createdProposals'] = []
 
@@ -342,27 +349,62 @@ export async function submitScheduleProposalsCore(params: {
         })
     }
 
-    // 5. leads テーブルの proposal_status を更新
-    const now = new Date()
-    const leadUpdates: Record<string, any> = {}
-    if (requiresAdminApproval) {
-        if (lead.proposal_status !== 'sent_to_customer') {
-            leadUpdates.proposal_status = 'pending_admin'
-        }
-    } else if (!params.forceOpenStatus) {
-        // 自動集約モード：初回提案なら集約タイマー（+batchDelayMinutes分）を設定
-        if (lead.proposal_status !== 'sent_to_customer') {
-            leadUpdates.proposal_status = 'collecting'
-            if (!lead.proposal_notify_after) {
-                leadUpdates.proposal_notify_after = new Date(
-                    now.getTime() + settings.batchDelayMinutes * 60 * 1000
-                ).toISOString()
-            }
-        }
+    // 4.5. コーチからの補足コメントがあれば proposal_batch_comment イベントに保存
+    const cleanCoachComment = (params.coachComment || '').trim().slice(0, 400)
+    if (cleanCoachComment && createdProposals.length > 0) {
+        await recordLeadProposalEvent({
+            supabaseAdmin,
+            leadId: lead.id,
+            proposalId: createdProposals[0]?.id || null,
+            actorType: params.proposedByRole,
+            actorId: params.proposedByUserId,
+            eventType: 'proposal_batch_comment',
+            payload: {
+                proposal_ids: createdProposals.map((p) => p.id),
+                coach_id: params.coachId,
+                coach_name: coach.full_name || 'コーチ',
+                comment: cleanCoachComment,
+            },
+        })
     }
 
-    if (Object.keys(leadUpdates).length > 0) {
-        await supabaseAdmin.from('leads').update(leadUpdates).eq('id', lead.id)
+    // 5. 「日程相談中」の担当コーチからの提案は即座にお客様へディスパッチ
+    let autoDispatchedToCustomer = false
+    if (isAssignedConsultingCoach && !params.forceOpenStatus && createdProposals.length > 0) {
+        const dispatchRes = await dispatchProposalsToCustomerCore({
+            leadId: lead.id,
+            proposalIds: createdProposals.map((p) => p.id),
+            adminMessage: cleanCoachComment || undefined,
+            isReminder: false,
+            actorType: 'system',
+            actorId: params.coachId,
+            siteUrl: params.siteUrl,
+            supabaseAdmin,
+        })
+        autoDispatchedToCustomer = dispatchRes.success
+    } else {
+        // 通常募集モード時の leads.proposal_status 更新
+        const now = new Date()
+        const leadUpdates: Record<string, any> = {}
+        if (requiresAdminApproval) {
+            if (lead.proposal_status !== 'sent_to_customer') {
+                leadUpdates.proposal_status = 'pending_admin'
+            }
+        } else if (!params.forceOpenStatus) {
+            // 自動集約モード：初回提案なら集約タイマー（+batchDelayMinutes分）を設定
+            if (lead.proposal_status !== 'sent_to_customer') {
+                leadUpdates.proposal_status = 'collecting'
+                if (!lead.proposal_notify_after) {
+                    leadUpdates.proposal_notify_after = new Date(
+                        now.getTime() + settings.batchDelayMinutes * 60 * 1000
+                    ).toISOString()
+                }
+            }
+        }
+
+        if (Object.keys(leadUpdates).length > 0) {
+            await supabaseAdmin.from('leads').update(leadUpdates).eq('id', lead.id)
+        }
     }
 
     // 6. 監査ログ記録＆管理者への品質ゲート通知
@@ -378,11 +420,13 @@ export async function submitScheduleProposalsCore(params: {
             coach_name: coach.full_name,
             created_count: createdProposals.length,
             requires_admin_approval: requiresAdminApproval,
+            auto_dispatched_to_customer: autoDispatchedToCustomer,
+            coach_comment: cleanCoachComment || null,
             round_no: roundNo,
         },
     })
 
-    if (!params.skipAdminNotification && params.proposedByRole === 'coach') {
+    if (!params.skipAdminNotification && params.proposedByRole === 'coach' && !autoDispatchedToCustomer) {
         await notifyAdminOfNewScheduleProposals({
             supabaseAdmin,
             lead,
@@ -403,6 +447,7 @@ export async function submitScheduleProposalsCore(params: {
         success: true,
         createdCount: createdProposals.length,
         requiresAdminApproval,
+        autoDispatchedToCustomer,
         createdProposals,
         bufferWarnings,
     }
@@ -528,7 +573,10 @@ export async function submitCustomerDeclineAndReproposeCore(params: {
         }
     }
 
-    if (lead.assigned_coach_id || lead.status === '体験確定') {
+    const isConsultingMode =
+        lead.status === LEAD_CONSULTATION_STATUS && Boolean(lead.assigned_coach_id)
+
+    if (lead.status === '体験確定' || (lead.assigned_coach_id && !isConsultingMode)) {
         return {
             success: false,
             escalated: false,
@@ -601,7 +649,7 @@ export async function submitCustomerDeclineAndReproposeCore(params: {
             ? lead.proposal_round
             : 1
     const nextRound = currentRound + 1
-    const shouldEscalate = nextRound >= 3
+    const shouldEscalate = !isConsultingMode && nextRound >= 3
 
     const summaryText = [
         cleanedSlots.length > 0 ? `希望時間帯：${cleanedSlots.join('、')}` : null,
@@ -615,11 +663,16 @@ export async function submitCustomerDeclineAndReproposeCore(params: {
         : `【再希望(${currentRound}回目)】${summaryText}`
 
     const nowIso = new Date().toISOString()
+    const nextLeadStatus = isConsultingMode
+        ? LEAD_CONSULTATION_STATUS
+        : shouldEscalate
+          ? '調整中'
+          : '募集開始'
 
     await supabaseAdmin
         .from('leads')
         .update({
-            status: shouldEscalate ? '調整中' : '募集開始',
+            status: nextLeadStatus,
             proposal_round: nextRound,
             proposal_status: shouldEscalate ? 'escalated' : 'customer_reproposed',
             proposal_notify_after: null,
@@ -644,8 +697,14 @@ export async function submitCustomerDeclineAndReproposeCore(params: {
     })
 
     const appUrl = resolveProposalAppUrl(params.siteUrl)
+    const updatedLeadForMatch = {
+        ...lead,
+        status: nextLeadStatus,
+        available_times: mergedAvailableTimes,
+        customer_reproposal_note: summaryText,
+    }
 
-    // 3. 2回連続不成立時は管理者へエスカレーション、1回目は参加コーチへ再提案リンク通知
+    // 3. 2回連続不成立時は管理者へエスカレーション
     if (shouldEscalate) {
         const adminWebhook = await resolveAdminApprovalWebhookUrl(supabaseAdmin)
         if (adminWebhook) {
@@ -665,40 +724,78 @@ export async function submitCustomerDeclineAndReproposeCore(params: {
     }
 
     let notifiedCoachCount = 0
-    if (involvedCoachIds.length > 0) {
-        const { data: profiles } = await supabaseAdmin
+    if (isConsultingMode && lead.assigned_coach_id) {
+        const { data: assignedCoach } = await supabaseAdmin
             .from('profiles')
-            .select('id, full_name')
-            .in('id', involvedCoachIds)
-        const nameMap = new Map<string, string>()
-        for (const p of (profiles || []) as Array<{ id: string; full_name: string | null }>) {
-            nameMap.set(p.id, p.full_name || 'コーチ')
+            .select('id, full_name, email')
+            .eq('id', lead.assigned_coach_id)
+            .maybeSingle()
+
+        if (assignedCoach) {
+            await notifyCoachCustomerConsultationMessage({
+                coachId: assignedCoach.id,
+                coachName: assignedCoach.full_name || null,
+                coachEmail: assignedCoach.email || null,
+                lead: updatedLeadForMatch,
+                message: cleanedNote || '別の日程・時間帯での再提案リクエストが届きました。',
+                updatedAvailableTimes: cleanedSlots.length > 0 ? cleanedSlots.join('、') : null,
+                isBroadcastUpdate: false,
+            })
+            notifiedCoachCount = 1
+        }
+    } else {
+        // 未アサイン募集開始時：1周目の参加コーチだけでなく、最新条件に適合する全エリア・曜日適合コーチへマルチチャネル通知
+        const { selectMatchingCoachesForLead } = await import('@/lib/coach-matching')
+        const matchRes = await selectMatchingCoachesForLead(updatedLeadForMatch, supabaseAdmin)
+        const targetCoachMap = new Map<
+            string,
+            { coachId: string; coachName: string; coachEmail: string | null }
+        >()
+
+        for (const cand of matchRes.selectedCoaches) {
+            targetCoachMap.set(cand.coachId, {
+                coachId: cand.coachId,
+                coachName: cand.coachName,
+                coachEmail: cand.coachEmail || null,
+            })
         }
 
+        const missingInvolvedIds = involvedCoachIds.filter((id) => !targetCoachMap.has(id))
+        if (missingInvolvedIds.length > 0) {
+            const { data: extraProfiles } = await supabaseAdmin
+                .from('profiles')
+                .select('id, full_name, email')
+                .in('id', missingInvolvedIds)
+            for (const p of (extraProfiles || []) as Array<{
+                id: string
+                full_name: string | null
+                email: string | null
+            }>) {
+                targetCoachMap.set(p.id, {
+                    coachId: p.id,
+                    coachName: p.full_name || 'コーチ',
+                    coachEmail: p.email || null,
+                })
+            }
+        }
+
+        const targets = Array.from(targetCoachMap.values())
         const results = await Promise.allSettled(
-            involvedCoachIds.map(async (coachId) => {
-                const { webhookUrl } = await getCoachGoogleChatWebhookUrl(
-                    supabaseAdmin,
-                    coachId,
-                    nameMap.get(coachId)
-                )
-                if (!webhookUrl) return false
-                const quickUrl = buildCoachQuickProposeUrl(lead.id, coachId, appUrl)
-                const msg = [
-                    '🔄 *【仮押さえ解除・お客様から別日程のご希望が届きました】*',
-                    `${formatCustomerFirstDisplayName(lead.name)} 様は先ほどの候補日程でご都合が合わず、新しいご希望が届いております（旧仮押さえ予定は自動で解除済みです）。`,
-                    '',
-                    `*■ お客様の追加ご希望*`,
-                    summaryText,
-                    `・エリア：${lead.area || '未設定'}`,
-                    '',
-                    `▼ 対応可能な別日程を再提案する（ログイン不要）`,
-                    quickUrl,
-                ].join('\n')
-                return await sendGoogleChatMessage(webhookUrl, msg)
-            })
+            targets.map((t) =>
+                notifyCoachCustomerConsultationMessage({
+                    coachId: t.coachId,
+                    coachName: t.coachName,
+                    coachEmail: t.coachEmail,
+                    lead: updatedLeadForMatch,
+                    message:
+                        cleanedNote ||
+                        'お客様からご希望の曜日・時間帯が届きました。対応可能な候補日程のご提案または日程相談の担当引き受けをお願いします。',
+                    updatedAvailableTimes: cleanedSlots.length > 0 ? cleanedSlots.join('、') : null,
+                    isBroadcastUpdate: true,
+                })
+            )
         )
-        notifiedCoachCount = results.filter((r) => r.status === 'fulfilled' && r.value).length
+        notifiedCoachCount = results.filter((r) => r.status === 'fulfilled').length
     }
 
     // 管理者にも情報共有（対応状況の見える化）
@@ -708,9 +805,9 @@ export async function submitCustomerDeclineAndReproposeCore(params: {
         await sendGoogleChatMessage(
             adminWebhook,
             [
-                `🔄 *【日程再調整（2周目開始）】* ${lead.name || 'お客様'} 様`,
+                `🔄 *【日程再調整（${isConsultingMode ? '担当コーチへ共有' : `${nextRound}周目開始`}）】* ${lead.name || 'お客様'} 様`,
                 `・お客様からの追加希望：${summaryText}`,
-                `・提案コーチ（${notifiedCoachCount}名）へ仮押さえ解除＆再提案リンクを自動通知済みです。`,
+                `・対象コーチ（${notifiedCoachCount}名）へ条件更新＆再提案リンクを自動通知済みです。`,
                 `▼ 管理画面で確認: ${adminUrl}`,
             ].join('\n')
         )

@@ -8,6 +8,7 @@ import {
     getStepLeadState,
     stopStepReminderForUser,
     resolveOfficialLineGoogleChatWebhookUrl,
+    sendLinkedLeadWelcomeCardToOfficialLine,
 } from '@/lib/line-step-reminders'
 import { scheduleLazyConfirm30MinFollowup, stopTrialStepProgressForUser } from '@/lib/line-marketing-service'
 import { getOfficialLineAccessTokenSync } from '@/lib/line-official-token'
@@ -31,13 +32,18 @@ import {
 import { lineService } from '@/lib/line'
 import {
     consumeCoachLineLinkCode,
+    consumeCustomerLineLinkCode,
     getCoachPersonalLineLink,
     markCoachNotificationRead,
 } from '@/lib/coach-notification-store'
+import { notifyCoachCustomerConsultationMessage } from '@/lib/coach-notification-dispatcher'
 import { buildCoachBoardUrl } from '@/lib/proposal-token'
 
 const COACH_LINE_LINK_TEXT_REGEX =
     /^\s*コーチ(?:通知)?連携\s*[:：]\s*([A-Za-z0-9Ａ-Ｚａ-ｚ０-９\-]{4,16})\s*$/
+
+const CUSTOMER_LINE_LINK_TEXT_REGEX =
+    /^\s*(?:申込確認|申し込み確認|予約連携|申込連携)\s*[:：]\s*([A-Za-z0-9Ａ-Ｚａ-ｚ０-９\-]{4,16})\s*$/
 
 /**
  * LINEユーザーの表示名を取得する関数
@@ -93,6 +99,69 @@ async function replyOrPushOfficialLine(params: {
         }
     }
     return lineService.pushMessages(params.lineUserId, params.messages, params.accessToken)
+}
+
+/**
+ * 進行中リード（新規 / 募集開始 / 日程相談中）を持つ顧客からの公式LINEメッセージを相談スレッドに記録し、日程相談中の担当コーチへ即時転送する
+ */
+async function syncOfficialLineActiveLeadConsultationMessage(params: {
+    supabase: ReturnType<typeof createAdminClient>
+    lineUserId: string
+    messageText: string
+    displayName?: string | null
+}): Promise<void> {
+    if (isRichMenuConsultPhrase(params.messageText)) return
+    try {
+        const { data: activeLead } = await params.supabase
+            .from('leads')
+            .select('*')
+            .eq('line_user_id', params.lineUserId)
+            .in('status', ['新規', '募集開始', '日程相談中'])
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle()
+
+        if (!activeLead?.id) return
+
+        await params.supabase
+            .from('lead_proposal_events')
+            .insert({
+                lead_id: activeLead.id,
+                actor_type: 'customer',
+                actor_id: params.lineUserId,
+                event_type: 'consultation_message',
+                payload: {
+                    sender_role: 'customer',
+                    sender_name: activeLead.name || params.displayName || 'お客様',
+                    message: params.messageText,
+                    source: 'official_line',
+                },
+            })
+            .then(
+                () => {},
+                (evErr: unknown) =>
+                    console.warn(
+                        '[LINE Webhook] Failed to record consultation_message event:',
+                        evErr
+                    )
+            )
+
+        if (activeLead.status === '日程相談中' && activeLead.assigned_coach_id) {
+            await notifyCoachCustomerConsultationMessage({
+                coachId: String(activeLead.assigned_coach_id),
+                lead: activeLead,
+                message: params.messageText,
+                isBroadcastUpdate: false,
+            }).catch((fwdErr) => {
+                console.warn(
+                    '[LINE Webhook] Failed to forward Official LINE message to assigned coach:',
+                    fwdErr
+                )
+            })
+        }
+    } catch (leadSyncErr) {
+        console.warn('[LINE Webhook] Active lead consultation sync warning:', leadSyncErr)
+    }
 }
 
 export async function POST(req: NextRequest) {
@@ -665,6 +734,70 @@ export async function POST(req: NextRequest) {
                         }
                         continue
                     }
+
+                    // 顧客のWeb直接申込→公式LINE 1タップ連携コマンド（「申込確認:<code>」）処理
+                    const customerLinkMatch = CUSTOMER_LINE_LINK_TEXT_REGEX.exec(messageText || '')
+                    if (customerLinkMatch && customerLinkMatch[1]) {
+                        try {
+                            const { recordLineChatMessage } = await import('@/lib/line-chat-service')
+                            await recordLineChatMessage({
+                                lineUserId,
+                                displayName,
+                                direction: 'inbound',
+                                senderType: 'user',
+                                messageType: 'text',
+                                messageText,
+                                senderLabel: displayName || '公式LINEユーザー',
+                                isRead: true,
+                                status: 'received',
+                                metadata: {
+                                    is_official_bot: true,
+                                    is_customer_link_command: true,
+                                },
+                            }).catch(() => {})
+
+                            const linkRes = await consumeCustomerLineLinkCode(
+                                customerLinkMatch[1],
+                                lineUserId,
+                                displayName
+                            )
+                            if (linkRes.ok && linkRes.leadId) {
+                                try {
+                                    const { addTagToUser, removeTagFromUser, STANDARD_TAGS } =
+                                        await import('@/lib/line-tracking-service')
+                                    await addTagToUser(lineUserId, STANDARD_TAGS.FORM_APPLIED, {
+                                        category: 'status',
+                                        displayName: displayName || undefined,
+                                        studentId: linkRes.studentId || undefined,
+                                    })
+                                    await removeTagFromUser(lineUserId, STANDARD_TAGS.FRIEND_ONLY)
+                                } catch {
+                                    // タグ更新失敗は非ブロッキング
+                                }
+
+                                await sendLinkedLeadWelcomeCardToOfficialLine({
+                                    leadId: linkRes.leadId,
+                                    lineUserId,
+                                    replyToken: event.replyToken || null,
+                                })
+                            } else {
+                                await replyOrPushOfficialLine({
+                                    replyToken: event.replyToken,
+                                    lineUserId,
+                                    accessToken: activeAccessToken,
+                                    messages: [
+                                        {
+                                            type: 'text',
+                                            text: 'お申し込み確認コードが見つからないか、有効期限が切れております。\nこのまま「お申し込み時のお名前（フルネーム）」を1通お送りいただくと、自動で体験予約と連携いたします。',
+                                        },
+                                    ],
+                                })
+                            }
+                        } catch (custLinkErr) {
+                            console.error('[LINE Webhook] Customer link code error:', custLinkErr)
+                        }
+                        continue
+                    }
                 }
 
                 // 行動監視アクティビティログへ記録
@@ -692,25 +825,45 @@ export async function POST(req: NextRequest) {
                     await markProposalCustomerLineReplied(lineUserId, supabase).catch((propStopErr) => {
                         console.warn('[LINE Webhook] Failed to stop proposal reminder on text message:', propStopErr)
                     })
-                    await handleOfficialLineMessage(lineUserId, messageText, displayName, {
-                        skipGoogleChatNotify: true,
-                    })
+                    const msgHandleRes = await handleOfficialLineMessage(
+                        lineUserId,
+                        messageText,
+                        displayName,
+                        {
+                            skipGoogleChatNotify: true,
+                            replyToken: event.replyToken || null,
+                        }
+                    )
+                    const autoLinkedLeadId =
+                        msgHandleRes && typeof msgHandleRes === 'object'
+                            ? msgHandleRes.autoLinkedLeadId || null
+                            : null
 
-                    // キーワード自動返信（事務局公式LINEのみ・グローバル設定ONかつルール一致時のみ送信）
-                    let autoReplySent = false
-                    let autoReplyRuleName: string | undefined
-                    try {
-                        const { processOfficialLineKeywordAutoReply } = await import('@/lib/line-auto-reply-service')
-                        const autoReplyRes = await processOfficialLineKeywordAutoReply({
+                    // キーワード自動返信（事務局公式LINEのみ・お名前自動連携で既にreplyTokenを使用した場合はスキップ）
+                    let autoReplySent = Boolean(autoLinkedLeadId)
+                    let autoReplyRuleName: string | undefined = autoLinkedLeadId
+                        ? 'Web申込お名前自動連携'
+                        : undefined
+                    if (isOfficialBot && lineUserId && direction === 'customer_to_coach' && !autoLinkedLeadId) {
+                        await syncOfficialLineActiveLeadConsultationMessage({
+                            supabase,
                             lineUserId,
                             messageText,
                             displayName,
-                            replyToken: event.replyToken || null,
                         })
-                        autoReplySent = Boolean(autoReplyRes.sent)
-                        autoReplyRuleName = autoReplyRes.ruleName
-                    } catch (autoReplyErr) {
-                        console.warn('[LINE Webhook] Keyword auto-reply error:', autoReplyErr)
+                        try {
+                            const { processOfficialLineKeywordAutoReply } = await import('@/lib/line-auto-reply-service')
+                            const autoReplyRes = await processOfficialLineKeywordAutoReply({
+                                lineUserId,
+                                messageText,
+                                displayName,
+                                replyToken: event.replyToken || null,
+                            })
+                            autoReplySent = Boolean(autoReplyRes.sent)
+                            autoReplyRuleName = autoReplyRes.ruleName
+                        } catch (autoReplyErr) {
+                            console.warn('[LINE Webhook] Keyword auto-reply error:', autoReplyErr)
+                        }
                     }
 
                     // バックグラウンドでAI返信下書きを事前作成し、Google Chatへ受信内容＋下書き＋承認ボタン付きカードを通知（無断自動送信なし）

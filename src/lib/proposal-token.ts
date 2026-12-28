@@ -373,12 +373,12 @@ export function verifyCoachCaseQuickToken(token: string): VerifyCoachCaseQuickTo
 }
 
 /**
- * コーチ用・ログイン不要の案件詳細＆即アサイン／別日程提案／キャンセルURLを生成する
+ * コーチ用・ログイン不要の案件詳細＆即アサイン／別日程提案／日程相談担当／本確定／キャンセルURLを生成する
  */
 export function buildCoachCaseQuickUrl(params: {
     leadId: string
     coachId: string
-    mode?: 'view' | 'assign' | 'propose' | 'cancel'
+    mode?: 'view' | 'assign' | 'propose' | 'cancel' | 'consult' | 'finalize'
     nid?: string
     baseUrl?: string
 }): string {
@@ -642,7 +642,7 @@ export function buildCoachQuickProposeUrl(
 }
 
 /**
- * お客様用日程選択URLを生成する
+ * お客様用日程選択URLを生成する（シークレット未設定のテスト環境等では安全なフォールバックURLを返す）
  */
 export function buildCustomerScheduleSelectUrl(
     leadId: string,
@@ -650,8 +650,11 @@ export function buildCustomerScheduleSelectUrl(
     siteUrl?: string | null
 ): string {
     const appUrl = resolveProposalAppUrl(siteUrl)
-    const token = createCustomerScheduleSelectToken(leadId, roundNo)
-    return `${appUrl}/trial/select?t=${encodeURIComponent(token)}`
+    if (leadId && hasProposalTokenSecret()) {
+        const token = createCustomerScheduleSelectToken(leadId, roundNo)
+        return `${appUrl}/trial/select?t=${encodeURIComponent(token)}`
+    }
+    return `${appUrl}/trial/select`
 }
 
 // 互換エイリアス

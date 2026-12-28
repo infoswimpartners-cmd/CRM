@@ -46,6 +46,8 @@ import {
   TRIAL_DATE_UNDECIDED_VALUE,
   TRIAL_KANA_EN_REGEX,
   TRIAL_KANA_REGEX,
+  TRIAL_START_TIMING_OPTIONS,
+  formatTrialAvailableTimes,
   formatTrialDateTime,
   isValidTrialPhoneInput,
   normalizeTrialEmailInput,
@@ -192,6 +194,8 @@ export default function BookingForm() {
   // 送信成功フラグ（サンクス画面の表示制御）
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [submittedName, setSubmittedName] = useState("");
+  const [submittedLineLinkUrl, setSubmittedLineLinkUrl] = useState<string | null>(null);
+  const [submittedCustomerSelectUrl, setSubmittedCustomerSelectUrl] = useState<string | null>(null);
 
   // 確認画面（Confirmation Step）の表示制御フラグ
   const [isConfirming, setIsConfirming] = useState(false);
@@ -232,6 +236,8 @@ export default function BookingForm() {
 
   // 大まかな時間帯プリセットのチェックボックス選択状態
   const [selectedTimeSlots, setSelectedTimeSlots] = useState<string[]>([]);
+  // 日程未定時の希望スタート時期プリセット（任意選択）
+  const [selectedStartTiming, setSelectedStartTiming] = useState<string>("");
   // 詳細な時間指定モードの表示切り替えフラグ
   const [customTimeMode1, setCustomTimeMode1] = useState(false);
   const [customTimeMode2, setCustomTimeMode2] = useState(false);
@@ -301,6 +307,9 @@ export default function BookingForm() {
             if (parsed.selectedTimeSlots.length > 0) {
               setShowOptionalDetails(true);
             }
+          }
+          if (typeof parsed.selectedStartTiming === "string") {
+            setSelectedStartTiming(parsed.selectedStartTiming);
           }
           if (typeof parsed.showSecondStudent === "boolean") {
             setShowSecondStudent(parsed.showSecondStudent);
@@ -410,10 +419,11 @@ export default function BookingForm() {
           return typeof val === "string" && val.trim().length > 0;
         });
 
-        if (hasValues || selectedTimeSlots.length > 0) {
+        if (hasValues || selectedTimeSlots.length > 0 || Boolean(selectedStartTiming)) {
           const draftPayload = {
             formData,
             selectedTimeSlots,
+            selectedStartTiming,
             showSecondStudent,
             hasReferrer,
             customTimeMode1,
@@ -430,6 +440,7 @@ export default function BookingForm() {
   }, [
     formData,
     selectedTimeSlots,
+    selectedStartTiming,
     showSecondStudent,
     hasReferrer,
     customTimeMode1,
@@ -734,7 +745,12 @@ export default function BookingForm() {
 
   // 指定フィールドへスムーズスクロール＆フォーカスするヘルパー
   const focusFieldById = (id: string) => {
-    const el = document.getElementById(id);
+    const el =
+      document.getElementById(id) ||
+      (id === "date1"
+        ? document.getElementById("undecided-slots-box") ||
+          document.getElementById("date1Undecided")
+        : null);
     if (el) {
       el.scrollIntoView({ behavior: "smooth", block: "center" });
       if (typeof (el as HTMLElement).focus === "function") {
@@ -801,6 +817,8 @@ export default function BookingForm() {
           station: formData.station,
           date1: formData.date1,
           date1Undecided: formData.date1Undecided,
+          selectedTimeSlots,
+          availableTimes: formData.availableTimes,
           skillLevel: formData.skillLevel,
           name: formData.name,
           kana: formData.kana,
@@ -936,9 +954,13 @@ export default function BookingForm() {
 
   // 調整可能な大まかな時間枠チェックボックスのトグル
   const handleTimeSlotCheckboxToggle = (slot: string) => {
-    setSelectedTimeSlots(prev => 
-      prev.includes(slot) ? prev.filter(s => s !== slot) : [...prev, slot]
-    );
+    setSelectedTimeSlots(prev => {
+      const next = prev.includes(slot) ? prev.filter(s => s !== slot) : [...prev, slot];
+      if (next.length > 0) {
+        clearFieldError("date1");
+      }
+      return next;
+    });
   };
 
   // 入力値バリデーション（不足・形式エラーを全件一括検証し、最初のエラー欄へスクロール）
@@ -950,6 +972,8 @@ export default function BookingForm() {
         station: formData.station,
         date1: formData.date1,
         date1Undecided: formData.date1Undecided,
+        selectedTimeSlots,
+        availableTimes: formData.availableTimes,
         skillLevel: formData.skillLevel,
         name: formData.name,
         kana: formData.kana,
@@ -1038,11 +1062,12 @@ export default function BookingForm() {
     isSubmittingRef.current = true;
     setIsSubmitting(true);
 
-    // 調整可能な時間帯（チェックボックス選択と自由記述の合成）
-    const combinedAvailableTimes = [
-      selectedTimeSlots.length > 0 ? `【希望時間帯】${selectedTimeSlots.join("、")}` : "",
-      formData.availableTimes.trim()
-    ].filter(Boolean).join("\n");
+    // 調整可能な時間帯（曜日・時間帯チップ、希望スタート時期チップ、自由記述の合成）
+    const combinedAvailableTimes = formatTrialAvailableTimes({
+      selectedTimeSlots,
+      selectedStartTiming: formData.date1Undecided ? selectedStartTiming : null,
+      freeText: formData.availableTimes,
+    });
 
     const attribution = captureAndPersistClientAttribution();
     const resolvedChannel = resolveAcquisitionChannel({
@@ -1138,6 +1163,14 @@ export default function BookingForm() {
       });
 
       if (response.ok) {
+        const resData = await response.json().catch(() => ({}));
+        if (typeof resData?.lineLinkUrl === "string" && resData.lineLinkUrl.trim()) {
+          setSubmittedLineLinkUrl(resData.lineLinkUrl.trim());
+        }
+        if (typeof resData?.customerSelectUrl === "string" && resData.customerSelectUrl.trim()) {
+          setSubmittedCustomerSelectUrl(resData.customerSelectUrl.trim());
+        }
+
         // 申込完了時に一時保存データを安全に削除
         try {
           if (typeof window !== "undefined") {
@@ -1300,30 +1333,71 @@ export default function BookingForm() {
                 </div>
               </div>
 
-              {/* Web直接申込時は日程調整連絡のため公式LINE登録を最上段で必須誘導 */}
+              {/* Web直接申込時は日程調整連絡のため公式LINEワンタップ連携を最上段で必須誘導 */}
               {!isLiffEnvironment && (
                 <div className="bg-[#F0FBF4] border-2 border-[#05A847]/45 rounded-2xl p-5 space-y-3">
                   <div className="inline-flex items-center gap-1.5 rounded-full bg-[#05A847] px-3 py-0.5 text-[11px] font-bold text-white">
                     {t.thanksLineStepBadge}
                   </div>
                   <h2 className="text-base sm:text-lg font-bold text-[#0E4D64]">
-                    {t.thanksLineStepTitle}
+                    {submittedLineLinkUrl
+                      ? activeLocale === "en"
+                        ? "Link Official LINE to Receive Coach Assignment"
+                        : "公式LINEと申込を連携して担当コーチ案内を受け取る"
+                      : t.thanksLineStepTitle}
                   </h2>
                   <p className="text-xs sm:text-[13px] leading-relaxed text-slate-700">
-                    {t.thanksLineStepBody(submittedName)}
+                    {submittedLineLinkUrl
+                      ? activeLocale === "en"
+                        ? "Tap the button below and press Send in LINE. Your application will be linked automatically so you can receive your coach's introduction and schedule proposals."
+                        : "下のボタンを押すとLINEが開き、連携メッセージが自動入力されます。そのまま「送信」を1回押すだけで申込と自動連携され、担当コーチのご案内が届きます。"
+                      : t.thanksLineStepBody(submittedName)}
                   </p>
                   <a
-                    href={thanksLineHref}
+                    href={submittedLineLinkUrl || thanksLineHref}
                     target="_blank"
                     rel="nofollow noopener noreferrer"
                     className="w-full min-h-[52px] px-5 py-3 rounded-full bg-[#05A847] hover:bg-[#04913D] text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
                   >
                     <MessageCircle className="h-5 w-5 shrink-0" />
-                    <span>{t.thanksLineStepBtn}</span>
+                    <span>
+                      {submittedLineLinkUrl
+                        ? activeLocale === "en"
+                          ? "Link Application with Official LINE (1-Tap)"
+                          : "📱 公式LINEと申込を連携して担当コーチ案内を受け取る"
+                        : t.thanksLineStepBtn}
+                    </span>
                   </a>
                   <p className="text-[11px] text-slate-600 leading-relaxed">
                     {t.thanksLineStepNote}
                   </p>
+                </div>
+              )}
+
+              {/* 申込直後から使える希望条件追記・進行状況確認ページリンク */}
+              {submittedCustomerSelectUrl && (
+                <div className="rounded-2xl bg-[#F4FAFC] border border-[#CBE6F0] p-4 space-y-2.5">
+                  <p className="text-xs font-bold text-[#0E4D64]">
+                    {activeLocale === "en"
+                      ? "Check Assignment Status or Add Schedule Notes"
+                      : "ご希望条件の追記・担当コーチ調整状況の確認"}
+                  </p>
+                  <p className="text-[11px] sm:text-xs text-[#475569] leading-relaxed">
+                    {activeLocale === "en"
+                      ? "You can add convenient days/times, send schedule consultation notes, or check candidate dates anytime from your dedicated page."
+                      : "ご都合の良い曜日・時間帯の追記やプールのご相談、担当コーチ決定状況の確認は以下の専用ページからいつでも行えます（ログイン不要）。"}
+                  </p>
+                  <a
+                    href={submittedCustomerSelectUrl}
+                    className="w-full min-h-[46px] px-4 py-2.5 rounded-full bg-white border border-[#0E4D64] text-[#0E4D64] hover:bg-[#E6F4F9] text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <Calendar className="h-4 w-4 shrink-0" />
+                    <span>
+                      {activeLocale === "en"
+                        ? "Open Schedule & Status Page"
+                        : "ご希望条件の追記・進行状況ページを開く"}
+                    </span>
+                  </a>
                 </div>
               )}
 
@@ -1897,6 +1971,12 @@ export default function BookingForm() {
                             {t.confirmGeneralSlotsLabel} {selectedTimeSlots.map((slot) => formatSlotValueForDisplay(slot, activeLocale)).join(t.isEn ? ", " : "、")}
                           </div>
                         )}
+                        {formData.date1Undecided && selectedStartTiming && (
+                          <div className="text-[11px] text-slate-500">
+                            {activeLocale === "en" ? "Preferred Start Timing:" : "希望スタート時期:"}{" "}
+                            {TRIAL_START_TIMING_OPTIONS.find((o) => o.value === selectedStartTiming)?.[activeLocale] || selectedStartTiming}
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -2369,48 +2449,119 @@ export default function BookingForm() {
                   )}
                 </div>
 
-                {/* 第1希望のみ／日程未定時に代替候補のご提案精度を高めるワンタップ時間帯チップ（任意・CVR非阻害） */}
+                {/* 第1希望のみ／日程未定時の曜日・時間帯チップ（未定時は最低1つ必須＋希望スタート時期チップ） */}
                 {(formData.date1Undecided || (!formData.date2 && !formData.date3)) && (
-                  <div className="rounded-xl bg-[#F4FAFC] border border-[#CBE6F0] p-3.5 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <span className="text-xs font-bold text-[#0E4D64] flex items-center gap-1.5">
-                        <Clock className="h-3.5 w-3.5 shrink-0 text-[#0E4D64]" />
-                        <span>
-                          {activeLocale === "en"
-                            ? "Flexible Days & Time Slots (Optional)"
-                            : "調整しやすい曜日・時間帯（任意・複数選択可）"}
+                  <div
+                    id="undecided-slots-box"
+                    tabIndex={-1}
+                    className={`rounded-xl p-3.5 space-y-3 transition-colors ${
+                      formData.date1Undecided && fieldErrors.date1
+                        ? "bg-rose-50/70 border-2 border-rose-400"
+                        : "bg-[#F4FAFC] border border-[#CBE6F0]"
+                    }`}
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="text-xs font-bold text-[#0E4D64] flex items-center gap-1.5">
+                          <Clock className="h-3.5 w-3.5 shrink-0 text-[#0E4D64]" />
+                          <span>
+                            {formData.date1Undecided
+                              ? activeLocale === "en"
+                                ? "Flexible Days & Time Slots (Select at least 1)"
+                                : "調整しやすい曜日・時間帯（複数選択可）"
+                              : activeLocale === "en"
+                                ? "Flexible Days & Time Slots (Optional)"
+                                : "調整しやすい曜日・時間帯（任意・複数選択可）"}
+                          </span>
+                          {formData.date1Undecided && (
+                            <span className="text-rose-600 text-[11px] font-bold">
+                              {activeLocale === "en" ? "*Required" : "※1つ以上必須"}
+                            </span>
+                          )}
                         </span>
-                      </span>
-                      <span className="text-[10px] font-semibold text-[#0E4D64] bg-white border border-[#CBE6F0] px-2 py-0.5 rounded-full whitespace-nowrap">
-                        {activeLocale === "en" ? "Faster Matching" : "1タップで案内がスムーズに"}
-                      </span>
+                        <span
+                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap border ${
+                            formData.date1Undecided && selectedTimeSlots.length > 0
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : "text-[#0E4D64] bg-white border-[#CBE6F0]"
+                          }`}
+                        >
+                          {formData.date1Undecided && selectedTimeSlots.length > 0
+                            ? activeLocale === "en"
+                              ? `${selectedTimeSlots.length} selected`
+                              : `${selectedTimeSlots.length}件選択中`
+                            : activeLocale === "en"
+                              ? "Faster Matching"
+                              : "1タップで案内がスムーズに"}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#475569] leading-relaxed">
+                        {formData.date1Undecided
+                          ? activeLocale === "en"
+                            ? "Selecting your convenient days/time ranges lets us immediately match an available coach in your area to consult on exact dates."
+                            : "日程未定の場合、ご都合のつきやすい曜日・時間帯を1つ以上お選びいただくと、その時間帯に対応できる担当コーチがすぐに決定しLINE等で日程をご相談いただけます。"
+                          : activeLocale === "en"
+                            ? "If your 1st preference is full, selecting flexible slots helps our coaches propose suitable times right away."
+                            : "第1希望で調整が難しい場合でも、ご都合のつきやすい時間帯を選んでおくと担当コーチから候補日程をご案内しやすくなります。"}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        {GENERAL_TIME_SLOT_OPTIONS_I18N.map((slotOpt) => {
+                          const isChecked = selectedTimeSlots.includes(slotOpt.value);
+                          const label = activeLocale === "en" ? slotOpt.en : slotOpt.ja;
+                          return (
+                            <button
+                              key={`quick-slot-${slotOpt.value}`}
+                              type="button"
+                              aria-pressed={isChecked}
+                              onClick={() => handleTimeSlotCheckboxToggle(slotOpt.value)}
+                              className={`text-xs px-3 py-2 min-h-[40px] rounded-full border font-medium transition-colors whitespace-nowrap ${
+                                isChecked
+                                  ? "bg-[#0E4D64] border-[#0E4D64] text-white font-bold"
+                                  : "bg-white border-[#CBE6F0] text-[#2D3748] hover:border-[#0E4D64] hover:text-[#0E4D64]"
+                              }`}
+                            >
+                              {isChecked ? `✓ ${label}` : `＋ ${label}`}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <p className="text-[11px] text-[#475569] leading-relaxed">
-                      {activeLocale === "en"
-                        ? "If your 1st preference is full or undecided, selecting flexible slots helps our coaches propose suitable times right away."
-                        : "第1希望で調整が難しい場合でも、ご都合のつきやすい時間帯を選んでおくと担当コーチから候補日程をご案内しやすくなります。"}
-                    </p>
-                    <div className="flex flex-wrap gap-1.5 pt-0.5">
-                      {GENERAL_TIME_SLOT_OPTIONS_I18N.map((slotOpt) => {
-                        const isChecked = selectedTimeSlots.includes(slotOpt.value);
-                        const label = activeLocale === "en" ? slotOpt.en : slotOpt.ja;
-                        return (
-                          <button
-                            key={`quick-slot-${slotOpt.value}`}
-                            type="button"
-                            aria-pressed={isChecked}
-                            onClick={() => handleTimeSlotCheckboxToggle(slotOpt.value)}
-                            className={`text-xs px-3 py-2 min-h-[38px] rounded-full border font-medium transition-colors whitespace-nowrap ${
-                              isChecked
-                                ? "bg-[#0E4D64] border-[#0E4D64] text-white font-bold"
-                                : "bg-white border-[#CBE6F0] text-[#2D3748] hover:border-[#0E4D64] hover:text-[#0E4D64]"
-                            }`}
-                          >
-                            {isChecked ? `✓ ${label}` : `＋ ${label}`}
-                          </button>
-                        );
-                      })}
-                    </div>
+
+                    {/* 日程未定時のみ表示する「希望スタート時期」ワンタップチップ（任意） */}
+                    {formData.date1Undecided && (
+                      <div className="border-t border-[#D6EAF2] pt-2.5 space-y-1.5">
+                        <span className="text-xs font-bold text-[#0E4D64] block">
+                          {activeLocale === "en"
+                            ? "Preferred Start Timing (Optional)"
+                            : "体験の希望スタート時期（任意）"}
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {TRIAL_START_TIMING_OPTIONS.map((timingOpt) => {
+                            const isSelected = selectedStartTiming === timingOpt.value;
+                            const label = activeLocale === "en" ? timingOpt.en : timingOpt.ja;
+                            return (
+                              <button
+                                key={`timing-${timingOpt.value}`}
+                                type="button"
+                                aria-pressed={isSelected}
+                                onClick={() =>
+                                  setSelectedStartTiming((prev) =>
+                                    prev === timingOpt.value ? "" : timingOpt.value
+                                  )
+                                }
+                                className={`text-xs px-3 py-2 min-h-[38px] rounded-full border font-medium transition-colors whitespace-nowrap ${
+                                  isSelected
+                                    ? "bg-[#0E4D64] border-[#0E4D64] text-white font-bold"
+                                    : "bg-white border-[#CBE6F0] text-[#2D3748] hover:border-[#0E4D64]"
+                                }`}
+                              >
+                                {isSelected ? `✓ ${label}` : label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 

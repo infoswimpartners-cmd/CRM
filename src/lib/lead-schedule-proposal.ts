@@ -1,4 +1,5 @@
 import { isUndecidedDateTime } from '@/lib/trial-form-utils'
+import { hasFemaleOrNominationRequest } from '@/lib/trial-booking-gchat-card'
 import {
     buildConfirmedDateTime,
     isNinetyMinuteLead,
@@ -7,13 +8,53 @@ import {
 } from '@/lib/lead-datetime'
 
 /**
- * 体験レッスン日程逆提案ドメインロジック
+ * 体験レッスン日程逆提案・先行担当日程相談ドメインロジック
  * - 希望日程が少ない／未定の案件の自動検知
- * - 品質担保のためのコーチ定型タグ定義（自由記述廃止）
+ * - 先行担当決定・日程相談モード（status = '日程相談中'）の判定・承認要否判定
+ * - 品質担保のためのコーチ定型タグ定義
  * - 提案枠の時刻・有効期限算出
  * - 顧客画面向けの同一日時・会場グルーピング
  * - 定期バッチ・自動化設定のパース
  */
+
+/** 先行コーチアサイン（日時確定・決済前の日程相談フェーズ）を表す leads.status 値 */
+export const LEAD_CONSULTATION_STATUS = '日程相談中' as const
+
+function isSingleDatetimeUndecidedOrEmpty(dtStr: string | null | undefined): boolean {
+    if (!dtStr) return true
+    const trimmed = dtStr.trim()
+    if (!trimmed) return true
+    if (isUndecidedDateTime(trimmed)) return true
+    return trimmed.includes('未定') || trimmed.includes('相談')
+}
+
+/**
+ * 希望日時（datetime1..3）に具体的な希望日時が1件も存在しない（日程未定・相談希望または未入力）案件か判定する
+ */
+export function isUndecidedScheduleLead(lead: {
+    datetime1?: string | null
+    datetime2?: string | null
+    datetime3?: string | null
+}): boolean {
+    return (
+        isSingleDatetimeUndecidedOrEmpty(lead.datetime1) &&
+        isSingleDatetimeUndecidedOrEmpty(lead.datetime2) &&
+        isSingleDatetimeUndecidedOrEmpty(lead.datetime3)
+    )
+}
+
+/**
+ * コーチが「日程相談中」の先行担当を引き受ける際に事務局承認を必須とするか判定する
+ * （女性コーチ希望・特定コーチ指名が含まれる案件のみ true）
+ */
+export function requiresConsultationAdminApproval(lead: Record<string, any>): boolean {
+    if (!lead) return false
+    return (
+        hasFemaleOrNominationRequest(lead.notes) ||
+        hasFemaleOrNominationRequest(lead.concern) ||
+        hasFemaleOrNominationRequest(lead.skill_level)
+    )
+}
 
 export type LeadProposalStatus =
     | 'none'

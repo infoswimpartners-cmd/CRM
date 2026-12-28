@@ -3,6 +3,14 @@ import { sendGoogleChatMessage } from '@/lib/google-chat'
 import { getOfficialLineAccessTokenSync } from '@/lib/line-official-token'
 import { isRichMenuConsultPhrase } from '@/lib/line-consult-guards'
 import { buildLineChatAppUrl } from '@/lib/line-channel-store'
+import { lineService } from '@/lib/line'
+import { tryAutoLinkRecentUnlinkedLeadByMessage } from '@/lib/coach-notification-store'
+import { buildCustomerScheduleSelectUrl } from '@/lib/proposal-token'
+import {
+    buildCustomerConsultationAssignedLineMessages,
+    buildTrialReceptionLineMessages,
+} from '@/lib/line-trial-reception-card'
+import { parseCandidateLocations, isPlaceholderLocation } from '@/lib/lead-location-proposal'
 
 const OFFICIAL_BOT_USER_ID = 'U97d99b9c221da2a8232e81e79f1b1bd9'
 const OFFICIAL_BOT_BASIC_ID = '@607ekntf'
@@ -464,14 +472,147 @@ export async function resolveOfficialLineGoogleChatWebhookUrl(): Promise<string 
 }
 
 /**
+ * Web申込後に公式LINEと紐付いたリードの現在ステータスに応じた案内カード（日程相談中なら担当コーチ公式LINEカード、それ以外は受付確認カード＋希望条件追記リンク）を送信する
+ */
+export async function sendLinkedLeadWelcomeCardToOfficialLine(params: {
+    leadId: string
+    lineUserId: string
+    replyToken?: string | null
+}): Promise<boolean> {
+    const accessToken = getOfficialLineAccessTokenSync()
+    if (!accessToken || !params.leadId || !params.lineUserId) return false
+
+    const supabase = createAdminClient()
+    const { data: lead } = await supabase
+        .from('leads')
+        .select('*')
+        .eq('id', params.leadId)
+        .maybeSingle()
+
+    if (!lead?.id) return false
+
+    const customerName = (lead.name || 'お客様').trim() || 'お客様'
+    const customerSelectUrl = buildCustomerScheduleSelectUrl(
+        String(lead.id),
+        lead.proposal_round || 1
+    )
+
+    let messages: Record<string, any>[] = []
+    let historyText = ''
+    let senderLabel = '体験申込連携・受付確認'
+
+    if (lead.status === '日程相談中' && lead.assigned_coach_id) {
+        let coachProfile: Record<string, any> | null = null
+        const primaryCoachRes = await supabase
+            .from('profiles')
+            .select('full_name, line_friend_url, coach_title')
+            .eq('id', lead.assigned_coach_id)
+            .maybeSingle()
+
+        if (primaryCoachRes.error) {
+            const fallbackCoachRes = await supabase
+                .from('profiles')
+                .select('full_name, line_friend_url')
+                .eq('id', lead.assigned_coach_id)
+                .maybeSingle()
+            coachProfile = fallbackCoachRes.data
+        } else {
+            coachProfile = primaryCoachRes.data
+        }
+
+        const candidatePools = parseCandidateLocations(lead.lesson_location)
+            .filter((c) => !isPlaceholderLocation(c))
+            .join(' / ')
+
+        const built = buildCustomerConsultationAssignedLineMessages({
+            customerName,
+            coachName: coachProfile?.full_name || '担当コーチ',
+            coachTitle: coachProfile?.coach_title || null,
+            coachLineFriendUrl: coachProfile?.line_friend_url || null,
+            requestedArea: lead.area || null,
+            candidatePool: candidatePools || null,
+            customerSelectUrl,
+        })
+        messages = built.messages
+        historyText = built.historyText
+        senderLabel = '担当コーチ決定・日程相談のご案内'
+    } else {
+        const built = buildTrialReceptionLineMessages({
+            customerName,
+            datetime1: lead.datetime1 || null,
+            datetime2: lead.datetime2 || null,
+            datetime3: lead.datetime3 || null,
+            station: lead.area || null,
+            secondStudentName: lead.second_student_name || null,
+            customerSelectUrl,
+        })
+        messages = built.messages
+        historyText = built.historyText
+    }
+
+    let sent = false
+    const cleanReplyToken = (params.replyToken || '').trim()
+    if (
+        cleanReplyToken &&
+        cleanReplyToken !== '00000000000000000000000000000000' &&
+        cleanReplyToken !== 'ffffffffffffffffffffffffffffffff'
+    ) {
+        try {
+            const res = await fetch('https://api.line.me/v2/bot/message/reply', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${accessToken}`,
+                },
+                body: JSON.stringify({
+                    replyToken: cleanReplyToken,
+                    messages: messages.slice(0, 5),
+                }),
+            })
+            sent = res.ok
+        } catch {
+            sent = false
+        }
+    }
+
+    if (!sent) {
+        sent = await lineService.pushMessages(params.lineUserId, messages, accessToken)
+    }
+
+    if (sent) {
+        try {
+            const { recordLineChatMessage } = await import('@/lib/line-chat-service')
+            await recordLineChatMessage({
+                lineUserId: params.lineUserId,
+                displayName: customerName,
+                direction: 'outbound',
+                senderType: 'system_auto',
+                messageType: 'direct_chat',
+                messageText: historyText,
+                senderLabel,
+                status: 'sent',
+                metadata: {
+                    lead_id: String(lead.id),
+                    source: 'customer_line_linked_card',
+                },
+            })
+        } catch (err) {
+            console.warn('[Official LINE Step] Failed to record linked welcome card:', err)
+        }
+    }
+
+    return sent
+}
+
+/**
  * ユーザーからのメッセージ受信時にステップ配信を即時停止＆管理者通知
  */
 export async function handleOfficialLineMessage(
     lineUserId: string,
     messageText: string,
     displayName?: string | null,
-    options?: { skipGoogleChatNotify?: boolean }
-): Promise<void> {
+    options?: { skipGoogleChatNotify?: boolean; replyToken?: string | null }
+): Promise<{ autoLinkedLeadId?: string | null } | void> {
     const supabase = createAdminClient()
     const state = await getStepLeadState(lineUserId)
     const isRichMenuConsult = isRichMenuConsultPhrase(messageText)
@@ -496,6 +637,44 @@ export async function handleOfficialLineMessage(
         })
     } catch (chatErr) {
         console.error('[Official LINE Step] Failed to record inbound chat message:', chatErr)
+    }
+
+    // 0.25. Web申込後・LINE未連携リードのお名前送信による自動紐付け試行（friend_only 誤判定の前に実行）
+    if (!isRichMenuConsult) {
+        try {
+            const autoLinked = await tryAutoLinkRecentUnlinkedLeadByMessage(
+                lineUserId,
+                messageText
+            )
+            if (autoLinked.matched && autoLinked.leadId) {
+                try {
+                    const { addTagToUser, removeTagFromUser, STANDARD_TAGS } = await import(
+                        '@/lib/line-tracking-service'
+                    )
+                    await addTagToUser(lineUserId, STANDARD_TAGS.FORM_APPLIED, {
+                        category: 'status',
+                        displayName: displayName || undefined,
+                        studentId: autoLinked.studentId || undefined,
+                    })
+                    await removeTagFromUser(lineUserId, STANDARD_TAGS.FRIEND_ONLY)
+                } catch {
+                    // タグ更新失敗は非ブロッキング
+                }
+
+                await sendLinkedLeadWelcomeCardToOfficialLine({
+                    leadId: autoLinked.leadId,
+                    lineUserId,
+                    replyToken: options?.replyToken || null,
+                })
+
+                console.log(
+                    `[Official LINE Step] Auto-linked unlinked Web lead (${autoLinked.leadId}) from customer name message by ${lineUserId}`
+                )
+                return { autoLinkedLeadId: autoLinked.leadId }
+            }
+        } catch (autoLinkErr) {
+            console.warn('[Official LINE Step] Auto-link check warning:', autoLinkErr)
+        }
     }
 
     // 0.5. 相談・問い合わせタグ自動付与 & friend_only タグ整理
@@ -528,18 +707,19 @@ export async function handleOfficialLineMessage(
         console.error('[Official LINE Step] Failed to update inquiry tags:', tagErr)
     }
 
-    // もしステップ配信対象中であれば即座に停止
+    // もしステップ配信対象中であれば即座に停止（すでに applied 等の生徒は inquired へ降格させない）
     if (state && (state.step_stage >= 0 || state.status === 'friend_only')) {
         state.status = 'inquired' // 問い合わせ・相談中へ
         state.step_stage = -1    // 配信停止
         state.next_send_at = null
         await saveStepLeadState(state)
 
-        // studentsテーブルも「問い合わせ・相談中」に更新
+        // studentsテーブルは friend_only の場合のみ「問い合わせ・相談中」に更新
         await supabase
             .from('students')
             .update({ status: 'inquired' })
             .eq('line_user_id', lineUserId)
+            .eq('status', 'friend_only')
 
         console.log(`[Official LINE Step] User message received from ${displayName || lineUserId}. Status changed to inquired & step reminder stopped!`)
     }

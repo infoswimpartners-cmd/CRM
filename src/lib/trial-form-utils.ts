@@ -166,6 +166,45 @@ export function formatTrialDateTime(params: {
   return slot || "";
 }
 
+/** 日程未定時の希望スタート時期プリセット（任意選択） */
+export const TRIAL_START_TIMING_OPTIONS = [
+  {
+    value: "なるべく早く（1〜2週間以内）",
+    ja: "なるべく早く（1〜2週間以内）",
+    en: "As soon as possible (within 1–2 weeks)",
+  },
+  {
+    value: "今月中",
+    ja: "今月中",
+    en: "Within this month",
+  },
+  {
+    value: "来月以降・いつでも",
+    ja: "来月以降・いつでも",
+    en: "Next month or anytime",
+  },
+] as const;
+
+/**
+ * 希望曜日・時間帯チップ、希望スタート時期チップ、自由記入から leads.available_times 文字列を組み立てる
+ */
+export function formatTrialAvailableTimes(params: {
+  selectedTimeSlots?: string[];
+  selectedStartTiming?: string | null;
+  freeText?: string | null;
+}): string {
+  const slots = (params.selectedTimeSlots || []).map((s) => s.trim()).filter(Boolean);
+  const timing = (params.selectedStartTiming || "").trim();
+  const free = (params.freeText || "").trim();
+  return [
+    slots.length > 0 ? `【希望時間帯】${slots.join("、")}` : "",
+    timing ? `【希望時期】${timing}` : "",
+    free,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
 export type TrialFormFieldKey =
   | "station"
   | "date1"
@@ -188,6 +227,10 @@ export interface TrialFormValidationInput {
   station: string;
   date1: string;
   date1Undecided: boolean;
+  /** 日程未定時の希望曜日・時間帯チップ選択配列（指定された場合は1件以上の選択を検証） */
+  selectedTimeSlots?: string[];
+  /** 自由記述の調整可能時間帯（補助判定用） */
+  availableTimes?: string;
   skillLevel: string;
   name: string;
   kana: string;
@@ -208,7 +251,8 @@ export interface TrialFormValidationResult {
 /**
  * 体験申込フォームの全項目を検証し、不足・形式エラーを画面の表示順に全件返す
  * ※生年月日・性別は任意項目のため未入力でもエラーにしない
- * ※第1希望日時は「未定（相談して決めたい）」選択時は日付未入力でも許可する
+ * ※第1希望日時は「未定（相談して決めたい）」選択時は日付未入力でも許可するが、
+ *   selectedTimeSlots が渡されている場合は「調整しやすい曜日・時間帯」の最低1枠選択を必須とする
  * ※locale === "en" の場合は英語のラベル・エラーメッセージを返す（デフォルトは既存の "ja"）
  */
 export function validateTrialFormInput(
@@ -233,7 +277,7 @@ export function validateTrialFormInput(
     );
   }
 
-  // 2. 第1希望日時（日程未定の場合は未入力許可）
+  // 2. 第1希望日時（日程未定の場合は曜日・時間帯チップの1つ以上選択を必須化）
   if (!input.date1Undecided && !input.date1.trim()) {
     pushError(
       "date1",
@@ -241,6 +285,18 @@ export function validateTrialFormInput(
       isEn
         ? 'Please select your 1st preferred date or check "Undecided (Would like to consult)".'
         : "第1希望日を選択するか、「未定（相談して決めたい）」にチェックを入れてください。"
+    );
+  } else if (
+    input.date1Undecided &&
+    Array.isArray(input.selectedTimeSlots) &&
+    input.selectedTimeSlots.length === 0
+  ) {
+    pushError(
+      "date1",
+      isEn ? "Flexible Days & Time Slots" : "調整しやすい曜日・時間帯",
+      isEn
+        ? 'When "Undecided" is checked, please select at least one convenient day/time slot below so your coach can coordinate smoothly.'
+        : "「未定（相談して決めたい）」の場合は、下の「調整しやすい曜日・時間帯」から1つ以上お選びください。"
     );
   }
 

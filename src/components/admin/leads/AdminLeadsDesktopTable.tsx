@@ -2,12 +2,15 @@
 
 import React, { useState } from 'react'
 import {
+    CalendarCheck,
     Car,
     CheckCircle,
     CreditCard,
     Gift,
+    Hand,
     Loader2,
     MapPin,
+    MessageCircle,
     Pencil,
     RotateCcw,
     Send,
@@ -32,6 +35,7 @@ import {
 } from '@/lib/lead-area-grouping'
 import { isNinetyMinuteLead, type LessonDurationMinutes } from '@/lib/lead-datetime'
 import { detectFlexibleLocationLead } from '@/lib/lead-location-proposal'
+import { LEAD_CONSULTATION_STATUS } from '@/lib/lead-schedule-proposal'
 import { suggestCandidateLocations } from '@/lib/location-matcher'
 import { isUndecidedDateTime } from '@/lib/trial-form-utils'
 import { cn } from '@/lib/utils'
@@ -87,6 +91,13 @@ export interface AdminFacilityOption {
     is_facility_fee_applied?: boolean | null
 }
 
+export interface PendingConsultationClaimItem {
+    coachId: string
+    coachName: string
+    note?: string | null
+    requestedAt: string
+}
+
 export interface AdminLeadsDesktopTableProps {
     loading: boolean
     leads: AdminLeadRecord[]
@@ -94,6 +105,9 @@ export interface AdminLeadsDesktopTableProps {
     facilities: AdminFacilityOption[]
     allLeadProposals: AdminProposalRow[]
     leadNotificationSummaries?: Record<string, LeadNotificationSummaryItem[]>
+    pendingConsultationClaims?: Record<string, PendingConsultationClaimItem[]>
+    approvingClaimStates?: Record<string, boolean>
+    onApproveConsultationClaim?: (leadId: string, coachId: string, coachName: string) => void
     regionFilter: 'all' | LeadRegionKey
     onSelectRegionFilter: (region: 'all' | LeadRegionKey) => void
     onResetAllFilters?: () => void
@@ -129,6 +143,9 @@ export function AdminLeadsDesktopTable({
     facilities,
     allLeadProposals,
     leadNotificationSummaries = {},
+    pendingConsultationClaims = {},
+    approvingClaimStates = {},
+    onApproveConsultationClaim,
     regionFilter,
     onSelectRegionFilter,
     onResetAllFilters,
@@ -292,17 +309,24 @@ export function AdminLeadsDesktopTable({
                     <div className="w-[84px] min-w-[84px]">
                         <span
                             className={cn(
-                                'inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-semibold',
+                                'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold',
                                 lead.status === '新規'
                                     ? 'bg-green-50 text-green-700 border border-green-200/60'
                                     : lead.status === '募集開始'
                                       ? 'bg-blue-50 text-blue-700 border border-blue-200/60'
-                                      : lead.status === 'キャンセル'
-                                        ? 'bg-rose-50 text-rose-700 border border-rose-200/60'
-                                        : 'bg-gray-50 text-gray-700 border border-gray-200/60'
+                                      : lead.status === LEAD_CONSULTATION_STATUS
+                                        ? 'bg-indigo-50 text-indigo-800 border border-indigo-300 font-bold'
+                                        : lead.status === '体験確定'
+                                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
+                                          : lead.status === 'キャンセル'
+                                            ? 'bg-rose-50 text-rose-700 border border-rose-200/60'
+                                            : 'bg-gray-50 text-gray-700 border border-gray-200/60'
                             )}
                         >
-                            {lead.status}
+                            {lead.status === LEAD_CONSULTATION_STATUS && (
+                                <MessageCircle className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                            )}
+                            <span>{lead.status}</span>
                         </span>
                     </div>
                 </TableCell>
@@ -313,13 +337,17 @@ export function AdminLeadsDesktopTable({
                         {lead.assigned_coach_id ? (
                             (() => {
                                 const coach = coaches.find((c) => c.id === lead.assigned_coach_id)
+                                const isConsultationMode = lead.status === LEAD_CONSULTATION_STATUS
                                 const notifList = leadNotificationSummaries[lead.id] || []
+                                const targetNotifType = isConsultationMode
+                                    ? 'consultation_assigned'
+                                    : 'assignment_confirmed'
                                 const confirmedNotif =
                                     notifList.find(
                                         (n) =>
-                                            n.type === 'assignment_confirmed' &&
+                                            n.type === targetNotifType &&
                                             n.coachId === lead.assigned_coach_id
-                                    ) || notifList.find((n) => n.type === 'assignment_confirmed')
+                                    ) || notifList.find((n) => n.type === targetNotifType)
                                 const channelSummary = confirmedNotif
                                     ? [
                                           confirmedNotif.channels.gchat === 'sent' ? 'Chat送信済' : null,
@@ -347,13 +375,15 @@ export function AdminLeadsDesktopTable({
                                                 title={
                                                     confirmedNotif.readAt
                                                         ? `コーチ確認済 (${new Date(confirmedNotif.readAt).toLocaleString('ja-JP')}) ${channelSummary}`
-                                                        : `アサイン確定通知済 (${channelSummary || '履歴記録済'})`
+                                                        : `${isConsultationMode ? '日程相談担当' : 'アサイン確定'}通知済 (${channelSummary || '履歴記録済'})`
                                                 }
                                                 className={cn(
                                                     'inline-flex items-center gap-1 w-fit px-1.5 py-0.5 rounded text-[9px] font-bold border mt-0.5',
                                                     confirmedNotif.readAt
                                                         ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                                                        : 'bg-sky-50 text-sky-800 border-sky-200'
+                                                        : isConsultationMode
+                                                          ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                                                          : 'bg-sky-50 text-sky-800 border-sky-200'
                                                 )}
                                             >
                                                 {confirmedNotif.readAt ? (
@@ -362,38 +392,65 @@ export function AdminLeadsDesktopTable({
                                                     <Send className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
                                                 )}
                                                 <span>
-                                                    {confirmedNotif.readAt ? '確定通知確認済' : '確定通知済'}
+                                                    {isConsultationMode
+                                                        ? confirmedNotif.readAt
+                                                            ? '相談担当確認済'
+                                                            : '相談担当通知済'
+                                                        : confirmedNotif.readAt
+                                                          ? '確定通知確認済'
+                                                          : '確定通知済'}
                                                 </span>
                                             </span>
                                         )}
-                                        {lead.confirmed_datetime && (
-                                            <span
-                                                className="text-[10px] text-emerald-700 font-semibold mt-0.5 leading-normal break-words"
-                                                title="確定体験日時"
-                                            >
-                                                確定: {lead.confirmed_datetime}
+                                        {isConsultationMode ? (
+                                            <span className="text-[10px] text-indigo-700 font-semibold mt-0.5 leading-snug">
+                                                日時：お客様と相談中（決済前・コーチLINE開示済）
                                             </span>
+                                        ) : (
+                                            <>
+                                                {lead.confirmed_datetime && (
+                                                    <span
+                                                        className="text-[10px] text-emerald-700 font-semibold mt-0.5 leading-normal break-words"
+                                                        title="確定体験日時"
+                                                    >
+                                                        確定: {lead.confirmed_datetime}
+                                                    </span>
+                                                )}
+                                                {lead.confirmed_location && (
+                                                    <span
+                                                        className="text-[10px] text-emerald-700 font-semibold leading-normal break-words"
+                                                        title="確定体験場所"
+                                                    >
+                                                        場所: {lead.confirmed_location}
+                                                    </span>
+                                                )}
+                                            </>
                                         )}
-                                        {lead.confirmed_location && (
-                                            <span
-                                                className="text-[10px] text-emerald-700 font-semibold leading-normal break-words"
-                                                title="確定体験場所"
-                                            >
-                                                場所: {lead.confirmed_location}
-                                            </span>
-                                        )}
-                                        <div className="flex items-center gap-1.5 mt-1.5">
-                                            <Button
-                                                type="button"
-                                                size="sm"
-                                                variant="outline"
-                                                className="h-6 text-[11px] font-semibold text-blue-700 bg-blue-50/80 border-blue-200 hover:bg-blue-100 hover:text-blue-900 px-2 shadow-2xs flex items-center gap-1 cursor-pointer"
-                                                onClick={() => onOpenAssignDialog(lead)}
-                                                title="別のコーチに再アサインする"
-                                            >
-                                                <UserCheck className="h-3 w-3 text-blue-600 shrink-0" aria-hidden="true" />
-                                                <span>再アサイン</span>
-                                            </Button>
+                                        <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                            {isConsultationMode ? (
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    className="h-6 text-[10px] font-bold bg-indigo-600 hover:bg-indigo-700 text-white px-2 shadow-2xs flex items-center gap-1 cursor-pointer"
+                                                    onClick={() => onOpenAssignDialog(lead)}
+                                                    title="相談で決まった日時・プールを入力して体験確定（決済案内送信）にする"
+                                                >
+                                                    <CalendarCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                                    <span>本確定（日時入力）</span>
+                                                </Button>
+                                            ) : (
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="outline"
+                                                    className="h-6 text-[11px] font-semibold text-blue-700 bg-blue-50/80 border-blue-200 hover:bg-blue-100 hover:text-blue-900 px-2 shadow-2xs flex items-center gap-1 cursor-pointer"
+                                                    onClick={() => onOpenAssignDialog(lead)}
+                                                    title="別のコーチに再アサインする"
+                                                >
+                                                    <UserCheck className="h-3 w-3 text-blue-600 shrink-0" aria-hidden="true" />
+                                                    <span>再アサイン</span>
+                                                </Button>
+                                            )}
                                             <Button
                                                 type="button"
                                                 size="sm"
@@ -406,21 +463,33 @@ export function AdminLeadsDesktopTable({
                                                 解除
                                             </Button>
                                         </div>
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            variant="outline"
-                                            className="h-6 mt-1 text-[10px] font-bold text-emerald-700 bg-emerald-50/80 border-emerald-300 hover:bg-emerald-100 hover:text-emerald-900 px-2 flex items-center gap-1 shadow-2xs"
-                                            disabled={copyingPaymentUrl[lead.id]}
-                                            onClick={() => onCopyPaymentUrl(lead.id)}
-                                        >
-                                            {copyingPaymentUrl[lead.id] ? (
-                                                <Loader2 className="h-3 w-3 animate-spin shrink-0" aria-hidden="true" />
-                                            ) : (
-                                                <CreditCard className="h-3 w-3 text-emerald-600 shrink-0" aria-hidden="true" />
-                                            )}
-                                            <span>決済URLコピー</span>
-                                        </Button>
+                                        {isConsultationMode ? (
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="outline"
+                                                className="h-6 mt-1 text-[10px] font-semibold text-indigo-800 border-indigo-200 bg-indigo-50/50 hover:bg-indigo-100 px-2"
+                                                onClick={() => onOpenProposalDialog(lead)}
+                                            >
+                                                相談スレッド・提案管理
+                                            </Button>
+                                        ) : (
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="outline"
+                                                className="h-6 mt-1 text-[10px] font-bold text-emerald-700 bg-emerald-50/80 border-emerald-300 hover:bg-emerald-100 hover:text-emerald-900 px-2 flex items-center gap-1 shadow-2xs"
+                                                disabled={copyingPaymentUrl[lead.id]}
+                                                onClick={() => onCopyPaymentUrl(lead.id)}
+                                            >
+                                                {copyingPaymentUrl[lead.id] ? (
+                                                    <Loader2 className="h-3 w-3 animate-spin shrink-0" aria-hidden="true" />
+                                                ) : (
+                                                    <CreditCard className="h-3 w-3 text-emerald-600 shrink-0" aria-hidden="true" />
+                                                )}
+                                                <span>決済URLコピー</span>
+                                            </Button>
+                                        )}
                                     </div>
                                 )
                             })()
@@ -428,6 +497,7 @@ export function AdminLeadsDesktopTable({
                             <div className="flex flex-col gap-1.5 items-start">
                                 <span className="text-xs text-gray-400">未アサイン</span>
                                 {(() => {
+                                    const claims = pendingConsultationClaims[lead.id] || []
                                     const notifList = leadNotificationSummaries[lead.id] || []
                                     const latestCancel = notifList.find(
                                         (n) =>
@@ -448,6 +518,41 @@ export function AdminLeadsDesktopTable({
 
                                     return (
                                         <>
+                                            {claims.map((claim) => {
+                                                const claimKey = `${lead.id}:${claim.coachId}`
+                                                const isApproving = approvingClaimStates[claimKey]
+                                                return (
+                                                    <div
+                                                        key={claim.coachId}
+                                                        className="w-full rounded-md border border-amber-300 bg-amber-50 p-1.5 space-y-1"
+                                                    >
+                                                        <div className="text-[10px] font-bold text-amber-950 flex items-center gap-1 break-words">
+                                                            <Hand className="h-3 w-3 text-amber-700 shrink-0" aria-hidden="true" />
+                                                            <span>立候補: {claim.coachName}</span>
+                                                        </div>
+                                                        {onApproveConsultationClaim && (
+                                                            <Button
+                                                                type="button"
+                                                                size="sm"
+                                                                disabled={isApproving}
+                                                                onClick={() =>
+                                                                    onApproveConsultationClaim(
+                                                                        lead.id,
+                                                                        claim.coachId,
+                                                                        claim.coachName
+                                                                    )
+                                                                }
+                                                                className="h-6 w-full text-[10px] font-bold bg-indigo-600 hover:bg-indigo-700 text-white px-2"
+                                                            >
+                                                                {isApproving ? (
+                                                                    <Loader2 className="h-2.5 w-2.5 animate-spin mr-1" />
+                                                                ) : null}
+                                                                承認して相談開始
+                                                            </Button>
+                                                        )}
+                                                    </div>
+                                                )
+                                            })}
                                             {latestCancel && (
                                                 <span
                                                     title={`前担当（${latestCancel.coachName || 'コーチ'}）へ解除通知送信済`}
@@ -584,7 +689,7 @@ export function AdminLeadsDesktopTable({
                             <CheckCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
                             <span>手動完了</span>
                         </Button>
-                        {(lead.assigned_coach_id || lead.status === '体験確定') && (
+                        {lead.status === '体験確定' && (
                             <Button
                                 type="button"
                                 size="sm"

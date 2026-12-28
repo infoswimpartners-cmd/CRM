@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic'
 
 /**
  * コーチ用ログイン不要クイック日程提案 API (/propose/quick 用)
- * POST: 署名付きトークンを検証し、日程候補枠（最大5枠）を登録する
+ * POST: 署名付きトークンを検証し、日程候補枠（最大5枠）＋補足コメントを登録する
  * DELETE: 署名付きトークンを検証し、自身の提案枠を取り下げる
  */
 export async function POST(request: NextRequest) {
@@ -19,6 +19,10 @@ export async function POST(request: NextRequest) {
         const body = await request.json()
         const token = typeof body?.token === 'string' ? body.token.trim() : ''
         const slots = Array.isArray(body?.slots) ? (body.slots as ProposalSlotSubmitInput[]) : []
+        const coachComment =
+            typeof body?.coachComment === 'string' && body.coachComment.trim()
+                ? body.coachComment.trim()
+                : null
 
         const verified = verifyCoachQuickProposeToken(token)
         if (!verified.valid) {
@@ -40,6 +44,7 @@ export async function POST(request: NextRequest) {
             proposedByRole: 'coach',
             proposedByUserId: verified.coachId,
             slots,
+            coachComment,
         })
 
         return NextResponse.json(result, { status: result.success ? 200 : 400 })

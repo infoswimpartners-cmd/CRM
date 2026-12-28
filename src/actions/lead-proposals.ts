@@ -7,6 +7,11 @@ import {
     acceptLeadScheduleProposalCore,
     dispatchProposalsToCustomerCore,
     getLeadProposalAutomationSettings,
+    getProposalCoachCommentsCore,
+    listConsultationThreadCore,
+    listPendingConsultationClaimsCore,
+    postConsultationMessageCore,
+    type ConsultationMessageItem,
 } from '@/lib/lead-assignment-core'
 import {
     submitScheduleProposalsCore,
@@ -53,6 +58,7 @@ function isAdminRole(role: string | null): boolean {
 export async function submitCoachScheduleProposalsAction(params: {
     leadId: string
     slots: ProposalSlotSubmitInput[]
+    coachComment?: string | null
 }) {
     const { user, role } = await getAuthenticatedUserAndRole()
     if (!user || !['coach', 'admin', 'owner'].includes(role || '')) {
@@ -65,6 +71,7 @@ export async function submitCoachScheduleProposalsAction(params: {
         proposedByRole: 'coach',
         proposedByUserId: user.id,
         slots: params.slots,
+        coachComment: params.coachComment ?? null,
     })
 
     if (result.success) {
@@ -369,3 +376,70 @@ export async function saveProposalAutomationSettingsAction(
     revalidatePath('/admin/leads')
     return { success: true }
 }
+
+/**
+ * 管理画面用：指定リードの相談スレッド・提案補足コメント・立候補一覧を一括取得する
+ */
+export async function getAdminLeadProposalConsultationDetailsAction(leadId: string): Promise<{
+    success: boolean
+    thread: ConsultationMessageItem[]
+    coachComments: Record<string, string>
+    pendingClaims: Array<{
+        coachId: string
+        coachName: string
+        note?: string | null
+        requestedAt: string
+    }>
+    error?: string
+}> {
+    const { user, role } = await getAuthenticatedUserAndRole()
+    if (!user || !isAdminRole(role)) {
+        return {
+            success: false,
+            thread: [],
+            coachComments: {},
+            pendingClaims: [],
+            error: '権限エラー：管理者のみ実行できます。',
+        }
+    }
+
+    const [thread, coachComments, claimsMap] = await Promise.all([
+        listConsultationThreadCore(leadId),
+        getProposalCoachCommentsCore(leadId),
+        listPendingConsultationClaimsCore([leadId]),
+    ])
+
+    return {
+        success: true,
+        thread,
+        coachComments,
+        pendingClaims: claimsMap[leadId] || [],
+    }
+}
+
+/**
+ * 管理画面からお客様へWeb日程相談メッセージを送信する
+ */
+export async function adminSendLeadConsultationMessageAction(params: {
+    leadId: string
+    message: string
+}): Promise<{ success: boolean; notifiedCount?: number; error?: string }> {
+    const { user, role, fullName } = await getAuthenticatedUserAndRole()
+    if (!user || !isAdminRole(role)) {
+        return { success: false, error: '権限エラー：管理者のみ実行できます。' }
+    }
+
+    const res = await postConsultationMessageCore({
+        leadId: params.leadId,
+        senderRole: 'admin',
+        senderId: user.id,
+        senderName: fullName ? `事務局（${fullName}）` : '事務局',
+        message: params.message,
+    })
+
+    if (res.success) {
+        revalidatePath('/admin/leads')
+    }
+    return res
+}
+

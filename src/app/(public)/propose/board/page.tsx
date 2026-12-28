@@ -209,6 +209,8 @@ export default async function CoachPortalFreeBoardPage({
         gender: lead.gender,
         ageLabel: lead.ageLabel,
         area: lead.area,
+        isConsultationMode: lead.isConsultationMode,
+        availableTimes: lead.available_times,
         confirmedDatetime: lead.confirmed_datetime,
         confirmedLocation: lead.confirmed_location || lead.lesson_location,
         isLocationProposal: lead.isLocationProposal,
@@ -225,6 +227,16 @@ export default async function CoachPortalFreeBoardPage({
             leadId: lead.id,
             coachId,
             mode: 'view',
+        }),
+        quickFinalizeUrl: buildCoachCaseQuickUrl({
+            leadId: lead.id,
+            coachId,
+            mode: 'finalize',
+        }),
+        quickConsultUrl: buildCoachCaseQuickUrl({
+            leadId: lead.id,
+            coachId,
+            mode: 'consult',
         }),
         schedules: lead.schedules.map((sch) => {
             const startUtc = formatGoogleCalUtc(sch.start_time)
@@ -290,6 +302,8 @@ export default async function CoachPortalFreeBoardPage({
         availableTimes: lead.available_times,
         skillLevel: lead.skill_level,
         isNinetyMinutes: lead.isNinetyMinutes,
+        isUndecidedSchedule: lead.isUndecidedSchedule,
+        requiresConsultationApproval: lead.requiresConsultationApproval,
         hasSecondStudent: Boolean(lead.second_student_name),
         isAreaMatched: lead.isAreaMatched,
         matchReasons: lead.matchReasons,
@@ -299,6 +313,11 @@ export default async function CoachPortalFreeBoardPage({
             leadId: lead.id,
             coachId,
             mode: 'assign',
+        }),
+        quickConsultClaimUrl: buildCoachCaseQuickUrl({
+            leadId: lead.id,
+            coachId,
+            mode: 'consult',
         }),
         quickProposeUrl: buildCoachCaseQuickUrl({
             leadId: lead.id,

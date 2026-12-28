@@ -9,9 +9,12 @@ import {
     buildTrialProposalLineMessages,
 } from '@/lib/line-trial-proposal-card'
 import {
+    LEAD_CONSULTATION_STATUS,
     formatCustomerFirstDisplayName,
     groupProposalsForCustomer,
+    isUndecidedScheduleLead,
     parseProposalAutomationSettings,
+    requiresConsultationAdminApproval,
     type CustomerVisibleProposalSlot,
     type LeadProposalAutomationSettings,
 } from '@/lib/lead-schedule-proposal'
@@ -26,11 +29,16 @@ import {
 } from '@/lib/proposal-token'
 import {
     getScheduleCalendarEventIds,
+    recordCoachNotification,
     saveScheduleCalendarEventIds,
 } from '@/lib/coach-notification-store'
 import {
     notifyCoachAssignmentCancelled,
     notifyCoachAssignmentConfirmed,
+    notifyCoachConsultationAssigned,
+    notifyCoachCustomerConsultationMessage,
+    notifyCustomerConsultationAssigned,
+    notifyCustomerConsultationReply,
 } from '@/lib/coach-notification-dispatcher'
 import {
     buildConfirmedDateTime,
@@ -257,25 +265,35 @@ export async function closePendingProposalsOnExternalAssign(params: {
     leadName: string
     assignedCoachId: string
     reasonLabel?: string
+    skipSetProposalConfirmed?: boolean
+    keepAssignedCoachOpenProposals?: boolean
 }): Promise<void> {
     const supabaseAdmin = params.supabaseAdmin || createAdminClient()
     try {
-        const { data: activeProposals, error } = await supabaseAdmin
+        let query = supabaseAdmin
             .from('lead_schedule_proposals')
             .select('id, coach_id, calendar_hold_event_id, formatted_datetime, location')
             .eq('lead_id', params.leadId)
             .in('status', ['pending_admin', 'open'])
+
+        if (params.keepAssignedCoachOpenProposals) {
+            query = query.neq('coach_id', params.assignedCoachId)
+        }
+
+        const { data: activeProposals, error } = await query
 
         if (error) {
             // マイグレーション未適用環境でも既存アサイン処理を止めない
             return
         }
 
-        // proposal_status を confirmed に同期（カラム未追加環境は無視）
-        await supabaseAdmin
-            .from('leads')
-            .update({ proposal_status: 'confirmed' })
-            .eq('id', params.leadId)
+        if (!params.skipSetProposalConfirmed) {
+            // proposal_status を confirmed に同期（カラム未追加環境は無視）
+            await supabaseAdmin
+                .from('leads')
+                .update({ proposal_status: 'confirmed' })
+                .eq('id', params.leadId)
+        }
 
         if (!activeProposals || activeProposals.length === 0) {
             return
@@ -473,7 +491,10 @@ export async function dispatchProposalsToCustomerCore(params: {
         return { success: false, sentVia: 'none', sentSlotCount: 0, error: '対象案件が見つかりません' }
     }
 
-    if (lead.assigned_coach_id || lead.status === '体験確定') {
+    if (
+        lead.status === '体験確定' ||
+        (lead.assigned_coach_id && lead.status !== LEAD_CONSULTATION_STATUS)
+    ) {
         return {
             success: false,
             sentVia: 'none',
@@ -482,7 +503,8 @@ export async function dispatchProposalsToCustomerCore(params: {
         }
     }
 
-    const nowIso = new Date().toISOString()
+    const nowMs = Date.now()
+    const nowIso = new Date(nowMs).toISOString()
 
     // 1. 管理者承認で特定IDが指定された場合、選択された pending_admin 枠を open に昇格
     if (params.proposalIds && params.proposalIds.length > 0 && !params.isReminder) {
@@ -518,6 +540,28 @@ export async function dispatchProposalsToCustomerCore(params: {
             sentSlotCount: 0,
             error: 'お客様へ送信可能な有効な候補枠がありません',
         }
+    }
+
+    // 2.5. 初回送信時は「お客様へ送信した瞬間」から ttlHours の検討時間を確保できるよう expires_at を延長（レッスン30分前上限は維持）
+    if (!params.isReminder) {
+        const settings = await getLeadProposalAutomationSettings(supabaseAdmin)
+        const desiredTtlExpiryMs = nowMs + settings.ttlHours * 60 * 60 * 1000
+        await Promise.allSettled(
+            (rawSlots as any[]).map(async (slot) => {
+                const startMs = new Date(slot.start_time).getTime()
+                if (isNaN(startMs) || startMs <= nowMs + 30 * 60 * 1000) return
+                const cappedMs = Math.min(desiredTtlExpiryMs, startMs - 30 * 60 * 1000)
+                const prevExpMs = new Date(slot.expires_at).getTime()
+                if (isNaN(prevExpMs) || cappedMs > prevExpMs) {
+                    const refreshedIso = new Date(cappedMs).toISOString()
+                    slot.expires_at = refreshedIso
+                    await supabaseAdmin
+                        .from('lead_schedule_proposals')
+                        .update({ expires_at: refreshedIso })
+                        .eq('id', slot.id)
+                }
+            })
+        )
     }
 
     const groupedSlots: CustomerVisibleProposalSlot[] = groupProposalsForCustomer(
@@ -840,18 +884,24 @@ export async function acceptLeadScheduleProposalCore(params: {
                 error: '対象の体験申込情報が見つかりませんでした。',
             }
         }
-        if (lead.assigned_coach_id || lead.status === '体験確定') {
-            return {
-                success: false,
-                errorCode: 'ALREADY_ASSIGNED',
-                error: 'この体験レッスンはすでに日程が確定しています。',
-            }
-        }
         if (!proposal) {
             return {
                 success: false,
                 errorCode: 'PROPOSAL_NOT_FOUND',
                 error: '選択された候補日程が見つかりませんでした。',
+            }
+        }
+
+        const isSameCoachConsulting =
+            lead.status === LEAD_CONSULTATION_STATUS &&
+            Boolean(lead.assigned_coach_id) &&
+            String(lead.assigned_coach_id) === String(proposal.coach_id)
+
+        if (lead.status === '体験確定' || (lead.assigned_coach_id && !isSameCoachConsulting)) {
+            return {
+                success: false,
+                errorCode: 'ALREADY_ASSIGNED',
+                error: 'この体験レッスンはすでに日程が確定しています。',
             }
         }
 
@@ -929,33 +979,131 @@ export async function acceptLeadScheduleProposalCore(params: {
             }
         }
 
+        let targetCoachId = ''
+        let confirmedDate = ''
+        let confirmedLocation = ''
+        let isLocationProposal = false
+        let locationProposalNote: string | null = null
+        let splitIndividual = true
+        let acceptedHoldEventId: string | null = null
+        let releasedHolds: ReleasedProposalHold[] = []
+
         const rpcRow = Array.isArray(rpcRows) ? rpcRows[0] : rpcRows
         if (!rpcRow || !rpcRow.accepted) {
             const code = (rpcRow?.error_code || 'INTERNAL_ERROR') as AcceptProposalCoreResult['errorCode']
-            const errorMessages: Record<string, string> = {
-                LEAD_NOT_FOUND: '対象の体験申込情報が見つかりませんでした。',
-                ALREADY_ASSIGNED: 'この体験レッスンはすでに日程が確定しています。',
-                PROPOSAL_NOT_FOUND: '選択された候補日程が見つかりませんでした。',
-                PROPOSAL_UNAVAILABLE: 'この候補日程は現在選択できません。他の候補をお選びください。',
-                PROPOSAL_EXPIRED: 'この候補日程の回答期限を過ぎています。他の候補をお選びいただくか別日程をご希望ください。',
-            }
-            return {
-                success: false,
-                errorCode: code,
-                error: errorMessages[code || ''] || '日程を確定できませんでした。',
-            }
-        }
 
-        const targetCoachId: string = rpcRow.coach_id
-        const confirmedDate: string = rpcRow.formatted_datetime
-        const confirmedLocation: string = rpcRow.location
-        const isLocationProposal = Boolean(rpcRow.is_location_proposal)
-        const locationProposalNote: string | null = rpcRow.location_proposal_note || null
-        const splitIndividual = rpcRow.split_individual !== false
-        const acceptedHoldEventId: string | null = rpcRow.accepted_calendar_hold_event_id || null
-        const releasedHolds: ReleasedProposalHold[] = Array.isArray(rpcRow.released_holds)
-            ? rpcRow.released_holds
-            : []
+            // 旧RPC（20261227040000 未適用環境）では assigned_coach_id IS NOT NULL で ALREADY_ASSIGNED を返すため、
+            // 「日程相談中」かつ同一担当コーチの有効提案枠であれば原子的に TS 側で体験確定へ昇格する
+            if (code === 'ALREADY_ASSIGNED' && isSameCoachConsulting) {
+                const nowIso = new Date().toISOString()
+                const isStatusOk =
+                    proposal.status === 'open' ||
+                    (Boolean(params.allowPendingAdmin) && proposal.status === 'pending_admin')
+                const isExpiryOk =
+                    Boolean(params.allowPendingAdmin) ||
+                    new Date(proposal.expires_at).getTime() > Date.now()
+
+                if (!isStatusOk) {
+                    return {
+                        success: false,
+                        errorCode: 'PROPOSAL_UNAVAILABLE',
+                        error: 'この候補日程は現在選択できません。他の候補をお選びください。',
+                    }
+                }
+                if (!isExpiryOk) {
+                    await supabaseAdmin
+                        .from('lead_schedule_proposals')
+                        .update({ status: 'expired', closed_reason: 'expired_before_accept' })
+                        .eq('id', proposal.id)
+                    return {
+                        success: false,
+                        errorCode: 'PROPOSAL_EXPIRED',
+                        error: 'この候補日程の回答期限を過ぎています。他の候補をお選びいただくか別日程をご希望ください。',
+                    }
+                }
+
+                const { data: claimedRows, error: claimErr } = await supabaseAdmin
+                    .from('leads')
+                    .update({
+                        assigned_coach_id: proposal.coach_id,
+                        status: '体験確定',
+                        confirmed_datetime: proposal.formatted_datetime,
+                        confirmed_location: proposal.location,
+                        proposal_status: 'confirmed',
+                    })
+                    .eq('id', lead.id)
+                    .eq('status', LEAD_CONSULTATION_STATUS)
+                    .eq('assigned_coach_id', proposal.coach_id)
+                    .select('id')
+
+                if (claimErr || !claimedRows || claimedRows.length === 0) {
+                    return {
+                        success: false,
+                        errorCode: 'ALREADY_ASSIGNED',
+                        error: 'この体験レッスンはすでに日程が確定しています。',
+                    }
+                }
+
+                await supabaseAdmin
+                    .from('lead_schedule_proposals')
+                    .update({ status: 'accepted', accepted_at: nowIso })
+                    .eq('id', proposal.id)
+
+                const { data: siblingSlots } = await supabaseAdmin
+                    .from('lead_schedule_proposals')
+                    .select('id, coach_id, calendar_hold_event_id, formatted_datetime, location')
+                    .eq('lead_id', lead.id)
+                    .neq('id', proposal.id)
+                    .in('status', ['open', 'pending_admin'])
+
+                if (siblingSlots && siblingSlots.length > 0) {
+                    await supabaseAdmin
+                        .from('lead_schedule_proposals')
+                        .update({ status: 'closed', closed_reason: 'other_proposal_accepted' })
+                        .in(
+                            'id',
+                            siblingSlots.map((s: { id: string }) => s.id)
+                        )
+                    releasedHolds = siblingSlots.map((s: any) => ({
+                        proposal_id: s.id,
+                        coach_id: s.coach_id,
+                        calendar_hold_event_id: s.calendar_hold_event_id || null,
+                        formatted_datetime: s.formatted_datetime,
+                        location: s.location,
+                    }))
+                }
+
+                targetCoachId = proposal.coach_id
+                confirmedDate = proposal.formatted_datetime
+                confirmedLocation = proposal.location
+                isLocationProposal = Boolean(proposal.is_location_proposal)
+                locationProposalNote = proposal.location_proposal_note || null
+                splitIndividual = proposal.split_individual !== false
+                acceptedHoldEventId = proposal.calendar_hold_event_id || null
+            } else {
+                const errorMessages: Record<string, string> = {
+                    LEAD_NOT_FOUND: '対象の体験申込情報が見つかりませんでした。',
+                    ALREADY_ASSIGNED: 'この体験レッスンはすでに日程が確定しています。',
+                    PROPOSAL_NOT_FOUND: '選択された候補日程が見つかりませんでした。',
+                    PROPOSAL_UNAVAILABLE: 'この候補日程は現在選択できません。他の候補をお選びください。',
+                    PROPOSAL_EXPIRED: 'この候補日程の回答期限を過ぎています。他の候補をお選びいただくか別日程をご希望ください。',
+                }
+                return {
+                    success: false,
+                    errorCode: code,
+                    error: errorMessages[code || ''] || '日程を確定できませんでした。',
+                }
+            }
+        } else {
+            targetCoachId = rpcRow.coach_id
+            confirmedDate = rpcRow.formatted_datetime
+            confirmedLocation = rpcRow.location
+            isLocationProposal = Boolean(rpcRow.is_location_proposal)
+            locationProposalNote = rpcRow.location_proposal_note || null
+            splitIndividual = rpcRow.split_individual !== false
+            acceptedHoldEventId = rpcRow.accepted_calendar_hold_event_id || null
+            releasedHolds = Array.isArray(rpcRow.released_holds) ? rpcRow.released_holds : []
+        }
 
         // 3. 担当コーチのプロフィール取得
         const { data: targetCoach } = await supabaseAdmin
@@ -1865,12 +2013,31 @@ export async function selfAssignLeadCore(params: {
             return { success: false, error: 'この案件は募集が終了しています。' }
         }
 
-        // 3. 確定日時の解決・検証
+        // 3. 確定日時の解決・検証（日程未定案件での未合意即確定をブロック）
         const baseDuration: LessonDurationMinutes =
             params.durationMinutes ?? (isNinetyMinuteLead(lead.notes) ? 90 : 60)
 
+        const leadIsUndecided = isUndecidedScheduleLead(lead)
+        const hasValidOverride = Boolean(
+            params.confirmedDateOverride &&
+                hasConfirmedTimeRange(params.confirmedDateOverride) &&
+                !isUndecidedScheduleLead({ datetime1: params.confirmedDateOverride })
+        )
+        const hasExplicitCustomDateAndTime = Boolean(
+            params.selectedDateChoice === 'custom' &&
+                /^\d{4}-\d{2}-\d{2}$/.test((params.customDate || '').trim()) &&
+                /^\d{1,2}:\d{2}$/.test((params.customStartTime || '').trim())
+        )
+
+        if (leadIsUndecided && !hasValidOverride && !hasExplicitCustomDateAndTime) {
+            return {
+                success: false,
+                error: 'お客様が「日程相談希望（日程未定）」のため、未合意のまま即確定はできません。「担当として日程相談を開始」または「候補日程を提案」をご利用ください。',
+            }
+        }
+
         let confirmedDatetime = ''
-        if (params.confirmedDateOverride && hasConfirmedTimeRange(params.confirmedDateOverride)) {
+        if (hasValidOverride && params.confirmedDateOverride) {
             confirmedDatetime = params.confirmedDateOverride.trim()
         } else {
             const defaultChoice: '1' | '2' | '3' | 'custom' =
@@ -1891,6 +2058,13 @@ export async function selfAssignLeadCore(params: {
                         ? lead.datetime3
                         : null
 
+            if (choice !== 'custom' && (!rawDt || isUndecidedDateTime(rawDt))) {
+                return {
+                    success: false,
+                    error: '選択された希望日時が「未定（相談希望）」のため、直接確定できません。「担当として日程相談を開始」または「候補日程を提案」をご利用ください。',
+                }
+            }
+
             const parsed = parseLeadDateTime(rawDt)
             const dateStr = (params.customDate || '').trim() || parsed?.dateStr || ''
 
@@ -1909,14 +2083,22 @@ export async function selfAssignLeadCore(params: {
 
             if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
                 confirmedDatetime = buildConfirmedDateTime(dateStr, hour, minute, baseDuration)
-            } else if (rawDt && hasConfirmedTimeRange(rawDt)) {
+            } else if (rawDt && hasConfirmedTimeRange(rawDt) && !isUndecidedDateTime(rawDt)) {
                 confirmedDatetime = rawDt.trim()
-            } else if (params.customDate && hasConfirmedTimeRange(params.customDate)) {
+            } else if (
+                params.customDate &&
+                hasConfirmedTimeRange(params.customDate) &&
+                !isUndecidedDateTime(params.customDate)
+            ) {
                 confirmedDatetime = params.customDate.trim()
             }
         }
 
-        if (!confirmedDatetime || !hasConfirmedTimeRange(confirmedDatetime)) {
+        if (
+            !confirmedDatetime ||
+            !hasConfirmedTimeRange(confirmedDatetime) ||
+            isUndecidedScheduleLead({ datetime1: confirmedDatetime })
+        ) {
             return {
                 success: false,
                 error: '具体的なレッスン日時（日付および開始〜終了時刻）を選択してください。',
@@ -2608,12 +2790,48 @@ export async function cancelLeadAssignmentCore(params: {
             }
         }
 
-        // 6. lead_schedule_proposals の accepted 枠（およびキャンセル時は残存アクティブ枠）をクローズ
+        // 6. lead_schedule_proposals の accepted 枠・前担当コーチの提案枠（およびキャンセル時は残存全アクティブ枠）をクローズ＆仮押さえ削除
         try {
-            const targetStatuses =
-                nextStatus === 'キャンセル'
-                    ? ['accepted', 'open', 'pending_admin']
-                    : ['accepted']
+            const { data: prevCoachOpenSlots } = await supabaseAdmin
+                .from('lead_schedule_proposals')
+                .select('id, coach_id, calendar_hold_event_id, formatted_datetime, location')
+                .eq('lead_id', lead.id)
+                .in('status', ['open', 'pending_admin'])
+
+            const slotsToRelease = (prevCoachOpenSlots || []).filter(
+                (p: any) =>
+                    nextStatus === 'キャンセル' || String(p.coach_id) === String(prevCoachId)
+            )
+
+            if (slotsToRelease.length > 0) {
+                await supabaseAdmin
+                    .from('lead_schedule_proposals')
+                    .update({
+                        status: 'closed',
+                        closed_reason: 'assignment_cancelled',
+                    })
+                    .in(
+                        'id',
+                        slotsToRelease.map((s: any) => s.id)
+                    )
+
+                const { deleteProposalCalendarHold } = await import('@/lib/proposal-availability')
+                const holdResults = await Promise.allSettled(
+                    slotsToRelease
+                        .filter((s: any) => Boolean(s.calendar_hold_event_id))
+                        .map((s: any) =>
+                            deleteProposalCalendarHold({
+                                coachId: s.coach_id,
+                                calendarEventId: s.calendar_hold_event_id,
+                                supabaseAdmin,
+                            })
+                        )
+                )
+                if (holdResults.some((r) => r.status === 'fulfilled' && r.value)) {
+                    calendarRemoved = true
+                }
+            }
+
             await supabaseAdmin
                 .from('lead_schedule_proposals')
                 .update({
@@ -2621,7 +2839,7 @@ export async function cancelLeadAssignmentCore(params: {
                     closed_reason: 'assignment_cancelled',
                 })
                 .eq('lead_id', lead.id)
-                .in('status', targetStatuses)
+                .eq('status', 'accepted')
         } catch {
             // マイグレーション未適用環境でも安全に継続
         }
@@ -2635,6 +2853,7 @@ export async function cancelLeadAssignmentCore(params: {
             payload: {
                 prev_coach_id: prevCoachId,
                 prev_coach_name: prevCoachName,
+                previous_status: lead.status || null,
                 previous_datetime: previousDatetime,
                 previous_location: previousLocation,
                 next_status: nextStatus,
@@ -2660,9 +2879,15 @@ export async function cancelLeadAssignmentCore(params: {
 
             const isTrialStageStatus =
                 !currentStd?.status ||
-                ['trial_billed', 'trial_pending', 'friend_only', 'inquiry'].includes(
-                    currentStd.status
-                )
+                [
+                    'applied',
+                    'trial_consulting',
+                    'trial_billed',
+                    'trial_pending',
+                    'friend_only',
+                    'inquiry',
+                    'inquired',
+                ].includes(currentStd.status)
 
             const nextStudentStatus = isTrialStageStatus
                 ? 'trial_pending'
@@ -2736,6 +2961,7 @@ export async function cancelLeadAssignmentCore(params: {
 
         // 8. 前担当コーチへのキャンセル通知 ＆ 管理者/募集スペース通知を並列実行
         const notifyTasks: Promise<unknown>[] = []
+        const wasConsultationOnly = lead.status === LEAD_CONSULTATION_STATUS
 
         if (shouldNotifyCoach) {
             notifyTasks.push(
@@ -2747,7 +2973,8 @@ export async function cancelLeadAssignmentCore(params: {
                     studentId: matchedStudent?.id || null,
                     scheduleId: primarySchedule?.id || null,
                     studentName: lead.name || 'お客様',
-                    previousDatetime,
+                    previousDatetime:
+                        previousDatetime || (wasConsultationOnly ? '日程相談中（日時確定前）' : null),
                     previousStartTimeIso: primarySchedule?.start_time || null,
                     previousEndTimeIso: primarySchedule?.end_time || null,
                     previousLocation,
@@ -2769,14 +2996,18 @@ export async function cancelLeadAssignmentCore(params: {
             (async () => {
                 const actorSummary =
                     params.cancelledByRole === 'coach'
-                        ? `🚨 *【コーチより体験アサイン辞退（キャンセル）】*`
-                        : `❌ *【体験アサイン解除（${nextStatus === 'キャンセル' ? '案件キャンセル' : '募集開始へ戻し'}）】*`
+                        ? `🚨 *【コーチより${wasConsultationOnly ? '日程相談担当の辞退' : '体験アサイン辞退（キャンセル）'}】*`
+                        : `❌ *【${wasConsultationOnly ? '日程相談担当の解除' : '体験アサイン解除'}（${nextStatus === 'キャンセル' ? '案件キャンセル' : '募集開始へ戻し'}）】*`
 
                 const adminLines = [
                     actorSummary,
                     `・お客様： ${lead.name || '未設定'} 様`,
                     `・前担当コーチ： ${prevCoachName} コーチ`,
-                    previousDatetime ? `・解除前の日時： ${previousDatetime}` : null,
+                    previousDatetime
+                        ? `・解除前の日時： ${previousDatetime}`
+                        : wasConsultationOnly
+                          ? '・解除前の状態： 日程相談中（日時確定前）'
+                          : null,
                     previousLocation ? `・解除前の場所： ${previousLocation}` : null,
                     `・理由： ${cleanReason}`,
                     `・解除後ステータス： ${nextStatus}`,
@@ -2855,5 +3086,1488 @@ export async function cancelLeadAssignmentCore(params: {
             success: false,
             error: err instanceof Error ? err.message : 'アサイン解除処理中にエラーが発生しました。',
         }
+    }
+}
+
+// ============================================================================
+// Wave 3: 先行担当決定・日程相談モード（status = '日程相談中'）共通コア（Contract E）
+// ============================================================================
+
+export interface ConsultationMessageItem {
+    id: string
+    senderRole: 'customer' | 'coach' | 'admin' | 'system'
+    senderName?: string | null
+    message: string
+    updatedAvailableTimes?: string | null
+    createdAt: string
+}
+
+/**
+ * Step 1: 担当コーチを先行決定して「日程相談中」へ移行する（請求・確定スケジュールはまだ作らず、コーチ公式LINEを開示）
+ * - 女性コーチ希望・指名あり案件でコーチからの自己申告の場合は `pendingAdminApproval: true` で本部承認待ちにする
+ */
+export async function assignCoachForConsultationCore(params: {
+    leadId: string
+    coachId: string
+    assignedByRole: 'coach' | 'admin'
+    allowSensitiveOverride?: boolean
+    note?: string | null
+}): Promise<{
+    success: boolean
+    pendingAdminApproval?: boolean
+    error?: string
+    coachName?: string
+    coachLineFriendUrl?: string | null
+}> {
+    const supabaseAdmin = createAdminClient()
+
+    try {
+        const [{ data: coachProfile, error: profileErr }, { data: lead, error: leadErr }] =
+            await Promise.all([
+                supabaseAdmin
+                    .from('profiles')
+                    .select('id, full_name, email, line_friend_url, role, status')
+                    .eq('id', params.coachId)
+                    .maybeSingle(),
+                supabaseAdmin.from('leads').select('*').eq('id', params.leadId).maybeSingle(),
+            ])
+
+        if (profileErr || !coachProfile) {
+            return { success: false, error: '指定されたコーチのプロフィールが見つかりません。' }
+        }
+        if (coachProfile.status && coachProfile.status !== 'active') {
+            return { success: false, error: '現在有効なコーチアカウントではありません。' }
+        }
+        if (leadErr || !lead) {
+            return { success: false, error: '対象の案件が見つかりません。' }
+        }
+
+        const coachName = coachProfile.full_name || '担当コーチ'
+        const coachLineFriendUrl: string | null = coachProfile.line_friend_url || null
+        const cleanNote = (params.note || '').trim() || null
+
+        if (lead.status === '体験確定') {
+            return { success: false, error: 'この案件はすでに体験日時が確定しています。' }
+        }
+        if (lead.status === 'キャンセル' || lead.status === '手動完了') {
+            return { success: false, error: 'この案件は募集が終了しています。' }
+        }
+
+        // すでに同一コーチが「日程相談中」として担当している場合は冪等成功
+        if (
+            lead.status === LEAD_CONSULTATION_STATUS &&
+            lead.assigned_coach_id &&
+            String(lead.assigned_coach_id) === String(coachProfile.id)
+        ) {
+            return {
+                success: true,
+                coachName,
+                coachLineFriendUrl,
+            }
+        }
+
+        if (params.assignedByRole === 'coach' && lead.assigned_coach_id) {
+            return {
+                success: false,
+                error: 'この案件はすでに他のコーチが担当しています。',
+            }
+        }
+
+        // 女性コーチ希望・指名あり案件でのコーチ立候補は事務局承認待ちとして記録
+        if (
+            params.assignedByRole === 'coach' &&
+            requiresConsultationAdminApproval(lead) &&
+            !params.allowSensitiveOverride
+        ) {
+            await recordLeadProposalEvent({
+                supabaseAdmin,
+                leadId: lead.id,
+                actorType: 'coach',
+                actorId: coachProfile.id,
+                eventType: 'consultation_claim_requested',
+                payload: {
+                    coach_id: coachProfile.id,
+                    coach_name: coachName,
+                    note: cleanNote,
+                },
+            })
+
+            await recordCoachNotification({
+                id: crypto.randomUUID(),
+                coachId: coachProfile.id,
+                leadId: lead.id,
+                type: 'consultation_claim_requested',
+                title: `日程相談の担当立候補（本部承認待ち）：${lead.name || 'お客様'} 様`,
+                summary: `${coachName} コーチから日程相談の担当立候補が送信されました（女性希望・指名案件のため承認制）`,
+                details: {
+                    coachName,
+                    customerName: lead.name || 'お客様',
+                    area: lead.area || null,
+                    note: cleanNote,
+                },
+                channels: { gchat: 'sent', email: 'skipped', line: 'skipped' },
+            }).catch(() => {})
+
+            try {
+                const appUrl = resolveProposalAppUrl()
+                const adminUrl = `${appUrl}/admin/leads?adjust_lead=${encodeURIComponent(lead.id)}`
+                const { data: assignedWebhookConfig } = await supabaseAdmin
+                    .from('app_configs')
+                    .select('value')
+                    .eq('key', 'lead_assigned_webhook_url')
+                    .maybeSingle()
+                const adminWebhookUrl =
+                    assignedWebhookConfig?.value ||
+                    (await resolveAdminApprovalWebhookUrl(supabaseAdmin))
+
+                if (adminWebhookUrl) {
+                    const msg = [
+                        `🙋 *【承認待ち：日程相談の担当立候補】*`,
+                        `・お客様：${lead.name || 'お客様'} 様（エリア：${lead.area || '未指定'}）`,
+                        `・立候補コーチ：*${coachName} コーチ*`,
+                        cleanNote ? `・コーチ補足：${cleanNote}` : null,
+                        `・備考：女性コーチ希望または指名の記載があるため、事務局承認待ちとして受付しました。`,
+                        `▼ 管理画面からワンクリックで担当承認する`,
+                        adminUrl,
+                    ]
+                        .filter(Boolean)
+                        .join('\n')
+                    await sendGoogleChatMessage(adminWebhookUrl, msg)
+                }
+            } catch (adminChatErr) {
+                console.warn('[assignCoachForConsultationCore] Admin GChat warning:', adminChatErr)
+            }
+
+            try {
+                revalidatePath('/admin/leads')
+                revalidatePath('/coach/leads')
+            } catch {}
+
+            return {
+                success: true,
+                pendingAdminApproval: true,
+                coachName,
+                coachLineFriendUrl,
+            }
+        }
+
+        // 管理者による担当変更の場合、旧担当コーチがいればカレンダー・スケジュール退避と旧コーチ解除通知を行う
+        const oldCoachId: string | null = lead.assigned_coach_id || null
+        const isReassign = Boolean(oldCoachId && String(oldCoachId) !== String(coachProfile.id))
+        let oldCoachProfile: { id: string; full_name: string | null; email: string | null } | null =
+            null
+        if (isReassign && oldCoachId) {
+            const { data: oldProf } = await supabaseAdmin
+                .from('profiles')
+                .select('id, full_name, email')
+                .eq('id', oldCoachId)
+                .maybeSingle()
+            oldCoachProfile = oldProf || null
+        }
+
+        const nowIso = new Date().toISOString()
+        let claimQuery = supabaseAdmin
+            .from('leads')
+            .update({
+                assigned_coach_id: coachProfile.id,
+                status: LEAD_CONSULTATION_STATUS,
+                assigned_at: nowIso,
+                confirmed_datetime: null,
+                confirmed_location: null,
+            })
+            .eq('id', lead.id)
+
+        if (params.assignedByRole === 'coach') {
+            claimQuery = claimQuery.is('assigned_coach_id', null)
+        }
+
+        const { data: updatedLeadRows, error: updateLeadErr } = await claimQuery.select('*')
+        if (updateLeadErr) {
+            console.error('[assignCoachForConsultationCore] Lead update error:', updateLeadErr)
+            return { success: false, error: '担当状態の更新に失敗しました。' }
+        }
+        if (!updatedLeadRows || updatedLeadRows.length === 0) {
+            return {
+                success: false,
+                error: 'この案件は直前に他のコーチが担当決定となりました。',
+            }
+        }
+
+        const updatedLead = updatedLeadRows[0] || {
+            ...lead,
+            assigned_coach_id: coachProfile.id,
+            status: LEAD_CONSULTATION_STATUS,
+            assigned_at: nowIso,
+            confirmed_datetime: null,
+            confirmed_location: null,
+        }
+
+        // 生徒マスタ照合・作成（まだ決済発生前のため status は trial_pending を維持し、active 等は保護）
+        let studentId: string | null = null
+        const matchedStudent = await findStudentForLeadCore(supabaseAdmin, lead)
+        if (matchedStudent) {
+            studentId = matchedStudent.id
+            const { data: currentStd } = await supabaseAdmin
+                .from('students')
+                .select('id, full_name, status, coach_id, line_user_id, notes')
+                .eq('id', studentId)
+                .maybeSingle()
+
+            if (!lead.line_user_id && currentStd?.line_user_id) {
+                updatedLead.line_user_id = currentStd.line_user_id
+                await supabaseAdmin
+                    .from('leads')
+                    .update({ line_user_id: currentStd.line_user_id })
+                    .eq('id', lead.id)
+            }
+
+            const isTrialStage =
+                !currentStd?.status ||
+                [
+                    'applied',
+                    'trial_pending',
+                    'trial_consulting',
+                    'friend_only',
+                    'inquiry',
+                    'inquired',
+                ].includes(currentStd.status)
+
+            await supabaseAdmin
+                .from('students')
+                .update({
+                    coach_id: coachProfile.id,
+                    status: isTrialStage ? 'trial_pending' : currentStd!.status,
+                    notes: buildStudentNotesFromApplication(currentStd?.notes, {
+                        skillLevel: lead.skill_level,
+                        concern: lead.concern,
+                        area: lead.area,
+                        frequency: lead.frequency,
+                        availableTimes: lead.available_times,
+                        notes: lead.notes,
+                    }),
+                })
+                .eq('id', studentId)
+
+            if (isReassign && oldCoachId) {
+                await supabaseAdmin
+                    .from('student_coaches')
+                    .delete()
+                    .eq('student_id', studentId)
+                    .eq('coach_id', oldCoachId)
+            }
+        } else {
+            const { data: newStudent } = await supabaseAdmin
+                .from('students')
+                .insert({
+                    full_name: lead.name || 'お客様',
+                    full_name_kana: lead.full_name_kana || null,
+                    contact_email: lead.email || null,
+                    contact_phone: lead.phone || null,
+                    line_user_id: lead.line_user_id || null,
+                    gender: lead.gender || null,
+                    birth_date: lead.birth_date || null,
+                    second_student_name: lead.second_student_name || null,
+                    second_student_kana: lead.second_student_kana || null,
+                    second_student_gender: lead.second_student_gender || null,
+                    second_student_birth_date: lead.second_student_birth_date || null,
+                    notes: buildStudentNotesFromApplication(null, {
+                        skillLevel: lead.skill_level,
+                        concern: lead.concern,
+                        area: lead.area,
+                        frequency: lead.frequency,
+                        availableTimes: lead.available_times,
+                        notes: lead.notes,
+                    }),
+                    status: 'trial_pending',
+                    coach_id: coachProfile.id,
+                })
+                .select('id')
+                .maybeSingle()
+
+            if (newStudent?.id) {
+                studentId = newStudent.id
+            }
+        }
+
+        if (studentId) {
+            await supabaseAdmin
+                .from('student_coaches')
+                .upsert(
+                    { student_id: studentId, coach_id: coachProfile.id, role: 'main' },
+                    { onConflict: 'student_id,coach_id' }
+                )
+        }
+
+        // 他コーチの競合日程提案のみクローズし、自身の提案枠は残す（proposal_status は confirmed にしない）
+        await closePendingProposalsOnExternalAssign({
+            supabaseAdmin,
+            leadId: lead.id,
+            leadName: lead.name || 'お客様',
+            assignedCoachId: coachProfile.id,
+            reasonLabel: '担当コーチが決定し、個別の体験日程相談に入りました。',
+            skipSetProposalConfirmed: true,
+            keepAssignedCoachOpenProposals: true,
+        })
+
+        const roundNo =
+            typeof lead.proposal_round === 'number' && lead.proposal_round >= 1
+                ? lead.proposal_round
+                : 1
+        const customerSelectUrl = buildCustomerScheduleSelectUrl(lead.id, roundNo)
+        const assignedByLabel =
+            params.assignedByRole === 'coach'
+                ? `${coachName} コーチによる日程相談引き受け`
+                : '事務局による日程相談担当アサイン'
+
+        // コーチ通知・顧客（コーチ公式LINE先行案内＋Web相談URL）通知・全体スペース＆本部通知を並列実行
+        const notifyTasks: Promise<unknown>[] = [
+            notifyCoachConsultationAssigned({
+                coachId: coachProfile.id,
+                coachName,
+                coachEmail: coachProfile.email || null,
+                lead: updatedLead,
+                studentId,
+                assignedByLabel,
+            }).catch((e) =>
+                console.error('[assignCoachForConsultationCore] Coach notify error:', e)
+            ),
+            notifyCustomerConsultationAssigned({
+                lead: updatedLead,
+                coachId: coachProfile.id,
+                coachName,
+                coachLineFriendUrl,
+                coachTitle: null,
+                customerSelectUrl,
+            }).catch((e) =>
+                console.error('[assignCoachForConsultationCore] Customer notify error:', e)
+            ),
+            (async () => {
+                const targetWebhookIds = await getLeadBroadcastWebhookIdsCore(
+                    supabaseAdmin,
+                    lead.id,
+                    lead.notification_webhook_id
+                )
+                if (targetWebhookIds.length > 0) {
+                    const { data: webhooks } = await supabaseAdmin
+                        .from('google_chat_webhooks')
+                        .select('webhook_url')
+                        .in('id', targetWebhookIds)
+
+                    if (webhooks && webhooks.length > 0) {
+                        const quoteLines = [
+                            `> 📋 *【募集案件】*`,
+                            `> ・名前： ${lead.name || '未設定'} 様`,
+                            lead.area ? `> ・希望エリア： ${lead.area}` : null,
+                            lead.datetime1 ? `> ・希望日時： ${lead.datetime1}` : null,
+                        ]
+                            .filter(Boolean)
+                            .join('\n')
+                        const closedMessage = `🤝 *【担当決定・日程相談開始】*\n以下の案件は担当コーチが決定し、日程相談を開始いたしました。ご確認ありがとうございました。\n\n${quoteLines}`
+                        await Promise.allSettled(
+                            webhooks
+                                .filter((wh: { webhook_url?: string | null }) =>
+                                    Boolean(wh.webhook_url)
+                                )
+                                .map((wh: { webhook_url: string }) =>
+                                    sendGoogleChatMessage(wh.webhook_url, closedMessage)
+                                )
+                        )
+                    }
+                }
+
+                const { data: assignedWebhookConfig } = await supabaseAdmin
+                    .from('app_configs')
+                    .select('value')
+                    .eq('key', 'lead_assigned_webhook_url')
+                    .maybeSingle()
+                const adminWebhookUrl =
+                    assignedWebhookConfig?.value ||
+                    (await resolveAdminApprovalWebhookUrl(supabaseAdmin))
+
+                if (adminWebhookUrl) {
+                    const adminMsg = [
+                        `🤝 *【担当決定・日程相談開始（決済前）】*（${assignedByLabel}）`,
+                        `・お客様： ${lead.name || 'お客様'} 様`,
+                        `・担当コーチ： *${coachName} コーチ*`,
+                        `・希望エリア： ${lead.area || '未指定'}`,
+                        lead.available_times ? `・可能時間帯： ${lead.available_times}` : null,
+                        coachLineFriendUrl
+                            ? `・お客様へ担当コーチ公式LINE（${coachLineFriendUrl}）およびWeb日程相談ページを自動案内済みです。`
+                            : `⚠️ 担当コーチの公式LINE URLが未設定のため、Web日程相談ページのみ案内しました。`,
+                    ]
+                        .filter(Boolean)
+                        .join('\n')
+                    await sendGoogleChatMessage(adminWebhookUrl, adminMsg)
+                }
+            })().catch((e) =>
+                console.error('[assignCoachForConsultationCore] GChat notify error:', e)
+            ),
+        ]
+
+        if (isReassign && oldCoachId) {
+            notifyTasks.push(
+                notifyCoachAssignmentCancelled({
+                    coachId: oldCoachId,
+                    coachName: oldCoachProfile?.full_name || '前担当コーチ',
+                    coachEmail: oldCoachProfile?.email || null,
+                    leadId: lead.id,
+                    studentId,
+                    studentName: lead.name || 'お客様',
+                    previousDatetime: lead.confirmed_datetime || '日程相談中',
+                    previousLocation: lead.confirmed_location || lead.lesson_location || null,
+                    reason: '事務局による日程相談担当コーチの変更のため',
+                    cancelledByLabel: '事務局（担当変更）',
+                    isReassigned: true,
+                    calendarRemoved: false,
+                }).catch((e) =>
+                    console.error('[assignCoachForConsultationCore] Old coach notify error:', e)
+                )
+            )
+        }
+
+        await Promise.allSettled(notifyTasks)
+
+        await recordLeadProposalEvent({
+            supabaseAdmin,
+            leadId: lead.id,
+            actorType: params.assignedByRole,
+            actorId: coachProfile.id,
+            eventType: 'consultation_assigned',
+            payload: {
+                coach_id: coachProfile.id,
+                coach_name: coachName,
+                coach_line_friend_url: coachLineFriendUrl,
+                assigned_by_role: params.assignedByRole,
+                note: cleanNote,
+            },
+        })
+
+        if (cleanNote) {
+            await recordLeadProposalEvent({
+                supabaseAdmin,
+                leadId: lead.id,
+                actorType: params.assignedByRole,
+                actorId: coachProfile.id,
+                eventType: 'consultation_message',
+                payload: {
+                    sender_role: params.assignedByRole,
+                    sender_name: params.assignedByRole === 'coach' ? `${coachName} コーチ` : '事務局',
+                    message: cleanNote,
+                    updated_available_times: null,
+                },
+            })
+        }
+
+        try {
+            revalidatePath('/coach/leads')
+            revalidatePath('/admin/leads')
+            if (studentId) {
+                revalidatePath(`/customers/${studentId}`)
+                revalidatePath('/customers')
+            }
+        } catch {}
+
+        return {
+            success: true,
+            pendingAdminApproval: false,
+            coachName,
+            coachLineFriendUrl,
+        }
+    } catch (err: unknown) {
+        console.error('[assignCoachForConsultationCore] Unexpected error:', err)
+        return {
+            success: false,
+            error:
+                err instanceof Error ? err.message : '日程相談担当の設定中にエラーが発生しました。',
+        }
+    }
+}
+
+/**
+ * Step 3: 「日程相談中」の案件について、合意した日時・プールで「体験確定」へ本確定する
+ * - lesson_schedules（awaiting_payment）＋ 本部・コーチGoogleカレンダー本登録 ＋ 顧客への予約確定＆¥6,000決済リンク送信
+ */
+export async function finalizeConsultedLeadCore(params: {
+    leadId: string
+    coachId: string
+    confirmedDate: string
+    confirmedStartTime: string
+    durationMinutes?: 60 | 90
+    splitIndividual?: boolean
+    confirmedLocation: string
+    isLocationProposal?: boolean
+    locationProposalNote?: string | null
+    finalizedByRole: 'coach' | 'admin'
+}): Promise<{
+    success: boolean
+    error?: string
+    studentId?: string
+    scheduleId?: string | null
+    confirmedDatetime?: string
+    confirmedLocation?: string
+}> {
+    const supabaseAdmin = createAdminClient()
+
+    try {
+        const [{ data: coachProfile, error: profileErr }, { data: lead, error: leadErr }] =
+            await Promise.all([
+                supabaseAdmin
+                    .from('profiles')
+                    .select('id, full_name, email, line_friend_url, role, status')
+                    .eq('id', params.coachId)
+                    .maybeSingle(),
+                supabaseAdmin.from('leads').select('*').eq('id', params.leadId).maybeSingle(),
+            ])
+
+        if (profileErr || !coachProfile) {
+            return { success: false, error: '担当コーチのプロフィールが見つかりません。' }
+        }
+        if (leadErr || !lead) {
+            return { success: false, error: '対象の案件が見つかりません。' }
+        }
+
+        if (lead.status === '体験確定') {
+            return { success: false, error: 'この案件はすでに体験確定済みです。' }
+        }
+        if (lead.status === 'キャンセル' || lead.status === '手動完了') {
+            return { success: false, error: 'この案件は終了しています。' }
+        }
+
+        if (params.finalizedByRole === 'coach') {
+            if (
+                lead.status !== LEAD_CONSULTATION_STATUS ||
+                !lead.assigned_coach_id ||
+                String(lead.assigned_coach_id) !== String(coachProfile.id)
+            ) {
+                return {
+                    success: false,
+                    error: 'ご自身が「日程相談中」として担当している案件のみ本確定できます。',
+                }
+            }
+        }
+
+        const baseDuration: LessonDurationMinutes =
+            params.durationMinutes ?? (isNinetyMinuteLead(lead.notes) ? 90 : 60)
+        const rawDate = (params.confirmedDate || '').trim()
+        const rawStart = (params.confirmedStartTime || '').trim()
+
+        let confirmedDatetime = ''
+        const dateMatch = rawDate.match(/^(\d{4}-\d{2}-\d{2})$/)
+        const timeMatch = rawStart.match(/^(\d{1,2}):(\d{2})$/)
+
+        if (dateMatch && timeMatch) {
+            const hour = Math.min(22, Math.max(6, parseInt(timeMatch[1], 10)))
+            const minute = Math.min(55, Math.max(0, parseInt(timeMatch[2], 10)))
+            confirmedDatetime = buildConfirmedDateTime(dateMatch[1], hour, minute, baseDuration)
+        } else if (hasConfirmedTimeRange(rawDate) && !isUndecidedScheduleLead({ datetime1: rawDate })) {
+            confirmedDatetime = rawDate
+        } else {
+            const parsed = parseLeadDateTime(rawDate)
+            if (parsed?.dateStr && timeMatch) {
+                const hour = Math.min(22, Math.max(6, parseInt(timeMatch[1], 10)))
+                const minute = Math.min(55, Math.max(0, parseInt(timeMatch[2], 10)))
+                confirmedDatetime = buildConfirmedDateTime(
+                    parsed.dateStr,
+                    hour,
+                    minute,
+                    baseDuration
+                )
+            }
+        }
+
+        if (
+            !confirmedDatetime ||
+            !hasConfirmedTimeRange(confirmedDatetime) ||
+            isUndecidedScheduleLead({ datetime1: confirmedDatetime })
+        ) {
+            return {
+                success: false,
+                error: 'お客様と合意した具体的なレッスン日（YYYY-MM-DD）および開始時刻（HH:MM）を指定してください。',
+            }
+        }
+
+        const confirmedLocation = (params.confirmedLocation || '').trim()
+        if (!confirmedLocation || isPlaceholderLocation(confirmedLocation)) {
+            return {
+                success: false,
+                error: '具体的なレッスン会場（プール）を選択または入力してください。',
+            }
+        }
+
+        const isLocationProposal = Boolean(params.isLocationProposal)
+        const locationProposalNote = (params.locationProposalNote || '').trim() || null
+        let updatedLeadNotes: string | null = lead.notes || null
+        if (isLocationProposal) {
+            const proposalRecord = `【コーチ提案会場】${confirmedLocation}${locationProposalNote ? `（${locationProposalNote}）` : ''}`
+            if (!updatedLeadNotes || !updatedLeadNotes.includes(proposalRecord)) {
+                updatedLeadNotes = updatedLeadNotes
+                    ? `${updatedLeadNotes}\n${proposalRecord}`
+                    : proposalRecord
+            }
+        }
+
+        const nowIso = new Date().toISOString()
+        const leadUpdatePayload: Record<string, any> = {
+            assigned_coach_id: coachProfile.id,
+            status: '体験確定',
+            assigned_at: lead.assigned_at || nowIso,
+            confirmed_datetime: confirmedDatetime,
+            confirmed_location: confirmedLocation,
+            proposal_status: 'confirmed',
+        }
+        if (isLocationProposal && updatedLeadNotes !== lead.notes) {
+            leadUpdatePayload.notes = updatedLeadNotes
+        }
+
+        let finalizeQuery = supabaseAdmin
+            .from('leads')
+            .update(leadUpdatePayload)
+            .eq('id', lead.id)
+            .neq('status', '体験確定')
+
+        if (params.finalizedByRole === 'coach') {
+            finalizeQuery = finalizeQuery
+                .eq('status', LEAD_CONSULTATION_STATUS)
+                .eq('assigned_coach_id', coachProfile.id)
+        }
+
+        const { data: finalizedRows, error: finalizeErr } = await finalizeQuery.select('id')
+        if (finalizeErr) {
+            console.error('[finalizeConsultedLeadCore] Lead update error:', finalizeErr)
+            return { success: false, error: '本確定の保存に失敗しました。' }
+        }
+        if (!finalizedRows || finalizedRows.length === 0) {
+            return { success: false, error: 'この案件はすでに確定済みか、担当状態が変更されています。' }
+        }
+
+        const coachName = coachProfile.full_name || '担当コーチ'
+
+        // 生徒マスタ更新（status: 'trial_billed' + Stripe Customer + student_coaches + LINE表示名）
+        let studentId: string | null = null
+        let studentEmail: string | null = lead.email || null
+        let resolvedStudentLineUserId: string | null = lead.line_user_id || null
+        let wasNewStudent = false
+
+        const matchedStudent = await findStudentForLeadCore(supabaseAdmin, lead)
+        if (matchedStudent) {
+            studentId = matchedStudent.id
+            if (matchedStudent.contact_email) studentEmail = matchedStudent.contact_email
+            if (!resolvedStudentLineUserId && matchedStudent.line_user_id) {
+                resolvedStudentLineUserId = matchedStudent.line_user_id
+            }
+        }
+
+        if (!studentId) {
+            const { data: newStudent } = await supabaseAdmin
+                .from('students')
+                .insert({
+                    full_name: lead.name || 'お客様',
+                    full_name_kana: lead.full_name_kana || null,
+                    contact_email: lead.email || null,
+                    contact_phone: lead.phone || null,
+                    line_user_id: lead.line_user_id || null,
+                    gender: lead.gender || null,
+                    birth_date: lead.birth_date || null,
+                    second_student_name: lead.second_student_name || null,
+                    second_student_kana: lead.second_student_kana || null,
+                    second_student_gender: lead.second_student_gender || null,
+                    second_student_birth_date: lead.second_student_birth_date || null,
+                    notes: buildStudentNotesFromApplication(null, {
+                        skillLevel: lead.skill_level,
+                        concern: lead.concern,
+                        area: lead.area,
+                        frequency: lead.frequency,
+                        availableTimes: lead.available_times,
+                        notes: updatedLeadNotes,
+                    }),
+                    status: 'trial_billed',
+                    coach_id: coachProfile.id,
+                })
+                .select('id, contact_email, full_name')
+                .maybeSingle()
+
+            if (newStudent) {
+                studentId = newStudent.id
+                wasNewStudent = true
+                if (newStudent.contact_email) studentEmail = newStudent.contact_email
+            }
+        }
+
+        if (studentId) {
+            const { data: currentStd } = await supabaseAdmin
+                .from('students')
+                .select(
+                    'stripe_customer_id, full_name, contact_email, line_user_id, status, coach_id, notes'
+                )
+                .eq('id', studentId)
+                .maybeSingle()
+
+            if (!resolvedStudentLineUserId && currentStd?.line_user_id) {
+                resolvedStudentLineUserId = currentStd.line_user_id
+                await supabaseAdmin
+                    .from('leads')
+                    .update({ line_user_id: resolvedStudentLineUserId })
+                    .eq('id', lead.id)
+            }
+
+            let stripeCustomerId = currentStd?.stripe_customer_id
+            if (!stripeCustomerId) {
+                try {
+                    const { stripe } = await import('@/lib/stripe')
+                    const targetEmail = (lead.email || currentStd?.contact_email || '').trim()
+                    if (targetEmail) {
+                        const existingCustomers = await stripe.customers.list({
+                            email: targetEmail,
+                            limit: 1,
+                        })
+                        if (existingCustomers.data && existingCustomers.data.length > 0) {
+                            stripeCustomerId = existingCustomers.data[0].id
+                        }
+                    }
+                    if (!stripeCustomerId) {
+                        const customer = await stripe.customers.create({
+                            email: targetEmail || undefined,
+                            name: lead.name || currentStd?.full_name || undefined,
+                            metadata: { studentId },
+                        })
+                        stripeCustomerId = customer.id
+                    }
+                } catch (stripeErr) {
+                    console.error('[finalizeConsultedLeadCore] Stripe customer error:', stripeErr)
+                }
+            }
+
+            const isActiveRegular = ['active', 'paused'].includes(currentStd?.status || '')
+            const nextStudentStatus = isActiveRegular ? currentStd!.status : 'trial_billed'
+
+            const studentUpdatePayload: Record<string, any> = {
+                coach_id: coachProfile.id,
+                status: nextStudentStatus,
+                stripe_customer_id: stripeCustomerId || null,
+                notes: buildStudentNotesFromApplication(currentStd?.notes, {
+                    skillLevel: lead.skill_level,
+                    concern: lead.concern,
+                    area: lead.area,
+                    frequency: lead.frequency,
+                    availableTimes: lead.available_times,
+                    notes: updatedLeadNotes,
+                }),
+            }
+            if (lead.name?.trim()) studentUpdatePayload.full_name = lead.name.trim()
+            if (lead.full_name_kana?.trim()) {
+                studentUpdatePayload.full_name_kana = lead.full_name_kana.trim()
+            }
+            if (lead.email?.trim()) studentUpdatePayload.contact_email = lead.email.trim()
+            if (lead.phone?.trim()) studentUpdatePayload.contact_phone = lead.phone.trim()
+            if (lead.birth_date) studentUpdatePayload.birth_date = lead.birth_date
+            if (lead.gender) studentUpdatePayload.gender = lead.gender
+            if (lead.second_student_name) {
+                studentUpdatePayload.second_student_name = lead.second_student_name
+            }
+            if (lead.second_student_kana) {
+                studentUpdatePayload.second_student_name_kana = lead.second_student_kana
+            }
+            if (lead.second_student_birth_date) {
+                studentUpdatePayload.second_student_birth_date = lead.second_student_birth_date
+            }
+            if (lead.second_student_gender) {
+                studentUpdatePayload.second_student_gender = lead.second_student_gender
+            }
+
+            await supabaseAdmin.from('students').update(studentUpdatePayload).eq('id', studentId)
+
+            await supabaseAdmin
+                .from('student_coaches')
+                .upsert(
+                    { student_id: studentId, coach_id: coachProfile.id, role: 'main' },
+                    { onConflict: 'student_id,coach_id' }
+                )
+
+            if (resolvedStudentLineUserId) {
+                const resolvedStudentName = (
+                    studentUpdatePayload.full_name ||
+                    currentStd?.full_name ||
+                    lead.name ||
+                    ''
+                ).trim()
+                await syncLineDisplayNameForStudent({
+                    studentId,
+                    leadId: lead.id,
+                    prev: wasNewStudent
+                        ? null
+                        : {
+                              name: currentStd?.full_name,
+                              lineUserId: currentStd?.line_user_id,
+                              status: currentStd?.status,
+                              coachId: currentStd?.coach_id || null,
+                          },
+                    next: {
+                        name: resolvedStudentName,
+                        lineUserId: resolvedStudentLineUserId,
+                        status: nextStudentStatus,
+                        coachId: coachProfile.id,
+                        coachName,
+                    },
+                    explicitNameConfirmed: Boolean(lead.name && lead.name.trim()),
+                }).catch((e) =>
+                    console.warn('[finalizeConsultedLeadCore] Display name sync warning:', e)
+                )
+            }
+        }
+
+        // 体験スケジュール作成＆Googleカレンダー本登録
+        const appUrl = resolveProposalAppUrl()
+        const guideUrl = `${appUrl}/for-firsttime`
+        const splitIndividual = params.splitIndividual ?? true
+
+        const trialSchedule = await createTrialScheduleCore({
+            supabaseAdmin,
+            leadId: lead.id,
+            coachId: coachProfile.id,
+            coachName,
+            studentId,
+            studentName: lead.name || 'お客様',
+            secondStudentName: lead.second_student_name,
+            confirmedDate: confirmedDatetime,
+            confirmedLocation,
+            leadNotes: updatedLeadNotes,
+            hasSecondStudent: Boolean(lead.second_student_name),
+            splitIndividual,
+        })
+
+        const paymentLink = trialSchedule?.paymentLink || ''
+        const amountStr = trialSchedule?.price ? trialSchedule.price.toLocaleString() : '6,000'
+
+        // 残存する仮押さえ提案枠（担当コーチ自身の仮押さえも含む）を一括クローズ＆カレンダー仮押さえ削除
+        await closePendingProposalsOnExternalAssign({
+            supabaseAdmin,
+            leadId: lead.id,
+            leadName: lead.name || 'お客様',
+            assignedCoachId: coachProfile.id,
+            reasonLabel: '日程相談にて体験日時が正式確定いたしました。',
+        })
+
+        // 顧客（予約確定＆決済カード・メール）・担当コーチ（.ics付確定通知）・本部へ並列通知
+        const notifyTasks: Promise<unknown>[] = []
+        const targetLineUserId = lead.line_user_id || resolvedStudentLineUserId
+
+        if (targetLineUserId && lead.send_customer_notification !== false) {
+            notifyTasks.push(
+                (async () => {
+                    const token = getOfficialLineAccessTokenSync()
+                    let secondStudentSummary: string | null = null
+                    if (lead.second_student_name) {
+                        const secondAge = calculateAge(lead.second_student_birth_date)
+                        const secondAgeStr = secondAge !== null ? `${secondAge}歳` : '未設定'
+                        secondStudentSummary = `${lead.second_student_name}（${lead.second_student_gender || '未設定'} / ${secondAgeStr}）`
+                    }
+                    const { buildTrialAssignedLineMessages } = await import(
+                        '@/lib/line-trial-assigned-card'
+                    )
+                    const { messages, historyText } = buildTrialAssignedLineMessages({
+                        customerName: lead.name || 'お客様',
+                        coachName,
+                        confirmedDate: confirmedDatetime,
+                        confirmedLocation,
+                        amountStr,
+                        coachLineUrl: coachProfile.line_friend_url || null,
+                        paymentLink,
+                        secondStudentSummary,
+                        isReassign: false,
+                        isLocationProposal,
+                        locationProposalNote,
+                        guideUrl,
+                    })
+                    const { lineService } = await import('@/lib/line')
+                    const pushed = await lineService.pushMessages(targetLineUserId, messages, token)
+                    if (pushed) {
+                        const { recordLineChatMessage } = await import('@/lib/line-chat-service')
+                        await recordLineChatMessage({
+                            lineUserId: targetLineUserId,
+                            studentId: studentId || null,
+                            displayName: lead.name || 'お客様',
+                            direction: 'outbound',
+                            senderType: 'system_auto',
+                            messageType: 'direct_chat',
+                            messageText: historyText,
+                            senderLabel: '体験確定・お支払い案内',
+                            status: 'sent',
+                            metadata: {
+                                lead_id: lead.id,
+                                coach_id: coachProfile.id,
+                                coach_name: coachName,
+                                source: 'trial_consultation_finalized_card',
+                            },
+                        })
+                    }
+                })().catch((e) =>
+                    console.error('[finalizeConsultedLeadCore] Customer LINE error:', e)
+                )
+            )
+        }
+
+        if (studentEmail && lead.send_customer_notification !== false) {
+            notifyTasks.push(
+                (async () => {
+                    const { emailService } = await import('@/lib/email')
+                    await emailService.sendTriggerEmail(
+                        'trial_lesson_reserved',
+                        studentEmail!,
+                        {
+                            name: lead.name || 'お客様',
+                            lesson_date: confirmedDatetime,
+                            trial_date: confirmedDatetime,
+                            location: confirmedLocation,
+                            coach_name: coachName,
+                            amount: amountStr,
+                            payment_link: paymentLink,
+                            payment_url: paymentLink,
+                            coach_line_url: coachProfile.line_friend_url || '',
+                            guide_url: guideUrl,
+                        },
+                        undefined,
+                        { forceEmail: true }
+                    )
+                })().catch((e) =>
+                    console.error('[finalizeConsultedLeadCore] Customer email error:', e)
+                )
+            )
+        }
+
+        notifyTasks.push(
+            notifyCoachAssignmentConfirmed({
+                coachId: coachProfile.id,
+                coachName,
+                coachEmail: coachProfile.email || null,
+                lead: { ...lead, notes: updatedLeadNotes },
+                leadId: lead.id,
+                studentId,
+                studentName: lead.name || 'お客様',
+                studentKana: lead.full_name_kana || null,
+                scheduleId: trialSchedule?.scheduleId || null,
+                confirmedDatetime,
+                startTimeIso: trialSchedule?.startIso || null,
+                endTimeIso: trialSchedule?.endIso || null,
+                confirmedLocation,
+                isCoachLocationProposal: isLocationProposal,
+                locationProposalNote,
+                priceInfo: `${amountStr}円`,
+                sourceLabel:
+                    params.finalizedByRole === 'coach'
+                        ? '日程相談からの体験日時本確定（コーチ確定）'
+                        : '日程相談からの体験日時本確定（事務局確定）',
+            }).catch((e) =>
+                console.error('[finalizeConsultedLeadCore] Coach confirm notify error:', e)
+            )
+        )
+
+        notifyTasks.push(
+            (async () => {
+                const { data: assignedWebhookConfig } = await supabaseAdmin
+                    .from('app_configs')
+                    .select('value')
+                    .eq('key', 'lead_assigned_webhook_url')
+                    .maybeSingle()
+                const adminWebhookUrl =
+                    assignedWebhookConfig?.value ||
+                    (await resolveAdminApprovalWebhookUrl(supabaseAdmin))
+
+                if (adminWebhookUrl) {
+                    const viaLabel =
+                        params.finalizedByRole === 'coach'
+                            ? `${coachName} コーチが確定入力`
+                            : '管理画面より本確定'
+                    const msg = [
+                        `✅ *【日程相談完了 → 体験確定】*（${viaLabel}）`,
+                        `・お客様：${lead.name || 'お客様'} 様`,
+                        `・担当コーチ：${coachName} コーチ`,
+                        `・確定日時：${confirmedDatetime}`,
+                        `・確定場所：${confirmedLocation}`,
+                        `・体験料金：${amountStr}円（お客様へ決済リンク送信済）`,
+                    ].join('\n')
+                    await sendGoogleChatMessage(adminWebhookUrl, msg)
+                }
+            })().catch((e) => console.error('[finalizeConsultedLeadCore] Admin GChat error:', e))
+        )
+
+        await Promise.allSettled(notifyTasks)
+
+        await recordLeadProposalEvent({
+            supabaseAdmin,
+            leadId: lead.id,
+            actorType: params.finalizedByRole,
+            actorId: coachProfile.id,
+            eventType: 'consultation_finalized',
+            payload: {
+                coach_id: coachProfile.id,
+                coach_name: coachName,
+                confirmed_datetime: confirmedDatetime,
+                confirmed_location: confirmedLocation,
+                schedule_id: trialSchedule?.scheduleId || null,
+            },
+        })
+
+        try {
+            revalidatePath('/coach/leads')
+            revalidatePath('/admin/leads')
+            revalidatePath('/coach/schedule')
+            revalidatePath('/admin/schedule')
+            if (studentId) {
+                revalidatePath(`/customers/${studentId}`)
+                revalidatePath('/customers')
+            }
+        } catch {}
+
+        return {
+            success: true,
+            studentId: studentId || undefined,
+            scheduleId: trialSchedule?.scheduleId ?? null,
+            confirmedDatetime,
+            confirmedLocation,
+        }
+    } catch (err: unknown) {
+        console.error('[finalizeConsultedLeadCore] Unexpected error:', err)
+        return {
+            success: false,
+            error: err instanceof Error ? err.message : '本確定処理中にエラーが発生しました。',
+        }
+    }
+}
+
+/**
+ * Web日程相談スレッドへのメッセージ・希望条件追記投稿（顧客 ⇄ 担当コーチ／募集コーチ／管理者）
+ */
+export async function postConsultationMessageCore(params: {
+    leadId: string
+    senderRole: 'customer' | 'coach' | 'admin'
+    senderId?: string | null
+    senderName?: string | null
+    message?: string | null
+    updatedAvailableTimes?: string | null
+}): Promise<{
+    success: boolean
+    error?: string
+    notifiedCount?: number
+}> {
+    const supabaseAdmin = createAdminClient()
+    const cleanMessage = (params.message || '').trim()
+    const cleanAvail = (params.updatedAvailableTimes || '').trim()
+
+    if (!cleanMessage && !cleanAvail) {
+        return {
+            success: false,
+            error: 'メッセージまたはご希望の曜日・時間帯を入力してください。',
+        }
+    }
+
+    try {
+        const { data: lead, error: leadErr } = await supabaseAdmin
+            .from('leads')
+            .select('*')
+            .eq('id', params.leadId)
+            .maybeSingle()
+
+        if (leadErr || !lead) {
+            return { success: false, error: '対象の体験申込が見つかりませんでした。' }
+        }
+
+        let resolvedSenderName = (params.senderName || '').trim()
+        let senderCoachLineUrl: string | null = null
+
+        if (params.senderRole === 'customer') {
+            if (!resolvedSenderName) {
+                resolvedSenderName = `${formatCustomerFirstDisplayName(lead.name)} 様`
+            }
+        } else if (params.senderId) {
+            const { data: senderProfile } = await supabaseAdmin
+                .from('profiles')
+                .select('id, full_name, line_friend_url')
+                .eq('id', params.senderId)
+                .maybeSingle()
+
+            if (params.senderRole === 'coach') {
+                if (
+                    !lead.assigned_coach_id ||
+                    String(lead.assigned_coach_id) !== String(params.senderId)
+                ) {
+                    return {
+                        success: false,
+                        error: '担当中の案件のみお客様へ返信メッセージを送信できます。',
+                    }
+                }
+            }
+            if (!resolvedSenderName) {
+                resolvedSenderName =
+                    senderProfile?.full_name ||
+                    (params.senderRole === 'admin' ? '事務局' : '担当コーチ')
+            }
+            senderCoachLineUrl = senderProfile?.line_friend_url || null
+        } else if (!resolvedSenderName) {
+            resolvedSenderName = params.senderRole === 'admin' ? '事務局' : '担当コーチ'
+        }
+
+        let updatedLead = { ...lead }
+        const nowIso = new Date().toISOString()
+
+        if (params.senderRole === 'customer') {
+            const mergedAvail = cleanAvail
+                ? lead.available_times
+                    ? `${lead.available_times}\n【追記】${cleanAvail}`
+                    : cleanAvail
+                : lead.available_times || null
+
+            const noteSummary = [
+                cleanAvail ? `希望条件：${cleanAvail}` : null,
+                cleanMessage ? `相談内容：${cleanMessage}` : null,
+            ]
+                .filter(Boolean)
+                .join(' / ')
+
+            const leadPatch: Record<string, any> = {
+                available_times: mergedAvail,
+                proposal_customer_replied_at: nowIso,
+                customer_reproposal_note: noteSummary || lead.customer_reproposal_note || null,
+            }
+
+            const { error: patchErr } = await supabaseAdmin
+                .from('leads')
+                .update(leadPatch)
+                .eq('id', lead.id)
+            if (patchErr && cleanAvail) {
+                await supabaseAdmin
+                    .from('leads')
+                    .update({ available_times: mergedAvail })
+                    .eq('id', lead.id)
+            }
+
+            updatedLead = { ...updatedLead, ...leadPatch }
+        }
+
+        await recordLeadProposalEvent({
+            supabaseAdmin,
+            leadId: lead.id,
+            actorType: params.senderRole,
+            actorId: params.senderRole === 'customer' ? null : params.senderId || null,
+            eventType: 'consultation_message',
+            payload: {
+                sender_role: params.senderRole,
+                sender_name: resolvedSenderName,
+                message: cleanMessage,
+                updated_available_times: cleanAvail || null,
+            },
+        })
+
+        let notifiedCount = 0
+
+        if (params.senderRole === 'customer') {
+            // 1) 担当コーチが「日程相談中」として決定済ならその担当コーチへダイレクト通知
+            if (lead.assigned_coach_id && lead.status === LEAD_CONSULTATION_STATUS) {
+                const { data: assignedCoach } = await supabaseAdmin
+                    .from('profiles')
+                    .select('id, full_name, email')
+                    .eq('id', lead.assigned_coach_id)
+                    .maybeSingle()
+
+                if (assignedCoach) {
+                    await notifyCoachCustomerConsultationMessage({
+                        coachId: assignedCoach.id,
+                        coachName: assignedCoach.full_name || null,
+                        coachEmail: assignedCoach.email || null,
+                        lead: updatedLead,
+                        message: cleanMessage || null,
+                        updatedAvailableTimes: cleanAvail || null,
+                        isBroadcastUpdate: false,
+                    })
+                    notifiedCount = 1
+                }
+            } else if (!lead.assigned_coach_id && lead.status === '募集開始') {
+                // 2) 未アサイン募集中の場合は、最新条件で適合する全コーチへ条件追記ブロードキャスト通知
+                const { selectMatchingCoachesForLead } = await import('@/lib/coach-matching')
+                const matchRes = await selectMatchingCoachesForLead(updatedLead, supabaseAdmin)
+                const results = await Promise.allSettled(
+                    matchRes.selectedCoaches.map((cand) =>
+                        notifyCoachCustomerConsultationMessage({
+                            coachId: cand.coachId,
+                            coachName: cand.coachName,
+                            coachEmail: cand.coachEmail || null,
+                            lead: updatedLead,
+                            message: cleanMessage || null,
+                            updatedAvailableTimes: cleanAvail || null,
+                            isBroadcastUpdate: true,
+                        })
+                    )
+                )
+                notifiedCount = results.filter((r) => r.status === 'fulfilled').length
+            }
+
+            // 本部Google Chatへも共有
+            try {
+                const adminWebhookUrl = await resolveAdminApprovalWebhookUrl(supabaseAdmin)
+                if (adminWebhookUrl) {
+                    const appUrl = resolveProposalAppUrl()
+                    const adminUrl = `${appUrl}/admin/leads?proposal_lead=${encodeURIComponent(lead.id)}`
+                    await sendGoogleChatMessage(
+                        adminWebhookUrl,
+                        [
+                            `💬 *【お客様よりWeb日程相談メッセージ・条件追記】*`,
+                            `・お客様：${lead.name || 'お客様'} 様（状態：${lead.status || '新規'}）`,
+                            cleanAvail ? `・追記された希望時間帯：${cleanAvail}` : null,
+                            cleanMessage ? `・メッセージ：${cleanMessage}` : null,
+                            notifiedCount > 0
+                                ? `・コーチ（${notifiedCount}名）へ即時自動共有しました。`
+                                : null,
+                            `▼ 管理画面で確認: ${adminUrl}`,
+                        ]
+                            .filter(Boolean)
+                            .join('\n')
+                    )
+                }
+            } catch {}
+        } else {
+            // コーチまたは管理者からお客様への返信
+            if (!senderCoachLineUrl && lead.assigned_coach_id) {
+                const { data: assignedCoach } = await supabaseAdmin
+                    .from('profiles')
+                    .select('line_friend_url')
+                    .eq('id', lead.assigned_coach_id)
+                    .maybeSingle()
+                senderCoachLineUrl = assignedCoach?.line_friend_url || null
+            }
+
+            const roundNo =
+                typeof lead.proposal_round === 'number' && lead.proposal_round >= 1
+                    ? lead.proposal_round
+                    : 1
+            const customerSelectUrl = buildCustomerScheduleSelectUrl(lead.id, roundNo)
+            const replyText =
+                cleanMessage || (cleanAvail ? `ご希望時間帯の確認：${cleanAvail}` : '')
+
+            const sentRes = await notifyCustomerConsultationReply({
+                lead: updatedLead,
+                coachName: resolvedSenderName,
+                coachLineFriendUrl: senderCoachLineUrl,
+                message: replyText,
+                customerSelectUrl,
+            })
+            notifiedCount = sentRes.lineSent || sentRes.emailSent ? 1 : 0
+        }
+
+        try {
+            revalidatePath('/admin/leads')
+            revalidatePath('/coach/leads')
+            revalidatePath('/trial/select')
+        } catch {}
+
+        return {
+            success: true,
+            notifiedCount,
+        }
+    } catch (err: unknown) {
+        console.error('[postConsultationMessageCore] Error:', err)
+        return {
+            success: false,
+            error: err instanceof Error ? err.message : 'メッセージの送信に失敗しました。',
+        }
+    }
+}
+
+/**
+ * 指定リードの日程相談メッセージスレッドを時系列昇順で取得する
+ */
+export async function listConsultationThreadCore(
+    leadId: string
+): Promise<ConsultationMessageItem[]> {
+    if (!leadId) return []
+    const supabaseAdmin = createAdminClient()
+
+    try {
+        const { data: rows, error } = await supabaseAdmin
+            .from('lead_proposal_events')
+            .select('id, actor_type, event_type, payload, created_at')
+            .eq('lead_id', leadId)
+            .in('event_type', [
+                'consultation_message',
+                'customer_declined',
+                'proposal_batch_comment',
+            ])
+            .order('created_at', { ascending: true })
+            .limit(100)
+
+        if (error || !rows) return []
+
+        const items: ConsultationMessageItem[] = []
+        for (const row of rows as any[]) {
+            const payload = (row.payload || {}) as Record<string, any>
+
+            if (row.event_type === 'consultation_message') {
+                const role = (payload.sender_role ||
+                    row.actor_type ||
+                    'system') as ConsultationMessageItem['senderRole']
+                const msg = String(payload.message || '').trim()
+                const avail =
+                    typeof payload.updated_available_times === 'string' &&
+                    payload.updated_available_times.trim()
+                        ? payload.updated_available_times.trim()
+                        : null
+                if (!msg && !avail) continue
+                items.push({
+                    id: String(row.id),
+                    senderRole: role,
+                    senderName: payload.sender_name || null,
+                    message: msg || (avail ? `ご希望曜日・時間帯を追記しました` : ''),
+                    updatedAvailableTimes: avail,
+                    createdAt: String(row.created_at),
+                })
+            } else if (row.event_type === 'customer_declined') {
+                const slots = Array.isArray(payload.preferred_time_slots)
+                    ? payload.preferred_time_slots.join('、')
+                    : ''
+                const note = String(payload.preferred_note || '').trim()
+                if (!slots && !note) continue
+                items.push({
+                    id: String(row.id),
+                    senderRole: 'customer',
+                    senderName: 'お客様（別日程リクエスト）',
+                    message: note || '別の日程・時間帯での再調整を希望されました',
+                    updatedAvailableTimes: slots || null,
+                    createdAt: String(row.created_at),
+                })
+            } else if (row.event_type === 'proposal_batch_comment') {
+                const comment = String(payload.comment || '').trim()
+                if (!comment) continue
+                items.push({
+                    id: String(row.id),
+                    senderRole: 'coach',
+                    senderName: payload.coach_name ? `${payload.coach_name} コーチ` : '担当コーチ',
+                    message: comment,
+                    updatedAvailableTimes: null,
+                    createdAt: String(row.created_at),
+                })
+            }
+        }
+
+        return items
+    } catch (err) {
+        console.warn('[listConsultationThreadCore] Non-blocking warning:', err)
+        return []
+    }
+}
+
+/**
+ * 未アサインのセンシティブ案件（女性希望・指名あり）に対するコーチからの「日程相談の担当立候補」一覧を取得する
+ */
+export async function listPendingConsultationClaimsCore(
+    leadIds: string[]
+): Promise<
+    Record<
+        string,
+        Array<{ coachId: string; coachName: string; note?: string | null; requestedAt: string }>
+    >
+> {
+    if (!Array.isArray(leadIds) || leadIds.length === 0) return {}
+    const supabaseAdmin = createAdminClient()
+
+    try {
+        const targetIds = Array.from(new Set(leadIds.filter(Boolean))).slice(0, 300)
+        const [{ data: leadsData }, { data: eventsData }] = await Promise.all([
+            supabaseAdmin
+                .from('leads')
+                .select('id, assigned_coach_id, status')
+                .in('id', targetIds),
+            supabaseAdmin
+                .from('lead_proposal_events')
+                .select('lead_id, actor_id, payload, created_at')
+                .in('lead_id', targetIds)
+                .eq('event_type', 'consultation_claim_requested')
+                .order('created_at', { ascending: true }),
+        ])
+
+        const openLeadIdSet = new Set<string>(
+            ((leadsData || []) as any[])
+                .filter(
+                    (l) =>
+                        !l.assigned_coach_id &&
+                        l.status !== '体験確定' &&
+                        l.status !== 'キャンセル' &&
+                        l.status !== '手動完了'
+                )
+                .map((l) => String(l.id))
+        )
+
+        const result: Record<
+            string,
+            Array<{ coachId: string; coachName: string; note?: string | null; requestedAt: string }>
+        > = {}
+
+        for (const ev of (eventsData || []) as any[]) {
+            const leadId = String(ev.lead_id || '')
+            if (!openLeadIdSet.has(leadId)) continue
+            const payload = (ev.payload || {}) as Record<string, any>
+            const coachId = String(payload.coach_id || ev.actor_id || '')
+            if (!coachId) continue
+
+            const list = result[leadId] || []
+            const existingIdx = list.findIndex((item) => item.coachId === coachId)
+            const entry = {
+                coachId,
+                coachName: String(payload.coach_name || 'コーチ'),
+                note: typeof payload.note === 'string' ? payload.note : null,
+                requestedAt: String(ev.created_at),
+            }
+            if (existingIdx >= 0) {
+                list[existingIdx] = entry
+            } else {
+                list.push(entry)
+            }
+            result[leadId] = list
+        }
+
+        return result
+    } catch (err) {
+        console.warn('[listPendingConsultationClaimsCore] Non-blocking warning:', err)
+        return {}
+    }
+}
+
+/**
+ * 指定リードの各提案枠（proposalId）に紐づくコーチからの補足コメントマップを取得する
+ */
+export async function getProposalCoachCommentsCore(
+    leadId: string
+): Promise<Record<string, string>> {
+    if (!leadId) return {}
+    const supabaseAdmin = createAdminClient()
+
+    try {
+        const { data: rows, error } = await supabaseAdmin
+            .from('lead_proposal_events')
+            .select('proposal_id, payload, created_at')
+            .eq('lead_id', leadId)
+            .eq('event_type', 'proposal_batch_comment')
+            .order('created_at', { ascending: true })
+
+        if (error || !rows) return {}
+
+        const map: Record<string, string> = {}
+        for (const row of rows as any[]) {
+            const payload = (row.payload || {}) as Record<string, any>
+            const comment = typeof payload.comment === 'string' ? payload.comment.trim() : ''
+            if (!comment) continue
+
+            if (Array.isArray(payload.proposal_ids)) {
+                for (const pid of payload.proposal_ids) {
+                    if (typeof pid === 'string' && pid) {
+                        map[pid] = comment
+                    }
+                }
+            }
+            if (typeof row.proposal_id === 'string' && row.proposal_id) {
+                map[row.proposal_id] = comment
+            }
+        }
+        return map
+    } catch (err) {
+        console.warn('[getProposalCoachCommentsCore] Non-blocking warning:', err)
+        return {}
     }
 }

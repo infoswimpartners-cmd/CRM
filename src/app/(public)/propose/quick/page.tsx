@@ -16,6 +16,10 @@ import {
     markCoachNotificationRead,
 } from '@/lib/coach-notification-store'
 import {
+    listConsultationThreadCore,
+    listPendingConsultationClaimsCore,
+} from '@/lib/lead-assignment-core'
+import {
     buildCoachReportUrl,
     buildCoachStudentUrl,
     computeAgeFromBirthDate,
@@ -31,7 +35,12 @@ import {
     isPlaceholderLocation,
     parseCandidateLocations,
 } from '@/lib/lead-location-proposal'
-import { detectScarceScheduleLead } from '@/lib/lead-schedule-proposal'
+import {
+    LEAD_CONSULTATION_STATUS,
+    detectScarceScheduleLead,
+    isUndecidedScheduleLead,
+    requiresConsultationAdminApproval,
+} from '@/lib/lead-schedule-proposal'
 import {
     QuickCoachCasePortalClient,
     type QuickCaseAssignedDetail,
@@ -98,10 +107,7 @@ function buildGoogleCalendarTemplateUrl(params: {
 }
 
 /**
- * コーチ専用・ログイン不要クイック案件確認＆アサイン／提案／キャンセルページ (/propose/quick?t=...)
- * - verifyCoachCaseQuickToken とレガシー verifyCoachQuickProposeToken の両方をシームレスに検証
- * - 募集中時は「予定プール（選定候補）の明示＋希望日時で即アサイン確定」と「別日程・別会場提案」の両方を提供
- * - 担当確定時は生徒詳細・カレンダー追加(.ics / Google Cal)・カルテ・報告・辞退をログイン不要で完結
+ * コーチ専用・ログイン不要クイック案件確認＆アサイン／日程相談／提案／キャンセルページ (/propose/quick?t=...)
  */
 export default async function CoachQuickProposePage({
     searchParams,
@@ -114,7 +120,12 @@ export default async function CoachQuickProposePage({
     const rawNid = typeof params.nid === 'string' ? params.nid.trim() : ''
 
     const initialMode: QuickCaseInitialMode =
-        rawMode === 'assign' || rawMode === 'propose' || rawMode === 'cancel' || rawMode === 'view'
+        rawMode === 'assign' ||
+        rawMode === 'propose' ||
+        rawMode === 'cancel' ||
+        rawMode === 'consult' ||
+        rawMode === 'finalize' ||
+        rawMode === 'view'
             ? rawMode
             : 'view'
 
@@ -180,7 +191,6 @@ export default async function CoachQuickProposePage({
         )
     }
 
-    // ?nid=<id> が付与されている場合は開封時に既読を記録（非ブロッキング保護）
     if (rawNid) {
         await markCoachNotificationRead(coachId, rawNid).catch(() => false)
     }
@@ -196,11 +206,13 @@ export default async function CoachQuickProposePage({
         existingProposalsRes,
         linkedSchedulesRes,
         notifications,
+        consultationThread,
+        pendingClaimsMap,
     ] = await Promise.all([
         supabaseAdmin.from('leads').select('*').eq('id', leadId).maybeSingle(),
         supabaseAdmin
             .from('profiles')
-            .select('id, full_name, google_refresh_token')
+            .select('id, full_name, google_refresh_token, line_friend_url')
             .eq('id', coachId)
             .maybeSingle(),
         supabaseAdmin
@@ -233,6 +245,10 @@ export default async function CoachQuickProposePage({
             .ilike('notes', `%案件ID: ${leadId}%`)
             .order('start_time', { ascending: true }),
         listCoachNotifications(coachId, 50).catch(() => []),
+        listConsultationThreadCore(leadId).catch(() => []),
+        listPendingConsultationClaimsCore([leadId]).catch(
+            () => ({} as Record<string, Array<{ coachId: string; coachName: string }>>)
+        ),
     ])
 
     const lead = leadRes.data
@@ -259,7 +275,6 @@ export default async function CoachQuickProposePage({
         )
     }
 
-    // この案件に紐づく通知履歴（既読状況およびキャンセル・担当変更履歴の特定）
     const leadNotifications = notifications.filter((n) => n.leadId === lead.id)
     const unreadLeadNotificationCount = leadNotifications.filter((n) => !n.readAt).length
     const targetNotif = rawNid ? notifications.find((n) => n.id === rawNid) : leadNotifications[0]
@@ -303,15 +318,26 @@ export default async function CoachQuickProposePage({
         }
     }
 
-    // ケース状態の判定
+    // ケース状態の判定（日程相談中 consultation_self と 体験確定 assigned_self を明確に区別）
     let caseState: QuickCaseStateKind = 'open'
     if (lead.status === 'キャンセル') {
         caseState = 'cancelled'
+    } else if (lead.assigned_coach_id === coachId && lead.status === LEAD_CONSULTATION_STATUS) {
+        caseState = 'consultation_self'
     } else if (lead.assigned_coach_id === coachId) {
         caseState = 'assigned_self'
-    } else if (lead.assigned_coach_id || lead.status === '体験確定') {
+    } else if (
+        lead.assigned_coach_id ||
+        lead.status === '体験確定' ||
+        lead.status === LEAD_CONSULTATION_STATUS
+    ) {
         caseState = 'assigned_other'
     }
+
+    const isUndecided = isUndecidedScheduleLead(lead)
+    const requiresConsultApproval = requiresConsultationAdminApproval(lead)
+    const pendingClaims = pendingClaimsMap[lead.id] || []
+    const hasPendingConsultationClaimByMe = pendingClaims.some((c) => c.coachId === coachId)
 
     // 表示設定（募集中時の個人情報マスク）をサーバー側で厳格適用
     const configMap = new Map<string, string | null>()
@@ -349,7 +375,6 @@ export default async function CoachQuickProposePage({
                 ? `${Math.floor(ageVal / 10) * 10}代`
                 : `${ageVal}歳`
 
-    // コーチの実績・対応可能プール一覧を解決
     const allFacilities = (facilitiesRes.data || []) as Array<{ id: string; name: string }>
     const facMap = new Map(allFacilities.map((f) => [f.id, f.name.trim()]))
     const coachFacilitySet = new Set<string>()
@@ -381,9 +406,9 @@ export default async function CoachQuickProposePage({
     const flexibleLocation = detectFlexibleLocationLead(lead)
     const scarceSchedule = detectScarceScheduleLead(lead)
 
-    // 自己担当確定時の詳細構築（自分が担当確定している場合のみ生氏名・カルテリンクを展開）
+    // 自己担当時（日程相談中 または 体験確定）のみ生氏名等を展開
     let assignedDetail: QuickCaseAssignedDetail | null = null
-    if (caseState === 'assigned_self') {
+    if (caseState === 'assigned_self' || caseState === 'consultation_self') {
         const rawSchedules = ((linkedSchedulesRes.data || []) as Array<{
             id: string
             title: string | null
@@ -500,6 +525,7 @@ export default async function CoachQuickProposePage({
                 token={activeCaseToken}
                 proposalToken={activeProposalToken}
                 coachName={coach.full_name || 'コーチ'}
+                coachHasLineFriendUrl={Boolean(coach.line_friend_url)}
                 boardUrl={boardUrl}
                 initialMode={initialMode}
                 notificationId={rawNid || null}
@@ -507,6 +533,10 @@ export default async function CoachQuickProposePage({
                 unreadLeadNotificationCount={unreadLeadNotificationCount}
                 caseState={caseState}
                 hasGoogleCalendarConnected={Boolean(coach.google_refresh_token)}
+                isUndecidedSchedule={isUndecided}
+                requiresConsultationApproval={requiresConsultApproval}
+                hasPendingConsultationClaimByMe={hasPendingConsultationClaimByMe}
+                initialConsultationThread={consultationThread}
                 leadSummary={{
                     id: lead.id,
                     displayName,

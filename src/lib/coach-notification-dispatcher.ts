@@ -11,6 +11,7 @@ import {
     buildCalendarEventIcsUrl,
     buildCoachBoardUrl,
     buildCoachCaseQuickUrl,
+    buildCustomerScheduleSelectUrl,
     resolveProposalAppUrl,
 } from '@/lib/proposal-token'
 import {
@@ -25,7 +26,11 @@ import {
     isPlaceholderLocation,
     parseCandidateLocations,
 } from '@/lib/lead-location-proposal'
-import { detectScarceScheduleLead } from '@/lib/lead-schedule-proposal'
+import {
+    detectScarceScheduleLead,
+    isUndecidedScheduleLead,
+    requiresConsultationAdminApproval,
+} from '@/lib/lead-schedule-proposal'
 import { isNinetyMinuteLead } from '@/lib/lead-datetime'
 import {
     getCoachPersonalLineLink,
@@ -33,6 +38,9 @@ import {
     type CoachNotificationChannels,
     type CoachNotificationType,
 } from '@/lib/coach-notification-store'
+import { buildCustomerConsultationAssignedLineMessages } from '@/lib/line-trial-reception-card'
+
+export { buildCustomerConsultationAssignedLineMessages }
 
 export interface NotifyCoachAssignmentConfirmedParams {
     coachId: string
@@ -2078,16 +2086,19 @@ export async function notifyCoachLeadRecruitment(
 
     const flexDetect = detectFlexibleLocationLead(lead)
     const scarceDetect = detectScarceScheduleLead(lead)
+    const isUndecidedLead = isUndecidedScheduleLead(lead)
+    const needsConsultationApproval = isUndecidedLead && requiresConsultationAdminApproval(lead)
     const matchReasonsText =
         params.matchReasons && params.matchReasons.length > 0
             ? params.matchReasons.join(' / ')
             : null
 
-    const quickAssignUrl = leadId
+    const quickPrimaryMode = isUndecidedLead ? 'consult' : 'assign'
+    const quickPrimaryUrl = leadId
         ? buildCoachCaseQuickUrl({
               leadId,
               coachId: params.coachId,
-              mode: 'assign',
+              mode: quickPrimaryMode,
               nid: notificationId,
               baseUrl,
           })
@@ -2101,7 +2112,17 @@ export async function notifyCoachLeadRecruitment(
               nid: notificationId,
               baseUrl,
           })
-        : quickAssignUrl
+        : quickPrimaryUrl
+
+    const primaryCtaLabel = isUndecidedLead
+        ? needsConsultationApproval
+            ? '🙋 日程相談の担当に立候補する（本部承認制）'
+            : '🙋 担当として日程相談を引き受ける（ログイン不要）'
+        : '✅ 希望日時・選定プールで即アサイン（ログイン不要）'
+
+    const secondaryCtaLabel = isUndecidedLead
+        ? '📅 候補日程を提案（ログイン不要）'
+        : '📅 別日程・別プールを提案（ログイン不要）'
 
     const boardUrl = buildCoachBoardUrl({
         coachId: params.coachId,
@@ -2131,20 +2152,24 @@ export async function notifyCoachLeadRecruitment(
             (async () => {
                 try {
                     const badges: string[] = []
+                    if (isUndecidedLead) badges.push('💬日程相談希望')
                     if (params.isAdminCuratedLocation) badges.push('📍本部プール選定済')
                     if (is90Min) badges.push('⏱90分希望')
                     if (flexDetect.badgeLabel) badges.push(`🚗${flexDetect.badgeLabel}`)
-                    if (scarceDetect.badgeLabel) badges.push(`📅${scarceDetect.badgeLabel}`)
+                    if (scarceDetect.badgeLabel && !isUndecidedLead) {
+                        badges.push(`📅${scarceDetect.badgeLabel}`)
+                    }
 
                     const pushTextLines = [
                         `📢 *【新規レッスン案件】${areaLabel}（${displayCustomerName}）*`,
                         badges.length > 0 ? `[${badges.join(' / ')}]` : null,
                         `・${locationHeaderLabel}：${candidateInlineLabel}`,
                         `・希望日時：${dt1}${dt2 ? ` / ${dt2}` : ''}`,
+                        availableTimes ? `・可能な曜日・時間帯：${availableTimes}` : null,
                         `・属性/目標：${genderLabel}・${ageGradeLabel} ｜ ${skillLevel}`,
                         '',
-                        `▼ 希望日時・選定プールで即アサイン（ログイン不要）\n${quickAssignUrl}`,
-                        `▼ 別日程・別プールを提案する（ログイン不要）\n${quickProposeUrl}`,
+                        `▼ ${primaryCtaLabel}\n${quickPrimaryUrl}`,
+                        `▼ ${secondaryCtaLabel}\n${quickProposeUrl}`,
                     ].filter(Boolean)
 
                     const locationAndDateWidgets: Record<string, any>[] = [
@@ -2184,13 +2209,19 @@ export async function notifyCoachLeadRecruitment(
                             },
                         })
                     }
-                    if (flexDetect.isFlexible || scarceDetect.isScarce) {
+                    if (isUndecidedLead || flexDetect.isFlexible || scarceDetect.isScarce) {
                         const tips: string[] = []
-                        if (flexDetect.badgeLabel) {
-                            tips.push(`🚗 ${flexDetect.badgeLabel}（対応可能な別プールの提案アサインも歓迎）`)
-                        }
-                        if (scarceDetect.reason) {
+                        if (isUndecidedLead) {
+                            tips.push(
+                                needsConsultationApproval
+                                    ? '💬 日程相談ご希望案件です（ご要望ありのため担当立候補は本部承認後に開始となります）。候補日程のご提案も歓迎です。'
+                                    : '💬 日程相談ご希望案件です。ワンタップで担当を引き受けるとお客様へあなたの公式LINEが案内され、直接日程をすり合わせてから本確定できます。'
+                            )
+                        } else if (scarceDetect.reason) {
                             tips.push(`📅 ${scarceDetect.reason}`)
+                        }
+                        if (flexDetect.badgeLabel) {
+                            tips.push(`🚗 ${flexDetect.badgeLabel}（対応可能な別プールの提案も歓迎）`)
                         }
                         locationAndDateWidgets.push({
                             textParagraph: {
@@ -2239,7 +2270,9 @@ export async function notifyCoachLeadRecruitment(
                             cardId: `coach_lead_recruit_${notificationId}`,
                             card: {
                                 header: {
-                                    title: '📢 新規レッスン案件のご案内',
+                                    title: isUndecidedLead
+                                        ? '📢 新規案件のご案内（日程相談希望）'
+                                        : '📢 新規レッスン案件のご案内',
                                     subtitle: `${areaLabel} ｜ ${candidateInlineLabel}`,
                                 },
                                 sections: [
@@ -2257,13 +2290,13 @@ export async function notifyCoachLeadRecruitment(
                                                 buttonList: {
                                                     buttons: [
                                                         {
-                                                            text: '✅ 希望日時・プールで即アサイン（ログイン不要）',
+                                                            text: primaryCtaLabel,
                                                             onClick: {
-                                                                openLink: { url: quickAssignUrl },
+                                                                openLink: { url: quickPrimaryUrl },
                                                             },
                                                         },
                                                         {
-                                                            text: '📅 別日程・別プールを提案（ログイン不要）',
+                                                            text: secondaryCtaLabel,
                                                             onClick: {
                                                                 openLink: { url: quickProposeUrl },
                                                             },
@@ -2302,12 +2335,16 @@ export async function notifyCoachLeadRecruitment(
         tasks.push(
             (async () => {
                 try {
-                    const subject = `【Swim Partners】新規レッスン案件（${areaLabel} / ${candidateInlineLabel}）`
+                    const subject = isUndecidedLead
+                        ? `【Swim Partners】新規案件・日程相談希望（${areaLabel} / ${candidateInlineLabel}）`
+                        : `【Swim Partners】新規レッスン案件（${areaLabel} / ${candidateInlineLabel}）`
                     const plainLines = [
                         `${coachName} コーチ`,
                         '',
                         '担当エリア・実績に合致する新規体験レッスン案件が登録されました。',
-                        'ポータルにログインせず、下記リンクからそのまま「即アサイン」または「別日程・別プール提案」が可能です。',
+                        isUndecidedLead
+                            ? 'お客様は「日程を相談して決めたい」をご希望です。下記リンク（ログイン不要）から先行して担当を引き受け、お客様とLINE等で日程を相談してから本確定できます。'
+                            : 'ポータルにログインせず、下記リンクからそのまま「即アサイン」または「別日程・別プール提案」が可能です。',
                         '',
                         `■ ${locationHeaderLabel}`,
                         candidateListDisplay,
@@ -2326,31 +2363,40 @@ export async function notifyCoachLeadRecruitment(
                         cleanNotes ? `・備考・ご要望： ${cleanNotes}` : null,
                         matchReasonsText ? `・適合理由： ${matchReasonsText}` : null,
                         '',
-                        `▼ 希望日時・選定プールで即アサインする（ログイン不要）\n${quickAssignUrl}`,
-                        `\n▼ 別日程・別プールを提案する（ログイン不要）\n${quickProposeUrl}`,
+                        `▼ ${primaryCtaLabel}\n${quickPrimaryUrl}`,
+                        `\n▼ ${secondaryCtaLabel}\n${quickProposeUrl}`,
                         `\n▼ マイ通知・案件ボード（ログイン不要）\n${boardUrl}`,
                     ].filter(Boolean)
 
                     const noticeParts: string[] = []
+                    if (isUndecidedLead) {
+                        noticeParts.push(
+                            needsConsultationApproval
+                                ? '💬 <b>日程相談ご希望案件（本部承認制）</b>：ご要望（女性コーチ希望・指名等）が含まれるため、立候補後に本部が確認して担当確定いたします。'
+                                : '💬 <b>日程相談ご希望案件</b>：担当を引き受けるとお客様へあなたの公式LINEが案内され、直接日程をすり合わせてから体験確定（決済案内送信）へ進められます。'
+                        )
+                    } else if (scarceDetect.reason) {
+                        noticeParts.push(`📅 ${escapeHtml(scarceDetect.reason)}`)
+                    }
                     if (flexDetect.badgeLabel) {
                         noticeParts.push(
-                            `🚗 <b>${escapeHtml(flexDetect.badgeLabel)}</b>：対応可能な別プールを指定してアサイン・提案いただくことも可能です。`
+                            `🚗 <b>${escapeHtml(flexDetect.badgeLabel)}</b>：対応可能な別プールを指定して提案いただくことも可能です。`
                         )
-                    }
-                    if (scarceDetect.reason) {
-                        noticeParts.push(`📅 ${escapeHtml(scarceDetect.reason)}`)
                     }
 
                     const html = buildHtmlEmailShell({
                         accentColor: '#0284C7',
-                        badgeText: params.isAdminCuratedLocation
-                            ? 'NEW CASE ｜ 本部選定プール確認済'
-                            : 'NEW CASE ｜ 新規募集案件',
+                        badgeText: isUndecidedLead
+                            ? 'NEW CASE ｜ 日程相談希望'
+                            : params.isAdminCuratedLocation
+                              ? 'NEW CASE ｜ 本部選定プール確認済'
+                              : 'NEW CASE ｜ 新規募集案件',
                         heading: `新規レッスン案件（${areaLabel}）`,
                         subheading: `${locationHeaderLabel}：${candidateInlineLabel}`,
                         coachName,
-                        introHtml:
-                            '<p style="margin:0;">稼働エリア・実績に合致する新規案件のご案内です。ポータルへのログイン不要で、下のボタンから即アサインまたは別日程提案が行えます。</p>',
+                        introHtml: isUndecidedLead
+                            ? '<p style="margin:0;">お客様が日程相談をご希望の新規案件です。ログイン不要で下のボタンから「担当として日程相談を開始」または「候補日程の提案」が行えます。</p>'
+                            : '<p style="margin:0;">稼働エリア・実績に合致する新規案件のご案内です。ポータルへのログイン不要で、下のボタンから即アサインまたは別日程提案が行えます。</p>',
                         sections: [
                             {
                                 title: '場所・希望スケジュール',
@@ -2393,13 +2439,13 @@ export async function notifyCoachLeadRecruitment(
                         noticeHtml: noticeParts.length > 0 ? noticeParts.join('<br>') : null,
                         buttons: [
                             {
-                                label: '✅ 希望日時・選定プールで即アサイン（ログイン不要）',
-                                url: quickAssignUrl,
+                                label: primaryCtaLabel,
+                                url: quickPrimaryUrl,
                                 primary: true,
                                 color: '#0284C7',
                             },
                             {
-                                label: '📅 別日程・別プールを提案する（ログイン不要）',
+                                label: secondaryCtaLabel,
                                 url: quickProposeUrl,
                             },
                             {
@@ -2463,24 +2509,33 @@ export async function notifyCoachLeadRecruitment(
                     const flexMsg = buildCoachLineFlexCard({
                         altText: `【新規案件】${areaLabel}｜${candidateInlineLabel}｜第1希望:${dt1}`,
                         accentColor: '#0284C7',
-                        badgeLabel: params.isAdminCuratedLocation
-                            ? 'NEW CASE ｜ 本部選定プール確認済'
-                            : 'NEW CASE ｜ 新規募集案件',
+                        badgeLabel: isUndecidedLead
+                            ? 'NEW CASE ｜ 日程相談希望'
+                            : params.isAdminCuratedLocation
+                              ? 'NEW CASE ｜ 本部選定プール確認済'
+                              : 'NEW CASE ｜ 新規募集案件',
                         title: `新規案件（${areaLabel}）`,
                         subtitle: `${displayCustomerName} ｜ ${genderLabel}・${ageGradeLabel}`,
                         rows,
-                        noteText:
-                            'ログイン不要でそのまま即アサイン確定または別日程提案が行えます。',
+                        noteText: isUndecidedLead
+                            ? 'ログイン不要で「担当として日程相談を開始」または「候補日程の提案」が行えます。'
+                            : 'ログイン不要でそのまま即アサイン確定または別日程提案が行えます。',
                         buttons: [
                             {
                                 kind: 'uri',
-                                label: '✅ 希望日時・プールで即アサイン',
-                                uri: quickAssignUrl,
+                                label: isUndecidedLead
+                                    ? needsConsultationApproval
+                                        ? '🙋 日程相談の担当に立候補'
+                                        : '🙋 担当として日程相談を開始'
+                                    : '✅ 希望日時・プールで即アサイン',
+                                uri: quickPrimaryUrl,
                                 primary: true,
                             },
                             {
                                 kind: 'uri',
-                                label: '📅 別日程・別プールを提案する',
+                                label: isUndecidedLead
+                                    ? '📅 候補日程を提案する'
+                                    : '📅 別日程・別プールを提案する',
                                 uri: quickProposeUrl,
                             },
                             {
@@ -2521,6 +2576,8 @@ export async function notifyCoachLeadRecruitment(
             candidateLocations: concreteCandidates.length > 0 ? concreteCandidates : rawCandidates,
             candidateInlineLabel,
             isAdminCuratedLocation: Boolean(params.isAdminCuratedLocation),
+            isUndecidedLead,
+            needsConsultationApproval,
             datetime1: dt1,
             datetime2: dt2,
             datetime3: dt3,
@@ -2532,11 +2589,1574 @@ export async function notifyCoachLeadRecruitment(
             skillLevel,
             notes: cleanNotes || null,
             matchReasons: params.matchReasons || [],
-            quickAssignUrl,
+            quickAssignUrl: quickPrimaryUrl,
             quickProposeUrl,
         },
         channels,
-        quickUrl: quickAssignUrl,
+        quickUrl: quickPrimaryUrl,
+    })
+
+    return {
+        notificationId,
+        gchatSent: channels.gchat === 'sent',
+        emailSent: channels.email === 'sent',
+        lineSent: channels.line === 'sent',
+    }
+}
+
+// ============================================================================
+// Wave 3: 先行コーチ担当（status = '日程相談中'）＆ 双方向日程相談ディスパッチャ
+// ============================================================================
+
+/**
+ * 4. コーチ向け：先行担当決定（status = '日程相談中'）の確定・顧客カルテ詳細＆本確定導線通知
+ */
+export async function notifyCoachConsultationAssigned(params: {
+    coachId: string
+    coachName?: string | null
+    coachEmail?: string | null
+    lead: Record<string, any>
+    studentId?: string | null
+    assignedByLabel?: string | null
+}): Promise<CoachNotificationDispatchResult> {
+    const supabaseAdmin = createAdminClient()
+    const notificationId = crypto.randomUUID()
+    const baseUrl = resolveProposalAppUrl()
+
+    const { coachName, coachEmail } = await resolveCoachProfileInfo(
+        supabaseAdmin,
+        params.coachId,
+        params.coachName,
+        params.coachEmail
+    )
+
+    const lead = params.lead || {}
+    const leadId = String(lead.id || '').trim()
+    const studentName = safeText(lead.name, 'お客様')
+    const studentKana = (lead.full_name_kana || '').trim() || null
+    const studentNameDisplay = studentKana
+        ? `${studentName} 様（${studentKana}）`
+        : `${studentName} 様`
+
+    const genderLabel = safeText(lead.gender, '未設定')
+    const ageGradeLabel = formatAgeAndGradeLabel(lead.birth_date)
+
+    let secondStudentSummary: string | null = null
+    if (lead.second_student_name) {
+        const secGender = safeText(lead.second_student_gender, '未設定')
+        const secAge = formatAgeAndGradeLabel(lead.second_student_birth_date)
+        secondStudentSummary = `${lead.second_student_name} 様（${secGender} / ${secAge}）`
+    }
+
+    const areaLabel = safeText(lead.area, '未設定')
+    const candidatePools = parseCandidateLocations(lead.lesson_location)
+        .filter((c) => !isPlaceholderLocation(c))
+        .join(' / ')
+    const poolLabel = candidatePools || safeText(lead.lesson_location, 'お客様と相談して決定')
+    const availableTimes = safeText(lead.available_times, '未入力（LINEまたはWeb相談にて調整）')
+    const frequency = (lead.frequency || '').trim() || null
+    const skillLevel = safeText(lead.skill_level || lead.concern, '未設定')
+    const cleanNotes = sanitizeCoachVisibleNotes(lead.notes)
+    const assignedBy = (params.assignedByLabel || '').trim() || '担当決定'
+
+    const finalizeUrl = leadId
+        ? buildCoachCaseQuickUrl({
+              leadId,
+              coachId: params.coachId,
+              mode: 'finalize',
+              nid: notificationId,
+              baseUrl,
+          })
+        : buildCoachBoardUrl({ coachId: params.coachId, tab: 'assigned', baseUrl })
+
+    const consultUrl = leadId
+        ? buildCoachCaseQuickUrl({
+              leadId,
+              coachId: params.coachId,
+              mode: 'consult',
+              nid: notificationId,
+              baseUrl,
+          })
+        : finalizeUrl
+
+    const boardUrl = buildCoachBoardUrl({
+        coachId: params.coachId,
+        tab: 'assigned',
+        baseUrl,
+    })
+
+    const titleText = `担当決定・日程相談開始（${studentName}様 / ${areaLabel}）`
+    const summaryText = `${studentName} 様の担当コーチ（日程相談中）に決定しました。日時合意後に「体験確定」へ進めてください。`
+
+    const channels: CoachNotificationChannels = {
+        gchat: 'skipped',
+        email: 'skipped',
+        line: 'skipped',
+    }
+
+    const [gchatDest, personalLine] = await Promise.all([
+        resolveCoachGoogleChatDestination(params.coachId, coachName),
+        getCoachPersonalLineLink(params.coachId),
+    ])
+
+    const tasks: Promise<void>[] = []
+
+    // --- Channel 1: Google Chat ---
+    if (gchatDest) {
+        tasks.push(
+            (async () => {
+                try {
+                    const pushText = [
+                        `🤝 *【担当決定・日程相談中】${studentName} 様（${areaLabel}）*`,
+                        'お客様へあなたの公式LINE追加URLをご案内しました（まだ体験料の請求枠は発行されていません）。',
+                        `・希望曜日/時間帯：${availableTimes}`,
+                        `・予定プール候補：${poolLabel}`,
+                        '',
+                        `▼ 合意した日時・プールで「体験確定」にする（ログイン不要）\n${finalizeUrl}`,
+                        `▼ Web相談メッセージ・選択用候補枠を送る（ログイン不要）\n${consultUrl}`,
+                    ].join('\n')
+
+                    const widgets: Record<string, any>[] = [
+                        {
+                            decoratedText: {
+                                topLabel: 'お客様 / 属性',
+                                text: `${studentNameDisplay}\n${genderLabel} / ${ageGradeLabel}${secondStudentSummary ? `\n2人目: ${secondStudentSummary}` : ''}`,
+                                wrapText: true,
+                            },
+                        },
+                        {
+                            decoratedText: {
+                                topLabel: '希望エリア / 候補プール',
+                                text: `エリア: ${areaLabel}\n候補: ${poolLabel}`,
+                                wrapText: true,
+                            },
+                        },
+                        {
+                            decoratedText: {
+                                topLabel: 'ご希望の曜日・時間帯',
+                                text: `${availableTimes}${frequency ? `\n希望頻度: ${frequency}` : ''}`,
+                                wrapText: true,
+                            },
+                        },
+                        {
+                            decoratedText: {
+                                topLabel: '現在の泳力・目標',
+                                text: skillLevel,
+                                wrapText: true,
+                            },
+                        },
+                    ]
+                    if (cleanNotes) {
+                        widgets.push({
+                            decoratedText: {
+                                topLabel: 'ご要望・備考メモ',
+                                text: cleanNotes,
+                                wrapText: true,
+                            },
+                        })
+                    }
+                    widgets.push({
+                        textParagraph: {
+                            text: '💡 <b>次のステップ</b>：お客様からあなたの公式LINEへ連絡が入ります（LINE未追加のお客様へも下の「Web相談・候補送信」から直接連絡・候補日提示が可能です）。日時とプールが決まりましたら<b>「合意した日時・プールで体験確定する」</b>を押してください（その時点で決済リンクが自動送信されます）。',
+                        },
+                    })
+
+                    const cardsV2 = [
+                        {
+                            cardId: `coach_consult_assigned_${notificationId}`,
+                            card: {
+                                header: {
+                                    title: '🤝 担当決定（日程相談中）',
+                                    subtitle: `${studentName} 様 ｜ ${areaLabel}`,
+                                },
+                                sections: [
+                                    {
+                                        header: `お客様詳細（${assignedBy}）`,
+                                        widgets,
+                                    },
+                                    {
+                                        widgets: [
+                                            {
+                                                buttonList: {
+                                                    buttons: [
+                                                        {
+                                                            text: '📅 合意した日時・プールで体験確定する',
+                                                            onClick: { openLink: { url: finalizeUrl } },
+                                                        },
+                                                        {
+                                                            text: '💬 Web相談・候補送信（ログイン不要）',
+                                                            onClick: { openLink: { url: consultUrl } },
+                                                        },
+                                                        {
+                                                            text: '🗂 マイ通知・担当ボード',
+                                                            onClick: { openLink: { url: boardUrl } },
+                                                        },
+                                                    ],
+                                                },
+                                            },
+                                        ],
+                                    },
+                                ],
+                            },
+                        },
+                    ]
+
+                    const ok = await sendGoogleChatMessage(gchatDest, pushText, undefined, cardsV2)
+                    channels.gchat = ok ? 'sent' : 'failed'
+                } catch (err) {
+                    console.error('[CoachNotificationDispatcher] GChat consultation assigned error:', err)
+                    channels.gchat = 'failed'
+                }
+            })()
+        )
+    }
+
+    // --- Channel 2: Email ---
+    if (coachEmail) {
+        tasks.push(
+            (async () => {
+                try {
+                    const subject = `【Swim Partners】担当決定・日程相談開始（${studentName}様 / ${areaLabel}）`
+                    const plainLines = [
+                        `${coachName} コーチ`,
+                        '',
+                        `${studentName} 様の体験レッスン担当コーチ（ステータス：日程相談中）に決定いたしました。`,
+                        'お客様へはあなたの公式LINE追加URLをご案内しております（まだ体験料の請求枠・カレンダー本予定は作成されていません）。',
+                        '',
+                        '■ お客様（生徒）情報',
+                        `・お名前： ${studentNameDisplay}`,
+                        `・性別 / 年齢： ${genderLabel} / ${ageGradeLabel}`,
+                        secondStudentSummary ? `・2人目： ${secondStudentSummary}` : null,
+                        `・希望エリア： ${areaLabel}`,
+                        `・候補プール： ${poolLabel}`,
+                        `・希望曜日・時間帯： ${availableTimes}`,
+                        frequency ? `・希望頻度： ${frequency}` : null,
+                        `・泳力・目標： ${skillLevel}`,
+                        cleanNotes ? `・ご要望・備考： ${cleanNotes}` : null,
+                        '',
+                        '■ 今後の進め方（ログイン不要）',
+                        '1. お客様からのLINE連絡（または下記「Web相談・候補送信」）にて実施日時とプールをご相談ください。',
+                        '2. 日時が決まりましたら、下記「合意した日時・プールで体験確定する」から本確定してください（自動でお客様へ予約確定＆決済リンクが送信されます）。',
+                        '',
+                        `▼ 合意した日時・プールで体験確定する（ログイン不要）\n${finalizeUrl}`,
+                        `\n▼ Web相談・候補送信（ログイン不要）\n${consultUrl}`,
+                        `\n▼ マイ通知・担当ボード\n${boardUrl}`,
+                    ].filter(Boolean)
+
+                    const html = buildHtmlEmailShell({
+                        accentColor: '#0D9488',
+                        badgeText: 'CONSULTATION ASSIGNED ｜ 担当決定・日程相談中',
+                        heading: `${studentName} 様の担当（日程相談中）に決定しました`,
+                        subheading: `${areaLabel} ｜ ${poolLabel}`,
+                        coachName,
+                        introHtml:
+                            '<p style="margin:0;">お客様へあなたの公式LINE追加URLをご案内いたしました。LINEまたは下のWeb相談画面で日時・プールが決まりましたら、「合意した日時・プールで体験確定する」ボタンから本確定へお進みください。</p>',
+                        sections: [
+                            {
+                                title: 'お客様・ご希望条件',
+                                rows: [
+                                    { label: 'お名前', value: studentNameDisplay, highlight: true },
+                                    { label: '性別 / 年齢', value: `${genderLabel} / ${ageGradeLabel}` },
+                                    ...(secondStudentSummary
+                                        ? [{ label: '2人目生徒', value: secondStudentSummary }]
+                                        : []),
+                                    { label: '希望エリア', value: areaLabel },
+                                    { label: '候補プール', value: poolLabel },
+                                    {
+                                        label: '希望曜日・時間帯',
+                                        value: availableTimes,
+                                        highlight: true,
+                                    },
+                                    ...(frequency ? [{ label: '希望頻度', value: frequency }] : []),
+                                    { label: '泳力・目標', value: skillLevel },
+                                    ...(cleanNotes
+                                        ? [{ label: 'ご要望・備考', value: cleanNotes }]
+                                        : []),
+                                ],
+                            },
+                        ],
+                        noticeHtml:
+                            '※この時点ではまだお客様への体験料請求（決済URL）は発行されていません。日時合意後に「体験確定」を実行すると、予約確定カード・決済リンク・Googleカレンダー予定が自動作成されます。',
+                        buttons: [
+                            {
+                                label: '📅 合意した日時・プールで体験確定する（ログイン不要）',
+                                url: finalizeUrl,
+                                primary: true,
+                                color: '#0D9488',
+                            },
+                            {
+                                label: '💬 Web相談・候補送信を開く（ログイン不要）',
+                                url: consultUrl,
+                            },
+                            {
+                                label: '🗂 マイ通知・担当ボードを開く',
+                                url: boardUrl,
+                            },
+                        ],
+                    })
+
+                    const ok = await emailService.sendEmail({
+                        to: coachEmail,
+                        subject,
+                        text: plainLines.join('\n'),
+                        html,
+                    })
+                    channels.email = ok ? 'sent' : 'failed'
+                } catch (err) {
+                    console.error('[CoachNotificationDispatcher] Email consultation assigned error:', err)
+                    channels.email = 'failed'
+                }
+            })()
+        )
+    }
+
+    // --- Channel 3: Personal LINE Flex ---
+    if (personalLine?.lineUserId) {
+        tasks.push(
+            (async () => {
+                try {
+                    const token = getOfficialLineAccessTokenSync()
+                    if (!token) {
+                        channels.line = 'failed'
+                        return
+                    }
+
+                    const rows: Array<{ label: string; value: string; highlightColor?: string }> = [
+                        {
+                            label: 'お客様',
+                            value: `${studentNameDisplay}（${genderLabel} / ${ageGradeLabel}）`,
+                            highlightColor: '#0D9488',
+                        },
+                        { label: 'エリア / 候補プール', value: `${areaLabel} / ${poolLabel}` },
+                        { label: '希望曜日・時間帯', value: availableTimes, highlightColor: '#0F172A' },
+                        { label: '泳力・目標', value: skillLevel },
+                    ]
+                    if (cleanNotes) {
+                        rows.push({ label: '備考', value: cleanNotes.slice(0, 160) })
+                    }
+
+                    const flexMsg = buildCoachLineFlexCard({
+                        altText: `【担当決定・日程相談中】${studentName}様（${areaLabel}）`,
+                        accentColor: '#0D9488',
+                        badgeLabel: 'CONSULTATION ASSIGNED',
+                        title: '担当決定（日程相談中）',
+                        subtitle: `${studentName} 様へあなたの公式LINEを案内しました`,
+                        rows,
+                        noteText:
+                            '日時・プールが決まりましたら「合意した日時で体験確定」を押すと決済案内が自動送信されます。',
+                        buttons: [
+                            {
+                                kind: 'uri',
+                                label: '📅 合意した日時・プールで体験確定',
+                                uri: finalizeUrl,
+                                primary: true,
+                            },
+                            {
+                                kind: 'uri',
+                                label: '💬 Web相談・候補送信（ログイン不要）',
+                                uri: consultUrl,
+                            },
+                            {
+                                kind: 'postback',
+                                label: '✅ 通知を確認済みにする',
+                                data: `action=coach_notif_ack&nid=${encodeURIComponent(notificationId)}&cid=${encodeURIComponent(params.coachId)}`,
+                                displayText: '担当決定（日程相談中）を確認しました',
+                            },
+                        ],
+                    })
+
+                    const ok = await lineService.pushMessages(
+                        personalLine.lineUserId,
+                        [flexMsg],
+                        token
+                    )
+                    channels.line = ok ? 'sent' : 'failed'
+                } catch (err) {
+                    console.error('[CoachNotificationDispatcher] LINE consultation assigned error:', err)
+                    channels.line = 'failed'
+                }
+            })()
+        )
+    }
+
+    await Promise.allSettled(tasks)
+
+    await recordCoachNotification({
+        id: notificationId,
+        coachId: params.coachId,
+        leadId: leadId || null,
+        studentId: params.studentId || null,
+        type: 'consultation_assigned',
+        title: titleText,
+        summary: summaryText,
+        details: {
+            coachName,
+            studentName,
+            studentKana,
+            area: areaLabel,
+            poolLabel,
+            availableTimes,
+            skillLevel,
+            notes: cleanNotes || null,
+            assignedByLabel: assignedBy,
+            finalizeUrl,
+            consultUrl,
+        },
+        channels,
+        quickUrl: finalizeUrl,
+    })
+
+    return {
+        notificationId,
+        gchatSent: channels.gchat === 'sent',
+        emailSent: channels.email === 'sent',
+        lineSent: channels.line === 'sent',
+    }
+}
+
+
+/**
+ * 5. 顧客向け：先行担当決定（status = '日程相談中'）時に担当コーチの公式LINE URL＆Web相談ページを案内する（案A）
+ */
+export async function notifyCustomerConsultationAssigned(params: {
+    lead: Record<string, any>
+    coachId: string
+    coachName: string
+    coachLineFriendUrl?: string | null
+    coachTitle?: string | null
+    customerSelectUrl?: string | null
+}): Promise<{ lineSent: boolean; emailSent: boolean }> {
+    const supabaseAdmin = createAdminClient()
+    const lead = params.lead || {}
+    if (lead.send_customer_notification === false) {
+        return { lineSent: false, emailSent: false }
+    }
+
+    const leadId = String(lead.id || '').trim()
+    let coachLineUrl = (params.coachLineFriendUrl || '').trim() || null
+    let coachTitle = (params.coachTitle || '').trim() || null
+
+    if (!coachLineUrl || !coachTitle) {
+        try {
+            let coachProfile: Record<string, any> | null = null
+            const primaryRes = await supabaseAdmin
+                .from('profiles')
+                .select('line_friend_url, coach_title')
+                .eq('id', params.coachId)
+                .maybeSingle()
+
+            if (primaryRes.error) {
+                const fallbackRes = await supabaseAdmin
+                    .from('profiles')
+                    .select('line_friend_url')
+                    .eq('id', params.coachId)
+                    .maybeSingle()
+                coachProfile = fallbackRes.data
+            } else {
+                coachProfile = primaryRes.data
+            }
+
+            if (!coachLineUrl && coachProfile?.line_friend_url) {
+                coachLineUrl = String(coachProfile.line_friend_url).trim()
+            }
+            if (!coachTitle && coachProfile?.coach_title) {
+                coachTitle = String(coachProfile.coach_title).trim()
+            }
+        } catch {
+            // 無視
+        }
+    }
+
+    const selectUrl =
+        (params.customerSelectUrl || '').trim() ||
+        (leadId ? buildCustomerScheduleSelectUrl(leadId, lead.proposal_round || 1) : null)
+
+    let targetLineUserId: string | null = (lead.line_user_id || '').trim() || null
+    let targetEmail: string | null = (lead.email || '').trim() || null
+    let matchedStudentId: string | null = null
+
+    if (!targetLineUserId || !targetEmail) {
+        try {
+            if (targetEmail) {
+                const { data: std } = await supabaseAdmin
+                    .from('students')
+                    .select('id, line_user_id, contact_email')
+                    .ilike('contact_email', targetEmail)
+                    .limit(1)
+                    .maybeSingle()
+                if (std) {
+                    matchedStudentId = String(std.id)
+                    if (!targetLineUserId && std.line_user_id) {
+                        targetLineUserId = String(std.line_user_id).trim()
+                    }
+                }
+            } else if (targetLineUserId) {
+                const { data: std } = await supabaseAdmin
+                    .from('students')
+                    .select('id, contact_email')
+                    .eq('line_user_id', targetLineUserId)
+                    .limit(1)
+                    .maybeSingle()
+                if (std) {
+                    matchedStudentId = String(std.id)
+                    if (!targetEmail && std.contact_email) {
+                        targetEmail = String(std.contact_email).trim()
+                    }
+                }
+            }
+        } catch {
+            // 無視
+        }
+    }
+
+    const customerName = safeText(lead.name, 'お客様')
+    const cleanCoachName = safeText(params.coachName, '担当').replace(/\s*コーチ$/, '')
+    const candidatePools = parseCandidateLocations(lead.lesson_location)
+        .filter((c) => !isPlaceholderLocation(c))
+        .join(' / ')
+
+    let lineSent = false
+    let emailSent = false
+
+    const tasks: Promise<void>[] = []
+
+    if (targetLineUserId) {
+        tasks.push(
+            (async () => {
+                try {
+                    const token = getOfficialLineAccessTokenSync()
+                    if (!token) return
+                    const built = buildCustomerConsultationAssignedLineMessages({
+                        customerName,
+                        coachName: cleanCoachName,
+                        coachTitle,
+                        coachLineFriendUrl: coachLineUrl,
+                        requestedArea: lead.area || null,
+                        candidatePool: candidatePools || null,
+                        customerSelectUrl: selectUrl,
+                    })
+                    const ok = await lineService.pushMessages(
+                        targetLineUserId!,
+                        built.messages,
+                        token
+                    )
+                    if (ok) {
+                        lineSent = true
+                        try {
+                            const { recordLineChatMessage } = await import(
+                                '@/lib/line-chat-service'
+                            )
+                            await recordLineChatMessage({
+                                lineUserId: targetLineUserId!,
+                                studentId: matchedStudentId,
+                                displayName: customerName,
+                                direction: 'outbound',
+                                senderType: 'system_auto',
+                                messageType: 'direct_chat',
+                                messageText: built.historyText,
+                                senderLabel: '担当コーチ決定・日程相談のご案内',
+                                status: 'sent',
+                                metadata: {
+                                    lead_id: leadId || null,
+                                    coach_id: params.coachId,
+                                    source: 'customer_consultation_assigned',
+                                },
+                            })
+                        } catch (logErr) {
+                            console.warn(
+                                '[CoachNotificationDispatcher] Failed to log customer consultation LINE card:',
+                                logErr
+                            )
+                        }
+                    }
+                } catch (err) {
+                    console.error(
+                        '[CoachNotificationDispatcher] Customer consultation LINE error:',
+                        err
+                    )
+                }
+            })()
+        )
+    }
+
+    if (targetEmail) {
+        tasks.push(
+            (async () => {
+                try {
+                    const subject = `【Swim Partners】担当コーチ決定・体験レッスン日程ご相談のご案内（${cleanCoachName}コーチ）`
+                    const plainLines = [
+                        `${customerName} 様`,
+                        '',
+                        'このたびは Swim Partners の体験レッスンにお申し込みいただき、誠にありがとうございます。',
+                        `体験レッスンの担当コーチが「${cleanCoachName} コーチ」に決定いたしました。`,
+                        '',
+                        'ご希望の日時や実施プールにつきまして、担当コーチと直接ご相談のうえ決定いただけます。',
+                        coachLineUrl
+                            ? [
+                                  '',
+                                  '▼ 担当コーチの公式LINEを追加して日程・場所を相談する',
+                                  coachLineUrl,
+                                  '※追加後、「お名前（フルネーム）」と「ご都合のよい曜日・時間帯」を1通お送りください。',
+                              ].join('\n')
+                            : null,
+                        selectUrl
+                            ? [
+                                  '',
+                                  '▼ Web画面で希望条件を送る・候補を見る（ログイン不要）',
+                                  selectUrl,
+                              ].join('\n')
+                            : null,
+                        '',
+                        '※体験日時が確定するまで料金は発生いたしません。日時が決まり次第、ご予約確定案内と事前決済リンクをお送りいたします。',
+                        '',
+                        '────────────────────',
+                        'Swim Partners（スイムパートナーズ）事務局',
+                        'https://swim-partners.com/',
+                    ].filter(Boolean)
+
+                    const buttonsHtml = [
+                        coachLineUrl && isHttpUrl(coachLineUrl)
+                            ? `<div style="margin-top:12px;"><a href="${escapeHtml(coachLineUrl)}" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;text-decoration:none;padding:14px 18px;border-radius:999px;font-size:14px;font-weight:700;background:#05A847;color:#FFFFFF;">💬 担当コーチの公式LINEを追加して日程・場所を相談する</a></div>`
+                            : '',
+                        selectUrl && isHttpUrl(selectUrl)
+                            ? `<div style="margin-top:10px;"><a href="${escapeHtml(selectUrl)}" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;text-decoration:none;padding:13px 18px;border-radius:999px;font-size:13px;font-weight:700;background:#F3F9FB;color:#0E4D64;border:1px solid #0E4D64;">📅 Web画面で希望条件を送る・候補を見る</a></div>`
+                            : '',
+                    ]
+                        .filter(Boolean)
+                        .join('')
+
+                    const html = `<!DOCTYPE html>
+<html lang="ja">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:16px;background:#F2F9FC;font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans','Noto Sans JP',sans-serif;color:#2D3748;">
+    <div style="max-width:560px;margin:0 auto;background:#FFFFFF;border-radius:16px;overflow:hidden;border:1px solid #D6EAF2;">
+        <div style="background:#0EA5E9;height:5px;"></div>
+        <div style="padding:24px 22px;">
+            <div style="font-size:11px;font-weight:700;color:#0284C7;letter-spacing:0.06em;">SWIM PARTNERS</div>
+            <h1 style="margin:6px 0 12px 0;font-size:19px;color:#0C4A6E;line-height:1.4;">担当コーチ決定・日程ご相談のご案内</h1>
+            <p style="margin:0 0 12px 0;font-size:14px;line-height:1.7;">${escapeHtml(customerName)} 様<br><br>体験レッスンの担当コーチが <b>${escapeHtml(cleanCoachName)} コーチ</b>${coachTitle ? `（${escapeHtml(coachTitle)}）` : ''} に決定いたしました。<br>ご希望の日時や実施プールにつきまして、担当コーチと直接ご相談いただけます。</p>
+            <div style="margin:16px 0;padding:14px;border-radius:12px;background:#F4FAFC;border:1px solid #CBE6F0;font-size:13px;line-height:1.65;">
+                <div><b>担当コーチ：</b>${escapeHtml(cleanCoachName)} コーチ</div>
+                ${lead.area ? `<div style="margin-top:4px;"><b>ご希望エリア：</b>${escapeHtml(String(lead.area))}</div>` : ''}
+                ${candidatePools ? `<div style="margin-top:4px;"><b>候補プール：</b>${escapeHtml(candidatePools)}</div>` : ''}
+                <div style="margin-top:6px;color:#0E4D64;font-size:12px;">※体験日時が決まるまで料金は発生いたしません。日時決定後にご予約確定案内とお支払いリンクをお送りいたします。</div>
+            </div>
+            ${buttonsHtml}
+            ${coachLineUrl ? '<p style="margin:12px 0 0 0;font-size:12px;color:#64748B;line-height:1.6;">※担当コーチのLINE追加後、「お名前（フルネーム）」と「ご都合のよい曜日・時間帯」を1通お送りいただくとスムーズです。</p>' : ''}
+        </div>
+    </div>
+</body>
+</html>`
+
+                    emailSent = await emailService.sendEmail({
+                        to: targetEmail,
+                        subject,
+                        text: plainLines.join('\n'),
+                        html,
+                    })
+                } catch (err) {
+                    console.error(
+                        '[CoachNotificationDispatcher] Customer consultation email error:',
+                        err
+                    )
+                }
+            })()
+        )
+    }
+
+    await Promise.allSettled(tasks)
+    return { lineSent, emailSent }
+}
+
+/**
+ * 6. コーチ向け：顧客からの相談メッセージ受信／希望曜日・時間帯更新のマルチチャネル通知
+ */
+export async function notifyCoachCustomerConsultationMessage(params: {
+    coachId: string
+    coachName?: string | null
+    coachEmail?: string | null
+    lead: Record<string, any>
+    message?: string | null
+    updatedAvailableTimes?: string | null
+    isBroadcastUpdate?: boolean
+}): Promise<CoachNotificationDispatchResult> {
+    const supabaseAdmin = createAdminClient()
+    const notificationId = crypto.randomUUID()
+    const baseUrl = resolveProposalAppUrl()
+
+    const { coachName, coachEmail } = await resolveCoachProfileInfo(
+        supabaseAdmin,
+        params.coachId,
+        params.coachName,
+        params.coachEmail
+    )
+
+    const lead = params.lead || {}
+    const leadId = String(lead.id || '').trim()
+    const isBroadcast = Boolean(params.isBroadcastUpdate || !lead.assigned_coach_id)
+    const notificationType: CoachNotificationType = isBroadcast
+        ? 'lead_conditions_updated'
+        : 'consultation_customer_message'
+
+    const nameMode = isBroadcast
+        ? await getRecruitmentNameDisplayMode(supabaseAdmin)
+        : 'show'
+    const customerDisplay = isBroadcast
+        ? maskRecruitmentCustomerName(lead.name, nameMode)
+        : `${safeText(lead.name, 'お客様')} 様`
+
+    const areaLabel = safeText(lead.area, 'エリア未指定')
+    const msgText = (params.message || '').trim() || null
+    const availText =
+        (params.updatedAvailableTimes || lead.available_times || '').trim() || null
+
+    const consultUrl = leadId
+        ? buildCoachCaseQuickUrl({
+              leadId,
+              coachId: params.coachId,
+              mode: 'consult',
+              nid: notificationId,
+              baseUrl,
+          })
+        : buildCoachBoardUrl({ coachId: params.coachId, tab: 'notifications', baseUrl })
+
+    const secondaryUrl = leadId
+        ? buildCoachCaseQuickUrl({
+              leadId,
+              coachId: params.coachId,
+              mode: isBroadcast ? 'propose' : 'finalize',
+              nid: notificationId,
+              baseUrl,
+          })
+        : consultUrl
+
+    const boardUrl = buildCoachBoardUrl({
+        coachId: params.coachId,
+        tab: isBroadcast ? 'open' : 'assigned',
+        baseUrl,
+    })
+
+    const titleText = isBroadcast
+        ? `ご希望条件の追記・更新（${areaLabel} / ${customerDisplay}）`
+        : `お客様からの日程相談メッセージ（${customerDisplay}）`
+
+    const summaryText = [
+        customerDisplay,
+        availText ? `希望枠: ${availText}` : null,
+        msgText ? `「${msgText.slice(0, 80)}」` : null,
+    ]
+        .filter(Boolean)
+        .join(' ｜ ')
+
+    const primaryBtnLabel = isBroadcast
+        ? requiresConsultationAdminApproval(lead)
+            ? '🙋 日程相談の担当に立候補する'
+            : '🙋 担当として日程相談を引き受ける'
+        : '💬 Web相談に返信・候補を送る（ログイン不要）'
+
+    const secondaryBtnLabel = isBroadcast
+        ? '📅 候補日程を提案する（ログイン不要）'
+        : '📅 合意した日時で体験確定する'
+
+    const channels: CoachNotificationChannels = {
+        gchat: 'skipped',
+        email: 'skipped',
+        line: 'skipped',
+    }
+
+    const [gchatDest, personalLine] = await Promise.all([
+        resolveCoachGoogleChatDestination(params.coachId, coachName),
+        getCoachPersonalLineLink(params.coachId),
+    ])
+
+    const tasks: Promise<void>[] = []
+
+    if (gchatDest) {
+        tasks.push(
+            (async () => {
+                try {
+                    const pushText = [
+                        isBroadcast
+                            ? `📝 *【案件の希望条件が更新されました】${areaLabel}（${customerDisplay}）*`
+                            : `💬 *【お客様から相談メッセージ】${customerDisplay}*`,
+                        availText ? `・希望曜日/時間帯：${availText}` : null,
+                        msgText ? `・メッセージ：「${msgText}」` : null,
+                        `▼ ${primaryBtnLabel}\n${consultUrl}`,
+                        `▼ ${secondaryBtnLabel}\n${secondaryUrl}`,
+                    ]
+                        .filter(Boolean)
+                        .join('\n')
+
+                    const widgets: Record<string, any>[] = [
+                        {
+                            decoratedText: {
+                                topLabel: 'お客様 / エリア',
+                                text: `${customerDisplay}（${areaLabel}）`,
+                                wrapText: true,
+                            },
+                        },
+                    ]
+                    if (availText) {
+                        widgets.push({
+                            decoratedText: {
+                                topLabel: 'ご希望の曜日・時間帯',
+                                text: availText,
+                                wrapText: true,
+                            },
+                        })
+                    }
+                    if (msgText) {
+                        widgets.push({
+                            decoratedText: {
+                                topLabel: 'お客様からのメッセージ',
+                                text: msgText,
+                                wrapText: true,
+                            },
+                        })
+                    }
+
+                    const cardsV2 = [
+                        {
+                            cardId: `coach_consult_msg_${notificationId}`,
+                            card: {
+                                header: {
+                                    title: isBroadcast
+                                        ? '📝 案件のご希望条件が更新されました'
+                                        : '💬 お客様から日程相談の連絡',
+                                    subtitle: `${customerDisplay} ｜ ${areaLabel}`,
+                                },
+                                sections: [
+                                    { widgets },
+                                    {
+                                        widgets: [
+                                            {
+                                                buttonList: {
+                                                    buttons: [
+                                                        {
+                                                            text: primaryBtnLabel,
+                                                            onClick: { openLink: { url: consultUrl } },
+                                                        },
+                                                        {
+                                                            text: secondaryBtnLabel,
+                                                            onClick: { openLink: { url: secondaryUrl } },
+                                                        },
+                                                    ],
+                                                },
+                                            },
+                                        ],
+                                    },
+                                ],
+                            },
+                        },
+                    ]
+
+                    const ok = await sendGoogleChatMessage(gchatDest, pushText, undefined, cardsV2)
+                    channels.gchat = ok ? 'sent' : 'failed'
+                } catch (err) {
+                    console.error('[CoachNotificationDispatcher] GChat consult msg error:', err)
+                    channels.gchat = 'failed'
+                }
+            })()
+        )
+    }
+
+    if (coachEmail) {
+        tasks.push(
+            (async () => {
+                try {
+                    const subject = `【Swim Partners】${titleText}`
+                    const plainLines = [
+                        `${coachName} コーチ`,
+                        '',
+                        isBroadcast
+                            ? `募集中の案件（${areaLabel}）にて、お客様より希望曜日・相談内容が追記・更新されました。`
+                            : `担当中（日程相談中）の ${customerDisplay} より日程・場所に関するメッセージが届きました。`,
+                        '',
+                        `・お客様： ${customerDisplay}`,
+                        `・エリア： ${areaLabel}`,
+                        availText ? `・ご希望の曜日・時間帯： ${availText}` : null,
+                        msgText ? `・メッセージ内容：\n${msgText}` : null,
+                        '',
+                        `▼ ${primaryBtnLabel}\n${consultUrl}`,
+                        `\n▼ ${secondaryBtnLabel}\n${secondaryUrl}`,
+                        `\n▼ マイ通知・案件ボード\n${boardUrl}`,
+                    ].filter(Boolean)
+
+                    const html = buildHtmlEmailShell({
+                        accentColor: isBroadcast ? '#0284C7' : '#0D9488',
+                        badgeText: isBroadcast
+                            ? 'CONDITIONS UPDATED ｜ 条件更新'
+                            : 'CUSTOMER MESSAGE ｜ 相談メッセージ受信',
+                        heading: titleText,
+                        subheading: `${customerDisplay} ｜ ${areaLabel}`,
+                        coachName,
+                        introHtml: `<p style="margin:0;">${
+                            isBroadcast
+                                ? 'お客様より希望条件が追記されました。ログイン不要で担当引き受け・候補提案が可能です。'
+                                : 'お客様よりメッセージが届きました。下のボタンからログイン不要で返信・候補提示・体験確定が行えます。'
+                        }</p>`,
+                        sections: [
+                            {
+                                title: '更新・メッセージ内容',
+                                rows: [
+                                    { label: 'お客様', value: customerDisplay },
+                                    { label: '希望エリア', value: areaLabel },
+                                    ...(availText
+                                        ? [
+                                              {
+                                                  label: '希望曜日・時間帯',
+                                                  value: availText,
+                                                  highlight: true,
+                                              },
+                                          ]
+                                        : []),
+                                    ...(msgText
+                                        ? [
+                                              {
+                                                  label: 'メッセージ',
+                                                  value: msgText,
+                                                  highlight: true,
+                                              },
+                                          ]
+                                        : []),
+                                ],
+                            },
+                        ],
+                        buttons: [
+                            {
+                                label: primaryBtnLabel,
+                                url: consultUrl,
+                                primary: true,
+                                color: isBroadcast ? '#0284C7' : '#0D9488',
+                            },
+                            {
+                                label: secondaryBtnLabel,
+                                url: secondaryUrl,
+                            },
+                        ],
+                    })
+
+                    const ok = await emailService.sendEmail({
+                        to: coachEmail,
+                        subject,
+                        text: plainLines.join('\n'),
+                        html,
+                    })
+                    channels.email = ok ? 'sent' : 'failed'
+                } catch (err) {
+                    console.error('[CoachNotificationDispatcher] Email consult msg error:', err)
+                    channels.email = 'failed'
+                }
+            })()
+        )
+    }
+
+    if (personalLine?.lineUserId) {
+        tasks.push(
+            (async () => {
+                try {
+                    const token = getOfficialLineAccessTokenSync()
+                    if (!token) {
+                        channels.line = 'failed'
+                        return
+                    }
+
+                    const rows: Array<{ label: string; value: string; highlightColor?: string }> = [
+                        { label: 'お客様 / エリア', value: `${customerDisplay}（${areaLabel}）` },
+                    ]
+                    if (availText) {
+                        rows.push({
+                            label: '希望曜日・時間帯',
+                            value: availText,
+                            highlightColor: '#0284C7',
+                        })
+                    }
+                    if (msgText) {
+                        rows.push({
+                            label: 'メッセージ',
+                            value: msgText.slice(0, 220),
+                            highlightColor: '#0F172A',
+                        })
+                    }
+
+                    const flexMsg = buildCoachLineFlexCard({
+                        altText: `${titleText}`,
+                        accentColor: isBroadcast ? '#0284C7' : '#0D9488',
+                        badgeLabel: isBroadcast ? 'CONDITIONS UPDATED' : 'CUSTOMER MESSAGE',
+                        title: isBroadcast ? '希望条件が更新されました' : 'お客様から相談メッセージ',
+                        subtitle: `${customerDisplay}（${areaLabel}）`,
+                        rows,
+                        buttons: [
+                            {
+                                kind: 'uri',
+                                label: isBroadcast ? '🙋 担当して日程相談を開始' : '💬 返信・候補を送る',
+                                uri: consultUrl,
+                                primary: true,
+                            },
+                            {
+                                kind: 'uri',
+                                label: isBroadcast ? '📅 候補日程を提案する' : '📅 合意日時で体験確定',
+                                uri: secondaryUrl,
+                            },
+                        ],
+                    })
+
+                    const ok = await lineService.pushMessages(
+                        personalLine.lineUserId,
+                        [flexMsg],
+                        token
+                    )
+                    channels.line = ok ? 'sent' : 'failed'
+                } catch (err) {
+                    console.error('[CoachNotificationDispatcher] LINE consult msg error:', err)
+                    channels.line = 'failed'
+                }
+            })()
+        )
+    }
+
+    await Promise.allSettled(tasks)
+
+    await recordCoachNotification({
+        id: notificationId,
+        coachId: params.coachId,
+        leadId: leadId || null,
+        type: notificationType,
+        title: titleText,
+        summary: summaryText,
+        details: {
+            coachName,
+            customerDisplay,
+            area: areaLabel,
+            message: msgText,
+            updatedAvailableTimes: availText,
+            isBroadcastUpdate: isBroadcast,
+            consultUrl,
+            secondaryUrl,
+        },
+        channels,
+        quickUrl: consultUrl,
+    })
+
+    return {
+        notificationId,
+        gchatSent: channels.gchat === 'sent',
+        emailSent: channels.email === 'sent',
+        lineSent: channels.line === 'sent',
+    }
+}
+
+/**
+ * 7. 顧客向け：担当コーチまたは事務局からのWeb日程相談返信通知（公式LINE Flex ＋ メール）
+ */
+export async function notifyCustomerConsultationReply(params: {
+    lead: Record<string, any>
+    coachName: string
+    coachLineFriendUrl?: string | null
+    message: string
+    customerSelectUrl?: string | null
+}): Promise<{ lineSent: boolean; emailSent: boolean }> {
+    const supabaseAdmin = createAdminClient()
+    const lead = params.lead || {}
+    const cleanMessage = (params.message || '').trim()
+    if (!cleanMessage || lead.send_customer_notification === false) {
+        return { lineSent: false, emailSent: false }
+    }
+
+    const leadId = String(lead.id || '').trim()
+    const customerName = safeText(lead.name, 'お客様')
+    const senderCoachLabel = safeText(params.coachName, '担当コーチ').endsWith('コーチ') ||
+        safeText(params.coachName, '').includes('事務局')
+        ? safeText(params.coachName, '担当コーチ')
+        : `${safeText(params.coachName, '担当')} コーチ`
+
+    const selectUrl =
+        (params.customerSelectUrl || '').trim() ||
+        (leadId ? buildCustomerScheduleSelectUrl(leadId, lead.proposal_round || 1) : null)
+    const coachLineUrl = isHttpUrl(params.coachLineFriendUrl)
+        ? params.coachLineFriendUrl.trim()
+        : null
+
+    const targetLineUserId = (lead.line_user_id || '').trim() || null
+    const targetEmail = (lead.email || '').trim() || null
+
+    let lineSent = false
+    let emailSent = false
+    const tasks: Promise<void>[] = []
+
+    if (targetLineUserId) {
+        tasks.push(
+            (async () => {
+                try {
+                    const token = getOfficialLineAccessTokenSync()
+                    if (!token) return
+
+                    const footerButtons: Record<string, any>[] = []
+                    if (selectUrl && isHttpUrl(selectUrl)) {
+                        footerButtons.push({
+                            type: 'box',
+                            layout: 'vertical',
+                            backgroundColor: '#0E4D64',
+                            cornerRadius: '999px',
+                            paddingAll: '12px',
+                            action: {
+                                type: 'uri',
+                                label: '日程相談・候補画面を開く',
+                                uri: selectUrl,
+                            },
+                            contents: [
+                                {
+                                    type: 'text',
+                                    text: 'Web画面で返信・候補日を確認する',
+                                    color: '#FFFFFF',
+                                    size: 'sm',
+                                    weight: 'bold',
+                                    align: 'center',
+                                    wrap: true,
+                                },
+                            ],
+                        })
+                    }
+                    if (coachLineUrl) {
+                        footerButtons.push({
+                            type: 'box',
+                            layout: 'vertical',
+                            backgroundColor: '#05A847',
+                            cornerRadius: '999px',
+                            paddingAll: '12px',
+                            action: {
+                                type: 'uri',
+                                label: '担当コーチの公式LINEを開く',
+                                uri: coachLineUrl,
+                            },
+                            contents: [
+                                {
+                                    type: 'text',
+                                    text: '担当コーチの公式LINEで相談する',
+                                    color: '#FFFFFF',
+                                    size: 'xs',
+                                    weight: 'bold',
+                                    align: 'center',
+                                    wrap: true,
+                                },
+                            ],
+                        })
+                    }
+
+                    const flexMsg: Record<string, any> = {
+                        type: 'flex',
+                        altText: `${senderCoachLabel}から日程調整のメッセージが届きました`,
+                        contents: {
+                            type: 'bubble',
+                            size: 'mega',
+                            header: {
+                                type: 'box',
+                                layout: 'vertical',
+                                backgroundColor: '#0EA5E9',
+                                paddingAll: '3px',
+                                contents: [{ type: 'filler' }],
+                            },
+                            body: {
+                                type: 'box',
+                                layout: 'vertical',
+                                paddingAll: '20px',
+                                contents: [
+                                    {
+                                        type: 'text',
+                                        text: 'SWIM PARTNERS',
+                                        size: 'xxs',
+                                        color: '#0284C7',
+                                        weight: 'bold',
+                                    },
+                                    {
+                                        type: 'text',
+                                        text: `${senderCoachLabel}からのメッセージ`,
+                                        size: 'md',
+                                        color: '#0C4A6E',
+                                        weight: 'bold',
+                                        margin: 'xs',
+                                        wrap: true,
+                                    },
+                                    {
+                                        type: 'separator',
+                                        color: '#E0F2FE',
+                                        margin: 'md',
+                                    },
+                                    {
+                                        type: 'text',
+                                        text: cleanMessage,
+                                        size: 'sm',
+                                        color: '#1E293B',
+                                        margin: 'md',
+                                        wrap: true,
+                                        lineSpacing: '5px',
+                                    },
+                                ],
+                            },
+                            ...(footerButtons.length > 0
+                                ? {
+                                      footer: {
+                                          type: 'box',
+                                          layout: 'vertical',
+                                          paddingTop: '4px',
+                                          paddingBottom: '18px',
+                                          paddingStart: '20px',
+                                          paddingEnd: '20px',
+                                          spacing: 'sm',
+                                          contents: footerButtons,
+                                      },
+                                  }
+                                : {}),
+                        },
+                    }
+
+                    const ok = await lineService.pushMessages(targetLineUserId, [flexMsg], token)
+                    if (ok) {
+                        lineSent = true
+                        try {
+                            const { recordLineChatMessage } = await import(
+                                '@/lib/line-chat-service'
+                            )
+                            await recordLineChatMessage({
+                                lineUserId: targetLineUserId,
+                                displayName: customerName,
+                                direction: 'outbound',
+                                senderType: 'system_auto',
+                                messageType: 'direct_chat',
+                                messageText: `【${senderCoachLabel}からの日程相談メッセージ】\n${cleanMessage}${selectUrl ? `\n\n日程相談ページ: ${selectUrl}` : ''}`,
+                                senderLabel: `${senderCoachLabel}（日程相談）`,
+                                status: 'sent',
+                                metadata: {
+                                    lead_id: leadId || null,
+                                    source: 'customer_consultation_reply',
+                                },
+                            })
+                        } catch {
+                            // 無視
+                        }
+                    }
+                } catch (err) {
+                    console.error('[CoachNotificationDispatcher] Customer reply LINE error:', err)
+                }
+            })()
+        )
+    }
+
+    if (targetEmail) {
+        tasks.push(
+            (async () => {
+                try {
+                    const subject = `【Swim Partners】${senderCoachLabel}より体験レッスン日程のご連絡`
+                    const plainLines = [
+                        `${customerName} 様`,
+                        '',
+                        `体験レッスンの日程調整につきまして、${senderCoachLabel}よりメッセージが届いております。`,
+                        '',
+                        '━━━━━━━━━━━━━━━━━━',
+                        cleanMessage,
+                        '━━━━━━━━━━━━━━━━━━',
+                        selectUrl ? `\n▼ ご返信・候補日程の確認はこちら（ログイン不要）\n${selectUrl}` : null,
+                        coachLineUrl ? `\n▼ 担当コーチの公式LINEはこちら\n${coachLineUrl}` : null,
+                        '',
+                        'Swim Partners（スイムパートナーズ）事務局',
+                    ].filter(Boolean)
+
+                    emailSent = await emailService.sendEmail({
+                        to: targetEmail,
+                        subject,
+                        text: plainLines.join('\n'),
+                    })
+                } catch (err) {
+                    console.error('[CoachNotificationDispatcher] Customer reply email error:', err)
+                }
+            })()
+        )
+    }
+
+    await Promise.allSettled(tasks)
+    return { lineSent, emailSent }
+}
+
+/**
+ * 8. コーチ向け：日程相談中（status = '日程相談中'）が48時間以上未確定の場合の進捗確認リマインド
+ */
+export async function notifyCoachConsultationStalled(params: {
+    coachId: string
+    coachName?: string | null
+    coachEmail?: string | null
+    lead: Record<string, any>
+    elapsedHours: number
+}): Promise<CoachNotificationDispatchResult> {
+    const supabaseAdmin = createAdminClient()
+    const notificationId = crypto.randomUUID()
+    const baseUrl = resolveProposalAppUrl()
+
+    const { coachName, coachEmail } = await resolveCoachProfileInfo(
+        supabaseAdmin,
+        params.coachId,
+        params.coachName,
+        params.coachEmail
+    )
+
+    const lead = params.lead || {}
+    const leadId = String(lead.id || '').trim()
+    const studentName = safeText(lead.name, 'お客様')
+    const areaLabel = safeText(lead.area, 'エリア未設定')
+    const hours = Math.max(1, Math.round(params.elapsedHours || 48))
+
+    const finalizeUrl = leadId
+        ? buildCoachCaseQuickUrl({
+              leadId,
+              coachId: params.coachId,
+              mode: 'finalize',
+              nid: notificationId,
+              baseUrl,
+          })
+        : buildCoachBoardUrl({ coachId: params.coachId, tab: 'assigned', baseUrl })
+
+    const consultUrl = leadId
+        ? buildCoachCaseQuickUrl({
+              leadId,
+              coachId: params.coachId,
+              mode: 'consult',
+              nid: notificationId,
+              baseUrl,
+          })
+        : finalizeUrl
+
+    const cancelUrl = leadId
+        ? buildCoachCaseQuickUrl({
+              leadId,
+              coachId: params.coachId,
+              mode: 'cancel',
+              nid: notificationId,
+              baseUrl,
+          })
+        : finalizeUrl
+
+    const titleText = `日程相談の進捗確認（${studentName}様 / 約${hours}時間経過）`
+    const summaryText = `${studentName} 様の日程相談開始から約${hours}時間が経過しています。日時合意済みの場合は「体験確定」へ、未連絡の場合は「Web相談・候補送信」をご利用ください。`
+
+    const channels: CoachNotificationChannels = {
+        gchat: 'skipped',
+        email: 'skipped',
+        line: 'skipped',
+    }
+
+    const [gchatDest, personalLine] = await Promise.all([
+        resolveCoachGoogleChatDestination(params.coachId, coachName),
+        getCoachPersonalLineLink(params.coachId),
+    ])
+
+    const tasks: Promise<void>[] = []
+
+    if (gchatDest) {
+        tasks.push(
+            (async () => {
+                try {
+                    const pushText = [
+                        `⏰ *【日程相談の進捗確認】${studentName} 様（${areaLabel}）*`,
+                        `担当決定から約${hours}時間が経過しております。`,
+                        '・すでにLINEで日時が決まっている場合 ➔ 下の「体験確定」より登録してください（お客様へ決済リンクが送られます）。',
+                        '・お客様からまだLINE追加がない場合 ➔ 下の「Web相談・候補送信」からメッセージや候補日を送るとお客様の公式LINE/メールへ直接届きます。',
+                        `▼ 合意日時で体験確定する\n${finalizeUrl}`,
+                        `▼ Web相談・候補日程を送る\n${consultUrl}`,
+                    ].join('\n')
+
+                    const cardsV2 = [
+                        {
+                            cardId: `coach_consult_stalled_${notificationId}`,
+                            card: {
+                                header: {
+                                    title: '⏰ 日程相談の進捗確認',
+                                    subtitle: `${studentName} 様 ｜ 約${hours}時間経過`,
+                                },
+                                sections: [
+                                    {
+                                        widgets: [
+                                            {
+                                                textParagraph: {
+                                                    text: `${escapeHtml(studentName)} 様（${escapeHtml(areaLabel)}）の日程相談状況はいかがでしょうか？<br>・LINEで日時が決まっている場合は<b>「合意日時で体験確定」</b>へお進みください。<br>・お客様からLINE追加がない場合は<b>「Web相談・候補送信」</b>から公式LINE・メール経由でご連絡いただけます。`,
+                                                },
+                                            },
+                                        ],
+                                    },
+                                    {
+                                        widgets: [
+                                            {
+                                                buttonList: {
+                                                    buttons: [
+                                                        {
+                                                            text: '📅 合意した日時で体験確定する',
+                                                            onClick: { openLink: { url: finalizeUrl } },
+                                                        },
+                                                        {
+                                                            text: '💬 Web相談・候補日程を送る',
+                                                            onClick: { openLink: { url: consultUrl } },
+                                                        },
+                                                        {
+                                                            text: '🚫 調整困難のため担当を辞退する',
+                                                            onClick: { openLink: { url: cancelUrl } },
+                                                        },
+                                                    ],
+                                                },
+                                            },
+                                        ],
+                                    },
+                                ],
+                            },
+                        },
+                    ]
+
+                    const ok = await sendGoogleChatMessage(gchatDest, pushText, undefined, cardsV2)
+                    channels.gchat = ok ? 'sent' : 'failed'
+                } catch (err) {
+                    console.error('[CoachNotificationDispatcher] GChat stalled reminder error:', err)
+                    channels.gchat = 'failed'
+                }
+            })()
+        )
+    }
+
+    if (coachEmail) {
+        tasks.push(
+            (async () => {
+                try {
+                    const subject = `【Swim Partners】日程相談の進捗確認（${studentName}様）`
+                    const plainLines = [
+                        `${coachName} コーチ`,
+                        '',
+                        `${studentName} 様（${areaLabel}）の担当決定（日程相談中）から約${hours}時間が経過いたしました。`,
+                        '',
+                        '・すでにLINEで日時が決まっている場合：下記より「体験確定」へ進めてください（お客様へ予約確定・決済リンクが自動送信されます）。',
+                        '・お客様からまだコーチLINEへの連絡がない場合：下記「Web相談・候補送信」からメッセージや候補日をお送りいただくと、お客様の公式LINEおよびメールへ直接届きます。',
+                        '',
+                        `▼ 合意した日時で体験確定する（ログイン不要）\n${finalizeUrl}`,
+                        `\n▼ Web相談・候補日程を送る（ログイン不要）\n${consultUrl}`,
+                        `\n▼ 調整困難な場合（担当辞退）\n${cancelUrl}`,
+                    ]
+
+                    const html = buildHtmlEmailShell({
+                        accentColor: '#D97706',
+                        badgeText: 'PROGRESS CHECK ｜ 日程相談の進捗確認',
+                        heading: `${studentName} 様の日程相談進捗のご確認`,
+                        subheading: `${areaLabel} ｜ 担当決定から約${hours}時間経過`,
+                        coachName,
+                        introHtml:
+                            '<p style="margin:0;">LINEで日時が決まっていれば「体験確定」へお進みください。お客様からLINE追加がまだない場合も、「Web相談・候補送信」から直接お客様の公式LINE・メールへ候補日をご案内いただけます。</p>',
+                        sections: [
+                            {
+                                title: '対象案件',
+                                rows: [
+                                    { label: 'お客様', value: `${studentName} 様`, highlight: true },
+                                    { label: '希望エリア', value: areaLabel },
+                                ],
+                            },
+                        ],
+                        buttons: [
+                            {
+                                label: '📅 合意した日時・プールで体験確定する',
+                                url: finalizeUrl,
+                                primary: true,
+                                color: '#D97706',
+                            },
+                            {
+                                label: '💬 Web相談・候補日程をお客様へ送る',
+                                url: consultUrl,
+                            },
+                            {
+                                label: '🚫 調整困難のため担当を辞退する',
+                                url: cancelUrl,
+                            },
+                        ],
+                    })
+
+                    const ok = await emailService.sendEmail({
+                        to: coachEmail,
+                        subject,
+                        text: plainLines.join('\n'),
+                        html,
+                    })
+                    channels.email = ok ? 'sent' : 'failed'
+                } catch (err) {
+                    console.error('[CoachNotificationDispatcher] Email stalled reminder error:', err)
+                    channels.email = 'failed'
+                }
+            })()
+        )
+    }
+
+    if (personalLine?.lineUserId) {
+        tasks.push(
+            (async () => {
+                try {
+                    const token = getOfficialLineAccessTokenSync()
+                    if (!token) {
+                        channels.line = 'failed'
+                        return
+                    }
+
+                    const flexMsg = buildCoachLineFlexCard({
+                        altText: `【日程相談の進捗確認】${studentName}様（約${hours}時間経過）`,
+                        accentColor: '#D97706',
+                        badgeLabel: 'PROGRESS CHECK',
+                        title: '日程相談の進捗確認',
+                        subtitle: `${studentName} 様（担当決定から約${hours}時間経過）`,
+                        rows: [
+                            { label: '対象のお客様', value: `${studentName} 様（${areaLabel}）` },
+                            {
+                                label: 'ご案内',
+                                value: '日時決定済みなら「体験確定」、LINE未連絡なら「Web相談・候補送信」からご連絡可能です。',
+                            },
+                        ],
+                        buttons: [
+                            {
+                                kind: 'uri',
+                                label: '📅 合意日時で体験確定する',
+                                uri: finalizeUrl,
+                                primary: true,
+                            },
+                            {
+                                kind: 'uri',
+                                label: '💬 Web相談・候補日程を送る',
+                                uri: consultUrl,
+                            },
+                        ],
+                    })
+
+                    const ok = await lineService.pushMessages(
+                        personalLine.lineUserId,
+                        [flexMsg],
+                        token
+                    )
+                    channels.line = ok ? 'sent' : 'failed'
+                } catch (err) {
+                    console.error('[CoachNotificationDispatcher] LINE stalled reminder error:', err)
+                    channels.line = 'failed'
+                }
+            })()
+        )
+    }
+
+    await Promise.allSettled(tasks)
+
+    await recordCoachNotification({
+        id: notificationId,
+        coachId: params.coachId,
+        leadId: leadId || null,
+        type: 'consultation_stalled_reminder',
+        title: titleText,
+        summary: summaryText,
+        details: {
+            coachName,
+            studentName,
+            area: areaLabel,
+            elapsedHours: hours,
+            finalizeUrl,
+            consultUrl,
+        },
+        channels,
+        quickUrl: finalizeUrl,
     })
 
     return {

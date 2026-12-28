@@ -28,6 +28,7 @@ import {
     Bookmark,
     Copy,
     ExternalLink,
+    Hand,
     Loader2,
     MessageCircle,
     Unlink,
@@ -101,6 +102,14 @@ interface CoachLeadsClientProps {
         displayName?: string | null
         linkedAt: string
     } | null
+    quickUrlsByLeadId?: Record<
+        string,
+        {
+            consultUrl: string
+            finalizeUrl: string
+            proposeUrl: string
+        }
+    >
 }
 
 type ActiveTab = 'open' | 'assigned'
@@ -227,6 +236,7 @@ export function CoachLeadsClient({
     coachBoardUrl,
     coachBoardToken,
     initialPersonalLine,
+    quickUrlsByLeadId,
 }: CoachLeadsClientProps) {
     const router = useRouter()
     const searchParams = useSearchParams()
@@ -271,6 +281,11 @@ export function CoachLeadsClient({
     const [cancelTargetLead, setCancelTargetLead] = useState<CoachAssignedLeadItem | null>(null)
     const [cancelReason, setCancelReason] = useState('')
     const [cancelling, setCancelling] = useState(false)
+
+    // 日程相談引き受け・未定誤確定ガード用の状態
+    const [claimingLeadId, setClaimingLeadId] = useState<string | null>(null)
+    const [pendingClaimLeadIds, setPendingClaimLeadIds] = useState<Set<string>>(() => new Set())
+    const [agreedWithCustomer, setAgreedWithCustomer] = useState(false)
 
     // アサインダイアログ用の状態
     const [selectedLead, setSelectedLead] = useState<CoachOpenLeadItem | null>(null)
@@ -503,6 +518,7 @@ export function CoachLeadsClient({
     // ダイアログを開く際の初期状態をセットアップするヘルパー
     const initializeDialogForLead = (lead: CoachOpenLeadItem) => {
         setSelectedLead(lead)
+        setAgreedWithCustomer(false)
         let defaultKey = 'datetime1'
         if (!lead.datetime1 || isUndecidedDateTime(lead.datetime1)) {
             if (lead.datetime2 && !isUndecidedDateTime(lead.datetime2)) defaultKey = 'datetime2'
@@ -518,7 +534,10 @@ export function CoachLeadsClient({
                 : (lead[defaultKey as 'datetime1' | 'datetime2' | 'datetime3'] as string | null)
         const parsed = parseLeadDateTime(targetDateTime)
         const fallbackTomorrow = getJstTomorrowDateStr()
-        const initDateStr = parsed?.dateStr || (defaultKey === 'custom' ? fallbackTomorrow : '')
+        // 日程未定案件では勝手に翌日を仮セットせず、合意済み日付の明示入力を必須にする
+        const initDateStr =
+            parsed?.dateStr ||
+            (defaultKey === 'custom' && !lead.isUndecidedSchedule ? fallbackTomorrow : '')
         const initTime = getInitialStartTime(targetDateTime)
 
         setCustomDateStr(initDateStr)
@@ -548,7 +567,11 @@ export function CoachLeadsClient({
                 : (lead[key as 'datetime1' | 'datetime2' | 'datetime3'] as string | null)
         const parsed = parseLeadDateTime(targetDateTime)
         const fallbackTomorrow = getJstTomorrowDateStr()
-        const nextDateStr = parsed?.dateStr || (key === 'custom' ? (customDateStr || fallbackTomorrow) : '')
+        const nextDateStr =
+            parsed?.dateStr ||
+            (key === 'custom'
+                ? customDateStr || (lead.isUndecidedSchedule ? '' : fallbackTomorrow)
+                : '')
         const nextTime = getInitialStartTime(targetDateTime)
         const duration: LessonDurationMinutes = lead.isNinetyMinutes ? 90 : 60
 
@@ -578,6 +601,11 @@ export function CoachLeadsClient({
 
     const handleAssign = async () => {
         if (!selectedLead) return
+
+        if (selectedLead.isUndecidedSchedule && !agreedWithCustomer) {
+            toast.error('日程未定案件のため、お客様と日時・会場が合意済みであることの確認チェックを入れてください')
+            return
+        }
 
         if (!selectedDate || !hasConfirmedTimeRange(selectedDate)) {
             toast.error('具体的なレッスン日時（開始〜終了時間）を選択してください')
@@ -620,6 +648,54 @@ export function CoachLeadsClient({
         }
     }
 
+    const handleClaimConsultation = async (lead: CoachOpenLeadItem) => {
+        if (!coachBoardToken) {
+            const fallbackUrl = quickUrlsByLeadId?.[lead.id]?.consultUrl
+            if (fallbackUrl) {
+                window.location.href = fallbackUrl
+            }
+            return
+        }
+        if (claimingLeadId) return
+        setClaimingLeadId(lead.id)
+        try {
+            const res = await fetch('/api/proposals/coach-case-action', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    boardToken: coachBoardToken,
+                    leadId: lead.id,
+                    action: 'claim_consultation',
+                }),
+            })
+            const data = await res.json()
+            if (res.ok && data.success) {
+                if (data.pendingAdminApproval) {
+                    setPendingClaimLeadIds((prev) => new Set(prev).add(lead.id))
+                    toast.success('本部へ日程相談の担当立候補を送信しました！承認後に通知が届きます。')
+                } else {
+                    toast.success(
+                        'あなたが担当コーチに決定し、お客様へ公式LINE・日程相談案内を送信しました！'
+                    )
+                    setActiveTab('assigned')
+                    setHighlightedLeadId(lead.id)
+                    startTransition(() => {
+                        router.replace(`/coach/leads?tab=assigned&leadId=${lead.id}`, {
+                            scroll: false,
+                        })
+                        router.refresh()
+                    })
+                }
+            } else {
+                toast.error(data.error || '日程相談の担当登録に失敗しました')
+            }
+        } catch {
+            toast.error('通信エラーが発生しました')
+        } finally {
+            setClaimingLeadId(null)
+        }
+    }
+
     const handleOpenRegionFilterChange = (next: 'all' | LeadRegionKey) => {
         setOpenRegionFilter(next)
         if (next !== 'osaka') {
@@ -653,12 +729,18 @@ export function CoachLeadsClient({
                     setFacilitySearch('')
                     setLocationProposalNote('')
                     setUseCustomLocationInput(false)
+                    setAgreedWithCustomer(false)
                 }
             }}
             onTriggerClick={() => {
                 initializeDialogForLead(lead)
                 setDialogOpen(true)
             }}
+            claimingConsultation={claimingLeadId === lead.id}
+            hasPendingClaim={pendingClaimLeadIds.has(lead.id)}
+            onClaimConsultation={() => handleClaimConsultation(lead)}
+            agreedWithCustomer={agreedWithCustomer}
+            setAgreedWithCustomer={setAgreedWithCustomer}
             // モーダル制御用 props
             selectedLead={selectedLead}
             selectedDateKey={selectedDateKey}
@@ -1365,6 +1447,7 @@ export function CoachLeadsClient({
                                                         key={lead.id}
                                                         lead={lead}
                                                         isHighlighted={highlightedLeadId === lead.id}
+                                                        quickUrls={quickUrlsByLeadId?.[lead.id]}
                                                         onCancelRequest={() => openCancelModalForLead(lead)}
                                                     />
                                                 ))}
@@ -1379,6 +1462,7 @@ export function CoachLeadsClient({
                                             key={lead.id}
                                             lead={lead}
                                             isHighlighted={highlightedLeadId === lead.id}
+                                            quickUrls={quickUrlsByLeadId?.[lead.id]}
                                             onCancelRequest={() => openCancelModalForLead(lead)}
                                         />
                                     ))}
@@ -1499,6 +1583,11 @@ interface OpenLeadCardProps {
     dialogOpen: boolean
     onDialogOpenChange: (open: boolean) => void
     onTriggerClick: () => void
+    claimingConsultation: boolean
+    hasPendingClaim: boolean
+    onClaimConsultation: () => void
+    agreedWithCustomer: boolean
+    setAgreedWithCustomer: (checked: boolean) => void
     selectedLead: CoachOpenLeadItem | null
     selectedDateKey: string
     startHour: number
@@ -1535,6 +1624,11 @@ function OpenLeadCard({
     dialogOpen,
     onDialogOpenChange,
     onTriggerClick,
+    claimingConsultation,
+    hasPendingClaim,
+    onClaimConsultation,
+    agreedWithCustomer,
+    setAgreedWithCustomer,
     selectedLead,
     selectedDateKey,
     startHour,
@@ -1922,7 +2016,35 @@ function OpenLeadCard({
                 )}
             </CardContent>
 
-            <CardFooter className="bg-slate-50 border-t border-slate-100 p-4 grid grid-cols-1 sm:flex sm:flex-row sm:items-center sm:justify-end gap-2">
+            <CardFooter className="bg-slate-50 border-t border-slate-100 p-4 grid grid-cols-1 sm:flex sm:flex-row sm:flex-wrap sm:items-center sm:justify-end gap-2">
+                {lead.isUndecidedSchedule && (
+                    hasPendingClaim ? (
+                        <span className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold whitespace-nowrap">
+                            本部確認待ち（立候補済）
+                        </span>
+                    ) : (
+                        <Button
+                            type="button"
+                            disabled={claimingConsultation}
+                            onClick={onClaimConsultation}
+                            className="w-full sm:w-auto min-h-[44px] px-4 font-bold bg-indigo-600 text-white hover:bg-indigo-700 rounded-xl whitespace-nowrap text-xs sm:text-sm"
+                        >
+                            {claimingConsultation ? (
+                                <>
+                                    <Loader2 className="h-4 w-4 mr-1.5 animate-spin shrink-0" />
+                                    登録中...
+                                </>
+                            ) : (
+                                <>
+                                    <Hand className="h-4 w-4 mr-1.5 shrink-0" />
+                                    {lead.requiresConsultationApproval
+                                        ? '日程相談に立候補'
+                                        : '担当として日程相談を開始'}
+                                </>
+                            )}
+                        </Button>
+                    )
+                )}
                 <CoachProposeScheduleDialog
                     lead={lead}
                     coachFacilities={coachFacilities}
@@ -1933,10 +2055,15 @@ function OpenLeadCard({
                     <DialogTrigger asChild>
                         <Button
                             type="button"
-                            className="w-full sm:w-auto min-h-[44px] px-6 font-semibold bg-slate-900 text-white hover:bg-slate-800 rounded-xl whitespace-nowrap"
+                            variant={lead.isUndecidedSchedule ? 'outline' : 'default'}
+                            className={
+                                lead.isUndecidedSchedule
+                                    ? 'w-full sm:w-auto min-h-[44px] px-4 font-semibold bg-white border-slate-300 text-slate-700 hover:bg-slate-100 rounded-xl whitespace-nowrap text-xs'
+                                    : 'w-full sm:w-auto min-h-[44px] px-6 font-semibold bg-slate-900 text-white hover:bg-slate-800 rounded-xl whitespace-nowrap'
+                            }
                             onClick={onTriggerClick}
                         >
-                            アサインする
+                            {lead.isUndecidedSchedule ? '合意済日時で確定' : 'アサインする'}
                         </Button>
                     </DialogTrigger>
                     <DialogContent className="w-[calc(100vw-1.5rem)] max-w-[460px] max-h-[90vh] overflow-y-auto bg-white p-4 sm:p-6 rounded-2xl">
@@ -1965,13 +2092,28 @@ function OpenLeadCard({
                                             {isExisting ? 'レッスン案件のアサイン（既存顧客）' : '案件のアサイン'}
                                         </DialogTitle>
                                         <DialogDescription className="text-xs sm:text-sm text-slate-500">
-                                            {isExisting
+                                            {lead.isUndecidedSchedule
+                                                ? '※日程未定案件のため、既にお客様または事務局と具体的な日時・プールが合意済みの場合のみ直接確定してください（確定すると即時決済リンクが送信されます）。'
+                                                : isExisting
                                                 ? '既存のレッスン案件をご自身が担当すること（アサイン）を確定します。'
                                                 : 'この体験レッスン案件をご自身が担当すること（アサイン）を確定します。'}
                                         </DialogDescription>
                                     </DialogHeader>
 
                                     <div className="grid gap-4 py-3 min-w-0">
+                                        {lead.isUndecidedSchedule && (
+                                            <label className="flex items-start gap-2.5 rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-950 cursor-pointer">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={agreedWithCustomer}
+                                                    onChange={(e) => setAgreedWithCustomer(e.target.checked)}
+                                                    className="mt-0.5 h-4 w-4 accent-slate-900 shrink-0"
+                                                />
+                                                <span className="font-semibold leading-relaxed">
+                                                    お客様（または事務局）と下記の日時・会場で合意済みであることを確認しました
+                                                </span>
+                                            </label>
+                                        )}
                                         {isExisting && summary ? (
                                             <div className="flex flex-col gap-1.5 bg-amber-50 border border-amber-200/80 rounded-xl p-3 text-xs text-amber-900">
                                                 <div className="flex items-center gap-1.5 font-bold">
@@ -2376,10 +2518,16 @@ function OpenLeadCard({
 function AssignedLeadCard({
     lead,
     isHighlighted,
+    quickUrls,
     onCancelRequest,
 }: {
     lead: CoachAssignedLeadItem
     isHighlighted: boolean
+    quickUrls?: {
+        consultUrl: string
+        finalizeUrl: string
+        proposeUrl: string
+    }
     onCancelRequest?: () => void
 }) {
     const paymentBadge = getPaymentBadgeMeta(lead.paymentStatus)
@@ -2398,6 +2546,8 @@ function AssignedLeadCard({
             className={`bg-white shadow-xs overflow-hidden flex flex-col rounded-2xl transition-all ${
                 isHighlighted
                     ? 'border-sky-500 ring-2 ring-sky-500 ring-offset-2'
+                    : lead.isConsultationMode
+                    ? 'border-indigo-300 ring-1 ring-indigo-100'
                     : !lead.isAllReported
                     ? 'border-sky-200 ring-1 ring-sky-100/80'
                     : 'border-slate-200 opacity-95'
@@ -2405,7 +2555,11 @@ function AssignedLeadCard({
         >
             <CardHeader
                 className={`border-b py-3.5 px-4 sm:px-5 space-y-2 ${
-                    !lead.isAllReported ? 'bg-sky-50/40 border-sky-100' : 'bg-slate-50 border-slate-100'
+                    lead.isConsultationMode
+                        ? 'bg-indigo-50/60 border-indigo-100'
+                        : !lead.isAllReported
+                        ? 'bg-sky-50/40 border-sky-100'
+                        : 'bg-slate-50 border-slate-100'
                 }`}
             >
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-1.5 min-w-0">
@@ -2426,7 +2580,8 @@ function AssignedLeadCard({
                         )}
                     </div>
                     <span className="text-xs text-slate-500 font-medium whitespace-nowrap shrink-0 tabular-nums">
-                        確定日: {formatJstDate(lead.assigned_at || lead.created_at)}
+                        {lead.isConsultationMode ? '担当開始' : '確定日'}:{' '}
+                        {formatJstDate(lead.assigned_at || lead.created_at)}
                     </span>
                 </div>
 
@@ -2439,7 +2594,12 @@ function AssignedLeadCard({
                         <MapPin className="h-3 w-3 shrink-0" aria-hidden="true" />
                         <span>{areaClassification.badgeLabel}</span>
                     </Badge>
-                    {lead.isAllReported ? (
+                    {lead.isConsultationMode ? (
+                        <Badge className="text-[11px] font-bold bg-indigo-600 text-white hover:bg-indigo-600 gap-1 whitespace-nowrap">
+                            <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+                            <span>日程相談中（決済前）</span>
+                        </Badge>
+                    ) : lead.isAllReported ? (
                         <Badge
                             variant="outline"
                             className="text-[11px] font-bold bg-emerald-50 text-emerald-700 border-emerald-200 gap-1 whitespace-nowrap"
@@ -2460,13 +2620,15 @@ function AssignedLeadCard({
                         </Badge>
                     )}
 
-                    <Badge
-                        variant="outline"
-                        className={`text-[11px] font-semibold gap-1 whitespace-nowrap ${paymentBadge.className}`}
-                    >
-                        <CreditCard className="h-3 w-3 shrink-0" />
-                        <span>{paymentBadge.label}</span>
-                    </Badge>
+                    {!lead.isConsultationMode && (
+                        <Badge
+                            variant="outline"
+                            className={`text-[11px] font-semibold gap-1 whitespace-nowrap ${paymentBadge.className}`}
+                        >
+                            <CreditCard className="h-3 w-3 shrink-0" />
+                            <span>{paymentBadge.label}</span>
+                        </Badge>
+                    )}
 
                     {lead.isLocationProposal && (
                         <Badge
@@ -2481,21 +2643,33 @@ function AssignedLeadCard({
             </CardHeader>
 
             <CardContent className="p-4 sm:p-5 flex-1 space-y-3.5 text-sm min-w-0">
+                {lead.isConsultationMode && (
+                    <div className="rounded-xl bg-emerald-50/80 border border-emerald-200 p-3 text-xs text-emerald-950 leading-relaxed">
+                        お客様へあなたの公式LINE URL（およびWeb相談リンク）を案内済みです。日程・プールが合意できたら下の<strong>「合意日時で体験確定へ」</strong>から本確定してください（その時点で決済リンクが自動送信されます）。
+                    </div>
+                )}
+
                 {/* 確定日時・確定場所ハイライトボックス */}
                 <div className="rounded-xl bg-sky-50/70 border border-sky-200/80 p-3 space-y-2">
                     <div className="flex items-start gap-2 text-xs sm:text-sm min-w-0">
                         <Calendar className="h-4 w-4 text-sky-700 shrink-0 mt-0.5" />
                         <div className="min-w-0 flex-1">
-                            <div className="text-[11px] font-semibold text-sky-700">確定日時</div>
-                            <div className="font-bold text-slate-900 break-words tabular-nums">
-                                {lead.confirmed_datetime || '未設定'}
+                            <div className="text-[11px] font-semibold text-sky-700">
+                                {lead.isConsultationMode ? 'お客様のご希望時間帯' : '確定日時'}
+                            </div>
+                            <div className="font-bold text-slate-900 break-words tabular-nums whitespace-pre-wrap">
+                                {lead.isConsultationMode
+                                    ? lead.available_times || 'お客様と相談中'
+                                    : lead.confirmed_datetime || '未設定'}
                             </div>
                         </div>
                     </div>
                     <div className="flex items-start gap-2 text-xs sm:text-sm min-w-0 border-t border-sky-200/60 pt-2">
                         <MapPin className="h-4 w-4 text-sky-700 shrink-0 mt-0.5" />
                         <div className="min-w-0 flex-1">
-                            <div className="text-[11px] font-semibold text-sky-700">確定レッスン場所</div>
+                            <div className="text-[11px] font-semibold text-sky-700">
+                                {lead.isConsultationMode ? '予定プール候補' : '確定レッスン場所'}
+                            </div>
                             <div className="font-bold text-slate-900 break-words">
                                 {lead.confirmed_location || lead.lesson_location || '未設定'}
                             </div>
@@ -2639,43 +2813,73 @@ function AssignedLeadCard({
                                 className="w-full sm:w-auto min-h-[44px] rounded-xl text-xs font-semibold text-rose-700 hover:bg-rose-50 hover:text-rose-800 whitespace-nowrap"
                             >
                                 <XCircle className="h-4 w-4 mr-1.5 shrink-0" />
-                                アサインをキャンセル（辞退）
+                                {lead.isConsultationMode ? '担当を辞退する' : 'アサインをキャンセル（辞退）'}
                             </Button>
                         )}
                     </div>
                     <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-stretch sm:items-center justify-end gap-2">
-                        {lead.studentId && (
-                            <Button
-                                variant="outline"
-                                asChild
-                                className="w-full sm:w-auto min-h-[44px] rounded-xl text-xs font-semibold bg-white whitespace-nowrap"
-                            >
-                                <Link href={`/students?studentId=${lead.studentId}`}>
-                                    <UserCheck className="h-4 w-4 mr-1.5 shrink-0" />
-                                    カルテを見る
-                                </Link>
-                            </Button>
-                        )}
-                        <Button
-                            variant="outline"
-                            asChild
-                            className="w-full sm:w-auto min-h-[44px] rounded-xl text-xs font-semibold bg-white whitespace-nowrap"
-                        >
-                            <Link href="/coach/schedule">
-                                <Calendar className="h-4 w-4 mr-1.5 shrink-0" />
-                                スケジュールで確認
-                            </Link>
-                        </Button>
-                        {!lead.isAllReported && (
-                            <Button
-                                asChild
-                                className="w-full sm:w-auto min-h-[44px] rounded-xl text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 whitespace-nowrap"
-                            >
-                                <Link href={reportHref}>
-                                    <FileText className="h-4 w-4 mr-1.5 shrink-0" />
-                                    報告を入力
-                                </Link>
-                            </Button>
+                        {lead.isConsultationMode ? (
+                            <>
+                                {quickUrls?.consultUrl && (
+                                    <Button
+                                        variant="outline"
+                                        asChild
+                                        className="w-full sm:w-auto min-h-[44px] rounded-xl text-xs font-semibold bg-white border-indigo-200 text-indigo-800 hover:bg-indigo-50 whitespace-nowrap"
+                                    >
+                                        <a href={quickUrls.consultUrl}>
+                                            <MessageCircle className="h-4 w-4 mr-1.5 shrink-0" />
+                                            Web相談・候補枠を送る
+                                        </a>
+                                    </Button>
+                                )}
+                                {quickUrls?.finalizeUrl && (
+                                    <Button
+                                        asChild
+                                        className="w-full sm:w-auto min-h-[44px] rounded-xl text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 whitespace-nowrap"
+                                    >
+                                        <a href={quickUrls.finalizeUrl}>
+                                            <CheckCircle2 className="h-4 w-4 mr-1.5 shrink-0" />
+                                            合意日時で体験確定へ
+                                        </a>
+                                    </Button>
+                                )}
+                            </>
+                        ) : (
+                            <>
+                                {lead.studentId && (
+                                    <Button
+                                        variant="outline"
+                                        asChild
+                                        className="w-full sm:w-auto min-h-[44px] rounded-xl text-xs font-semibold bg-white whitespace-nowrap"
+                                    >
+                                        <Link href={`/students?studentId=${lead.studentId}`}>
+                                            <UserCheck className="h-4 w-4 mr-1.5 shrink-0" />
+                                            カルテを見る
+                                        </Link>
+                                    </Button>
+                                )}
+                                <Button
+                                    variant="outline"
+                                    asChild
+                                    className="w-full sm:w-auto min-h-[44px] rounded-xl text-xs font-semibold bg-white whitespace-nowrap"
+                                >
+                                    <Link href="/coach/schedule">
+                                        <Calendar className="h-4 w-4 mr-1.5 shrink-0" />
+                                        スケジュールで確認
+                                    </Link>
+                                </Button>
+                                {!lead.isAllReported && (
+                                    <Button
+                                        asChild
+                                        className="w-full sm:w-auto min-h-[44px] rounded-xl text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 whitespace-nowrap"
+                                    >
+                                        <Link href={reportHref}>
+                                            <FileText className="h-4 w-4 mr-1.5 shrink-0" />
+                                            報告を入力
+                                        </Link>
+                                    </Button>
+                                )}
+                            </>
                         )}
                     </div>
                 </div>

@@ -3,11 +3,14 @@
 import { useEffect, useState } from 'react'
 import {
     Calendar,
+    CalendarCheck,
     CalendarX2,
     CheckCircle2,
     Clock,
     Copy,
+    Hand,
     Loader2,
+    MessageCircle,
     Plus,
     Send,
     Settings2,
@@ -35,17 +38,22 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select'
+import { adminApproveConsultationClaimAction } from '@/actions/leads'
 import {
     adminApproveAndSendProposalsAction,
     adminConfirmProposalOnBehalfAction,
     adminCreateProxyScheduleProposalAction,
+    adminSendLeadConsultationMessageAction,
     adminWithdrawProposalAction,
+    getAdminLeadProposalConsultationDetailsAction,
     getAdminLeadProposalsAction,
     getProposalAutomationSettingsAction,
     saveProposalAutomationSettingsAction,
 } from '@/actions/lead-proposals'
+import type { ConsultationMessageItem } from '@/lib/lead-assignment-core'
 import {
     DEFAULT_PROPOSAL_AUTOMATION_SETTINGS,
+    LEAD_CONSULTATION_STATUS,
     PROPOSAL_PRESET_TAGS,
     formatProposalDeadlineJst,
     formatProposalPresetTagLabels,
@@ -100,6 +108,7 @@ interface LeadProposalsDialogProps {
     facilities: Array<{ id: string; name: string }>
     onUpdated: () => void
     onRequestCancelAssignment?: () => void
+    onRequestFinalizeConsultation?: () => void
 }
 
 function getJstTomorrow(): string {
@@ -109,7 +118,7 @@ function getJstTomorrow(): string {
 }
 
 /**
- * 管理者向け：日程提案の品質ゲート確認・1タップお客様送信・代理提案登録・1クリック代理確定モーダル
+ * 管理者向け：日程提案の品質ゲート確認・1タップお客様送信・代理提案登録・1クリック代理確定・日程相談スレッド管理モーダル
  */
 export function LeadProposalsDialog({
     open,
@@ -119,6 +128,7 @@ export function LeadProposalsDialog({
     facilities,
     onUpdated,
     onRequestCancelAssignment,
+    onRequestFinalizeConsultation,
 }: LeadProposalsDialogProps) {
     const [proposals, setProposals] = useState<AdminProposalRow[]>([])
     const [loading, setLoading] = useState(false)
@@ -128,6 +138,16 @@ export function LeadProposalsDialog({
     const [confirmingId, setConfirmingId] = useState<string | null>(null)
     const [withdrawingId, setWithdrawingId] = useState<string | null>(null)
     const [lastSelectUrl, setLastSelectUrl] = useState<string | null>(null)
+
+    // 日程相談スレッド・立候補承認・提案補足コメント用ステート
+    const [consultationThread, setConsultationThread] = useState<ConsultationMessageItem[]>([])
+    const [coachComments, setCoachComments] = useState<Record<string, string>>({})
+    const [pendingClaims, setPendingClaims] = useState<
+        Array<{ coachId: string; coachName: string; note?: string | null; requestedAt: string }>
+    >([])
+    const [approvingClaimCoachId, setApprovingClaimCoachId] = useState<string | null>(null)
+    const [replyMessage, setReplyMessage] = useState('')
+    const [sendingReply, setSendingReply] = useState(false)
 
     // 管理者代理登録フォーム
     const [showProxyForm, setShowProxyForm] = useState(false)
@@ -145,7 +165,10 @@ export function LeadProposalsDialog({
     const loadProposals = async (leadId: string) => {
         setLoading(true)
         try {
-            const res = await getAdminLeadProposalsAction(leadId)
+            const [res, consultRes] = await Promise.all([
+                getAdminLeadProposalsAction(leadId),
+                getAdminLeadProposalConsultationDetailsAction(leadId),
+            ])
             if (res.success) {
                 const list = (res.proposals || []) as AdminProposalRow[]
                 setProposals(list)
@@ -158,6 +181,11 @@ export function LeadProposalsDialog({
                     .map((p) => p.id)
                 setSelectedIds(activeIds)
             }
+            if (consultRes.success) {
+                setConsultationThread(consultRes.thread || [])
+                setCoachComments(consultRes.coachComments || {})
+                setPendingClaims(consultRes.pendingClaims || [])
+            }
         } finally {
             setLoading(false)
         }
@@ -167,8 +195,10 @@ export function LeadProposalsDialog({
         if (open && lead) {
             setAdminMessage(lead.proposal_admin_message || '')
             setProxyLocation(lead.lesson_location?.split(/[,、]/)[0]?.trim() || '')
+            if (lead.assigned_coach_id) setProxyCoachId(lead.assigned_coach_id)
             setLastSelectUrl(null)
             setShowProxyForm(false)
+            setReplyMessage('')
             loadProposals(lead.id)
         }
     }, [open, lead])
@@ -299,49 +329,191 @@ export function LeadProposalsDialog({
         }
     }
 
+    const handleApproveClaim = async (coachId: string, coachName: string) => {
+        if (approvingClaimCoachId) return
+        setApprovingClaimCoachId(coachId)
+        try {
+            const res = await adminApproveConsultationClaimAction({
+                leadId: lead.id,
+                coachId,
+            })
+            if (res.success) {
+                toast.success(
+                    `${coachName} コーチを「日程相談中」の担当として承認しました！（コーチLINE案内送信済）`
+                )
+                onOpenChange(false)
+                onUpdated()
+            } else {
+                toast.error(res.error || '立候補の承認に失敗しました')
+            }
+        } finally {
+            setApprovingClaimCoachId(null)
+        }
+    }
+
+    const handleSendConsultationReply = async () => {
+        if (!replyMessage.trim() || sendingReply) return
+        setSendingReply(true)
+        try {
+            const res = await adminSendLeadConsultationMessageAction({
+                leadId: lead.id,
+                message: replyMessage.trim(),
+            })
+            if (res.success) {
+                toast.success('お客様へ日程相談メッセージを送信しました')
+                setReplyMessage('')
+                await loadProposals(lead.id)
+                onUpdated()
+            } else {
+                toast.error(res.error || 'メッセージの送信に失敗しました')
+            }
+        } finally {
+            setSendingReply(false)
+        }
+    }
+
+    const isConsultationMode = lead.status === LEAD_CONSULTATION_STATUS
+
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent className="w-[calc(100vw-1.5rem)] max-w-2xl max-h-[90vh] overflow-y-auto bg-white p-5 sm:p-6 rounded-2xl">
                 <DialogHeader>
                     <DialogTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
                         <Calendar className="h-5 w-5 text-sky-600 shrink-0" />
-                        <span>日程提案の確認・お客様送信（{lead.name} 様）</span>
+                        <span>日程提案・日程相談の管理（{lead.name} 様）</span>
                     </DialogTitle>
                     <DialogDescription className="text-xs text-slate-500">
-                        コーチからの提案枠を確認・選別してお客様へ1タップ送信できます。お客様からLINE返信があった場合は「代理確定」で即確定できます。
+                        コーチからの提案枠確認・お客様送信、担当立候補の承認、およびWeb日程相談スレッドの確認・返信が行えます。
                     </DialogDescription>
                 </DialogHeader>
 
                 <div className="space-y-4 py-2">
-                    {/* アサイン確定済みの場合は確定情報と解除（再調整）ボタンを表示 */}
-                    {lead.assigned_coach_id && (
-                        <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                            <div className="space-y-0.5 text-emerald-950">
-                                <div className="font-bold flex items-center gap-1.5">
-                                    <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-                                    <span>
-                                        担当確定済：{coachNameMap.get(lead.assigned_coach_id) || '担当コーチ'} コーチ
-                                    </span>
+                    {/* アサイン状態バナー（日程相談中 vs 体験確定済） */}
+                    {lead.assigned_coach_id &&
+                        (isConsultationMode ? (
+                            <div className="rounded-xl bg-indigo-50 border border-indigo-200 p-3.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div className="space-y-0.5 text-indigo-950">
+                                    <div className="font-bold flex items-center gap-1.5">
+                                        <MessageCircle className="h-4 w-4 text-indigo-600 shrink-0" />
+                                        <span>
+                                            日程相談中（決済前・コーチLINE開示済）：
+                                            {coachNameMap.get(lead.assigned_coach_id) || '担当コーチ'}{' '}
+                                            コーチ
+                                        </span>
+                                    </div>
+                                    <div className="text-[11px] text-indigo-800">
+                                        お客様と日時・プールが決まり次第、「本確定（日時入力）」または下の提案枠「代理確定」で体験確定＆決済案内を送信できます。
+                                    </div>
                                 </div>
-                                <div className="text-[11px] text-emerald-800">
-                                    日時：{lead.confirmed_datetime || '未設定'} ／ 会場：{lead.confirmed_location || '未設定'}
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                    {onRequestFinalizeConsultation && (
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            onClick={() => {
+                                                onOpenChange(false)
+                                                onRequestFinalizeConsultation()
+                                            }}
+                                            className="h-8 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white gap-1"
+                                        >
+                                            <CalendarCheck className="h-3.5 w-3.5" />
+                                            本確定（日時入力）
+                                        </Button>
+                                    )}
+                                    {onRequestCancelAssignment && (
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            onClick={() => {
+                                                onOpenChange(false)
+                                                onRequestCancelAssignment()
+                                            }}
+                                            className="h-8 text-xs font-bold border-rose-300 text-rose-700 bg-white hover:bg-rose-50 gap-1"
+                                        >
+                                            解除
+                                        </Button>
+                                    )}
                                 </div>
                             </div>
-                            {onRequestCancelAssignment && (
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => {
-                                        onOpenChange(false)
-                                        onRequestCancelAssignment()
-                                    }}
-                                    className="h-8 text-xs font-bold border-rose-300 text-rose-700 bg-white hover:bg-rose-50 shrink-0 gap-1"
-                                >
-                                    <CalendarX2 className="h-3.5 w-3.5" />
-                                    アサインを解除して再調整
-                                </Button>
-                            )}
+                        ) : (
+                            <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div className="space-y-0.5 text-emerald-950">
+                                    <div className="font-bold flex items-center gap-1.5">
+                                        <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                                        <span>
+                                            担当確定済：
+                                            {coachNameMap.get(lead.assigned_coach_id) || '担当コーチ'}{' '}
+                                            コーチ
+                                        </span>
+                                    </div>
+                                    <div className="text-[11px] text-emerald-800">
+                                        日時：{lead.confirmed_datetime || '未設定'} ／ 会場：
+                                        {lead.confirmed_location || '未設定'}
+                                    </div>
+                                </div>
+                                {onRequestCancelAssignment && (
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => {
+                                            onOpenChange(false)
+                                            onRequestCancelAssignment()
+                                        }}
+                                        className="h-8 text-xs font-bold border-rose-300 text-rose-700 bg-white hover:bg-rose-50 shrink-0 gap-1"
+                                    >
+                                        <CalendarX2 className="h-3.5 w-3.5" />
+                                        アサインを解除して再調整
+                                    </Button>
+                                )}
+                            </div>
+                        ))}
+
+                    {/* 女性希望・指名あり案件でのコーチ担当立候補（承認待ち） */}
+                    {!lead.assigned_coach_id && pendingClaims.length > 0 && (
+                        <div className="rounded-xl border border-amber-300 bg-amber-50/80 p-3.5 space-y-2.5 text-xs">
+                            <div className="font-bold text-amber-950 flex items-center gap-1.5">
+                                <Hand className="h-4 w-4 text-amber-700 shrink-0" />
+                                <span>
+                                    日程相談の担当立候補が届いています（{pendingClaims.length}名・承認待ち）
+                                </span>
+                            </div>
+                            <div className="space-y-2">
+                                {pendingClaims.map((claim) => (
+                                    <div
+                                        key={claim.coachId}
+                                        className="rounded-lg bg-white border border-amber-200 p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                                    >
+                                        <div className="space-y-0.5">
+                                            <div className="font-bold text-slate-900">
+                                                {claim.coachName} コーチ
+                                            </div>
+                                            {claim.note && (
+                                                <div className="text-[11px] text-slate-600">
+                                                    補足：{claim.note}
+                                                </div>
+                                            )}
+                                        </div>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            disabled={approvingClaimCoachId === claim.coachId}
+                                            onClick={() =>
+                                                handleApproveClaim(claim.coachId, claim.coachName)
+                                            }
+                                            className="h-8 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shrink-0 gap-1"
+                                        >
+                                            {approvingClaimCoachId === claim.coachId ? (
+                                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                            ) : (
+                                                <UserCheck className="h-3.5 w-3.5" />
+                                            )}
+                                            承認して日程相談を開始
+                                        </Button>
+                                    </div>
+                                ))}
+                            </div>
                         </div>
                     )}
 
@@ -368,7 +540,7 @@ export function LeadProposalsDialog({
                         {lead.proposal_customer_replied_at && (
                             <div className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-2 py-1 text-[11px] font-bold text-emerald-800">
                                 <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                                公式LINEにてお客様から返信あり（自動リマインド停止済）
+                                お客様から日程相談・返信あり（自動リマインド停止済）
                             </div>
                         )}
                     </div>
@@ -608,6 +780,11 @@ export function LeadProposalsDialog({
                                                     <div className="text-slate-600">
                                                         会場：{prop.location}
                                                     </div>
+                                                    {coachComments[prop.id] && (
+                                                        <div className="rounded-lg bg-indigo-50/70 border border-indigo-200/70 px-2.5 py-1 text-[11px] text-indigo-950">
+                                                            💬 コーチ補足：{coachComments[prop.id]}
+                                                        </div>
+                                                    )}
                                                     {tagLabels.length > 0 && (
                                                         <div className="flex flex-wrap gap-1">
                                                             {tagLabels.map((lbl) => (
@@ -704,6 +881,93 @@ export function LeadProposalsDialog({
                             </Button>
                         </div>
                     )}
+
+                    {/* 日程相談スレッド（顧客のWeb追記・LINE転送・コーチ/事務局返信） */}
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-3 text-xs">
+                        <div className="font-bold text-slate-800 flex items-center gap-1.5">
+                            <MessageCircle className="h-4 w-4 text-indigo-600 shrink-0" />
+                            <span>日程相談メッセージ・条件追記履歴（{consultationThread.length}件）</span>
+                        </div>
+
+                        {consultationThread.length === 0 ? (
+                            <p className="text-[11px] text-slate-500">
+                                まだWeb日程相談メッセージはありません。下からお客様へ確認メッセージ（LINE/メール自動通知）を送ることができます。
+                            </p>
+                        ) : (
+                            <div className="max-h-48 overflow-y-auto space-y-2 pr-1">
+                                {consultationThread.map((item) => (
+                                    <div
+                                        key={item.id}
+                                        className={`rounded-lg border p-2.5 space-y-1 ${
+                                            item.senderRole === 'customer'
+                                                ? 'bg-amber-50/70 border-amber-200'
+                                                : 'bg-white border-slate-200'
+                                        }`}
+                                    >
+                                        <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500">
+                                            <span className="font-bold text-slate-800">
+                                                {item.senderName ||
+                                                    (item.senderRole === 'customer'
+                                                        ? 'お客様'
+                                                        : item.senderRole === 'admin'
+                                                          ? '事務局'
+                                                          : '担当コーチ')}
+                                            </span>
+                                            <span className="tabular-nums">
+                                                {new Date(item.createdAt).toLocaleString('ja-JP')}
+                                            </span>
+                                        </div>
+                                        {item.updatedAvailableTimes && (
+                                            <div className="text-[11px] font-semibold text-amber-900">
+                                                希望曜日・時間帯：{item.updatedAvailableTimes}
+                                            </div>
+                                        )}
+                                        {item.message && (
+                                            <p className="text-xs text-slate-700 whitespace-pre-wrap">
+                                                {item.message}
+                                            </p>
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
+                        {lead.status !== '体験確定' && lead.status !== 'キャンセル' && (
+                            <div className="flex items-center gap-2 pt-1">
+                                <Label htmlFor="admin-consult-reply" className="sr-only">
+                                    お客様への日程相談メッセージ
+                                </Label>
+                                <Input
+                                    id="admin-consult-reply"
+                                    type="text"
+                                    value={replyMessage}
+                                    onChange={(e) => setReplyMessage(e.target.value)}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                                            e.preventDefault()
+                                            handleSendConsultationReply()
+                                        }
+                                    }}
+                                    placeholder="事務局からお客様へ日程確認メッセージを送信（LINE/メール）..."
+                                    className="h-9 bg-white text-xs flex-1"
+                                />
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={sendingReply || !replyMessage.trim()}
+                                    onClick={handleSendConsultationReply}
+                                    className="h-9 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shrink-0 gap-1"
+                                >
+                                    {sendingReply ? (
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                        <Send className="h-3.5 w-3.5" />
+                                    )}
+                                    送信
+                                </Button>
+                            </div>
+                        )}
+                    </div>
                 </div>
             </DialogContent>
         </Dialog>
