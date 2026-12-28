@@ -14,19 +14,46 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { FileText, ShieldCheck } from 'lucide-react'
 import {
     BASIC_AGREEMENT,
-    COMPENSATION_MEMORANDUM,
     NDA_AGREEMENT,
     COMPANY_INFO
 } from '@/lib/constants/agreements'
+import { CompensationMemorandumBody } from '@/components/coach/CompensationMemorandumBody'
+import type { ResolvedAgreedContractRate } from '@/lib/coach-contract-reward'
 
 interface CoachContractModalProps {
     agreedAt?: string | null
+    overrideCoachRank?: number | null
+    agreedContractRate?: ResolvedAgreedContractRate | null
+    coachName?: string | null
     buttonVariant?: 'outline' | 'default' | 'ghost'
     className?: string
 }
 
-export function CoachContractModal({ agreedAt, buttonVariant = 'outline', className }: CoachContractModalProps) {
+export function CoachContractModal({
+    agreedAt,
+    overrideCoachRank,
+    agreedContractRate,
+    coachName,
+    buttonVariant = 'outline',
+    className,
+}: CoachContractModalProps) {
     const [open, setOpen] = useState(false)
+
+    // 同意時点の報酬率が記録されている場合はその率を控えとして表示し、
+    // 旧形式同意ログ（記録なし）の場合は現在の設定値であることを明示して表示する
+    const hasRecordedAgreedRate = Boolean(agreedContractRate?.recorded)
+    const displayRate = hasRecordedAgreedRate
+        ? agreedContractRate?.rawRate ?? null
+        : overrideCoachRank ?? null
+    const termsHeadingLabel = hasRecordedAgreedRate
+        ? '契約同意時の条件'
+        : agreedAt
+            ? '現在の設定条件'
+            : '甲乙合意内容'
+    const termsFootnote =
+        !hasRecordedAgreedRate && agreedAt
+            ? '※ 同意時点の報酬率記録機能の導入前に締結された契約のため、現在設定されている報酬条件を表示しています。'
+            : null
 
     const formatDate = (isoString?: string | null) => {
         if (!isoString) return null
@@ -110,72 +137,12 @@ export function CoachContractModal({ agreedAt, buttonVariant = 'outline', classN
 
                     {/* 覚書 */}
                     <TabsContent value="memo" className="flex-1 overflow-y-auto mt-3 p-4 border rounded-xl bg-slate-50/40 text-xs sm:text-sm space-y-4">
-                        <div className="text-center font-bold text-base text-slate-900 border-b pb-2">
-                            {COMPENSATION_MEMORANDUM.title}
-                        </div>
-                        <p className="text-slate-600 leading-relaxed">{COMPENSATION_MEMORANDUM.preamble}</p>
-
-                        <div className="space-y-1">
-                            <h4 className="font-bold text-slate-900">{COMPENSATION_MEMORANDUM.articles[0].title}</h4>
-                            <div className="space-y-0.5 pl-2 text-slate-700">
-                                {(COMPENSATION_MEMORANDUM.articles[0].content as string[]).map((c, i) => (
-                                    <p key={i}>{c}</p>
-                                ))}
-                            </div>
-                        </div>
-
-                        <div className="space-y-2">
-                            <h4 className="font-bold text-slate-900">{COMPENSATION_MEMORANDUM.articles[1].title}</h4>
-                            <p className="pl-2 text-slate-700">{COMPENSATION_MEMORANDUM.articles[1].content as string}</p>
-                            <table className="w-full border-collapse border border-slate-200 text-xs my-2">
-                                <thead>
-                                    <tr className="bg-slate-100">
-                                        <th className="border p-2 text-left">平均件数</th>
-                                        <th className="border p-2 text-left">報酬率</th>
-                                        <th className="border p-2 text-left">ランク</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {COMPENSATION_MEMORANDUM.slideTiers.map((tier, i) => (
-                                        <tr key={i} className="hover:bg-slate-50">
-                                            <td className="border p-1.5">{tier.monthlyAverage}</td>
-                                            <td className="border p-1.5 font-bold text-blue-600">{tier.rewardRate}</td>
-                                            <td className="border p-1.5">{tier.rank}</td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-
-                        <div className="space-y-2">
-                            <h4 className="font-bold text-slate-900">{COMPENSATION_MEMORANDUM.article3.title}</h4>
-                            <p className="pl-2 text-slate-700">{COMPENSATION_MEMORANDUM.article3.description}</p>
-                            <table className="w-full border-collapse border border-slate-200 text-xs my-2">
-                                <thead>
-                                    <tr className="bg-slate-100">
-                                        <th className="border p-2 text-left">プラン名</th>
-                                        <th className="border p-2 text-left">人数</th>
-                                        <th className="border p-2 text-left">計算単価</th>
-                                        <th className="border p-2 text-left">報酬額（50%時）</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {COMPENSATION_MEMORANDUM.article3.table.map((r, i) => (
-                                        <tr key={i} className="hover:bg-slate-50">
-                                            <td className="border p-1.5 font-medium">{r.planName}</td>
-                                            <td className="border p-1.5">{r.attendees}</td>
-                                            <td className="border p-1.5">{r.basePrice}</td>
-                                            <td className="border p-1.5 font-bold">{r.coachReward50} {r.note && <span className="text-[10px] text-amber-600 font-normal">{r.note}</span>}</td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-
-                        <div className="space-y-1">
-                            <h4 className="font-bold text-slate-900">{COMPENSATION_MEMORANDUM.article4.title}</h4>
-                            <p className="pl-2 text-slate-700">{COMPENSATION_MEMORANDUM.article4.content}</p>
-                        </div>
+                        <CompensationMemorandumBody
+                            overrideCoachRank={displayRate}
+                            coachName={coachName}
+                            termsHeadingLabel={termsHeadingLabel}
+                            termsFootnote={termsFootnote}
+                        />
                     </TabsContent>
 
                     {/* NDA */}
