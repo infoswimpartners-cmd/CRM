@@ -16,6 +16,11 @@ import {
     sanitizeLineAdminInviteUrl,
 } from '@/lib/secret-crypto'
 import {
+    normalizeOverrideCoachRank,
+    resolveAgreedContractRate,
+    type ResolvedAgreedContractRate,
+} from '@/lib/coach-contract-reward'
+import {
     ONBOARDING_CONFIG_PREFIX,
     ONBOARDING_HQ_WEBHOOK_CONFIG_KEY,
     type AdminCoachOnboardingRow,
@@ -306,11 +311,13 @@ export interface FullCoachOnboardingData {
         onboarding_completed_at: string | null
         created_at: string | null
         role: string | null
+        override_coach_rank: number | null
     }
     bankInfo: CoachBankInfoData
     taxInfo: CoachTaxInfoData
     availabilities: CoachAvailabilityItem[]
     contractTypes: string[]
+    agreedRewardRate: ResolvedAgreedContractRate
     summary: ComputedOnboardingSummary
 }
 
@@ -365,8 +372,9 @@ export async function getCoachOnboardingData(
                 ]),
             adminClient
                 .from('coach_contracts')
-                .select('contract_type')
-                .eq('coach_id', coachId),
+                .select('*')
+                .eq('coach_id', coachId)
+                .order('agreed_at', { ascending: false }),
             adminClient
                 .from('coach_availabilities')
                 .select('id, day_of_week, time_of_day, area, notes')
@@ -417,6 +425,7 @@ export async function getCoachOnboardingData(
             toNullableString(profile.updated_at) ??
             null
         const role = toNullableString(profile.role)
+        const overrideCoachRank = normalizeOverrideCoachRank(profile.override_coach_rank)
 
         const bankInfo = parseCoachBankInfo(configMap.get(`coach_bank:${coachId}`), {
             bank_name: profile.bank_name,
@@ -431,6 +440,12 @@ export async function getCoachOnboardingData(
         const contractTypes = (contracts ?? [])
             .map((c) => toSafeString(c?.contract_type))
             .filter((t) => t.length > 0)
+        const latestMemoContract =
+            (contracts ?? []).find((c) => c?.contract_type === 'compensation_memorandum') ?? null
+        const agreedRewardRate = resolveAgreedContractRate(
+            latestMemoContract,
+            progress?.contract_rate_snapshots
+        )
         const hasBankInfo = hasCompleteBankInfo(bankInfo)
         const availabilityList: CoachAvailabilityItem[] = (availabilities ?? [])
             .filter((a) => Boolean(a && typeof a.id === 'string'))
@@ -476,11 +491,13 @@ export async function getCoachOnboardingData(
                     onboarding_completed_at: onboardingCompletedAt,
                     created_at: createdAt,
                     role,
+                    override_coach_rank: overrideCoachRank,
                 },
                 bankInfo,
                 taxInfo,
                 availabilities: availabilityList,
                 contractTypes,
+                agreedRewardRate,
                 summary,
             },
         }

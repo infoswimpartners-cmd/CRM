@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { CoachOnboardingWizard } from '@/components/coach/CoachOnboardingWizard'
 import { getCoachOnboardingData } from '@/actions/coach-onboarding'
 import { isAdminOnboardingRole } from '@/lib/coach-onboarding'
+import { normalizeOverrideCoachRank } from '@/lib/coach-contract-reward'
 
 export const dynamic = 'force-dynamic'
 
@@ -13,11 +14,12 @@ interface PageProps {
     searchParams: Promise<{
         demo?: string
         view?: string
+        demoRank?: string
     }>
 }
 
 export default async function CoachOnboardingPage({ searchParams }: PageProps) {
-    const { demo, view } = await searchParams
+    const { demo, view, demoRank } = await searchParams
     const supabase = await createClient()
 
     const {
@@ -50,11 +52,17 @@ export default async function CoachOnboardingPage({ searchParams }: PageProps) {
         )
     }
 
-    const { profile, bankInfo, taxInfo, availabilities, summary } = res.data
+    const { profile, bankInfo, taxInfo, availabilities, agreedRewardRate, summary } = res.data
 
     // デモモードは管理者ロール（admin / owner）のみ許可
     const isAdmin = isAdminOnboardingRole(profile.role)
     const isDemo = demo === 'true' && isAdmin
+    const initialDemoRank =
+        isDemo && demoRank !== undefined
+            ? demoRank === 'auto'
+                ? null
+                : normalizeOverrideCoachRank(demoRank)
+            : undefined
 
     // 既にオンボーディング完了済みで、デモでもガイド再閲覧でもない場合はダッシュボードへリダイレクト
     if (profile.onboarding_completed_at && !isDemo && view !== 'guide') {
@@ -65,6 +73,7 @@ export default async function CoachOnboardingPage({ searchParams }: PageProps) {
         <div className="min-h-screen py-4 sm:py-8 px-3 sm:px-6 bg-slate-50/70 font-sans">
             <CoachOnboardingWizard
                 isDemo={isDemo}
+                initialDemoRank={initialDemoRank}
                 profile={{
                     id: profile.id,
                     full_name: profile.full_name,
@@ -76,10 +85,12 @@ export default async function CoachOnboardingPage({ searchParams }: PageProps) {
                     base_area: profile.base_area,
                     line_admin_invite_url: profile.line_admin_invite_url,
                     google_chat_email: profile.google_chat_email,
+                    override_coach_rank: profile.override_coach_rank,
                 }}
                 initialBankInfo={bankInfo}
                 initialTaxInfo={taxInfo}
                 initialAvailabilities={availabilities}
+                initialAgreedRewardRate={isDemo ? undefined : agreedRewardRate}
                 initialSummary={isDemo ? undefined : summary}
             />
         </div>

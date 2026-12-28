@@ -28,6 +28,12 @@ import {
     computeGoogleChatInviteState,
     parseOnboardingProgress,
 } from '@/lib/coach-onboarding'
+import {
+    buildCoachContractRewardTerms,
+    hasRewardRateDifference,
+    normalizeOverrideCoachRank,
+    resolveAgreedContractRate,
+} from '@/lib/coach-contract-reward'
 
 export const dynamic = 'force-dynamic'
 
@@ -119,6 +125,24 @@ export default async function CoachDetailPage({ params }: PageProps) {
     const onboardingGoogleChatSpaceUrl: string | null = googleChatInvite.spaceUrl
     const onboardingLineUrl: string | null = parsedOnboarding?.line_admin_invite_url || null
     const isManualOverride = Boolean(parsedOnboarding?.onboarding_manual_override_at)
+
+    const currentOverrideCoachRank = normalizeOverrideCoachRank(coach.override_coach_rank)
+    const currentRewardTerms = buildCoachContractRewardTerms(currentOverrideCoachRank)
+    const latestMemoContract =
+        (coachContracts || []).find((c: { contract_type?: string }) => c.contract_type === 'compensation_memorandum') ??
+        null
+    const agreedRewardRate = resolveAgreedContractRate(
+        latestMemoContract,
+        parsedOnboarding?.contract_rate_snapshots
+    )
+    const hasRateDiff = hasRewardRateDifference(currentOverrideCoachRank, agreedRewardRate)
+    const agreedDateLabel = latestMemoContract?.agreed_at
+        ? new Date(latestMemoContract.agreed_at).toLocaleString('ja-JP', {
+              year: 'numeric',
+              month: '2-digit',
+              day: '2-digit',
+          })
+        : null
 
     const activityStatus = normalizeCoachActivityStatus(
         activityCfg?.value ?? coach.activity_status
@@ -258,6 +282,8 @@ export default async function CoachDetailPage({ params }: PageProps) {
                 coachId={coach.id}
                 googleChatJoined={googleChatInvite.isJoined}
                 isManualOverride={isManualOverride}
+                currentOverrideCoachRank={currentOverrideCoachRank}
+                fallbackRateSnapshots={parsedOnboarding?.contract_rate_snapshots ?? null}
             />
 
             <div className="grid gap-6 md:grid-cols-2">
@@ -280,13 +306,68 @@ export default async function CoachDetailPage({ params }: PageProps) {
                 </Card>
                 <Card>
                     <CardHeader>
-                        <CardTitle>報酬設定</CardTitle>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <CardTitle>報酬設定</CardTitle>
+                            <Button variant="outline" size="sm" asChild className="h-7 text-xs whitespace-nowrap shrink-0">
+                                <Link href={`/admin/coaches/${coach.id}/edit`}>
+                                    報酬率を変更
+                                </Link>
+                            </Button>
+                        </div>
                     </CardHeader>
-                    <CardContent>
-                        <CoachRewardSettingsForm
-                            coachId={coach.id}
-                            initialDistantRewardFee={coach.distant_reward_fee || 4000}
-                        />
+                    <CardContent className="space-y-4">
+                        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-xs font-medium text-slate-600">設定中の報酬率</span>
+                                <Badge
+                                    variant="outline"
+                                    className={
+                                        currentRewardTerms.mode === 'fixed'
+                                            ? 'bg-blue-50 text-blue-700 border-blue-200 font-bold text-xs'
+                                            : 'bg-white text-slate-700 border-slate-300 font-semibold text-xs'
+                                    }
+                                    data-testid="admin-detail-current-rate"
+                                >
+                                    {currentRewardTerms.shortRateLabel}
+                                </Badge>
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-2">
+                                <div className="min-w-0">
+                                    <span className="text-xs font-medium text-slate-600">契約同意時の報酬率</span>
+                                    {agreedDateLabel && (
+                                        <span className="ml-1.5 text-[11px] text-slate-400">
+                                            ({agreedDateLabel})
+                                        </span>
+                                    )}
+                                </div>
+                                {latestMemoContract ? (
+                                    <Badge
+                                        variant="outline"
+                                        className={
+                                            agreedRewardRate.mode === 'fixed'
+                                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 font-bold text-xs'
+                                                : 'bg-white text-slate-600 border-slate-200 font-medium text-xs'
+                                        }
+                                        data-testid="admin-detail-agreed-rate"
+                                    >
+                                        {agreedRewardRate.label}
+                                    </Badge>
+                                ) : (
+                                    <span className="text-xs text-slate-400">未同意</span>
+                                )}
+                            </div>
+                            {hasRateDiff && (
+                                <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 leading-relaxed">
+                                    契約同意時の率（{agreedRewardRate.label}）から現在設定（{currentRewardTerms.shortRateLabel}）へ変更されています。
+                                </div>
+                            )}
+                        </div>
+                        <div className="border-t pt-4">
+                            <CoachRewardSettingsForm
+                                coachId={coach.id}
+                                initialDistantRewardFee={coach.distant_reward_fee || 4000}
+                            />
+                        </div>
                     </CardContent>
                 </Card>
                 <Card>

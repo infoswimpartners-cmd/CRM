@@ -5,11 +5,19 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { headers } from 'next/headers'
 import { revalidatePath } from 'next/cache'
 import { sanitizeEmail } from '@/lib/utils/emailValidation'
+import { persistCoachContractAgreementCore } from '@/lib/coach-contract-agreement'
+import {
+    normalizeOverrideCoachRank,
+    type AgreedRewardRateMode,
+    type CoachContractRateSnapshot,
+} from '@/lib/coach-contract-reward'
 
 export interface AgreeContractsInput {
     signerName: string
     signerAddress: string
     includeNda?: boolean
+    /** 画面表示時点の override_coach_rank（任意：指定時はサーバー値との不整合を検知） */
+    expectedOverrideCoachRank?: number | null
 }
 
 export interface ContractAgreementRecord {
@@ -21,6 +29,8 @@ export interface ContractAgreementRecord {
     ip_address: string
     user_agent: string
     agreed_at: string
+    agreed_reward_rate?: number | null
+    agreed_rate_mode?: AgreedRewardRateMode | null
 }
 
 /**
@@ -61,53 +71,84 @@ export async function agreeToCoachContracts(input: AgreeContractsInput) {
         const version = '2026-06'
         const includeNda = input.includeNda !== false
 
-        // 契約同意レコード（基本契約・覚書・NDA）を作成
-        const contractsToInsert = [
-            {
-                coach_id: user.id,
-                contract_type: 'basic_agreement',
-                version: version,
-                signer_name: trimmedName,
-                signer_address: trimmedAddress,
-                ip_address: ipAddress,
-                user_agent: userAgent,
-                agreed_at: agreedAt
-            },
-            {
-                coach_id: user.id,
-                contract_type: 'compensation_memorandum',
-                version: version,
-                signer_name: trimmedName,
-                signer_address: trimmedAddress,
-                ip_address: ipAddress,
-                user_agent: userAgent,
-                agreed_at: agreedAt
-            },
-            ...(includeNda
-                ? [
-                    {
-                        coach_id: user.id,
-                        contract_type: 'nda',
-                        version: version,
-                        signer_name: trimmedName,
-                        signer_address: trimmedAddress,
-                        ip_address: ipAddress,
-                        user_agent: userAgent,
-                        agreed_at: agreedAt
-                    }
-                ]
-                : [])
-        ]
-
-        // 改ざん防止のため、Service Role経由で coach_contracts テーブルに挿入
+        // 改ざん防止のため、Service Role経由でサーバー保存済みの override_coach_rank を取得し coach_contracts へ挿入
         const adminClient = createAdminClient()
-        const { error: insertError } = await adminClient
-            .from('coach_contracts')
-            .insert(contractsToInsert)
+        const persistRes = await persistCoachContractAgreementCore({
+            coachId: user.id,
+            signerName: trimmedName,
+            signerAddress: trimmedAddress,
+            includeNda,
+            ipAddress,
+            userAgent,
+            agreedAt,
+            version,
+            expectedOverrideCoachRank: input.expectedOverrideCoachRank,
+            fetchCoachOverrideRank: async (coachId) => {
+                const { data: coachProfile, error: profileFetchError } = await adminClient
+                    .from('profiles')
+                    .select('override_coach_rank')
+                    .eq('id', coachId)
+                    .maybeSingle()
 
-        if (insertError) {
-            console.error('Failed to insert coach_contracts:', insertError)
-            return { success: false, error: '契約同意ログの保存に失敗しました。管理者に連絡してください。' }
+                if (profileFetchError || !coachProfile) {
+                    console.error('Failed to fetch coach override_coach_rank:', profileFetchError)
+                    return {
+                        overrideCoachRank: null,
+                        error: profileFetchError?.message || 'profile_not_found',
+                    }
+                }
+                return {
+                    overrideCoachRank: normalizeOverrideCoachRank(coachProfile.override_coach_rank),
+                }
+            },
+            insertContracts: async (rows) => {
+                const { error: insertError } = await adminClient
+                    .from('coach_contracts')
+                    .insert(rows)
+                if (insertError) {
+                    console.error('Failed to insert coach_contracts:', insertError)
+                }
+                return { error: insertError }
+            },
+            appendFallbackRateSnapshot: async (snapshot: CoachContractRateSnapshot) => {
+                try {
+                    const { parseOnboardingProgress, createEmptyOnboardingProgress, ONBOARDING_CONFIG_PREFIX } =
+                        await import('@/lib/coach-onboarding')
+                    const configKey = `${ONBOARDING_CONFIG_PREFIX}${user.id}`
+                    const { data: existingCfg } = await adminClient
+                        .from('app_configs')
+                        .select('value')
+                        .eq('key', configKey)
+                        .maybeSingle()
+
+                    const base = parseOnboardingProgress(existingCfg?.value) ?? createEmptyOnboardingProgress(agreedAt)
+                    const existingSnapshots = base.contract_rate_snapshots ?? []
+                    const deduped = existingSnapshots.filter((s) => s.agreed_at !== snapshot.agreed_at)
+                    const nextRecord = {
+                        ...base,
+                        schema_version: 2 as const,
+                        updated_at: agreedAt,
+                        contract_rate_snapshots: [...deduped, snapshot],
+                    }
+                    const { error: upsertError } = await adminClient.from('app_configs').upsert(
+                        {
+                            key: configKey,
+                            value: JSON.stringify(nextRecord),
+                            description: `Onboarding progress & activation links for coach ${user.id}`,
+                            updated_at: agreedAt,
+                        },
+                        { onConflict: 'key' }
+                    )
+                    return { error: upsertError?.message || null }
+                } catch (err: unknown) {
+                    const message = err instanceof Error ? err.message : 'fallback_snapshot_error'
+                    return { error: message }
+                }
+            },
+        })
+
+        if (!persistRes.success) {
+            return { success: false, error: persistRes.error || '契約同意ログの保存に失敗しました。管理者に連絡してください。' }
         }
 
         // profiles テーブルの氏名・現住所を同期更新
@@ -185,8 +226,15 @@ export async function agreeToCoachContracts(input: AgreeContractsInput) {
 
         revalidatePath('/coach')
         revalidatePath('/coach/onboarding')
+        revalidatePath('/settings')
         revalidatePath('/admin/coaches/onboarding')
-        return { success: true, agreedAt }
+        revalidatePath(`/admin/coaches/${user.id}`)
+        return {
+            success: true,
+            agreedAt,
+            agreedRewardRate: persistRes.agreedRewardRate ?? null,
+            agreedRateMode: persistRes.agreedRateMode,
+        }
     } catch (err: any) {
         console.error('agreeToCoachContracts error:', err)
         return { success: false, error: err?.message || '契約同意処理に失敗しました。' }

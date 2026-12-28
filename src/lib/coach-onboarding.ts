@@ -4,6 +4,11 @@
  * JSONとして進捗および本部管理リンクを保存する方式を採用している。
  */
 
+import {
+    parseContractRateSnapshots,
+    type CoachContractRateSnapshot,
+} from '@/lib/coach-contract-reward'
+
 export const ONBOARDING_FEATURE_RELEASED_AT_ISO = '2026-10-25T17:00:00+09:00'
 export const LINE_INVITE_EXPIRY_HOURS = 24
 
@@ -148,6 +153,8 @@ export interface CoachOnboardingProgressRecord {
     onboarding_manual_override_at?: string | null
     /** 例外手動完了を実行した管理者ID */
     onboarding_manual_override_by?: string | null
+    /** 契約同意時点の報酬率スナップショット（coach_contracts 未マイグレーション時のフォールバック記録） */
+    contract_rate_snapshots?: CoachContractRateSnapshot[]
 }
 
 export interface CoachBankInfoData {
@@ -361,6 +368,9 @@ export function parseOnboardingProgress(raw: unknown): CoachOnboardingProgressRe
             step4_auto_provisioned_at: typeof record.step4_auto_provisioned_at === 'string' ? record.step4_auto_provisioned_at : null,
             onboarding_manual_override_at: typeof record.onboarding_manual_override_at === 'string' ? record.onboarding_manual_override_at : null,
             onboarding_manual_override_by: typeof record.onboarding_manual_override_by === 'string' ? record.onboarding_manual_override_by : null,
+            ...(Array.isArray(record.contract_rate_snapshots)
+                ? { contract_rate_snapshots: parseContractRateSnapshots(record.contract_rate_snapshots) }
+                : {}),
         }
     } catch {
         return null

@@ -10,6 +10,15 @@ import { BankInfoForm } from '@/components/settings/BankInfoForm'
 import { GoogleCalendarSettings } from '@/components/settings/GoogleCalendarSettings'
 import { CoachContractModal } from '@/components/coach/CoachContractModal'
 import { FileText } from 'lucide-react'
+import {
+    ONBOARDING_CONFIG_PREFIX,
+    parseOnboardingProgress,
+} from '@/lib/coach-onboarding'
+import {
+    normalizeOverrideCoachRank,
+    resolveAgreedContractRate,
+    type ResolvedAgreedContractRate,
+} from '@/lib/coach-contract-reward'
 
 export default async function SettingsPage() {
     const supabase = await createClient()
@@ -30,6 +39,34 @@ export default async function SettingsPage() {
 
     if (!profile) {
         return <div>Profile not found</div>
+    }
+
+    let agreedContractRate: ResolvedAgreedContractRate | null = null
+    let latestAgreedAt: string | null = profile.onboarding_completed_at
+    if (profile.role === 'coach') {
+        const [{ data: memoContracts }, { data: onboardingCfg }] = await Promise.all([
+            supabase
+                .from('coach_contracts')
+                .select('*')
+                .eq('coach_id', user.id)
+                .eq('contract_type', 'compensation_memorandum')
+                .order('agreed_at', { ascending: false })
+                .limit(1),
+            supabase
+                .from('app_configs')
+                .select('value')
+                .eq('key', `${ONBOARDING_CONFIG_PREFIX}${user.id}`)
+                .maybeSingle(),
+        ])
+        const latestMemo = memoContracts?.[0] ?? null
+        const parsedOnboarding = parseOnboardingProgress(onboardingCfg?.value)
+        agreedContractRate = resolveAgreedContractRate(
+            latestMemo,
+            parsedOnboarding?.contract_rate_snapshots
+        )
+        if (latestMemo?.agreed_at) {
+            latestAgreedAt = latestMemo.agreed_at
+        }
     }
 
     return (
@@ -123,7 +160,12 @@ export default async function SettingsPage() {
                                         {profile.onboarding_completed_at ? '同意済み' : '未完了'}
                                     </div>
                                 </div>
-                                <CoachContractModal agreedAt={profile.onboarding_completed_at} />
+                                <CoachContractModal
+                                    agreedAt={latestAgreedAt}
+                                    overrideCoachRank={normalizeOverrideCoachRank(profile.override_coach_rank)}
+                                    agreedContractRate={agreedContractRate}
+                                    coachName={profile.full_name}
+                                />
                             </div>
                         </CardContent>
                     </Card>

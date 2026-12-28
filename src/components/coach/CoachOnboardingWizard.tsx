@@ -46,10 +46,14 @@ import {
 } from 'lucide-react'
 import {
     BASIC_AGREEMENT,
-    COMPENSATION_MEMORANDUM,
     NDA_AGREEMENT,
     COMPANY_INFO,
 } from '@/lib/constants/agreements'
+import { CompensationMemorandumBody } from '@/components/coach/CompensationMemorandumBody'
+import {
+    buildCoachContractRewardTerms,
+    type ResolvedAgreedContractRate,
+} from '@/lib/coach-contract-reward'
 import { agreeToCoachContracts } from '@/actions/coach-contract'
 import {
     saveOnboardingProfileStep,
@@ -92,11 +96,14 @@ export interface CoachOnboardingWizardProps {
         base_area?: string | null
         line_admin_invite_url?: string | null
         google_chat_email?: string | null
+        override_coach_rank?: number | null
     }
     initialBankInfo?: CoachBankInfoData
     initialTaxInfo?: CoachTaxInfoData
     initialAvailabilities?: CoachAvailabilityItem[]
     initialSummary?: ComputedOnboardingSummary
+    initialAgreedRewardRate?: ResolvedAgreedContractRate | null
+    initialDemoRank?: number | null
     isDemo?: boolean
 }
 
@@ -117,6 +124,8 @@ export function CoachOnboardingWizard({
     initialTaxInfo,
     initialAvailabilities = [],
     initialSummary,
+    initialAgreedRewardRate,
+    initialDemoRank,
     isDemo = false,
 }: CoachOnboardingWizardProps) {
     const router = useRouter()
@@ -140,9 +149,15 @@ export function CoachOnboardingWizard({
     const [loading, setLoading] = useState(false)
     const [refreshing, setRefreshing] = useState(false)
 
-    // デモモード用: 本部による ⑤Chat URL / ⑥LINE URL の登録状態をシミュレート可能にする
+    // デモモード用: 本部による ⑤Chat URL / ⑥LINE URL / 報酬率 の登録状態をシミュレート可能にする
     const [demoLineEnabled, setDemoLineEnabled] = useState(true)
     const [demoChatEnabled, setDemoChatEnabled] = useState(true)
+    const [demoRank, setDemoRank] = useState<number | null>(
+        initialDemoRank !== undefined ? initialDemoRank : (profile.override_coach_rank ?? null)
+    )
+    const [agreedRewardSnapshot, setAgreedRewardSnapshot] = useState<ResolvedAgreedContractRate | null>(
+        initialAgreedRewardRate ?? null
+    )
 
     // --- STEP 1: プロフィールフォーム ---
     const [profileData, setProfileData] = useState({
@@ -455,10 +470,23 @@ export function CoachOnboardingWizard({
                 signerName,
                 signerAddress,
                 includeNda: true,
+                expectedOverrideCoachRank: profile.override_coach_rank ?? null,
             })
             if (!res.success) {
                 toast.error(res.error || '契約同意の記録に失敗しました')
                 return
+            }
+            if (res.agreedRateMode) {
+                const agreedTerms = buildCoachContractRewardTerms(res.agreedRewardRate ?? null)
+                setAgreedRewardSnapshot({
+                    recorded: true,
+                    mode: res.agreedRateMode,
+                    rawRate: res.agreedRewardRate ?? null,
+                    ratePercent: agreedTerms.ratePercent,
+                    isSpecialTrial: agreedTerms.isSpecialTrial,
+                    label: agreedTerms.shortRateLabel,
+                    source: 'coach_contracts',
+                })
             }
             toast.success('ステップ2: 契約書・覚書・NDAへの同意を記録しました')
             markStepCompleted(2, 3)
@@ -778,6 +806,20 @@ export function CoachOnboardingWizard({
 
     const formatShortDateTime = (iso?: string | null) => formatOnboardingDateTime(iso)
 
+    // 報酬覚書に表示する報酬率を解決する（未同意時は保存済み override_coach_rank、同意済みで記録ありの場合は同意時点の率を表示）
+    const isStep2Completed = completedSteps.includes(2)
+    const memorandumDisplayRate = isDemo
+        ? demoRank
+        : isStep2Completed && agreedRewardSnapshot?.recorded
+            ? agreedRewardSnapshot.rawRate
+            : (profile.override_coach_rank ?? null)
+    const memorandumTermsHeading = isDemo
+        ? 'デモ確認用'
+        : isStep2Completed && agreedRewardSnapshot?.recorded
+            ? '契約同意時の条件'
+            : 'あなたの適用条件'
+    const memorandumRewardTerms = buildCoachContractRewardTerms(memorandumDisplayRate)
+
     const getStepCardStatus = (step: OnboardingStepNumber) => {
         if (completedSteps.includes(step)) return 'completed' as const
         if (step === 5 && !effectiveGoogleChatSpaceUrl) return 'waiting_admin' as const
@@ -818,6 +860,36 @@ export function CoachOnboardingWizard({
                         >
                             ⑥LINE URL: {demoLineEnabled ? '本部登録済（有効）' : '未登録（待機中）'}
                         </button>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] pt-1 border-t border-amber-400/50">
+                        <span className="font-semibold opacity-95">②報酬覚書レート確認:</span>
+                        {[
+                            { label: '自動判定(auto)', value: null },
+                            { label: '50%', value: 0.5 },
+                            { label: '55%', value: 0.55 },
+                            { label: '60%', value: 0.6 },
+                            { label: '65%', value: 0.65 },
+                            { label: '70%', value: 0.7 },
+                        ].map((opt) => {
+                            const active =
+                                opt.value === null
+                                    ? demoRank === null
+                                    : demoRank !== null && Math.abs(demoRank - opt.value) < 1e-8
+                            return (
+                                <button
+                                    key={opt.label}
+                                    type="button"
+                                    onClick={() => setDemoRank(opt.value)}
+                                    className={`px-2 py-0.5 rounded-md font-semibold border transition-colors ${
+                                        active
+                                            ? 'bg-white text-blue-700 border-white'
+                                            : 'bg-amber-600/80 text-white border-amber-300'
+                                    }`}
+                                >
+                                    {opt.label}
+                                </button>
+                            )
+                        })}
                     </div>
                 </div>
             )}
@@ -1340,79 +1412,13 @@ export function CoachOnboardingWizard({
 
                                 {/* ② 報酬に関する覚書 */}
                                 <TabsContent value="memo" className="mt-3">
-                                    <div className="border rounded-xl p-4 bg-white max-h-[320px] overflow-y-auto space-y-3 text-xs leading-relaxed text-slate-700 shadow-inner">
-                                        <h3 className="font-bold text-sm text-center text-slate-900 border-b pb-2">
-                                            {COMPENSATION_MEMORANDUM.title}
-                                        </h3>
-                                        <p className="text-slate-600">{COMPENSATION_MEMORANDUM.preamble}</p>
-                                        <div className="space-y-1">
-                                            <h4 className="font-bold text-slate-900">
-                                                {COMPENSATION_MEMORANDUM.articles[0].title}
-                                            </h4>
-                                            <div className="space-y-0.5 pl-2">
-                                                {(COMPENSATION_MEMORANDUM.articles[0].content as string[]).map((c, i) => (
-                                                    <p key={i}>{c}</p>
-                                                ))}
-                                            </div>
-                                        </div>
-                                        <div className="space-y-2">
-                                            <h4 className="font-bold text-slate-900">
-                                                {COMPENSATION_MEMORANDUM.articles[1].title}
-                                            </h4>
-                                            <p className="pl-2">{COMPENSATION_MEMORANDUM.articles[1].content as string}</p>
-                                            <div className="overflow-x-auto">
-                                                <table className="w-full border-collapse border border-slate-200 text-[11px]">
-                                                    <thead>
-                                                        <tr className="bg-slate-100">
-                                                            <th className="border p-1.5 text-left">平均件数</th>
-                                                            <th className="border p-1.5 text-left">報酬率</th>
-                                                            <th className="border p-1.5 text-left">ランク</th>
-                                                        </tr>
-                                                    </thead>
-                                                    <tbody>
-                                                        {COMPENSATION_MEMORANDUM.slideTiers.map((tier, i) => (
-                                                            <tr key={i}>
-                                                                <td className="border p-1.5">{tier.monthlyAverage}</td>
-                                                                <td className="border p-1.5 font-bold text-blue-600">{tier.rewardRate}</td>
-                                                                <td className="border p-1.5">{tier.rank}</td>
-                                                            </tr>
-                                                        ))}
-                                                    </tbody>
-                                                </table>
-                                            </div>
-                                        </div>
-                                        <div className="space-y-2">
-                                            <h4 className="font-bold text-slate-900">
-                                                {COMPENSATION_MEMORANDUM.article3.title}
-                                            </h4>
-                                            <p className="pl-2">{COMPENSATION_MEMORANDUM.article3.description}</p>
-                                            <div className="overflow-x-auto">
-                                                <table className="w-full border-collapse border border-slate-200 text-[11px]">
-                                                    <thead>
-                                                        <tr className="bg-slate-100">
-                                                            <th className="border p-1.5 text-left">プラン</th>
-                                                            <th className="border p-1.5 text-left">人数</th>
-                                                            <th className="border p-1.5 text-left">報酬(50%)</th>
-                                                        </tr>
-                                                    </thead>
-                                                    <tbody>
-                                                        {COMPENSATION_MEMORANDUM.article3.table.map((row, i) => (
-                                                            <tr key={i}>
-                                                                <td className="border p-1.5 font-medium">{row.planName}</td>
-                                                                <td className="border p-1.5">{row.attendees}</td>
-                                                                <td className="border p-1.5 font-bold">{row.coachReward50}</td>
-                                                            </tr>
-                                                        ))}
-                                                    </tbody>
-                                                </table>
-                                            </div>
-                                        </div>
-                                        <div className="space-y-1">
-                                            <h4 className="font-bold text-slate-900">
-                                                {COMPENSATION_MEMORANDUM.article4.title}
-                                            </h4>
-                                            <p className="pl-2">{COMPENSATION_MEMORANDUM.article4.content}</p>
-                                        </div>
+                                    <div className="border rounded-xl p-4 bg-white max-h-[380px] overflow-y-auto space-y-3 text-xs leading-relaxed text-slate-700 shadow-inner">
+                                        <CompensationMemorandumBody
+                                            overrideCoachRank={memorandumDisplayRate}
+                                            coachName={signerName.trim() || profile.full_name}
+                                            termsHeadingLabel={memorandumTermsHeading}
+                                            compact={true}
+                                        />
                                     </div>
                                 </TabsContent>
 
@@ -1496,7 +1502,16 @@ export function CoachOnboardingWizard({
                                         className="mt-0.5 shrink-0"
                                     />
                                     <Label htmlFor="onb_agree_memo" className="text-xs font-medium text-slate-800 leading-relaxed cursor-pointer">
-                                        「報酬に関する覚書（2026年6月改定）」の内容を確認し、同意します。
+                                        「報酬に関する覚書（2026年6月改定）」の内容（
+                                        {memorandumRewardTerms.mode === 'fixed' && memorandumRewardTerms.ratePercent !== null ? (
+                                            <strong className="text-blue-700">
+                                                個別適用報酬率: {memorandumRewardTerms.ratePercent}%
+                                            </strong>
+                                        ) : (
+                                            <span>報酬率: 自動判定（第2条スライド制）</span>
+                                        )}
+                                        ・体験レッスン報酬: {memorandumRewardTerms.trialRewardAmountLabel}・
+                                        {memorandumRewardTerms.transportationSummary}）を確認し、同意します。
                                     </Label>
                                 </div>
                                 <div className="flex items-start gap-2.5">

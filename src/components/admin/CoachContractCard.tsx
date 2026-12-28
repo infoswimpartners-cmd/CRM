@@ -7,6 +7,13 @@ import { Button } from "@/components/ui/button"
 import { FileCheck, ShieldCheck, AlertCircle, Clock, Globe, Check, RotateCcw, Loader2 } from "lucide-react"
 import { toast } from 'sonner'
 import { toggleCoachOnboardingStatusByAdmin } from '@/actions/coach-contract'
+import {
+    buildCoachContractRewardTerms,
+    hasRewardRateDifference,
+    resolveAgreedContractRate,
+    type AgreedRewardRateMode,
+    type CoachContractRateSnapshot,
+} from '@/lib/coach-contract-reward'
 
 interface ContractRecord {
     id: string
@@ -17,6 +24,8 @@ interface ContractRecord {
     ip_address: string
     user_agent: string
     agreed_at: string
+    agreed_reward_rate?: number | null
+    agreed_rate_mode?: AgreedRewardRateMode | null
 }
 
 interface CoachContractCardProps {
@@ -25,6 +34,8 @@ interface CoachContractCardProps {
     coachId?: string
     googleChatJoined?: boolean
     isManualOverride?: boolean
+    currentOverrideCoachRank?: number | null
+    fallbackRateSnapshots?: CoachContractRateSnapshot[] | null
 }
 
 export function CoachContractCard({
@@ -33,11 +44,17 @@ export function CoachContractCard({
     coachId,
     googleChatJoined,
     isManualOverride,
+    currentOverrideCoachRank,
+    fallbackRateSnapshots,
 }: CoachContractCardProps) {
     const [loading, setLoading] = useState(false)
     const basicContract = contracts.find(c => c.contract_type === 'basic_agreement')
-    const memoContract = contracts.find(c => c.contract_type === 'compensation_memorandum')
+    const memoContracts = contracts.filter(c => c.contract_type === 'compensation_memorandum')
+    const memoContract = memoContracts[0]
     const ndaContract = contracts.find(c => c.contract_type === 'nda')
+    const agreedRate = resolveAgreedContractRate(memoContract, fallbackRateSnapshots)
+    const currentTerms = buildCoachContractRewardTerms(currentOverrideCoachRank)
+    const hasRateDiff = hasRewardRateDifference(currentOverrideCoachRank, agreedRate)
 
     const formatDate = (isoString?: string | null) => {
         if (!isoString) return '-'
@@ -186,15 +203,51 @@ export function CoachContractCard({
                         {memoContract ? (
                             <div className="text-xs text-slate-600 space-y-1 pt-1">
                                 <div className="flex items-center gap-1 text-[11px]">
-                                    <Clock className="h-3.5 w-3.5 text-slate-400" />
+                                    <Clock className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                                     <span>同意日時: {formatDate(memoContract.agreed_at)}</span>
                                 </div>
                                 <div className="flex items-center gap-1 text-[11px]">
-                                    <Globe className="h-3.5 w-3.5 text-slate-400" />
+                                    <Globe className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                                     <span>IP: {memoContract.ip_address}</span>
                                 </div>
                                 <div className="text-[11px] text-slate-500 truncate">
                                     署名者: {memoContract.signer_name}
+                                </div>
+                                <div className="pt-1.5 mt-1.5 border-t border-slate-200/80 space-y-1">
+                                    <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                                        <span className="text-slate-500 font-medium">同意時の報酬率</span>
+                                        <span
+                                            className={
+                                                agreedRate.mode === 'fixed'
+                                                    ? 'font-bold text-blue-700'
+                                                    : agreedRate.mode === 'auto'
+                                                        ? 'font-semibold text-slate-700'
+                                                        : 'text-slate-400'
+                                            }
+                                            data-testid="contract-card-agreed-rate"
+                                        >
+                                            {agreedRate.label}
+                                        </span>
+                                    </div>
+                                    {hasRateDiff && (
+                                        <div className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1 leading-snug">
+                                            現在設定（{currentTerms.shortRateLabel}）と差異あり
+                                        </div>
+                                    )}
+                                    {memoContracts.length > 1 && (
+                                        <div className="text-[10px] text-slate-500 pt-0.5 space-y-0.5">
+                                            <div className="font-medium">過去の覚書同意履歴:</div>
+                                            {memoContracts.slice(1, 4).map((past) => {
+                                                const pastRate = resolveAgreedContractRate(past, fallbackRateSnapshots)
+                                                return (
+                                                    <div key={past.id} className="flex items-center justify-between gap-1">
+                                                        <span>{formatDate(past.agreed_at)}</span>
+                                                        <span>{pastRate.label}</span>
+                                                    </div>
+                                                )
+                                            })}
+                                        </div>
+                                    )}
                                 </div>
                             </div>
                         ) : (
