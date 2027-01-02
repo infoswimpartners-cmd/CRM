@@ -1,13 +1,20 @@
 import { createAdminClient } from '@/lib/supabase/admin'
+import { sendGoogleChatMessage } from '@/lib/google-chat'
 import { getCoachGoogleChatWebhookUrl } from '@/lib/coach-notifications'
 import { notifyCoachLeadRecruitment } from '@/lib/coach-notification-dispatcher'
 import { getCoachPersonalLineLink } from '@/lib/coach-notification-store'
+import { computeAgeFromBirthDate } from '@/lib/quick-coach-links'
 import { autoDetectLocationForLead } from '@/lib/location-matcher'
 import { parseCandidateLocations } from '@/lib/lead-location-proposal'
+import {
+    OPEN_BROADCAST_DEFAULT_THRESHOLD,
+    OPEN_BROADCAST_DEFAULT_WAIT_HOURS,
+} from '@/lib/lead-schedule-proposal'
 import {
     COACH_ACTIVITY_STATUS_PREFIX,
     normalizeCoachActivityStatus,
 } from '@/lib/coach-activity-status'
+import { buildCoachQuickProposeUrl } from '@/lib/proposal-token'
 import { PREFECTURES } from '@/lib/constants/area-stations'
 
 export interface MatchCandidate {
@@ -1305,6 +1312,279 @@ export async function dispatchNewLeadToMatchingCoaches(
             mode: 'no_match',
             recipientCoaches: [],
             reason: errMsg,
+            error: errMsg,
+        }
+    }
+}
+
+export interface OpenProposalBroadcastResult {
+    success: boolean
+    sentCount: number
+    totalActiveCoaches: number
+    recipientCoaches: string[]
+    skippedNoWebhookCount: number
+    error?: string
+}
+
+/**
+ * 日程未定・提案型案件について、事務局で決定した会場を指定し
+ * 全アクティブコーチ（非稼働除外・エリアフィルタなし）へ一斉に日程提案募集を送る
+ */
+export async function dispatchOpenProposalBroadcastToAllCoaches(
+    leadId: string,
+    options?: {
+        siteUrl?: string
+        location?: string
+        waitHours?: number
+        threshold?: number
+    }
+): Promise<OpenProposalBroadcastResult> {
+    try {
+        const supabaseAdmin = createAdminClient()
+
+        // 1. リード取得
+        const { data: lead, error: leadError } = await supabaseAdmin
+            .from('leads')
+            .select('*')
+            .eq('id', leadId)
+            .single()
+
+        if (leadError || !lead) {
+            return {
+                success: false,
+                sentCount: 0,
+                totalActiveCoaches: 0,
+                recipientCoaches: [],
+                skippedNoWebhookCount: 0,
+                error: '対象の案件（リード）が見つかりません',
+            }
+        }
+
+        const decidedLocation = options?.location?.trim() || lead.lesson_location?.trim() || ''
+        if (!decidedLocation) {
+            return {
+                success: false,
+                sentCount: 0,
+                totalActiveCoaches: 0,
+                recipientCoaches: [],
+                skippedNoWebhookCount: 0,
+                error: '予定会場（プール）が指定されていません',
+            }
+        }
+
+        const waitHours = options?.waitHours ?? lead.proposal_wait_hours ?? OPEN_BROADCAST_DEFAULT_WAIT_HOURS
+        const threshold =
+            options?.threshold ?? lead.proposal_auto_send_threshold ?? OPEN_BROADCAST_DEFAULT_THRESHOLD
+        const waitDaysLabel =
+            waitHours % 24 === 0 ? `${waitHours / 24}日間（${waitHours}時間）` : `${waitHours}時間`
+
+        // 2. アクティブな全コーチと稼働ステータス設定を並列取得（エリア絞り込みなし）
+        const [coachesRes, activityConfigsRes] = await Promise.all([
+            supabaseAdmin
+                .from('profiles')
+                .select('id, full_name, role, status')
+                .in('role', ['coach', 'admin'])
+                .eq('status', 'active'),
+            supabaseAdmin
+                .from('app_configs')
+                .select('key, value')
+                .like('key', `${COACH_ACTIVITY_STATUS_PREFIX}%`),
+        ])
+
+        if (coachesRes.error || !coachesRes.data || coachesRes.data.length === 0) {
+            return {
+                success: false,
+                sentCount: 0,
+                totalActiveCoaches: 0,
+                recipientCoaches: [],
+                skippedNoWebhookCount: 0,
+                error: 'アクティブなコーチが見つかりませんでした',
+            }
+        }
+
+        const inactiveCoachIds = new Set<string>()
+        for (const cfg of (activityConfigsRes.data || []) as Array<{ key: string; value: string | null }>) {
+            const cId = cfg.key.slice(COACH_ACTIVITY_STATUS_PREFIX.length)
+            if (cId && normalizeCoachActivityStatus(cfg.value) === 'inactive') {
+                inactiveCoachIds.add(cId)
+            }
+        }
+
+        const activeCoaches = (coachesRes.data as Array<{ id: string; full_name: string | null }>).filter(
+            (c) => !inactiveCoachIds.has(c.id)
+        )
+
+        if (activeCoaches.length === 0) {
+            return {
+                success: true,
+                sentCount: 0,
+                totalActiveCoaches: 0,
+                recipientCoaches: [],
+                skippedNoWebhookCount: 0,
+            }
+        }
+
+        // 3. 年齢・2人目情報の整形（表示設定は既存の個人情報保護方針に準拠）
+        const { data: displayCfg } = await supabaseAdmin
+            .from('app_configs')
+            .select('value')
+            .eq('key', 'lead_display_settings')
+            .maybeSingle()
+
+        let nameMode = 'mask'
+        let ageMode = 'show'
+        let genderMode = 'show'
+        let notesMode = 'show'
+        if (displayCfg?.value) {
+            try {
+                const parsed = JSON.parse(displayCfg.value) as Record<string, string>
+                if (parsed.name) nameMode = parsed.name
+                if (parsed.age) ageMode = parsed.age
+                if (parsed.gender) genderMode = parsed.gender
+                if (parsed.notes) notesMode = parsed.notes
+            } catch {
+                // デフォルト値を維持
+            }
+        }
+
+        const rawName = (lead.name || '').trim()
+        const displayName =
+            nameMode === 'hide'
+                ? '匿名希望'
+                : nameMode === 'mask'
+                  ? rawName
+                      ? `${rawName[0]}* 様`
+                      : 'お客様'
+                  : `${rawName || 'お客様'} 様`
+
+        const age = computeAgeFromBirthDate(lead.birth_date)
+        const ageStr =
+            ageMode === 'hide'
+                ? '非表示'
+                : age === null
+                  ? '未設定'
+                  : ageMode === 'mask'
+                    ? `${Math.floor(age / 10) * 10}代`
+                    : `${age}歳`
+
+        const genderStr = genderMode === 'hide' ? '非表示' : lead.gender || '未設定'
+        const notesStr = notesMode === 'hide' ? '（管理画面で確認）' : lead.notes || 'なし'
+
+        let secondStudentInfo = ''
+        if (lead.second_student_name) {
+            const secondAge = computeAgeFromBirthDate(lead.second_student_birth_date)
+            const secondAgeStr =
+                ageMode === 'hide'
+                    ? '非表示'
+                    : secondAge === null
+                      ? '未設定'
+                      : ageMode === 'mask'
+                        ? `${Math.floor(secondAge / 10) * 10}代`
+                        : `${secondAge}歳`
+            const secondNameDisplay =
+                nameMode === 'hide'
+                    ? '匿名希望'
+                    : nameMode === 'mask'
+                      ? `${lead.second_student_name.trim()[0] || ''}* 様`
+                      : `${lead.second_student_name} 様`
+            secondStudentInfo = `\n\n【2人目の情報】\n名前： ${secondNameDisplay}\n性別： ${genderMode === 'hide' ? '非表示' : lead.second_student_gender || '未設定'}\n年齢： ${secondAgeStr}`
+        }
+
+        const siteUrl = (
+            options?.siteUrl ||
+            process.env.NEXT_PUBLIC_APP_URL ||
+            process.env.NEXT_PUBLIC_SITE_URL ||
+            'https://manager.swim-partners.com'
+        )
+            .trim()
+            .replace(/\/$/, '')
+        const assignUrl = `${siteUrl}/coach/leads`
+
+        // 4. 6件ずつのバッチ並列で各コーチ個別Google Chatへ送信
+        const recipientNames: string[] = []
+        let sentCount = 0
+        let skippedNoWebhookCount = 0
+        const BATCH_SIZE = 6
+
+        for (let i = 0; i < activeCoaches.length; i += BATCH_SIZE) {
+            const batch = activeCoaches.slice(i, i + BATCH_SIZE)
+            const results = await Promise.allSettled(
+                batch.map(async (coach) => {
+                    const { webhookUrl, coachName } = await getCoachGoogleChatWebhookUrl(
+                        supabaseAdmin,
+                        coach.id,
+                        coach.full_name || undefined
+                    )
+                    if (!webhookUrl) {
+                        return { status: 'no_webhook' as const, name: coachName || coach.full_name || 'コーチ' }
+                    }
+
+                    const quickProposeUrl = buildCoachQuickProposeUrl(lead.id, coach.id, siteUrl)
+                    const message = [
+                        '📢 *【日程提案募集・全コーチ一斉案内】*',
+                        `お客様のご希望日程が未定のため、全コーチへ日程提案を募集しています。`,
+                        `対応可能な日時を下記よりご提案ください（最大${waitDaysLabel}待機／候補が${threshold}件集まり次第すぐにお客様へご案内します）。`,
+                        '',
+                        `※ ご提案いただいた日程と性別（男性コーチ／女性コーチ）が、そのままお客様への日程提案に載ります（コーチのお名前は確定まで非公開です）。`,
+                        '',
+                        '*■ 募集案件詳細*',
+                        `予定会場： *${decidedLocation}*`,
+                        `名前： ${displayName}`,
+                        `性別： ${genderStr}`,
+                        `年齢： ${ageStr}`,
+                        `希望エリア/最寄駅： ${lead.area || '未設定'}`,
+                        `レベル・目標： ${lead.skill_level || lead.concern || '未設定'}`,
+                        `希望頻度： ${lead.frequency || '未設定'}`,
+                        `可能な曜日・時間帯： ${lead.available_times || '未設定'}`,
+                        `その他： ${notesStr}${secondStudentInfo}`,
+                        '',
+                        '📅 *対応可能な日程を提案する（ログイン不要・10秒入力）*',
+                        quickProposeUrl,
+                        '',
+                        `▼ コーチ案件管理画面を開く`,
+                        assignUrl,
+                    ].join('\n')
+
+                    const ok = await sendGoogleChatMessage(webhookUrl, message)
+                    return {
+                        status: ok ? ('sent' as const) : ('failed' as const),
+                        name: coachName || coach.full_name || 'コーチ',
+                    }
+                })
+            )
+
+            for (const r of results) {
+                if (r.status === 'fulfilled') {
+                    if (r.value.status === 'sent') {
+                        sentCount++
+                        recipientNames.push(r.value.name)
+                    } else if (r.value.status === 'no_webhook') {
+                        skippedNoWebhookCount++
+                    }
+                }
+            }
+        }
+
+        console.log(
+            `[Open Proposal Broadcast] lead=${leadId} sent=${sentCount}/${activeCoaches.length} (skippedNoWebhook=${skippedNoWebhookCount})`
+        )
+
+        return {
+            success: true,
+            sentCount,
+            totalActiveCoaches: activeCoaches.length,
+            recipientCoaches: recipientNames,
+            skippedNoWebhookCount,
+        }
+    } catch (err: unknown) {
+        const errMsg = err instanceof Error ? err.message : '全コーチ一斉募集の送信中にエラーが発生しました'
+        console.error('[Open Proposal Broadcast] Error:', err)
+        return {
+            success: false,
+            sentCount: 0,
+            totalActiveCoaches: 0,
+            recipientCoaches: [],
+            skippedNoWebhookCount: 0,
             error: errMsg,
         }
     }

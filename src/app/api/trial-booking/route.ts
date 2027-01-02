@@ -708,6 +708,7 @@ export async function POST(req: Request) {
             const siteUrl = (process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_SITE_URL || 'https://manager.swim-partners.com').trim().replace(/\/$/, '');
             const adjustUrl = savedLeadId ? `${siteUrl}/admin/leads?adjust_lead=${savedLeadId}` : `${siteUrl}/admin/leads`;
             const approveUrl = savedLeadId ? `${siteUrl}/api/leads/approve?id=${savedLeadId}` : '';
+            const proposeBroadcastUrl = savedLeadId ? `${siteUrl}/admin/leads?propose_broadcast=${savedLeadId}` : '';
 
             // 年齢の算出
             let ageText = '未入力';
@@ -763,6 +764,7 @@ export async function POST(req: Request) {
               skillLevel: payload.skillLevel || null,
               notes: notesContent,
               approveUrl: approveUrl || null,
+              proposeBroadcastUrl: proposeBroadcastUrl || null,
               adjustUrl,
               source: resolvedChannelInfo.isAiSearch
                 ? `🤖 ${resolvedChannelInfo.channel}（Web体験予約フォーム）`

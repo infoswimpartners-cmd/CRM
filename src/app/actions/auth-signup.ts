@@ -7,6 +7,7 @@ import { addDays } from 'date-fns'
 import { revalidatePath } from 'next/cache'
 import { sanitizeEmail, isValidEmailFormat } from '@/lib/utils/emailValidation'
 import { sendCoachRegistrationWelcomeEmail } from '@/lib/auth/coach-welcome-email'
+import { normalizeCoachGender } from '@/lib/lead-schedule-proposal'
 
 /**
  * Generates a generic invitation token for self-registration.
@@ -97,9 +98,14 @@ export async function registerCoachWithToken(prevState: any, formData: FormData)
     const rawConfirmEmail = (formData.get('confirmEmail') as string) || ''
     const password = formData.get('password') as string
     const confirmPassword = formData.get('confirmPassword') as string
+    const resolvedGender = normalizeCoachGender(formData.get('gender') as string | null)
 
     if (!token || !fullName || !rawEmail || !password) {
         return { error: '必須項目が未入力です。' }
+    }
+
+    if (!resolvedGender) {
+        return { error: 'お客様への日程提案に載せるため、性別（男性／女性）を選択してください。' }
     }
 
     // メールアドレスのサニタイズ（全角英数・スペース除去、小文字化）
@@ -150,6 +156,7 @@ export async function registerCoachWithToken(prevState: any, formData: FormData)
                 id: authUser.user.id,
                 email: sanitizedEmail,
                 full_name: fullName,
+                gender: resolvedGender,
                 role: 'coach',
                 status: 'active', // Active immediately
                 must_change_password: false,

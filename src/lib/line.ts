@@ -129,6 +129,63 @@ export class LineService {
     }
 
     /**
+     * replyToken を使って複数メッセージ（テキスト＋Flex Message等、最大5通）を即時返信する
+     * 通数課金を消費しない無料応答API
+     */
+    async replyMessages(
+        replyToken: string,
+        messages: Record<string, any>[],
+        customAccessToken?: string
+    ): Promise<boolean> {
+        const cleanToken = replyToken?.trim()
+        // LINE公式のダミー検証トークン（オール0）や空文字は無効として扱う
+        if (!cleanToken || /^0+$/.test(cleanToken)) {
+            return false
+        }
+
+        const accessToken = customAccessToken?.trim() || getOfficialLineAccessTokenSync()
+        if (!accessToken) {
+            console.error('Cannot reply LINE messages: Access Token missing')
+            return false
+        }
+
+        if (!Array.isArray(messages) || messages.length === 0) {
+            return false
+        }
+
+        const sanitizedMessages = messages.slice(0, 5).map((m) =>
+            m?.type === 'text' && typeof m.text === 'string'
+                ? { ...m, text: formatLineMessage(m.text) }
+                : m
+        )
+
+        try {
+            const response = await fetch(LINE_REPLY_API_URL, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${accessToken}`
+                },
+                body: JSON.stringify({
+                    replyToken: cleanToken,
+                    messages: sanitizedMessages
+                })
+            })
+
+            if (!response.ok) {
+                const errorData = await response.json().catch(() => ({}))
+                console.error('LINE Reply API Error (replyMessages):', errorData)
+                return false
+            }
+
+            return true
+        } catch (error) {
+            console.error('Network Error replying LINE messages:', error)
+            return false
+        }
+    }
+
+    /**
      * 複数メッセージ（テキスト＋Flex Messageカード等、最大5通）を1回のPushで送信する
      */
     async pushMessages(lineUserId: string, messages: Record<string, any>[], customAccessToken?: string): Promise<boolean> {

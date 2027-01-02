@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { verifyCoachQuickProposeToken } from '@/lib/proposal-token'
+import { normalizeCoachGender } from '@/lib/lead-schedule-proposal'
 import {
     submitScheduleProposalsCore,
     withdrawScheduleProposalCore,
@@ -23,6 +24,9 @@ export async function POST(request: NextRequest) {
             typeof body?.coachComment === 'string' && body.coachComment.trim()
                 ? body.coachComment.trim()
                 : null
+        const coachGender = normalizeCoachGender(
+            typeof body?.coachGender === 'string' ? body.coachGender : null
+        )
 
         const verified = verifyCoachQuickProposeToken(token)
         if (!verified.valid) {
@@ -45,6 +49,7 @@ export async function POST(request: NextRequest) {
             proposedByUserId: verified.coachId,
             slots,
             coachComment,
+            coachGender,
         })
 
         return NextResponse.json(result, { status: result.success ? 200 : 400 })

@@ -8,11 +8,16 @@ import {
     buildTrialProposalEmailContent,
     buildTrialProposalLineMessages,
 } from '@/lib/line-trial-proposal-card'
+import { applyLeadDurationTag } from '@/lib/lead-datetime'
+import { dispatchOpenProposalBroadcastToAllCoaches } from '@/lib/coach-matching'
 import {
     LEAD_CONSULTATION_STATUS,
+    OPEN_BROADCAST_DEFAULT_THRESHOLD,
+    OPEN_BROADCAST_DEFAULT_WAIT_HOURS,
     formatCustomerFirstDisplayName,
     groupProposalsForCustomer,
     isUndecidedScheduleLead,
+    normalizeCoachGender,
     parseProposalAutomationSettings,
     requiresConsultationAdminApproval,
     type CustomerVisibleProposalSlot,
@@ -457,9 +462,187 @@ export async function notifyAdminOfNewScheduleProposals(params: {
     }
 }
 
+export interface StartOpenBroadcastResult {
+    success: boolean
+    sentCount: number
+    totalActiveCoaches: number
+    recipientCoaches: string[]
+    skippedNoWebhookCount: number
+    location: string
+    waitHours: number
+    threshold: number
+    notifyAfterIso?: string
+    error?: string
+}
+
+/**
+ * 日程未定・提案型案件について、事務局が決定した会場で
+ * 全アクティブコーチへ一斉に日程提案募集を開始する（最大48時間待機／3件即自動提案）
+ */
+export async function startOpenScheduleProposalBroadcastCore(params: {
+    leadId: string
+    location: string
+    durationMinutes?: LessonDurationMinutes
+    waitHours?: number
+    threshold?: number
+    actorId?: string | null
+    siteUrl?: string
+    supabaseAdmin?: ReturnType<typeof createAdminClient>
+}): Promise<StartOpenBroadcastResult> {
+    const supabaseAdmin = params.supabaseAdmin || createAdminClient()
+    const decidedLocation = (params.location || '').trim()
+    const waitHours = Math.min(
+        168,
+        Math.max(1, Math.round(params.waitHours ?? OPEN_BROADCAST_DEFAULT_WAIT_HOURS))
+    )
+    const threshold = Math.min(
+        20,
+        Math.max(1, Math.round(params.threshold ?? OPEN_BROADCAST_DEFAULT_THRESHOLD))
+    )
+
+    if (!decidedLocation) {
+        return {
+            success: false,
+            sentCount: 0,
+            totalActiveCoaches: 0,
+            recipientCoaches: [],
+            skippedNoWebhookCount: 0,
+            location: '',
+            waitHours,
+            threshold,
+            error: 'レッスン会場（プール）を決定・入力してください。',
+        }
+    }
+
+    const { data: lead, error: leadErr } = await supabaseAdmin
+        .from('leads')
+        .select('*')
+        .eq('id', params.leadId)
+        .maybeSingle()
+
+    if (leadErr || !lead) {
+        return {
+            success: false,
+            sentCount: 0,
+            totalActiveCoaches: 0,
+            recipientCoaches: [],
+            skippedNoWebhookCount: 0,
+            location: decidedLocation,
+            waitHours,
+            threshold,
+            error: '対象の案件（リード）が見つかりません。',
+        }
+    }
+
+    if (lead.assigned_coach_id || lead.status === '体験確定') {
+        return {
+            success: false,
+            sentCount: 0,
+            totalActiveCoaches: 0,
+            recipientCoaches: [],
+            skippedNoWebhookCount: 0,
+            location: decidedLocation,
+            waitHours,
+            threshold,
+            error: 'この案件はすでに担当コーチが確定しています。',
+        }
+    }
+
+    const nowMs = Date.now()
+    const nowIso = new Date(nowMs).toISOString()
+    const notifyAfterIso = new Date(nowMs + waitHours * 60 * 60 * 1000).toISOString()
+
+    const updatePayload: Record<string, any> = {
+        lesson_location: decidedLocation,
+        status: '募集開始',
+        proposal_mode: 'open_broadcast',
+        proposal_status: 'collecting',
+        auto_proposal_enabled: true,
+        proposal_wait_hours: waitHours,
+        proposal_auto_send_threshold: threshold,
+        proposal_broadcast_started_at: nowIso,
+        proposal_notify_after: notifyAfterIso,
+        proposal_escalated_at: null,
+    }
+    if (params.durationMinutes) {
+        updatePayload.notes = applyLeadDurationTag(lead.notes, params.durationMinutes)
+    }
+
+    const { error: updErr } = await supabaseAdmin
+        .from('leads')
+        .update(updatePayload)
+        .eq('id', params.leadId)
+
+    if (updErr) {
+        console.error('[startOpenScheduleProposalBroadcastCore] Update error:', updErr)
+        return {
+            success: false,
+            sentCount: 0,
+            totalActiveCoaches: 0,
+            recipientCoaches: [],
+            skippedNoWebhookCount: 0,
+            location: decidedLocation,
+            waitHours,
+            threshold,
+            error: '案件ステータスの更新に失敗しました。',
+        }
+    }
+
+    const broadcastRes = await dispatchOpenProposalBroadcastToAllCoaches(params.leadId, {
+        siteUrl: params.siteUrl,
+        location: decidedLocation,
+        waitHours,
+        threshold,
+    })
+
+    await recordLeadProposalEvent({
+        supabaseAdmin,
+        leadId: params.leadId,
+        actorType: params.actorId ? 'admin' : 'system',
+        actorId: params.actorId || null,
+        eventType: 'open_broadcast_started',
+        payload: {
+            location: decidedLocation,
+            wait_hours: waitHours,
+            threshold,
+            notify_after: notifyAfterIso,
+            sent_count: broadcastRes.sentCount,
+            total_active_coaches: broadcastRes.totalActiveCoaches,
+            skipped_no_webhook_count: broadcastRes.skippedNoWebhookCount,
+        },
+    })
+
+    if (!broadcastRes.success) {
+        return {
+            success: false,
+            sentCount: broadcastRes.sentCount,
+            totalActiveCoaches: broadcastRes.totalActiveCoaches,
+            recipientCoaches: broadcastRes.recipientCoaches,
+            skippedNoWebhookCount: broadcastRes.skippedNoWebhookCount,
+            location: decidedLocation,
+            waitHours,
+            threshold,
+            notifyAfterIso,
+            error: broadcastRes.error || '全コーチへの募集通知送信に失敗しました。',
+        }
+    }
+
+    return {
+        success: true,
+        sentCount: broadcastRes.sentCount,
+        totalActiveCoaches: broadcastRes.totalActiveCoaches,
+        recipientCoaches: broadcastRes.recipientCoaches,
+        skippedNoWebhookCount: broadcastRes.skippedNoWebhookCount,
+        location: decidedLocation,
+        waitHours,
+        threshold,
+        notifyAfterIso,
+    }
+}
+
 /**
  * お客様へ日程候補を送信する共通エンジン
- * （管理者の1タップ承認送信 / 自動送信モードのCron集約 / リマインドで共通利用）
+ * （管理者の1タップ承認送信 / 自動送信モードのCron集約 / 3件到達時の即時自動送信 / リマインドで共通利用）
  */
 export async function dispatchProposalsToCustomerCore(params: {
     leadId: string
@@ -503,8 +686,9 @@ export async function dispatchProposalsToCustomerCore(params: {
         }
     }
 
-    const nowMs = Date.now()
-    const nowIso = new Date(nowMs).toISOString()
+    const nowDate = new Date()
+    const nowMs = nowDate.getTime()
+    const nowIso = nowDate.toISOString()
 
     // 1. 管理者承認で特定IDが指定された場合、選択された pending_admin 枠を open に昇格
     if (params.proposalIds && params.proposalIds.length > 0 && !params.isReminder) {
@@ -542,12 +726,29 @@ export async function dispatchProposalsToCustomerCore(params: {
         }
     }
 
-    // 2.5. 初回送信時は「お客様へ送信した瞬間」から ttlHours の検討時間を確保できるよう expires_at を延長（レッスン30分前上限は維持）
+    // 2.5. 初回送信時は「お客様へ送信した瞬間」から max(ttlHours, 36h) の検討時間を確保できるよう expires_at を延長（レッスン30分前上限は維持）
+    const normalizedRawSlots = rawSlots as Array<{
+        id: string
+        coach_id: string
+        coach_gender?: string | null
+        start_time: string
+        end_time: string
+        duration_minutes: number
+        formatted_datetime: string
+        location: string
+        is_location_proposal?: boolean | null
+        location_proposal_note?: string | null
+        split_individual?: boolean | null
+        preset_tags?: string[] | null
+        expires_at: string
+    }>
+
     if (!params.isReminder) {
         const settings = await getLeadProposalAutomationSettings(supabaseAdmin)
-        const desiredTtlExpiryMs = nowMs + settings.ttlHours * 60 * 60 * 1000
+        const minWindowHours = Math.max(settings.ttlHours, 36)
+        const desiredTtlExpiryMs = nowMs + minWindowHours * 60 * 60 * 1000
         await Promise.allSettled(
-            (rawSlots as any[]).map(async (slot) => {
+            normalizedRawSlots.map(async (slot) => {
                 const startMs = new Date(slot.start_time).getTime()
                 if (isNaN(startMs) || startMs <= nowMs + 30 * 60 * 1000) return
                 const cappedMs = Math.min(desiredTtlExpiryMs, startMs - 30 * 60 * 1000)
@@ -564,21 +765,25 @@ export async function dispatchProposalsToCustomerCore(params: {
         )
     }
 
+    // 2.6. コーチの性別のみを profiles から取得（氏名は顧客画面・送信文面に絶対に含めない）
+    const coachIds = Array.from(new Set(normalizedRawSlots.map((s) => s.coach_id).filter(Boolean)))
+    const coachGenderMap = new Map<string, string | null>()
+    if (coachIds.length > 0) {
+        const { data: coachGenderRows } = await supabaseAdmin
+            .from('profiles')
+            .select('id, gender')
+            .in('id', coachIds)
+        for (const row of (coachGenderRows || []) as Array<{ id: string; gender: string | null }>) {
+            coachGenderMap.set(row.id, row.gender)
+        }
+    }
+
     const groupedSlots: CustomerVisibleProposalSlot[] = groupProposalsForCustomer(
-        rawSlots as Array<{
-            id: string
-            coach_id: string
-            start_time: string
-            end_time: string
-            duration_minutes: number
-            formatted_datetime: string
-            location: string
-            is_location_proposal?: boolean | null
-            location_proposal_note?: string | null
-            split_individual?: boolean | null
-            preset_tags?: string[] | null
-            expires_at: string
-        }>
+        normalizedRawSlots.map((slot) => ({
+            ...slot,
+            coach_gender: normalizeCoachGender(slot.coach_gender || coachGenderMap.get(slot.coach_id)),
+        })),
+        nowDate
     )
 
     if (groupedSlots.length === 0) {
@@ -623,9 +828,12 @@ export async function dispatchProposalsToCustomerCore(params: {
         try {
             const token = getOfficialLineAccessTokenSync()
             const { messages, historyText } = buildTrialProposalLineMessages({
+                leadId: lead.id,
                 customerName: lead.name || 'お客様',
                 requestedArea: lead.area,
                 requestedDate1: lead.datetime1,
+                decidedLocation: lead.lesson_location,
+                isOpenBroadcast: lead.proposal_mode === 'open_broadcast',
                 slots: groupedSlots,
                 selectUrl,
                 adminMessage: resolvedAdminMessage,
@@ -676,6 +884,8 @@ export async function dispatchProposalsToCustomerCore(params: {
                 customerName: lead.name || 'お客様',
                 requestedArea: lead.area,
                 requestedDate1: lead.datetime1,
+                decidedLocation: lead.lesson_location,
+                isOpenBroadcast: lead.proposal_mode === 'open_broadcast',
                 slots: groupedSlots,
                 selectUrl,
                 adminMessage: resolvedAdminMessage,
@@ -858,6 +1068,8 @@ export async function acceptLeadScheduleProposalCore(params: {
     actorType: 'customer' | 'admin'
     actorId?: string | null
     skipCoachConflictCheck?: boolean
+    /** 公式LINE Postback 経由の確定時は replyToken を渡すと無料 Reply API を優先使用（失敗時は Push フォールバック） */
+    lineReplyToken?: string | null
     supabaseAdmin?: ReturnType<typeof createAdminClient>
 }): Promise<AcceptProposalCoreResult> {
     const supabaseAdmin = params.supabaseAdmin || createAdminClient()
@@ -1360,7 +1572,17 @@ export async function acceptLeadScheduleProposalCore(params: {
                         guideUrl,
                     })
                     const { lineService } = await import('@/lib/line')
-                    const pushed = await lineService.pushMessages(targetLineUserId, messages, token)
+                    let pushed = false
+                    if (params.lineReplyToken) {
+                        pushed = await lineService.replyMessages(
+                            params.lineReplyToken,
+                            messages,
+                            token
+                        )
+                    }
+                    if (!pushed) {
+                        pushed = await lineService.pushMessages(targetLineUserId, messages, token)
+                    }
                     if (pushed) {
                         const { recordLineChatMessage } = await import('@/lib/line-chat-service')
                         await recordLineChatMessage({
@@ -1456,7 +1678,9 @@ export async function acceptLeadScheduleProposalCore(params: {
                 if (adminWebhookUrl) {
                     const viaLabel =
                         params.actorType === 'customer'
-                            ? 'お客様の日程選択ページから自動確定'
+                            ? params.lineReplyToken
+                                ? 'お客様のLINE画面から自動確定'
+                                : 'お客様の日程選択ページから自動確定'
                             : '管理画面より代理確定'
                     const message = [
                         `✅ *【日程逆提案 → 体験確定】*（${viaLabel}）`,

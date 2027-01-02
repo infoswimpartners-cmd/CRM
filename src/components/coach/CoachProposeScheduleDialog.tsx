@@ -37,6 +37,7 @@ import {
 import {
     PROPOSAL_PRESET_TAGS,
     formatProposalDeadlineJst,
+    type CoachGender,
     type ProposalPresetTagId,
 } from '@/lib/lead-schedule-proposal'
 import {
@@ -48,6 +49,7 @@ import type { CoachOpenLeadItem } from '@/lib/coach-leads'
 
 interface CoachProposeScheduleDialogProps {
     lead: CoachOpenLeadItem
+    coachGender?: CoachGender | null
     coachFacilities: string[]
     allFacilities: Array<{ id: string; name: string }>
     onCompleted: () => void
@@ -76,24 +78,28 @@ function getJstDateAfterDays(days: number): string {
  */
 export function CoachProposeScheduleDialog({
     lead,
+    coachGender: initialCoachGender = null,
     coachFacilities,
     allFacilities,
     onCompleted,
 }: CoachProposeScheduleDialogProps) {
     const [open, setOpen] = useState(false)
-    const defaultLoc = lead.candidateLocations[0] || coachFacilities[0] || ''
+    const isOpenBroadcast = lead.proposal_mode === 'open_broadcast'
+    const defaultLoc =
+        lead.candidateLocations[0] || lead.lesson_location || coachFacilities[0] || ''
 
     const makeDraft = (daysOffset = 2): DraftSlot => ({
         dateStr: getJstDateAfterDays(daysOffset),
         startHour: 16,
         startMinute: 0,
         location: defaultLoc,
-        isLocationProposal: lead.candidateLocations.length === 0,
+        isLocationProposal: !isOpenBroadcast && lead.candidateLocations.length === 0,
         splitIndividual: true,
         presetTags: [],
     })
 
     const [draftSlots, setDraftSlots] = useState<DraftSlot[]>([makeDraft(2)])
+    const [selectedGender, setSelectedGender] = useState<CoachGender | null>(initialCoachGender)
     const [submitting, setSubmitting] = useState(false)
     const [withdrawingId, setWithdrawingId] = useState<string | null>(null)
 
@@ -132,10 +138,16 @@ export function CoachProposeScheduleDialog({
             }
         }
 
+        if (!selectedGender) {
+            toast.error('お客様への日程提案に載せるため、性別（男性／女性）を選択してください')
+            return
+        }
+
         setSubmitting(true)
         try {
             const res = await submitCoachScheduleProposalsAction({
                 leadId: lead.id,
+                coachGender: selectedGender,
                 slots: draftSlots.map((s) => ({
                     dateStr: s.dateStr,
                     startHour: s.startHour,
@@ -148,10 +160,19 @@ export function CoachProposeScheduleDialog({
             })
 
             if (res.success) {
+                const autoSent = 'autoDispatchedToCustomer' in res && res.autoDispatchedToCustomer
+                const threshold =
+                    ('autoSendThreshold' in res && res.autoSendThreshold) ||
+                    lead.proposal_auto_send_threshold ||
+                    3
                 toast.success(
-                    'createdCount' in res
-                        ? `${res.createdCount}件の日程候補を提案しました（事務局確認後にお客様へ案内されます）`
-                        : '日程候補を提案しました'
+                    autoSent
+                        ? `候補が${threshold}件集まったため、お客様へ自動でご案内されました！（コーチ名非公開・男女明記）`
+                        : isOpenBroadcast && 'createdCount' in res
+                          ? `${res.createdCount}件の日程候補を提出しました（${threshold}件到達または2日経過でお客様へ自動送信）`
+                          : 'createdCount' in res
+                            ? `${res.createdCount}件の日程候補を提案しました（事務局確認後にお客様へ案内されます）`
+                            : '日程候補を提案しました'
                 )
                 setOpen(false)
                 setDraftSlots([makeDraft(2)])
@@ -200,28 +221,97 @@ export function CoachProposeScheduleDialog({
             <DialogTrigger asChild>
                 <Button
                     type="button"
-                    variant="outline"
-                    className="w-full sm:w-auto min-h-[44px] px-4 font-semibold border-sky-300 text-sky-800 bg-sky-50/70 hover:bg-sky-100 rounded-xl whitespace-nowrap"
+                    variant={isOpenBroadcast ? 'default' : 'outline'}
+                    className={
+                        isOpenBroadcast
+                            ? 'w-full sm:w-auto min-h-[44px] px-4 font-semibold bg-sky-700 hover:bg-sky-800 text-white rounded-xl whitespace-nowrap'
+                            : 'w-full sm:w-auto min-h-[44px] px-4 font-semibold border-sky-300 text-sky-800 bg-sky-50/70 hover:bg-sky-100 rounded-xl whitespace-nowrap'
+                    }
                 >
                     <Calendar className="h-4 w-4 mr-1.5 shrink-0" />
                     <span>
                         {myProposals.length > 0
-                            ? `別日程を提案（提案中 ${myProposals.length}件）`
-                            : '別日程を提案する'}
+                            ? `${isOpenBroadcast ? '日程を提案' : '別日程を提案'}（提案中 ${myProposals.length}件）`
+                            : isOpenBroadcast
+                              ? '日程を提案する'
+                              : '別日程を提案する'}
                     </span>
                 </Button>
             </DialogTrigger>
             <DialogContent className="w-[calc(100vw-1.5rem)] max-w-[500px] max-h-[90vh] overflow-y-auto bg-white p-4 sm:p-6 rounded-2xl">
                 <DialogHeader className="text-left">
                     <DialogTitle className="text-base sm:text-lg font-bold text-slate-900">
-                        対応可能な別日程を提案する
+                        {isOpenBroadcast
+                            ? '対応可能な日程を提案する（全コーチ募集）'
+                            : '対応可能な別日程を提案する'}
                     </DialogTitle>
                     <DialogDescription className="text-xs sm:text-sm text-slate-500 leading-relaxed">
-                        お客様の希望日に合わない場合でも、ご自身が対応可能な日時（最大5枠）を提案できます。登録枠は事務局確認後にお客様へご案内されます。
+                        {isOpenBroadcast
+                            ? `予定会場（${lead.lesson_location || defaultLoc}）で対応可能な日時（最大5枠）をご提案ください。候補が${lead.proposal_auto_send_threshold || 3}件集まるか、最大2日経過でお客様へ自動送信されます（コーチ名は非公開・男女のみ明記）。`
+                            : 'お客様の希望日に合わない場合でも、ご自身が対応可能な日時（最大5枠）を提案できます。登録枠は事務局確認後にお客様へご案内されます。'}
                     </DialogDescription>
                 </DialogHeader>
 
                 <div className="space-y-4 py-2 min-w-0">
+                    <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span className="font-bold text-sky-950">
+                                お客様への日程提案に載る性別（お名前は非公開）
+                                {!initialCoachGender && <span className="text-red-500 ml-0.5">*</span>}
+                            </span>
+                            {initialCoachGender && (
+                                <Badge
+                                    variant="outline"
+                                    className={
+                                        initialCoachGender === 'female'
+                                            ? 'bg-pink-50 text-pink-800 border-pink-200 text-[10px]'
+                                            : 'bg-white text-sky-800 border-sky-300 text-[10px]'
+                                    }
+                                >
+                                    {initialCoachGender === 'female'
+                                        ? '女性コーチ'
+                                        : '男性コーチ'}
+                                </Badge>
+                            )}
+                        </div>
+                        {!initialCoachGender ? (
+                            <>
+                                <div className="grid grid-cols-2 gap-2">
+                                    <button
+                                        type="button"
+                                        aria-pressed={selectedGender === 'male'}
+                                        onClick={() => setSelectedGender('male')}
+                                        className={`min-h-[44px] px-2.5 py-2 rounded-lg border text-xs font-bold ${
+                                            selectedGender === 'male'
+                                                ? 'bg-sky-700 text-white border-sky-700'
+                                                : 'bg-white text-sky-800 border-sky-200'
+                                        }`}
+                                    >
+                                        男性コーチ
+                                    </button>
+                                    <button
+                                        type="button"
+                                        aria-pressed={selectedGender === 'female'}
+                                        onClick={() => setSelectedGender('female')}
+                                        className={`min-h-[44px] px-2.5 py-2 rounded-lg border text-xs font-bold ${
+                                            selectedGender === 'female'
+                                                ? 'bg-pink-700 text-white border-pink-700'
+                                                : 'bg-white text-pink-800 border-pink-200'
+                                        }`}
+                                    >
+                                        女性コーチ
+                                    </button>
+                                </div>
+                                <p className="text-[11px] text-sky-900/85 leading-relaxed">
+                                    初回のみ選択が必要です。選んだ性別はプロフィールに保存され、次回以降は自動で適用されます。
+                                </p>
+                            </>
+                        ) : (
+                            <p className="text-[11px] text-sky-900/85 leading-relaxed">
+                                ご提案いただいた日程は、このままお客様への日程提案に載ります（確定後にお名前が開示されます）。
+                            </p>
+                        )}
+                    </div>
                     {/* 既存の自分の提案枠 */}
                     {myProposals.length > 0 && (
                         <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 space-y-2">
@@ -482,6 +572,52 @@ export function CoachProposeScheduleDialog({
                             <Plus className="h-4 w-4 mr-1.5 shrink-0" />
                             候補枠を追加する（残り {5 - draftSlots.length} 枠）
                         </Button>
+                    )}
+                    {/* お客様への日程提案 掲載プレビュー */}
+                    {draftSlots[0] && (
+                        <div className="rounded-xl border border-[#CBE6F0] bg-[#F4FAFC] p-3 space-y-2">
+                            <div className="text-[11px] font-bold text-[#0E4D64]">
+                                お客様への日程提案にこのように載ります（表示プレビュー）
+                            </div>
+                            <div className="rounded-lg bg-white border border-[#D6EAF2] p-2.5 space-y-1 text-xs">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#E6F4F9] text-[#0E4D64]">
+                                        候補 1
+                                    </span>
+                                    <span
+                                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                            selectedGender === 'female'
+                                                ? 'bg-[#FDF2F8] border border-[#FBCFE8] text-[#9D174D]'
+                                                : selectedGender === 'male'
+                                                  ? 'bg-[#E6F4F9] border border-[#CBE6F0] text-[#0E4D64]'
+                                                  : 'bg-slate-100 text-slate-600'
+                                        }`}
+                                    >
+                                        {selectedGender === 'female'
+                                            ? '女性コーチ'
+                                            : selectedGender === 'male'
+                                              ? '男性コーチ'
+                                              : '性別を選択してください'}
+                                    </span>
+                                </div>
+                                <div className="font-bold text-slate-900 tabular-nums">
+                                    {draftSlots[0].dateStr || 'YYYY-MM-DD'}{' '}
+                                    {String(draftSlots[0].startHour).padStart(2, '0')}:
+                                    {String(draftSlots[0].startMinute).padStart(2, '0')}〜
+                                    {minutesToTime(
+                                        draftSlots[0].startHour * 60 +
+                                            draftSlots[0].startMinute +
+                                            getDuration(draftSlots[0].splitIndividual)
+                                    )}
+                                </div>
+                                <div className="text-slate-600 break-words">
+                                    予定会場：{draftSlots[0].location || '未入力'}
+                                </div>
+                            </div>
+                            <p className="text-[11px] text-[#475569] leading-relaxed">
+                                お名前は非公開のまま提案に載り、お客様がこの候補を選ぶとそのままあなたの担当としてアサインが確定します。
+                            </p>
+                        </div>
                     )}
                 </div>
 

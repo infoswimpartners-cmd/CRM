@@ -13,15 +13,23 @@ import {
 import {
     buildProposalSlotTimes,
     detectScarceScheduleLead,
+    formatCoachGenderLabel,
     formatCustomerFirstDisplayName,
     formatProposalPresetTagLabels,
     groupProposalsForCustomer,
+    isNoScheduleLead,
+    normalizeCoachGender,
     parseProposalAutomationSettings,
     sanitizeProposalPresetTags,
 } from '../../src/lib/lead-schedule-proposal'
 import {
+    buildProposalCancelPostbackData,
+    buildProposalConfirmPostbackData,
+    buildProposalPickPostbackData,
+    buildTrialProposalConfirmLineFlex,
     buildTrialProposalEmailContent,
     buildTrialProposalLineMessages,
+    parseTrialProposalPostbackData,
 } from '../../src/lib/line-trial-proposal-card'
 import {
     evaluateLeadEscalationReason,
@@ -376,15 +384,274 @@ function runTests() {
 
             const lineWebhook = readProjectFile('src/app/api/webhooks/line/route.ts')
             assert.ok(lineWebhook.includes('markProposalCustomerLineReplied'))
+            assert.ok(lineWebhook.includes('handleTrialProposalLinePostback'))
 
             const customerUi = readProjectFile(
                 'src/components/forms/CustomerScheduleSelectClient.tsx'
             )
             assert.ok(customerUi.includes('<dialog'), 'ネイティブ <dialog> を使用していること')
             assert.ok(
+                customerUi.includes('担当コーチの性別で絞り込む'),
+                '性別フィルターUIが存在すること'
+            )
+            assert.ok(
                 !/[\u{1F300}-\u{1FAFF}]/u.test(customerUi),
                 '公開顧客選択UIに絵文字が混入していないこと（swim-partners-web-design準拠）'
             )
+
+            // コーチ名非公開ガード：/trial/select/page.tsx が確定前にコーチ氏名を select しないこと
+            const trialSelectPage = readProjectFile('src/app/trial/select/page.tsx')
+            const beforeConfirmIdx = Math.max(
+                trialSelectPage.indexOf('const groupedSlots = groupProposalsForCustomer'),
+                trialSelectPage.indexOf('const slots = groupProposalsForCustomer')
+            )
+            assert.ok(beforeConfirmIdx > 0)
+            const genderSelectSnippet = trialSelectPage.slice(
+                trialSelectPage.indexOf('coachIdsNeedingGender'),
+                beforeConfirmIdx
+            )
+            assert.ok(genderSelectSnippet.includes(".select('id, gender')"))
+            assert.ok(!genderSelectSnippet.includes('full_name'))
+
+            // 新規マイグレーション静的検証
+            const openBroadcastSql = readProjectFile(
+                'supabase/migrations/20270102100000_add_open_proposal_broadcast_and_coach_gender.sql'
+            )
+            assert.ok(openBroadcastSql.includes('gender TEXT'))
+            assert.ok(openBroadcastSql.includes('proposal_mode TEXT'))
+            assert.ok(openBroadcastSql.includes("'dispatching'"))
+            assert.ok(openBroadcastSql.includes('coach_gender TEXT'))
+        }
+
+        // =====================================================================
+        // 6. 全コーチ一斉募集（無日程検知・性別正規化・異性同枠分離・48h待機TTL・コーチ名非公開）
+        // =====================================================================
+        {
+            const now = new Date('2027-01-02T10:00:00+09:00')
+
+            // 無日程判定
+            assert.equal(isNoScheduleLead({ datetime1: '日程未定（相談して決めたい）' }), true)
+            assert.equal(isNoScheduleLead({ datetime1: '', datetime2: null, datetime3: '' }), true)
+            assert.equal(
+                isNoScheduleLead({ datetime1: '2027-01-10 10:00〜12:00', datetime2: null }),
+                false
+            )
+
+            // 性別正規化・表示ラベル
+            assert.equal(normalizeCoachGender('男性'), 'male')
+            assert.equal(normalizeCoachGender('male'), 'male')
+            assert.equal(normalizeCoachGender('女'), 'female')
+            assert.equal(normalizeCoachGender('female'), 'female')
+            assert.equal(normalizeCoachGender('unknown'), null)
+            assert.equal(formatCoachGenderLabel('male'), '男性コーチ')
+            assert.equal(formatCoachGenderLabel('female'), '女性コーチ')
+            assert.equal(formatCoachGenderLabel(null), '担当コーチ')
+
+            // 同一日時・同一会場でも男性コーチと女性コーチは別選択肢として保持、同性同士は統合
+            const mixedGenderGrouped = groupProposalsForCustomer(
+                [
+                    {
+                        id: 'slot-male-1',
+                        coach_id: 'coach-male-a',
+                        coach_gender: 'male',
+                        start_time: '2027-01-10T01:00:00.000Z',
+                        end_time: '2027-01-10T02:00:00.000Z',
+                        duration_minutes: 60,
+                        formatted_datetime: '2027-01-10 10:00〜11:00',
+                        location: '代官山スポーツプラザ',
+                        expires_at: '2027-01-07T01:00:00.000Z',
+                    },
+                    {
+                        id: 'slot-male-2',
+                        coach_id: 'coach-male-b',
+                        coach_gender: 'male',
+                        start_time: '2027-01-10T01:00:00.000Z',
+                        end_time: '2027-01-10T02:00:00.000Z',
+                        duration_minutes: 60,
+                        formatted_datetime: '2027-01-10 10:00〜11:00',
+                        location: '代官山スポーツプラザ',
+                        expires_at: '2027-01-07T02:00:00.000Z',
+                    },
+                    {
+                        id: 'slot-female-1',
+                        coach_id: 'coach-female-a',
+                        coach_gender: 'female',
+                        start_time: '2027-01-10T01:00:00.000Z',
+                        end_time: '2027-01-10T02:00:00.000Z',
+                        duration_minutes: 60,
+                        formatted_datetime: '2027-01-10 10:00〜11:00',
+                        location: '代官山スポーツプラザ',
+                        expires_at: '2027-01-07T01:00:00.000Z',
+                    },
+                ],
+                now
+            )
+            assert.equal(mixedGenderGrouped.length, 2, '異性コーチは同一日時・会場でも別選択肢になること')
+            assert.equal(
+                mixedGenderGrouped.some((s) => s.coachGender === 'male' && s.mergedProposalIds.length === 2),
+                true,
+                '同性（男性）同士は1枠に統合されること'
+            )
+            assert.equal(
+                mixedGenderGrouped.some((s) => s.coachGender === 'female' && s.mergedProposalIds.length === 1),
+                true
+            )
+
+            // 48時間待機中のTTL失効防止（minExpiresAtIso 尊重）
+            const minExpIso = new Date('2027-01-06T10:00:00+09:00').toISOString()
+            const longSlot = buildProposalSlotTimes({
+                dateStr: '2027-01-12',
+                startHour: 15,
+                startMinute: 0,
+                baseDurationMinutes: 60,
+                hasSecondStudent: false,
+                splitIndividual: true,
+                ttlHours: 36,
+                minExpiresAtIso: minExpIso,
+                nowDate: now,
+            })
+            assert.ok(
+                new Date(longSlot.expiresAtIso).getTime() >= new Date(minExpIso).getTime(),
+                'minExpiresAtIso 指定時に48時間待機中に期限切れしないこと'
+            )
+
+            // LINE Flex & メール本文に性別が明記され、コーチ名が入っていないこと
+            const selectUrl = 'https://manager.swim-partners.com/trial/select?t=open-broadcast'
+            const lineCard = buildTrialProposalLineMessages({
+                customerName: ALLOWED_TEST_CUSTOMER.full_name,
+                decidedLocation: '代官山スポーツプラザ',
+                isOpenBroadcast: true,
+                slots: mixedGenderGrouped,
+                selectUrl,
+            })
+            assert.ok(lineCard.historyText.includes('男性コーチ'))
+            assert.ok(lineCard.historyText.includes('女性コーチ'))
+            assert.ok(lineCard.messages[0].text.includes('代官山スポーツプラザ'))
+
+            const mailContent = buildTrialProposalEmailContent({
+                customerName: ALLOWED_TEST_CUSTOMER.full_name,
+                decidedLocation: '代官山スポーツプラザ',
+                isOpenBroadcast: true,
+                slots: mixedGenderGrouped,
+                selectUrl,
+            })
+            assert.ok(mailContent.text.includes('担当：男性コーチ'))
+            assert.ok(mailContent.text.includes('担当：女性コーチ'))
+
+            // 全コーチ一斉募集の待機期限内は24時間無提案エスカレーションで誤爆しないこと
+            const withinWait = evaluateLeadEscalationReason({
+                leadStatus: '募集開始',
+                assignedCoachId: null,
+                proposalStatus: 'collecting',
+                proposalMode: 'open_broadcast',
+                proposalNotifyAfter: '2027-01-04T10:00:00+09:00',
+                proposalEscalatedAt: null,
+                proposalLastSentAt: null,
+                proposalCustomerRepliedAt: null,
+                createdAt: '2027-01-01T00:00:00+09:00',
+                activeProposalCount: 0,
+                totalProposalCount: 0,
+                noOfferEscalateHours: 24,
+                nowDate: now,
+            })
+            assert.equal(withinWait.shouldEscalate, false)
+
+            // Cron 15分間隔設定ガード
+            const vercelConfig = JSON.parse(readProjectFile('vercel.json')) as {
+                crons: Array<{ path: string; schedule: string }>
+            }
+            const dispatcherCron = vercelConfig.crons.find(
+                (c) => c.path === '/api/cron/lead-proposal-dispatcher'
+            )
+            assert.ok(dispatcherCron, 'lead-proposal-dispatcher Cron が定義されていること')
+            assert.equal(dispatcherCron.schedule, '*/15 * * * *', '15分間隔に設定されていること')
+
+            // 初回登録3導線での必須性別選択・提案掲載案内の静的ガード
+            for (const relPath of [
+                'src/components/auth/CoachSignupForm.tsx',
+                'src/components/auth/PasswordSetupForm.tsx',
+                'src/components/coach/CoachOnboardingWizard.tsx',
+            ]) {
+                const src = readProjectFile(relPath)
+                assert.ok(src.includes('日程提案に載ります'), `${relPath} に提案掲載の明示があること`)
+                assert.ok(src.includes('男性コーチ'), `${relPath} に男性コーチ表記があること`)
+                assert.ok(src.includes('女性コーチ'), `${relPath} に女性コーチ表記があること`)
+            }
+
+            // 提案フォームでのリアルタイム表示プレビュー静的ガード
+            for (const relPath of [
+                'src/components/forms/QuickScheduleProposalForm.tsx',
+                'src/components/coach/CoachProposeScheduleDialog.tsx',
+            ]) {
+                const src = readProjectFile(relPath)
+                assert.ok(
+                    src.includes('表示プレビュー'),
+                    `${relPath} に日程提案のリアルタイム表示プレビューがあること`
+                )
+            }
+
+            // 「予定会場」表記統一ガード（決定会場・開催会場が残っていないこと）
+            for (const relPath of [
+                'src/components/admin/LeadProposalsPanel.tsx',
+                'src/lib/coach-matching.ts',
+                'src/lib/lead-proposal-dispatcher.ts',
+                'src/components/forms/QuickScheduleProposalForm.tsx',
+                'src/components/coach/CoachProposeScheduleDialog.tsx',
+                'src/app/(dashboard)/coach/leads/CoachLeadsClient.tsx',
+                'src/components/forms/CustomerScheduleSelectClient.tsx',
+                'src/lib/line-trial-proposal-card.ts',
+            ]) {
+                const src = readProjectFile(relPath)
+                assert.ok(!src.includes('決定会場'), `${relPath} に「決定会場」が残っていないこと`)
+                assert.ok(!src.includes('開催会場'), `${relPath} に「開催会場」が残っていないこと`)
+            }
+
+            // LINE Postback データ往復検証・確認カード検証
+            const sampleLeadId = '11111111-1111-4111-8111-111111111111'
+            const samplePropId = '22222222-2222-4222-8222-222222222222'
+            const pickData = buildProposalPickPostbackData(sampleLeadId, samplePropId)
+            assert.deepEqual(parseTrialProposalPostbackData(pickData), {
+                action: 'pick',
+                leadId: sampleLeadId,
+                proposalId: samplePropId,
+            })
+            const confirmData = buildProposalConfirmPostbackData(sampleLeadId, samplePropId)
+            assert.deepEqual(parseTrialProposalPostbackData(confirmData), {
+                action: 'confirm',
+                leadId: sampleLeadId,
+                proposalId: samplePropId,
+            })
+            const cancelData = buildProposalCancelPostbackData(sampleLeadId)
+            assert.deepEqual(parseTrialProposalPostbackData(cancelData), {
+                action: 'cancel',
+                leadId: sampleLeadId,
+            })
+            assert.equal(parseTrialProposalPostbackData('lp_pick:bad:id'), null)
+            assert.equal(parseTrialProposalPostbackData('other_event'), null)
+
+            // LINE Flex カードに Postback「この日程を選ぶ」ボタンと「予定会場：」が含まれること
+            const inlineLineCard = buildTrialProposalLineMessages({
+                leadId: sampleLeadId,
+                customerName: ALLOWED_TEST_CUSTOMER.full_name,
+                decidedLocation: '代官山スポーツプラザ',
+                isOpenBroadcast: true,
+                slots: mixedGenderGrouped,
+                selectUrl,
+            })
+            const flexJson = JSON.stringify(inlineLineCard.messages[1])
+            assert.ok(flexJson.includes(`lp_pick:${sampleLeadId}:`))
+            assert.ok(flexJson.includes('この日程を選ぶ'))
+            assert.ok(flexJson.includes('予定会場：代官山スポーツプラザ'))
+
+            const confirmFlex = buildTrialProposalConfirmLineFlex({
+                leadId: sampleLeadId,
+                slot: mixedGenderGrouped[0],
+            })
+            const confirmJson = JSON.stringify(confirmFlex.message)
+            assert.ok(confirmJson.includes(`lp_confirm:${sampleLeadId}:`))
+            assert.ok(confirmJson.includes(`lp_cancel:${sampleLeadId}`))
+            assert.ok(confirmJson.includes('予定会場'))
+            assert.ok(confirmJson.includes(mixedGenderGrouped[0].coachGenderLabel))
         }
 
         console.log('✅ lead-schedule-proposals unit tests passed!')

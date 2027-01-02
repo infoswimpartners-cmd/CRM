@@ -44,6 +44,7 @@ import {
     SelectValue,
 } from '@/components/ui/select'
 import { isUndecidedDateTime } from '@/lib/trial-form-utils'
+import type { CoachGender } from '@/lib/lead-schedule-proposal'
 import type { ConsultationMessageItem } from '@/lib/lead-assignment-core'
 import {
     START_HOUR_OPTIONS,
@@ -133,6 +134,7 @@ export interface QuickCoachCasePortalClientProps {
     token: string
     proposalToken: string
     coachName: string
+    coachGender?: CoachGender | null
     coachHasLineFriendUrl: boolean
     boardUrl: string
     initialMode: QuickCaseInitialMode
@@ -211,6 +213,7 @@ export function QuickCoachCasePortalClient({
     token,
     proposalToken,
     coachName,
+    coachGender = null,
     coachHasLineFriendUrl,
     boardUrl,
     initialMode,
@@ -1441,6 +1444,7 @@ export function QuickCoachCasePortalClient({
                                     <QuickScheduleProposalForm
                                         token={proposalToken}
                                         coachName={coachName}
+                                        coachGender={coachGender}
                                         hasGoogleCalendarConnected={hasGoogleCalendarConnected}
                                         leadSummary={leadSummary}
                                         coachFacilities={coachFacilities}
@@ -2361,6 +2365,7 @@ export function QuickCoachCasePortalClient({
                             <QuickScheduleProposalForm
                                 token={proposalToken}
                                 coachName={coachName}
+                                coachGender={coachGender}
                                 hasGoogleCalendarConnected={hasGoogleCalendarConnected}
                                 leadSummary={leadSummary}
                                 coachFacilities={coachFacilities}

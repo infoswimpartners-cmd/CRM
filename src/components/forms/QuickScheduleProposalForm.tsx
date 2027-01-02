@@ -27,6 +27,7 @@ import {
 import {
     PROPOSAL_PRESET_TAGS,
     formatProposalDeadlineJst,
+    type CoachGender,
     type ProposalPresetTagId,
 } from '@/lib/lead-schedule-proposal'
 import {
@@ -63,11 +64,16 @@ export interface QuickProposalLeadSummary {
     candidateLocations: string[]
     isFlexibleLocation: boolean
     scarceBadgeLabel: string | null
+    proposalMode?: 'standard' | 'open_broadcast'
+    proposalNotifyAfter?: string | null
+    proposalAutoSendThreshold?: number
+    activeTotalProposalCount?: number
 }
 
 interface QuickScheduleProposalFormProps {
     token: string
     coachName: string
+    coachGender?: CoachGender | null
     hasGoogleCalendarConnected: boolean
     leadSummary: QuickProposalLeadSummary
     coachFacilities: string[]
@@ -177,6 +183,7 @@ function computeSmartInitialSlot(
  */
 export function QuickScheduleProposalForm({
     token,
+    coachGender: initialCoachGender = null,
     hasGoogleCalendarConnected,
     leadSummary,
     coachFacilities,
@@ -184,8 +191,9 @@ export function QuickScheduleProposalForm({
     existingProposals: initialExisting,
     hideLeadSummaryCard = false,
 }: QuickScheduleProposalFormProps) {
+    const isOpenBroadcast = leadSummary.proposalMode === 'open_broadcast'
     const defaultLocation =
-        leadSummary.candidateLocations[0] || coachFacilities[0] || ''
+        leadSummary.candidateLocations[0] || leadSummary.lessonLocation || coachFacilities[0] || ''
 
     const createInitialDraft = (slotOrderIndex = 0): DraftSlot => {
         const smart = computeSmartInitialSlot(leadSummary.availableTimes, slotOrderIndex)
@@ -194,7 +202,7 @@ export function QuickScheduleProposalForm({
             startHour: smart.startHour,
             startMinute: smart.startMinute,
             location: defaultLocation,
-            isLocationProposal: leadSummary.candidateLocations.length === 0,
+            isLocationProposal: !isOpenBroadcast && leadSummary.candidateLocations.length === 0,
             splitIndividual: true,
             presetTags: [],
         }
@@ -202,6 +210,9 @@ export function QuickScheduleProposalForm({
 
     const [draftSlots, setDraftSlots] = useState<DraftSlot[]>(() => [createInitialDraft(0)])
     const [coachComment, setCoachComment] = useState<string>('')
+    const [selectedCoachGender, setSelectedCoachGender] = useState<CoachGender | null>(
+        initialCoachGender
+    )
     const [existingProposals, setExistingProposals] =
         useState<ExistingProposalItem[]>(initialExisting)
     const [submitting, setSubmitting] = useState(false)
@@ -210,6 +221,9 @@ export function QuickScheduleProposalForm({
     const [successInfo, setSuccessInfo] = useState<{
         count: number
         requiresAdminApproval: boolean
+        autoDispatchedToCustomer?: boolean
+        collectedSlotCount?: number
+        autoSendThreshold?: number
         warnings: string[]
     } | null>(null)
 
@@ -285,6 +299,11 @@ export function QuickScheduleProposalForm({
             }
         }
 
+        if (!selectedCoachGender) {
+            setErrorMsg('お客様への日程提案に載せるため、性別（男性／女性）を選択してください（一度選択すると次回以降は自動適用されます）。')
+            return
+        }
+
         setSubmitting(true)
         try {
             const res = await fetch('/api/proposals/coach-quick', {
@@ -293,6 +312,7 @@ export function QuickScheduleProposalForm({
                 body: JSON.stringify({
                     token,
                     coachComment: coachComment.trim() || null,
+                    coachGender: selectedCoachGender,
                     slots: draftSlots.map((s) => ({
                         dateStr: s.dateStr,
                         startHour: s.startHour,
@@ -329,6 +349,15 @@ export function QuickScheduleProposalForm({
             setSuccessInfo({
                 count: data.createdCount || newItems.length,
                 requiresAdminApproval: Boolean(data.requiresAdminApproval),
+                autoDispatchedToCustomer: Boolean(data.autoDispatchedToCustomer),
+                collectedSlotCount:
+                    typeof data.collectedSlotCount === 'number'
+                        ? data.collectedSlotCount
+                        : undefined,
+                autoSendThreshold:
+                    typeof data.autoSendThreshold === 'number'
+                        ? data.autoSendThreshold
+                        : undefined,
                 warnings: warningTexts,
             })
             setDraftSlots([createInitialDraft(1)])
@@ -507,6 +536,32 @@ export function QuickScheduleProposalForm({
                 </Card>
             )}
 
+            {/* 全コーチ一斉募集モード案内バナー */}
+            {isOpenBroadcast && (
+                <div className="rounded-xl bg-sky-50 border border-sky-200 p-4 space-y-2 text-xs text-sky-950">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-sm text-sky-900">
+                            全コーチ一斉募集・日程提案案件
+                        </span>
+                        <Badge
+                            variant="outline"
+                            className="bg-white border-sky-300 text-sky-800 text-[11px] tabular-nums"
+                        >
+                            現在 {leadSummary.activeTotalProposalCount ?? 0} /{' '}
+                            {leadSummary.proposalAutoSendThreshold ?? 3} 件
+                        </Badge>
+                    </div>
+                    <div className="rounded-lg bg-white border border-sky-200/80 px-3 py-2 text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                        <MapPin className="h-3.5 w-3.5 text-sky-700 shrink-0" />
+                        <span>予定会場：{leadSummary.lessonLocation || defaultLocation}</span>
+                    </div>
+                    <p className="leading-relaxed text-sky-900/90">
+                        候補が{leadSummary.proposalAutoSendThreshold ?? 3}
+                        件集まるか、募集開始から2日間経過した時点でお客様へ自動でご案内します。お客様画面にはコーチ名は表示されず、「男性コーチ／女性コーチ」の性別のみ表示されます。
+                    </p>
+                </div>
+            )}
+
             {/* 登録完了メッセージ */}
             {successInfo && (
                 <div
@@ -519,9 +574,16 @@ export function QuickScheduleProposalForm({
                         <span>{successInfo.count}件の日程候補を提案登録しました！</span>
                     </div>
                     <p className="leading-relaxed">
-                        {successInfo.requiresAdminApproval
-                            ? '事務局へ通知しました。確認後にお客様へご案内されます。お客様が確定された場合や別日程で決まった場合は自動通知されます。'
-                            : 'お客様の日程選択ページ・LINE／メールへご案内されました！お客様がタップして確定すると予約確定通知が届きます。'}
+                        {successInfo.autoDispatchedToCustomer
+                            ? isOpenBroadcast
+                                ? `候補が${successInfo.autoSendThreshold ?? 3}件集まったため、ご提案いただいた日程が「${selectedCoachGender === 'female' ? '女性コーチ' : '男性コーチ'}」としてお客様への日程提案に載り自動送信されました（お名前は確定まで非公開）。`
+                                : 'お客様の日程選択ページ・LINE／メールへご案内されました！お客様がタップして確定すると予約確定通知が届きます。'
+                            : successInfo.requiresAdminApproval
+                              ? `事務局へ通知しました。確認後、ご提案いただいた日程が「${selectedCoachGender === 'female' ? '女性コーチ' : '男性コーチ'}」としてお客様への日程提案に載ります。`
+                              : typeof successInfo.collectedSlotCount === 'number' &&
+                                  typeof successInfo.autoSendThreshold === 'number'
+                                ? `現在 ${successInfo.collectedSlotCount} / ${successInfo.autoSendThreshold} 件集まっています。${successInfo.autoSendThreshold}件集まるか待機期限到来で「${selectedCoachGender === 'female' ? '女性コーチ' : '男性コーチ'}」としてお客様への日程提案に載ります。`
+                                : `ご提案いただいた日程が「${selectedCoachGender === 'female' ? '女性コーチ' : '男性コーチ'}」としてお客様への日程提案に載ります。確定または解除時はGoogle Chatへ自動通知されます。`}
                     </p>
                     {successInfo.warnings.length > 0 && (
                         <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-amber-900 space-y-1">
@@ -560,6 +622,64 @@ export function QuickScheduleProposalForm({
                 </CardHeader>
                 <CardContent className="px-4 pb-5">
                     <form onSubmit={handleSubmit} className="space-y-4">
+                        {/* コーチ性別の確認・初回未登録時のみ2択必須（一度選ぶとプロフィールへ自動保存） */}
+                        <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-3.5 space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-xs font-bold text-slate-900">
+                                    お客様への日程提案に載る性別（お名前は非公開）
+                                    {!initialCoachGender && <span className="text-red-500 ml-0.5">*</span>}
+                                </span>
+                                {initialCoachGender && (
+                                    <Badge
+                                        variant="outline"
+                                        className={
+                                            initialCoachGender === 'female'
+                                                ? 'bg-pink-50 text-pink-800 border-pink-200 text-[11px]'
+                                                : 'bg-white text-sky-800 border-sky-300 text-[11px]'
+                                        }
+                                    >
+                                        {initialCoachGender === 'female' ? '女性コーチ' : '男性コーチ'}
+                                    </Badge>
+                                )}
+                            </div>
+                            {!initialCoachGender ? (
+                                <>
+                                    <div className="grid grid-cols-2 gap-2">
+                                        <button
+                                            type="button"
+                                            aria-pressed={selectedCoachGender === 'male'}
+                                            onClick={() => setSelectedCoachGender('male')}
+                                            className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-bold transition-colors ${
+                                                selectedCoachGender === 'male'
+                                                    ? 'bg-sky-700 text-white border-sky-700'
+                                                    : 'bg-white text-sky-800 border-sky-200 hover:bg-sky-50'
+                                            }`}
+                                        >
+                                            男性コーチとして提案
+                                        </button>
+                                        <button
+                                            type="button"
+                                            aria-pressed={selectedCoachGender === 'female'}
+                                            onClick={() => setSelectedCoachGender('female')}
+                                            className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-bold transition-colors ${
+                                                selectedCoachGender === 'female'
+                                                    ? 'bg-pink-700 text-white border-pink-700'
+                                                    : 'bg-white text-pink-800 border-pink-200 hover:bg-pink-50'
+                                            }`}
+                                        >
+                                            女性コーチとして提案
+                                        </button>
+                                    </div>
+                                    <p className="text-[11px] text-sky-900/85 leading-relaxed">
+                                        初回のみ選択が必要です。選んだ性別はプロフィールに保存され、次回以降は自動で適用されます。
+                                    </p>
+                                </>
+                            ) : (
+                                <p className="text-[11px] text-sky-900/85 leading-relaxed">
+                                    ご提案いただいた日程は、このままお客様への日程提案に載ります（確定後に初めてお名前と連絡先が開示されます）。
+                                </p>
+                            )}
+                        </div>
                         {draftSlots.map((slot, idx) => {
                             const dur = durationPreview(slot.splitIndividual)
                             const endLabel = minutesToTime(
@@ -857,6 +977,53 @@ export function QuickScheduleProposalForm({
                                 className="h-11 bg-white text-xs sm:text-sm"
                             />
                         </div>
+
+                        {/* お客様への日程提案 掲載プレビュー */}
+                        {draftSlots[0] && (
+                            <div className="rounded-xl border border-[#CBE6F0] bg-[#F4FAFC] p-3.5 space-y-2">
+                                <div className="text-[11px] font-bold text-[#0E4D64]">
+                                    お客様への日程提案にこのように載ります（表示プレビュー）
+                                </div>
+                                <div className="rounded-lg bg-white border border-[#D6EAF2] p-3 space-y-1.5 text-xs">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#E6F4F9] text-[#0E4D64]">
+                                            候補 1
+                                        </span>
+                                        <span
+                                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                                selectedCoachGender === 'female'
+                                                    ? 'bg-[#FDF2F8] border border-[#FBCFE8] text-[#9D174D]'
+                                                    : selectedCoachGender === 'male'
+                                                      ? 'bg-[#E6F4F9] border border-[#CBE6F0] text-[#0E4D64]'
+                                                      : 'bg-slate-100 text-slate-600'
+                                            }`}
+                                        >
+                                            {selectedCoachGender === 'female'
+                                                ? '女性コーチ'
+                                                : selectedCoachGender === 'male'
+                                                  ? '男性コーチ'
+                                                  : '性別を選択してください'}
+                                        </span>
+                                    </div>
+                                    <div className="font-bold text-slate-900 tabular-nums">
+                                        {draftSlots[0].dateStr || 'YYYY-MM-DD'}{' '}
+                                        {String(draftSlots[0].startHour).padStart(2, '0')}:
+                                        {String(draftSlots[0].startMinute).padStart(2, '0')}〜
+                                        {minutesToTime(
+                                            draftSlots[0].startHour * 60 +
+                                                draftSlots[0].startMinute +
+                                                durationPreview(draftSlots[0].splitIndividual)
+                                        )}
+                                    </div>
+                                    <div className="text-slate-600 break-words">
+                                        予定会場：{draftSlots[0].location || '未入力'}
+                                    </div>
+                                </div>
+                                <p className="text-[11px] text-[#475569] leading-relaxed">
+                                    お名前は非公開のまま提案に載り、お客様がこの候補を選ぶとそのままあなたの担当としてアサインが確定します。
+                                </p>
+                            </div>
+                        )}
 
                         <Button
                             type="submit"

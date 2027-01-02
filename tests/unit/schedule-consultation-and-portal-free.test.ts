@@ -93,6 +93,7 @@ function collectFlexUriActions(node: unknown): Array<{ label?: string; uri: stri
 const VALID_PROPOSAL_STATUSES = new Set([
     'none',
     'collecting',
+    'dispatching',
     'pending_admin',
     'sent_to_customer',
     'customer_reproposed',

@@ -59,11 +59,61 @@ export function requiresConsultationAdminApproval(lead: Record<string, any>): bo
 export type LeadProposalStatus =
     | 'none'
     | 'collecting'
+    | 'dispatching'
     | 'pending_admin'
     | 'sent_to_customer'
     | 'customer_reproposed'
     | 'confirmed'
     | 'escalated'
+
+export type LeadProposalMode = 'standard' | 'open_broadcast'
+
+export type CoachGender = 'male' | 'female'
+
+/** 全コーチ一斉募集フローのデフォルト待機時間（時間）：2日間 */
+export const OPEN_BROADCAST_DEFAULT_WAIT_HOURS = 48
+/** 全コーチ一斉募集フローの即自動送信しきい値（件） */
+export const OPEN_BROADCAST_DEFAULT_THRESHOLD = 3
+/** 全コーチ一斉募集フローの提案枠デフォルト仮押さえTTL（時間）：待機48h＋回答余裕48h */
+export const OPEN_BROADCAST_DEFAULT_TTL_HOURS = 96
+
+/**
+ * コーチの性別入力文字列を正規化する（'male' / 'female' / null）
+ */
+export function normalizeCoachGender(raw: string | null | undefined): CoachGender | null {
+    if (!raw) return null
+    const cleaned = raw.trim().toLowerCase()
+    if (cleaned === 'male' || cleaned === '男' || cleaned === '男性') return 'male'
+    if (cleaned === 'female' || cleaned === '女' || cleaned === '女性') return 'female'
+    return null
+}
+
+/**
+ * コーチ性別を顧客向けの表示ラベルへ変換する
+ */
+export function formatCoachGenderLabel(gender: CoachGender | null | undefined): string {
+    if (gender === 'male') return '男性コーチ'
+    if (gender === 'female') return '女性コーチ'
+    return '担当コーチ'
+}
+
+/**
+ * 希望日程がない（未定・または3枠すべて空/未定）リードかどうかを判定する
+ */
+export function isNoScheduleLead(lead: {
+    datetime1?: string | null
+    datetime2?: string | null
+    datetime3?: string | null
+}): boolean {
+    const dt1 = (lead.datetime1 || '').trim()
+    const dt2 = (lead.datetime2 || '').trim()
+    const dt3 = (lead.datetime3 || '').trim()
+
+    if (isUndecidedDateTime(dt1)) return true
+
+    const validDates = [dt1, dt2, dt3].filter((v) => v.length > 0 && !isUndecidedDateTime(v))
+    return validDates.length === 0
+}
 
 export type ProposalSlotStatus =
     | 'pending_admin'
@@ -326,6 +376,8 @@ export interface BuildProposalSlotInput {
     hasSecondStudent: boolean
     splitIndividual: boolean
     ttlHours?: number
+    /** 最低限確保したい仮押さえ有効期限ISO（全コーチ募集の待機48h中の失効防止用） */
+    minExpiresAtIso?: string | null
     nowDate?: Date
 }
 
@@ -386,7 +438,14 @@ export function buildProposalSlotTimes(input: BuildProposalSlotInput): BuiltProp
         : buildConfirmedDateTime(trimmedDate, input.startHour, input.startMinute, input.baseDurationMinutes)
 
     const ttlHours = input.ttlHours ?? DEFAULT_PROPOSAL_AUTOMATION_SETTINGS.ttlHours
-    const ttlLimitMs = now.getTime() + ttlHours * 60 * 60 * 1000
+    let ttlLimitMs = now.getTime() + ttlHours * 60 * 60 * 1000
+    // 待機期間中（例: 全コーチ募集48時間）に仮押さえが失効しないよう下限期限を考慮する
+    if (input.minExpiresAtIso) {
+        const minTargetMs = new Date(input.minExpiresAtIso).getTime()
+        if (!isNaN(minTargetMs)) {
+            ttlLimitMs = Math.max(ttlLimitMs, minTargetMs)
+        }
+    }
     // 実施24時間前を上限とする（直近枠の場合は実施2時間前まで確保）
     const beforeLesson24hMs = startDate.getTime() - 24 * 60 * 60 * 1000
     const beforeLesson2hMs = startDate.getTime() - 2 * 60 * 60 * 1000
@@ -396,7 +455,7 @@ export function buildProposalSlotTimes(input: BuildProposalSlotInput): BuiltProp
     if (expiresMs < minExpiryMs) {
         expiresMs = Math.min(ttlLimitMs, Math.max(beforeLesson2hMs, minExpiryMs))
     }
-    // 絶対に開始時刻を超えない
+    // 絶対に開始時刻を超えない（開始30分前を最終上限）
     expiresMs = Math.min(expiresMs, startDate.getTime() - 30 * 60 * 1000)
 
     return {
@@ -432,6 +491,9 @@ export interface CustomerVisibleProposalSlot {
     locationProposalNote: string | null
     splitIndividual: boolean
     presetTagLabels: string[]
+    /** コーチ性別（顧客画面へはコーチ名を出さず性別のみ明記・選択可能にする） */
+    coachGender: CoachGender | null
+    coachGenderLabel: string
     expiresAt: string
     expiresAtLabel: string
 }
@@ -504,6 +566,7 @@ export function groupProposalsForCustomer(
     proposals: Array<{
         id: string
         coach_id: string
+        coach_gender?: string | null
         start_time: string
         end_time: string
         duration_minutes: number
@@ -537,7 +600,10 @@ export function groupProposalsForCustomer(
     for (const item of sorted) {
         const startMs = new Date(item.start_time).getTime()
         const endMs = new Date(item.end_time).getTime()
-        const key = `${startMs}|${endMs}|${normalizeLocationForGrouping(item.location)}`
+        const normalizedGender = normalizeCoachGender(item.coach_gender)
+        const genderKey = normalizedGender || 'unknown'
+        // 同一日時・同一会場でも男性コーチと女性コーチは別選択肢として保持する
+        const key = `${startMs}|${endMs}|${normalizeLocationForGrouping(item.location)}|${genderKey}`
         const existing = groupedMap.get(key)
         const tagLabels = formatProposalPresetTagLabels(item.preset_tags)
 
@@ -571,6 +637,8 @@ export function groupProposalsForCustomer(
             locationProposalNote: item.location_proposal_note?.trim() || null,
             splitIndividual: item.split_individual !== false,
             presetTagLabels: tagLabels,
+            coachGender: normalizedGender,
+            coachGenderLabel: formatCoachGenderLabel(normalizedGender),
             expiresAt: item.expires_at,
             expiresAtLabel: formatProposalDeadlineJst(item.expires_at),
         })

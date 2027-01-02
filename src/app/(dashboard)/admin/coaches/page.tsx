@@ -31,7 +31,7 @@ export default async function CoachListPage() {
     ] = await Promise.all([
         supabase
             .from('profiles')
-            .select('id, full_name, email, avatar_url, role, coach_number, status, onboarding_completed_at')
+            .select('id, full_name, email, avatar_url, gender, role, coach_number, status, onboarding_completed_at')
             .in('role', ['coach', 'admin'])
             .order('full_name'),
         supabase
