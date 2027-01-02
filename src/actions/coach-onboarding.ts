@@ -3,8 +3,9 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
-import { isValidEmailFormat, sanitizeEmail } from '@/lib/utils/emailValidation'
+import { sanitizeEmail, isValidEmailFormat } from '@/lib/utils/emailValidation'
 import { sendGoogleChatMessage } from '@/lib/google-chat'
+import { normalizeCoachGender } from '@/lib/lead-schedule-proposal'
 import {
     finalizeCoachInitialOnboardingIfReady,
     provisionCoachGoogleChatSpaces,
@@ -301,6 +302,7 @@ export interface FullCoachOnboardingData {
         id: string
         full_name: string | null
         full_name_kana: string | null
+        gender: string | null
         email: string
         phone_number: string | null
         address: string | null
@@ -411,6 +413,7 @@ export async function getCoachOnboardingData(
 
         const fullName = toNullableString(profile.full_name)
         const fullNameKana = toNullableString(profile.full_name_kana)
+        const gender = normalizeCoachGender(toNullableString(profile.gender))
         const email = toSafeString(profile.email) || toSafeString(user.email)
         const phoneNumber = toNullableString(profile.phone_number)
         const address = toNullableString(profile.address)
@@ -481,6 +484,7 @@ export async function getCoachOnboardingData(
                     id: profile.id,
                     full_name: fullName,
                     full_name_kana: fullNameKana,
+                    gender,
                     email,
                     phone_number: phoneNumber,
                     address,
@@ -513,6 +517,7 @@ export async function getCoachOnboardingData(
 export async function saveOnboardingProfileStep(input: {
     full_name: string
     full_name_kana?: string
+    gender?: string | null
     phone_number?: string
     avatar_url?: string
     base_area?: string
@@ -534,6 +539,14 @@ export async function saveOnboardingProfileStep(input: {
             return { success: false, error: 'お名前（漢字）を入力してください。' }
         }
 
+        const resolvedGender = normalizeCoachGender(input.gender)
+        if (!resolvedGender) {
+            return {
+                success: false,
+                error: 'お客様への日程提案に載せるため、性別（男性／女性）を選択してください。',
+            }
+        }
+
         let sanitizedGoogleChatEmail: string | undefined
         if (typeof input.google_chat_email === 'string' && input.google_chat_email.trim()) {
             const cleaned = sanitizeEmail(input.google_chat_email).toLowerCase()
@@ -547,6 +560,7 @@ export async function saveOnboardingProfileStep(input: {
         const updatePayload: Record<string, unknown> = {
             full_name: fullName,
             full_name_kana: input.full_name_kana?.trim() || null,
+            gender: resolvedGender,
             phone_number: input.phone_number?.trim() || null,
             avatar_url: input.avatar_url?.trim() || null,
             base_area: input.base_area?.trim() || null,

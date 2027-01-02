@@ -28,6 +28,7 @@ import type {
 import type { AdminProposalRow } from '@/components/admin/LeadProposalsPanel'
 import { classifyLeadArea, groupLeadsByRegion } from '@/lib/lead-area-grouping'
 import { isNinetyMinuteLead } from '@/lib/lead-datetime'
+import { isNoScheduleLead } from '@/lib/lead-schedule-proposal'
 import { detectFlexibleLocationLead } from '@/lib/lead-location-proposal'
 import { LEAD_CONSULTATION_STATUS } from '@/lib/lead-schedule-proposal'
 import { suggestCandidateLocations } from '@/lib/location-matcher'
@@ -68,6 +69,7 @@ export function AdminLeadsMobileCard({
     onOpenAssignDialog,
     onOpenProposalDialog,
     onOpenPreDispatchDialog,
+    onOpenBroadcastDialog,
     onApproveAndDispatch,
     onCompleteManually,
     onCancelAssignment,
@@ -207,6 +209,14 @@ export function AdminLeadsMobileCard({
                                 日程未定
                             </span>
                         )}
+                        {lead.proposal_mode === 'open_broadcast' &&
+                            lead.proposal_status === 'collecting' && (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200 font-bold text-[10px] whitespace-nowrap tabular-nums">
+                                    全コーチ募集{' '}
+                                    {leadProps.filter((p) => p.status === 'open').length}/
+                                    {lead.proposal_auto_send_threshold || 3}
+                                </span>
+                            )}
                     </div>
                 </div>
 
@@ -549,6 +559,26 @@ export function AdminLeadsMobileCard({
                                 />
                                 <span>90分希望として承認</span>
                             </label>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant={isNoScheduleLead(lead) ? 'default' : 'outline'}
+                                className={cn(
+                                    'min-h-[44px] w-full gap-1.5 text-xs font-semibold whitespace-nowrap shadow-2xs',
+                                    isNoScheduleLead(lead)
+                                        ? 'bg-sky-700 hover:bg-sky-800 text-white'
+                                        : 'border-sky-300 text-sky-800 bg-sky-50/70 hover:bg-sky-100'
+                                )}
+                                onClick={() => onOpenBroadcastDialog(lead)}
+                            >
+                                <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                <span>
+                                    {lead.proposal_mode === 'open_broadcast' &&
+                                    lead.proposal_status === 'collecting'
+                                        ? '会場変更・全コーチ再募集'
+                                        : '場所を決めて全コーチ募集'}
+                                </span>
+                            </Button>
                             <Button
                                 type="button"
                                 size="sm"

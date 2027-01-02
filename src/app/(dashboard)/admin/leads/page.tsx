@@ -72,6 +72,7 @@ import {
 import { getAdminLeadProposalsAction } from '@/actions/lead-proposals'
 import {
     LeadProposalsDialog,
+    OpenProposalBroadcastDialog,
     ProposalAutomationSettingsCard,
     type AdminProposalRow,
 } from '@/components/admin/LeadProposalsPanel'
@@ -281,10 +282,12 @@ function AdminLeadsContent() {
     const [assignCoachSearchOpen, setAssignCoachSearchOpen] = useState(false)
     const [assignLocationSearchOpen, setAssignLocationSearchOpen] = useState(false)
 
-    // 日程逆提案管理モーダル・集計用のステート
+    // 日程逆提案管理モーダル・全コーチ募集モーダル・集計用のステート
     const [allLeadProposals, setAllLeadProposals] = useState<AdminProposalRow[]>([])
     const [proposalDialogLead, setProposalDialogLead] = useState<Lead | null>(null)
     const [isProposalDialogOpen, setIsProposalDialogOpen] = useState(false)
+    const [broadcastDialogLead, setBroadcastDialogLead] = useState<Lead | null>(null)
+    const [isBroadcastDialogOpen, setIsBroadcastDialogOpen] = useState(false)
 
     // 案件通知前の場所確認・選択モーダル＆アサイン解除モーダル＆コーチ通知履歴サマリーのステート
     const [preDispatchDialogLead, setPreDispatchDialogLead] = useState<Lead | null>(null)
@@ -367,11 +370,12 @@ function AdminLeadsContent() {
     const searchParam = searchParams.get('search')
     const adjustLeadParam = searchParams.get('adjust_lead')
     const proposalLeadParam = searchParams.get('proposal_lead')
+    const proposeBroadcastParam = searchParams.get('propose_broadcast')
 
-    // ディープリンク（?id=, ?search=, ?adjust_lead=, ?proposal_lead=）時の絞り込み解除・検索・ハイライト同期
+    // ディープリンク（?id=, ?search=, ?adjust_lead=, ?proposal_lead=, ?propose_broadcast=）時の絞り込み解除・検索・ハイライト同期
     useEffect(() => {
-        const queryKey = `${idParam || ''}|${searchParam || ''}|${adjustLeadParam || ''}|${proposalLeadParam || ''}`
-        if (queryKey === '|||') return
+        const queryKey = `${idParam || ''}|${searchParam || ''}|${adjustLeadParam || ''}|${proposalLeadParam || ''}|${proposeBroadcastParam || ''}`
+        if (queryKey === '||||') return
         if (lastHandledQueryRef.current === queryKey) return
         lastHandledQueryRef.current = queryKey
 
@@ -390,7 +394,7 @@ function AdminLeadsContent() {
             setStatusFilter('all')
             setHighlightedLeadId(idParam)
         }
-    }, [idParam, searchParam, adjustLeadParam, proposalLeadParam])
+    }, [idParam, searchParam, adjustLeadParam, proposalLeadParam, proposeBroadcastParam])
 
     // ハイライト対象の行またはカードへスクロールし、一定時間後に強調表示を解除する
     useEffect(() => {
@@ -416,11 +420,11 @@ function AdminLeadsContent() {
         }
     }, [highlightedLeadId, loading])
 
-    // Google Chatからの調整リンク（?adjust_lead=xxx）または提案確認リンク（?proposal_lead=xxx）で自動的にモーダルを開く
+    // Google Chatからの調整リンク（?adjust_lead=xxx）・提案確認リンク（?proposal_lead=xxx）・全コーチ募集リンク（?propose_broadcast=xxx）で自動的にモーダルを開く
     useEffect(() => {
         if (leads.length === 0) return
-        const modalKey = `${adjustLeadParam || ''}|${proposalLeadParam || ''}`
-        if (modalKey === '|') return
+        const modalKey = `${adjustLeadParam || ''}|${proposalLeadParam || ''}|${proposeBroadcastParam || ''}`
+        if (modalKey === '||') return
         if (lastHandledModalQueryRef.current === modalKey) return
 
         if (adjustLeadParam) {
@@ -442,14 +446,26 @@ function AdminLeadsContent() {
                 setIsProposalDialogOpen(true)
                 router.replace('/admin/leads', { scroll: false })
             }
+        } else if (proposeBroadcastParam) {
+            const targetLead = leads.find((l) => l.id === proposeBroadcastParam)
+            if (targetLead && !isBroadcastDialogOpen) {
+                lastHandledModalQueryRef.current = modalKey
+                setRegionFilter('all')
+                setOsakaSubFilter('all')
+                setBroadcastDialogLead(targetLead)
+                setIsBroadcastDialogOpen(true)
+                router.replace('/admin/leads', { scroll: false })
+            }
         }
     }, [
         leads,
         adjustLeadParam,
         proposalLeadParam,
+        proposeBroadcastParam,
         isEditDialogOpen,
         editingLeadId,
         isProposalDialogOpen,
+        isBroadcastDialogOpen,
         router,
     ])
 
@@ -748,7 +764,7 @@ function AdminLeadsContent() {
                     .order('created_at', { ascending: false }),
                 supabase
                     .from('profiles')
-                    .select('id, full_name, role'),
+                    .select('id, full_name, role, gender'),
                 fetchFacilitiesWithFallback(),
                 supabase
                     .from('google_chat_webhooks')
@@ -3442,6 +3458,10 @@ function AdminLeadsContent() {
                         onOpenPreDispatchDialog={(lead, mode) =>
                             handleOpenPreDispatchDialog(lead, mode)
                         }
+                        onOpenBroadcastDialog={(lead) => {
+                            setBroadcastDialogLead(lead)
+                            setIsBroadcastDialogOpen(true)
+                        }}
                         onApproveAndDispatch={(leadId) => {
                             const target = leads.find((l) => l.id === leadId)
                             if (target) handleOpenPreDispatchDialog(target, 'dispatch')
@@ -3492,6 +3512,10 @@ function AdminLeadsContent() {
                         onOpenPreDispatchDialog={(lead, mode) =>
                             handleOpenPreDispatchDialog(lead, mode)
                         }
+                        onOpenBroadcastDialog={(lead) => {
+                            setBroadcastDialogLead(lead)
+                            setIsBroadcastDialogOpen(true)
+                        }}
                         onApproveAndDispatch={(leadId) => {
                             const target = leads.find((l) => l.id === leadId)
                             if (target) handleOpenPreDispatchDialog(target, 'dispatch')
@@ -4291,6 +4315,14 @@ function AdminLeadsContent() {
                         )
                     }
                 }}
+            />
+            {/* 日程未定・全コーチ一斉募集モーダル（会場決定 → 全アクティブコーチへ募集送信） */}
+            <OpenProposalBroadcastDialog
+                open={isBroadcastDialogOpen}
+                onOpenChange={setIsBroadcastDialogOpen}
+                lead={broadcastDialogLead}
+                facilities={facilities}
+                onStarted={fetchData}
             />
         </div>
     )

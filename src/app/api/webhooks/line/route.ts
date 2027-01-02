@@ -22,6 +22,7 @@ import {
     type CoachMessageMonitoringDeps,
 } from '@/lib/line-webhook-monitoring'
 import { markProposalCustomerLineReplied } from '@/lib/lead-proposal-dispatcher'
+import { handleTrialProposalLinePostback } from '@/lib/line-trial-proposal-postback'
 import { isRichMenuConsultPhrase } from '@/lib/line-consult-guards'
 import {
     buildCoachChannelKey,
@@ -461,6 +462,44 @@ export async function POST(req: NextRequest) {
                     const displayName = await getLineUserProfile(lineUserId, activeAccessToken)
 
                     console.log(`[LINE Webhook] Postback event: ${postbackData} from ${lineUserId}`)
+
+                    // 体験レッスン日程候補のLINE画面上選択（選択→確認→確定／選び直し）
+                    if (isOfficialBot && postbackData.startsWith('lp_')) {
+                        const pbRes = await handleTrialProposalLinePostback({
+                            postbackData,
+                            lineUserId,
+                            replyToken: event.replyToken || null,
+                            displayName,
+                            supabaseAdmin: supabase,
+                        })
+                        if (pbRes.handled) {
+                            const { recordUserActivity } = await import('@/lib/line-tracking-service')
+                            await recordUserActivity({
+                                lineUserId,
+                                displayName,
+                                activityType: 'postback',
+                                activityTitle: 'LINE画面上で体験日程を選択しました',
+                                activityDetail: pbRes.summaryText || '体験日程候補操作',
+                                metadata: {
+                                    action: pbRes.action,
+                                    bot_name: botName,
+                                },
+                            })
+                            const { recordLineChatMessage } = await import('@/lib/line-chat-service')
+                            await recordLineChatMessage({
+                                lineUserId,
+                                displayName,
+                                direction: 'inbound',
+                                senderType: 'user',
+                                messageType: 'text',
+                                messageText: `【LINE日程選択操作】${pbRes.summaryText || pbRes.action || '操作'}`,
+                                senderLabel: displayName ? `${displayName} (操作)` : 'LINE日程選択',
+                                isRead: pbRes.action === 'confirm' || pbRes.action === 'pick',
+                                status: 'received',
+                            })
+                            continue
+                        }
+                    }
 
                     // 1. 行動アクティビティログへ記録
                     const { recordUserActivity } = await import('@/lib/line-tracking-service')

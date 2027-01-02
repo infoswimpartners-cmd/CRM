@@ -19,6 +19,7 @@ export function PasswordSetupForm({ token, email, name }: PasswordSetupFormProps
     const router = useRouter()
     const [password, setPassword] = useState('')
     const [confirmPassword, setConfirmPassword] = useState('')
+    const [gender, setGender] = useState<'male' | 'female' | ''>('')
     const [showPassword, setShowPassword] = useState(false)
     const [isSubmitting, setIsSubmitting] = useState(false)
     const [error, setError] = useState('')
@@ -27,6 +28,11 @@ export function PasswordSetupForm({ token, email, name }: PasswordSetupFormProps
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault()
         setError('')
+
+        if (gender !== 'male' && gender !== 'female') {
+            setError('お客様への日程提案に載せるため、性別（男性／女性）を選択してください。')
+            return
+        }
 
         // Basic Validation
         if (password.length < 8) {
@@ -40,7 +46,7 @@ export function PasswordSetupForm({ token, email, name }: PasswordSetupFormProps
 
         setIsSubmitting(true)
         try {
-            const result = await completeRegistration(token, password)
+            const result = await completeRegistration(token, password, gender)
             if (result.success) {
                 setSuccess(true)
                 setTimeout(() => {
@@ -80,6 +86,54 @@ export function PasswordSetupForm({ token, email, name }: PasswordSetupFormProps
             </div>
 
             <div className="space-y-4">
+                <div className="space-y-2">
+                    <Label>
+                        性別 <span className="text-red-500">*</span>
+                    </Label>
+                    <div className="grid grid-cols-2 gap-2">
+                        <button
+                            type="button"
+                            aria-pressed={gender === 'male'}
+                            onClick={() => {
+                                setGender('male')
+                                setError('')
+                            }}
+                            className={`min-h-[44px] px-3 py-2 rounded-lg border text-sm font-bold transition-colors ${
+                                gender === 'male'
+                                    ? 'bg-sky-700 text-white border-sky-700'
+                                    : 'bg-white text-sky-900 border-sky-200 hover:bg-sky-50'
+                            }`}
+                        >
+                            男性
+                        </button>
+                        <button
+                            type="button"
+                            aria-pressed={gender === 'female'}
+                            onClick={() => {
+                                setGender('female')
+                                setError('')
+                            }}
+                            className={`min-h-[44px] px-3 py-2 rounded-lg border text-sm font-bold transition-colors ${
+                                gender === 'female'
+                                    ? 'bg-pink-700 text-white border-pink-700'
+                                    : 'bg-white text-pink-900 border-pink-200 hover:bg-pink-50'
+                            }`}
+                        >
+                            女性
+                        </button>
+                    </div>
+                    <div className="rounded-lg bg-sky-50 border border-sky-200 p-2.5 text-[11px] text-sky-950 leading-relaxed space-y-1">
+                        <p>
+                            体験レッスンの日程提案をお客様にお送りする際、コーチのお名前は非公開のまま、ここで選択した性別（「男性コーチ」または「女性コーチ」）がお客様への日程提案に載ります。
+                        </p>
+                        {gender && (
+                            <p className="font-bold text-sky-900">
+                                日程提案での表示例：{gender === 'female' ? '女性コーチ' : '男性コーチ'}（氏名は非公開）
+                            </p>
+                        )}
+                    </div>
+                </div>
+
                 <div className="space-y-2">
                     <Label htmlFor="password">新しいパスワード</Label>
                     <div className="relative">

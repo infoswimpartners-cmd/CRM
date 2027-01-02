@@ -768,6 +768,7 @@ export function CoachLeadsClient({
             onStartHourChange={(val) => handleStartHourChange(val, lead)}
             onStartMinuteChange={(val) => handleStartMinuteChange(val, lead)}
             onAssign={handleAssign}
+            coachGender={initialData.coachGender}
             onProposalCompleted={handleRefresh}
         />
     )
@@ -1614,6 +1615,7 @@ interface OpenLeadCardProps {
     onStartHourChange: (val: number) => void
     onStartMinuteChange: (val: number) => void
     onAssign: () => void
+    coachGender?: CoachLeadsData['coachGender']
     onProposalCompleted: () => void
 }
 
@@ -1655,6 +1657,7 @@ function OpenLeadCard({
     onStartHourChange,
     onStartMinuteChange,
     onAssign,
+    coachGender = null,
     onProposalCompleted,
 }: OpenLeadCardProps) {
     const genderMode = displaySettings.gender || 'show'
@@ -2001,6 +2004,19 @@ function OpenLeadCard({
                         </span>
                     </div>
                 )}
+                {lead.proposal_mode === 'open_broadcast' && (
+                    <div className="bg-sky-50 border border-sky-200 rounded-lg p-3 text-xs text-sky-950 space-y-1 min-w-0">
+                        <div className="font-bold flex items-center gap-1.5 text-sky-900">
+                            <Calendar className="h-3.5 w-3.5 text-sky-700 shrink-0" />
+                            <span>
+                                日程提案募集中（2日間待機／{lead.proposal_auto_send_threshold || 3}件で即案内）
+                            </span>
+                        </div>
+                        <p className="text-[11px] text-sky-900/85 leading-relaxed">
+                            予定会場で対応可能な日時をご提案ください。お客様画面にはコーチ名は表示されず、「男性コーチ／女性コーチ」の性別のみ表示されます。
+                        </p>
+                    </div>
+                )}
                 {lead.myActiveProposals && lead.myActiveProposals.length > 0 && (
                     <div className="bg-emerald-50/80 border border-emerald-200 rounded-lg p-2.5 text-xs text-emerald-900 space-y-1">
                         <div className="font-bold flex items-center gap-1.5">
@@ -2047,6 +2063,7 @@ function OpenLeadCard({
                 )}
                 <CoachProposeScheduleDialog
                     lead={lead}
+                    coachGender={coachGender}
                     coachFacilities={coachFacilities}
                     allFacilities={allFacilities}
                     onCompleted={onProposalCompleted}

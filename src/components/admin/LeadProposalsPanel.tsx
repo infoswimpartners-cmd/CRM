@@ -44,6 +44,7 @@ import {
     adminConfirmProposalOnBehalfAction,
     adminCreateProxyScheduleProposalAction,
     adminSendLeadConsultationMessageAction,
+    adminStartOpenProposalBroadcastAction,
     adminWithdrawProposalAction,
     getAdminLeadProposalConsultationDetailsAction,
     getAdminLeadProposalsAction,
@@ -51,21 +52,25 @@ import {
     saveProposalAutomationSettingsAction,
 } from '@/actions/lead-proposals'
 import type { ConsultationMessageItem } from '@/lib/lead-assignment-core'
+import { suggestCandidateLocations } from '@/lib/location-matcher'
 import {
     DEFAULT_PROPOSAL_AUTOMATION_SETTINGS,
     LEAD_CONSULTATION_STATUS,
+    OPEN_BROADCAST_DEFAULT_THRESHOLD,
+    OPEN_BROADCAST_DEFAULT_WAIT_HOURS,
     PROPOSAL_PRESET_TAGS,
     formatProposalDeadlineJst,
     formatProposalPresetTagLabels,
     type LeadProposalAutomationSettings,
     type ProposalPresetTagId,
 } from '@/lib/lead-schedule-proposal'
-import { START_HOUR_OPTIONS, START_MINUTE_OPTIONS } from '@/lib/lead-datetime'
+import { START_HOUR_OPTIONS, START_MINUTE_OPTIONS, isNinetyMinuteLead, type LessonDurationMinutes } from '@/lib/lead-datetime'
 
 export interface AdminProposalRow {
     id: string
     lead_id: string
     coach_id: string
+    coach_gender?: string | null
     round_no: number
     start_time: string
     end_time: string
@@ -94,7 +99,11 @@ interface AdminLeadMinimal {
     assigned_coach_id?: string | null
     confirmed_datetime?: string | null
     confirmed_location?: string | null
+    proposal_mode?: string | null
     proposal_status?: string | null
+    proposal_notify_after?: string | null
+    proposal_auto_send_threshold?: number | null
+    proposal_wait_hours?: number | null
     proposal_admin_message?: string | null
     proposal_customer_replied_at?: string | null
     second_student_name?: string | null
@@ -104,7 +113,7 @@ interface LeadProposalsDialogProps {
     open: boolean
     onOpenChange: (open: boolean) => void
     lead: AdminLeadMinimal | null
-    coaches: Array<{ id: string; full_name: string | null; role?: string | null }>
+    coaches: Array<{ id: string; full_name: string | null; role?: string | null; gender?: string | null }>
     facilities: Array<{ id: string; name: string }>
     onUpdated: () => void
     onRequestCancelAssignment?: () => void
@@ -161,6 +170,7 @@ export function LeadProposalsDialog({
     const [creatingProxy, setCreatingProxy] = useState(false)
 
     const coachNameMap = new Map(coaches.map((c) => [c.id, c.full_name || 'コーチ']))
+    const coachGenderMap = new Map(coaches.map((c) => [c.id, c.gender || null]))
 
     const loadProposals = async (leadId: string) => {
         setLoading(true)
@@ -537,6 +547,19 @@ export function LeadProposalsDialog({
                                 {lead.available_times}
                             </div>
                         )}
+                        {lead.proposal_mode === 'open_broadcast' && lead.proposal_status === 'collecting' && (
+                            <div className="mt-1.5 rounded-lg bg-sky-50 border border-sky-200 px-2.5 py-1.5 text-[11px] text-sky-900 space-y-0.5">
+                                <div className="font-bold">
+                                    全コーチ一斉募集中：{activeProposals.length} /{' '}
+                                    {lead.proposal_auto_send_threshold || OPEN_BROADCAST_DEFAULT_THRESHOLD} 件
+                                </div>
+                                {lead.proposal_notify_after && (
+                                    <div className="text-sky-800 tabular-nums">
+                                        待機期限（自動送信予定）：{formatProposalDeadlineJst(lead.proposal_notify_after)}
+                                    </div>
+                                )}
+                            </div>
+                        )}
                         {lead.proposal_customer_replied_at && (
                             <div className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-2 py-1 text-[11px] font-bold text-emerald-800">
                                 <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
@@ -764,6 +787,37 @@ export function LeadProposalsDialog({
                                                         >
                                                             {coachNameMap.get(prop.coach_id) || 'コーチ'}
                                                         </Badge>
+                                                        {(() => {
+                                                            const g = prop.coach_gender || coachGenderMap.get(prop.coach_id)
+                                                            if (g === 'female') {
+                                                                return (
+                                                                    <Badge
+                                                                        variant="outline"
+                                                                        className="bg-pink-50 text-pink-800 border-pink-200 text-[10px]"
+                                                                    >
+                                                                        女性
+                                                                    </Badge>
+                                                                )
+                                                            }
+                                                            if (g === 'male') {
+                                                                return (
+                                                                    <Badge
+                                                                        variant="outline"
+                                                                        className="bg-sky-50 text-sky-800 border-sky-200 text-[10px]"
+                                                                    >
+                                                                        男性
+                                                                    </Badge>
+                                                                )
+                                                            }
+                                                            return (
+                                                                <Badge
+                                                                    variant="outline"
+                                                                    className="bg-slate-50 text-slate-500 border-slate-200 text-[10px]"
+                                                                >
+                                                                    性別未設定
+                                                                </Badge>
+                                                            )
+                                                        })()}
                                                         <Badge
                                                             variant="outline"
                                                             className={
@@ -1137,5 +1191,234 @@ export function ProposalAutomationSettingsCard() {
                 </Button>
             </div>
         </div>
+    )
+}
+
+interface OpenProposalBroadcastDialogProps {
+    open: boolean
+    onOpenChange: (open: boolean) => void
+    lead: AdminLeadMinimal | null
+    facilities: Array<{ id: string; name: string }>
+    onStarted: () => void
+}
+
+/**
+ * 管理者向け：日程未定の体験申込について会場を決定し、全アクティブコーチへ日程提案募集を一斉送信するモーダル
+ */
+export function OpenProposalBroadcastDialog({
+    open,
+    onOpenChange,
+    lead,
+    facilities,
+    onStarted,
+}: OpenProposalBroadcastDialogProps) {
+    const [location, setLocation] = useState('')
+    const [is90Min, setIs90Min] = useState(false)
+    const [waitHours, setWaitHours] = useState(OPEN_BROADCAST_DEFAULT_WAIT_HOURS)
+    const [threshold, setThreshold] = useState(OPEN_BROADCAST_DEFAULT_THRESHOLD)
+    const [submitting, setSubmitting] = useState(false)
+
+    const facilityNames = facilities.map((f) => f.name.trim())
+
+    useEffect(() => {
+        if (open && lead) {
+            const suggested =
+                lead.lesson_location?.trim() ||
+                suggestCandidateLocations(lead.area, facilityNames) ||
+                ''
+            setLocation(suggested)
+            setIs90Min(isNinetyMinuteLead(lead.notes))
+            setWaitHours(lead.proposal_wait_hours || OPEN_BROADCAST_DEFAULT_WAIT_HOURS)
+            setThreshold(lead.proposal_auto_send_threshold || OPEN_BROADCAST_DEFAULT_THRESHOLD)
+        }
+    }, [open, lead])
+
+    if (!lead) return null
+
+    const suggestedChips = (
+        suggestCandidateLocations(lead.area, facilityNames) || ''
+    )
+        .split(/[,、\/／]+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+
+    const handleSubmit = async () => {
+        if (!location.trim()) {
+            toast.error('レッスン会場（プール）を決定・入力してください')
+            return
+        }
+        setSubmitting(true)
+        try {
+            const durationMinutes: LessonDurationMinutes = is90Min ? 90 : 60
+            const res = await adminStartOpenProposalBroadcastAction({
+                leadId: lead.id,
+                location: location.trim(),
+                durationMinutes,
+                waitHours,
+                threshold,
+            })
+
+            if (res.success && 'location' in res) {
+                toast.success(
+                    `会場「${res.location}」で全コーチ（${res.sentCount} / ${res.totalActiveCoaches}名）へ日程提案募集を送信しました！`
+                )
+                onOpenChange(false)
+                onStarted()
+            } else {
+                toast.error(res.error || '全コーチへの募集送信に失敗しました')
+            }
+        } catch {
+            toast.error('通信エラーが発生しました')
+        } finally {
+            setSubmitting(false)
+        }
+    }
+
+    return (
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            <DialogContent className="w-[calc(100vw-1.5rem)] max-w-lg max-h-[90vh] overflow-y-auto bg-white p-5 sm:p-6 rounded-2xl">
+                <DialogHeader>
+                    <DialogTitle className="text-base sm:text-lg font-bold text-slate-900">
+                        予定会場を設定して全コーチへ日程提案募集
+                    </DialogTitle>
+                    <DialogDescription className="text-xs text-slate-500 leading-relaxed">
+                        {lead.name} 様の予定会場を提案し、全アクティブコーチへ日程提案を募集します。最大{waitHours}時間待機し、候補が{threshold}件集まり次第すぐにお客様へ自動提案します（コーチ名非公開・男女明記）。
+                    </DialogDescription>
+                </DialogHeader>
+
+                <div className="space-y-4 py-2 text-xs">
+                    <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-1 text-slate-700">
+                        <div>
+                            <span className="font-semibold text-slate-500">希望エリア：</span>
+                            {lead.area || '未設定'}
+                        </div>
+                        <div>
+                            <span className="font-semibold text-slate-500">希望日時：</span>
+                            {lead.datetime1 || '未定'}
+                        </div>
+                        {lead.available_times && (
+                            <div className="whitespace-pre-wrap">
+                                <span className="font-semibold text-slate-500">可能時間帯：</span>
+                                {lead.available_times}
+                            </div>
+                        )}
+                        {lead.notes && (
+                            <div className="whitespace-pre-wrap">
+                                <span className="font-semibold text-slate-500">備考：</span>
+                                {lead.notes}
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="space-y-2">
+                        <Label htmlFor="broadcast-location" className="text-xs font-bold text-slate-800">
+                            予定会場（プール） *
+                        </Label>
+                        {suggestedChips.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                                {suggestedChips.map((chip) => (
+                                    <button
+                                        key={chip}
+                                        type="button"
+                                        onClick={() => setLocation(chip)}
+                                        className={`px-2.5 py-1 rounded-full border text-[11px] font-medium ${
+                                            location === chip
+                                                ? 'bg-sky-700 text-white border-sky-700 font-bold'
+                                                : 'bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100'
+                                        }`}
+                                    >
+                                        推奨：{chip}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                        <Input
+                            id="broadcast-location"
+                            type="text"
+                            list="broadcast-facilities-list"
+                            value={location}
+                            onChange={(e) => setLocation(e.target.value)}
+                            placeholder="プール名を選択または入力"
+                            className="h-11 bg-white text-sm"
+                        />
+                        <datalist id="broadcast-facilities-list">
+                            {facilities.map((f) => (
+                                <option key={f.id} value={f.name} />
+                            ))}
+                        </datalist>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                            <Label htmlFor="broadcast-wait-hours" className="text-xs font-semibold">
+                                最大待機時間（時間）
+                            </Label>
+                            <Input
+                                id="broadcast-wait-hours"
+                                type="number"
+                                min={1}
+                                max={168}
+                                value={waitHours}
+                                onChange={(e) =>
+                                    setWaitHours(
+                                        Math.min(168, Math.max(1, Number(e.target.value) || 48))
+                                    )
+                                }
+                                className="h-10 bg-white"
+                            />
+                            <p className="text-[10px] text-slate-400">既定 48時間（2日間）</p>
+                        </div>
+                        <div className="space-y-1">
+                            <Label htmlFor="broadcast-threshold" className="text-xs font-semibold">
+                                即自動送信の件数（しきい値）
+                            </Label>
+                            <Input
+                                id="broadcast-threshold"
+                                type="number"
+                                min={1}
+                                max={20}
+                                value={threshold}
+                                onChange={(e) =>
+                                    setThreshold(
+                                        Math.min(20, Math.max(1, Number(e.target.value) || 3))
+                                    )
+                                }
+                                className="h-10 bg-white"
+                            />
+                            <p className="text-[10px] text-slate-400">既定 3件集まり次第すぐ送信</p>
+                        </div>
+                    </div>
+
+                    <label className="flex items-center gap-2 text-xs font-medium text-amber-800 cursor-pointer select-none">
+                        <input
+                            type="checkbox"
+                            className="h-4 w-4 accent-amber-600"
+                            checked={is90Min}
+                            onChange={(e) => setIs90Min(e.target.checked)}
+                        />
+                        <span>90分体験レッスンとして募集する</span>
+                    </label>
+
+                    <Button
+                        type="button"
+                        disabled={submitting || !location.trim()}
+                        onClick={handleSubmit}
+                        className="w-full min-h-[46px] bg-sky-700 hover:bg-sky-800 text-white text-sm font-bold"
+                    >
+                        {submitting ? (
+                            <>
+                                <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                                全コーチへ送信中...
+                            </>
+                        ) : (
+                            <>
+                                <Send className="h-4 w-4 mr-2" />
+                                この予定会場で全コーチへ募集を送信
+                            </>
+                        )}
+                    </Button>
+                </div>
+            </DialogContent>
+        </Dialog>
     )
 }

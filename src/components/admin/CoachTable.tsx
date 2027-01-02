@@ -35,6 +35,7 @@ interface Coach {
     full_name: string
     email: string
     avatar_url: string | null
+    gender?: string | null
     role: string
     coach_number?: string | null
     status?: string // Added status
@@ -362,6 +363,19 @@ export function CoachTable({ coaches, studentCounts }: CoachTableProps) {
                                             <AvatarFallback><User className="h-4 w-4" /></AvatarFallback>
                                         </Avatar>
                                         <span>{coach.full_name}</span>
+                                        {coach.gender === 'male' ? (
+                                            <Badge variant="outline" className="bg-sky-50 text-sky-800 border-sky-200 text-[10px] font-medium">
+                                                男性
+                                            </Badge>
+                                        ) : coach.gender === 'female' ? (
+                                            <Badge variant="outline" className="bg-pink-50 text-pink-800 border-pink-200 text-[10px] font-medium">
+                                                女性
+                                            </Badge>
+                                        ) : (
+                                            <Badge variant="outline" className="bg-slate-50 text-slate-500 border-slate-200 text-[10px] font-normal">
+                                                性別未設定
+                                            </Badge>
+                                        )}
                                         {coach.role === 'admin' && (
                                             <Badge className="bg-purple-100 text-purple-700 border-purple-200 hover:bg-purple-100 text-xs font-normal">
                                                 管理者

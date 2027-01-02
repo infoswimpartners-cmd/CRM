@@ -8,6 +8,7 @@ import {
     LEAD_CONSULTATION_STATUS,
     formatCustomerFirstDisplayName,
     groupProposalsForCustomer,
+    normalizeCoachGender,
 } from '@/lib/lead-schedule-proposal'
 import {
     getProposalCoachCommentsCore,
@@ -107,7 +108,7 @@ export default async function CustomerScheduleSelectPage({
     const { data: lead } = await supabaseAdmin
         .from('leads')
         .select(
-            'id, name, area, datetime1, available_times, line_user_id, status, assigned_coach_id, confirmed_datetime, confirmed_location, proposal_status, proposal_round, proposal_admin_message, second_student_name'
+            'id, name, area, lesson_location, datetime1, available_times, line_user_id, status, assigned_coach_id, confirmed_datetime, confirmed_location, proposal_mode, proposal_status, proposal_round, proposal_admin_message, second_student_name'
         )
         .eq('id', verified.leadId)
         .maybeSingle()
@@ -250,6 +251,7 @@ export default async function CustomerScheduleSelectPage({
     }
 
     // 有効な open 候補枠、担当コーチ情報（日程相談中時）、相談スレッド、提案コメント、未連携時LINEコードを並列取得
+    // ※確定前の候補枠に関しては coach_id の full_name は一切取得せず gender のみを参照する
     const [
         proposalsRes,
         coachProfileRes,
@@ -260,7 +262,7 @@ export default async function CustomerScheduleSelectPage({
         supabaseAdmin
             .from('lead_schedule_proposals')
             .select(
-                'id, coach_id, start_time, end_time, duration_minutes, formatted_datetime, location, is_location_proposal, location_proposal_note, split_individual, preset_tags, expires_at'
+                'id, coach_id, coach_gender, start_time, end_time, duration_minutes, formatted_datetime, location, is_location_proposal, location_proposal_note, split_individual, preset_tags, expires_at'
             )
             .eq('lead_id', lead.id)
             .eq('status', 'open')
@@ -299,7 +301,27 @@ export default async function CustomerScheduleSelectPage({
         }
     }
 
-    const groupedSlots = groupProposalsForCustomer(rawProposals)
+    // 性別が枠に未保存の場合のみ profiles から id, gender のみを取得（full_name は取得しない）
+    const coachIdsNeedingGender = Array.from(
+        new Set(rawProposals.filter((p) => !p.coach_gender).map((p) => p.coach_id).filter(Boolean))
+    )
+    const genderMap = new Map<string, string | null>()
+    if (coachIdsNeedingGender.length > 0) {
+        const { data: genderRows } = await supabaseAdmin
+            .from('profiles')
+            .select('id, gender')
+            .in('id', coachIdsNeedingGender)
+        for (const row of (genderRows || []) as Array<{ id: string; gender: string | null }>) {
+            genderMap.set(row.id, row.gender)
+        }
+    }
+
+    const groupedSlots = groupProposalsForCustomer(
+        rawProposals.map((p) => ({
+            ...p,
+            coach_gender: normalizeCoachGender(p.coach_gender || genderMap.get(p.coach_id)),
+        }))
+    )
     const slots: CustomerVisibleProposalSlotWithComment[] = groupedSlots.map((slot) => {
         const slotCoachId = coachByProposalId.get(slot.proposalId) || ''
         const coachComment =
@@ -334,6 +356,8 @@ export default async function CustomerScheduleSelectPage({
                 token={token}
                 customerDisplayName={customerDisplayName}
                 requestedArea={lead.area || null}
+                decidedLocation={lead.lesson_location || null}
+                isOpenBroadcast={lead.proposal_mode === 'open_broadcast'}
                 hasSecondStudent={Boolean(lead.second_student_name)}
                 adminMessage={lead.proposal_admin_message || null}
                 slots={slots}

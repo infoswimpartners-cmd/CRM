@@ -11,7 +11,9 @@ import {
     LEAD_CONSULTATION_STATUS,
     detectScarceScheduleLead,
     isUndecidedScheduleLead,
+    normalizeCoachGender,
     requiresConsultationAdminApproval,
+    type CoachGender,
     type ScarceScheduleDetection,
 } from '@/lib/lead-schedule-proposal'
 import { isNinetyMinuteLead, parseLeadDateTime } from '@/lib/lead-datetime'
@@ -87,6 +89,10 @@ export interface CoachOpenLeadItem {
     flexibleLocation: FlexibleLocationDetection
     scarceSchedule: ScarceScheduleDetection
     myActiveProposals: CoachActiveProposalSummary[]
+    proposal_mode?: 'standard' | 'open_broadcast'
+    proposal_status?: string | null
+    proposal_notify_after?: string | null
+    proposal_auto_send_threshold?: number | null
     second_student_name: string | null
     isSecondStudentMasked: boolean
     second_student_full_name_kana: string | null
@@ -184,6 +190,10 @@ interface RawLeadRow {
     assigned_at?: string | null
     confirmed_datetime?: string | null
     confirmed_location?: string | null
+    proposal_mode?: string | null
+    proposal_status?: string | null
+    proposal_notify_after?: string | null
+    proposal_auto_send_threshold?: number | null
     second_student_name?: string | null
     second_student_full_name_kana?: string | null
     second_student_kana?: string | null
@@ -201,6 +211,7 @@ export interface CoachLeadsData {
     totalAssignedCount: number
     hasLocationPreferences: boolean
     hasLineUrl: boolean
+    coachGender: CoachGender | null
     displaySettings: LeadDisplaySettings
 }
 
@@ -574,10 +585,10 @@ export const getCoachLeadsData = cache(async (coachId: string): Promise<CoachLea
             .eq('assigned_coach_id', coachId)
             .eq('status', LEAD_CONSULTATION_STATUS)
             .order('assigned_at', { ascending: false }),
-        // コーチのエリア設定・LINE URL
+        // コーチのエリア設定・LINE URL・性別
         supabaseAdmin
             .from('profiles')
-            .select('id, base_area, line_friend_url')
+            .select('id, base_area, line_friend_url, gender')
             .eq('id', coachId)
             .maybeSingle(),
         // 表示設定 & コーチ位置設定
@@ -636,7 +647,12 @@ export const getCoachLeadsData = cache(async (coachId: string): Promise<CoachLea
         }
     }
     const rawAssignedLeads = Array.from(rawAssignedMap.values())
-    const coachProfile = coachProfileRes.data as { id: string; base_area: string | null; line_friend_url: string | null } | null
+    const coachProfile = coachProfileRes.data as {
+        id: string
+        base_area: string | null
+        line_friend_url: string | null
+        gender?: string | null
+    } | null
 
     // 2. 設定値のパース
     const configsMap = new Map<string, string | null>()
@@ -954,6 +970,10 @@ export const getCoachLeadsData = cache(async (coachId: string): Promise<CoachLea
             flexibleLocation,
             scarceSchedule,
             myActiveProposals,
+            proposal_mode: lead.proposal_mode === 'open_broadcast' ? 'open_broadcast' : 'standard',
+            proposal_status: lead.proposal_status ?? null,
+            proposal_notify_after: lead.proposal_notify_after ?? null,
+            proposal_auto_send_threshold: lead.proposal_auto_send_threshold ?? 3,
             second_student_name: displaySecondName,
             isSecondStudentMasked: secondStudentMode === 'mask',
             second_student_full_name_kana: displaySecondKana,
@@ -1102,6 +1122,7 @@ export const getCoachLeadsData = cache(async (coachId: string): Promise<CoachLea
         totalAssignedCount: myAssignedLeads.length,
         hasLocationPreferences,
         hasLineUrl,
+        coachGender: normalizeCoachGender(coachProfile?.gender),
         displaySettings,
     }
 })

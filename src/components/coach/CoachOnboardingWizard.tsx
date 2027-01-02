@@ -70,6 +70,7 @@ import { AreaStationPicker } from '@/components/forms/AreaStationPicker'
 import { ProfileImageCropperDialog } from '@/components/forms/ProfileImageCropperDialog'
 import { validateAvatarSourceFile } from '@/lib/avatar-crop'
 import { CoachLineSetupGuide } from '@/components/coach/CoachLineSetupGuide'
+import { normalizeCoachGender } from '@/lib/lead-schedule-proposal'
 import {
     COACH_ONBOARDING_STEPS,
     formatOnboardingDateTime,
@@ -89,6 +90,7 @@ export interface CoachOnboardingWizardProps {
         id: string
         full_name: string | null
         full_name_kana: string | null
+        gender?: string | null
         email: string
         phone_number?: string | null
         address?: string | null
@@ -163,6 +165,7 @@ export function CoachOnboardingWizard({
     const [profileData, setProfileData] = useState({
         full_name: profile.full_name || '',
         full_name_kana: profile.full_name_kana || '',
+        gender: normalizeCoachGender(profile.gender) || '',
         phone_number: profile.phone_number || '',
         avatar_url: profile.avatar_url || '',
         base_area: profile.base_area || '',
@@ -397,6 +400,10 @@ export function CoachOnboardingWizard({
             toast.error('お名前（漢字）を入力してください')
             return
         }
+        if (profileData.gender !== 'male' && profileData.gender !== 'female') {
+            toast.error('お客様への日程提案に載せるため、性別（男性／女性）を選択してください')
+            return
+        }
         const finalGmail = getEffectiveGoogleChatEmail()
         if (!finalGmail || !finalGmail.includes('@')) {
             toast.error('Google Chat招待用のGmailアドレスを入力してください')
@@ -420,6 +427,7 @@ export function CoachOnboardingWizard({
             const res = await saveOnboardingProfileStep({
                 full_name: profileData.full_name,
                 full_name_kana: profileData.full_name_kana,
+                gender: profileData.gender,
                 phone_number: profileData.phone_number,
                 avatar_url: profileData.avatar_url,
                 base_area: profileData.base_area,
@@ -1210,6 +1218,53 @@ export function CoachOnboardingWizard({
                                             placeholder="例: ヤマダ タロウ"
                                             className="h-11 bg-white"
                                         />
+                                    </div>
+                                </div>
+
+                                {/* 性別（体験日程提案に掲載） */}
+                                <div className="space-y-2">
+                                    <Label className="text-xs font-semibold text-slate-700">
+                                        性別（お客様への日程提案に載ります）<span className="text-red-500">*</span>
+                                    </Label>
+                                    <div className="grid grid-cols-2 gap-2">
+                                        <button
+                                            type="button"
+                                            aria-pressed={profileData.gender === 'male'}
+                                            onClick={() =>
+                                                setProfileData((p) => ({ ...p, gender: 'male' }))
+                                            }
+                                            className={`min-h-[44px] px-3 py-2 rounded-xl border text-sm font-bold transition-colors ${
+                                                profileData.gender === 'male'
+                                                    ? 'bg-sky-700 text-white border-sky-700'
+                                                    : 'bg-white text-sky-900 border-sky-200 hover:bg-sky-50'
+                                            }`}
+                                        >
+                                            男性
+                                        </button>
+                                        <button
+                                            type="button"
+                                            aria-pressed={profileData.gender === 'female'}
+                                            onClick={() =>
+                                                setProfileData((p) => ({ ...p, gender: 'female' }))
+                                            }
+                                            className={`min-h-[44px] px-3 py-2 rounded-xl border text-sm font-bold transition-colors ${
+                                                profileData.gender === 'female'
+                                                    ? 'bg-pink-700 text-white border-pink-700'
+                                                    : 'bg-white text-pink-900 border-pink-200 hover:bg-pink-50'
+                                            }`}
+                                        >
+                                            女性
+                                        </button>
+                                    </div>
+                                    <div className="rounded-xl bg-sky-50 border border-sky-200 p-3 text-xs text-sky-950 leading-relaxed space-y-1">
+                                        <p>
+                                            体験レッスンの日程提案をお客様にお送りする際、コーチのお名前は非公開のまま、ここで選択した性別（「男性コーチ」または「女性コーチ」）がお客様への日程提案に載ります。
+                                        </p>
+                                        {profileData.gender && (
+                                            <p className="font-bold text-sky-900">
+                                                日程提案での表示例：{profileData.gender === 'female' ? '女性コーチ' : '男性コーチ'}（氏名は確定まで非公開）
+                                            </p>
+                                        )}
                                     </div>
                                 </div>
 

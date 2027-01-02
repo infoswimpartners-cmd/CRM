@@ -4,11 +4,16 @@ import { notifyCoachCustomerConsultationMessage } from '@/lib/coach-notification
 import { hasFemaleOrNominationRequest } from '@/lib/trial-booking-gchat-card'
 import {
     LEAD_CONSULTATION_STATUS,
+    OPEN_BROADCAST_DEFAULT_THRESHOLD,
+    OPEN_BROADCAST_DEFAULT_TTL_HOURS,
     buildProposalSlotTimes,
     formatCustomerFirstDisplayName,
     formatProposalDeadlineJst,
+    groupProposalsForCustomer,
+    normalizeCoachGender,
     resolveLeadBaseDuration,
     sanitizeProposalPresetTags,
+    type CoachGender,
 } from '@/lib/lead-schedule-proposal'
 import {
     checkCoachSlotAvailability,
@@ -47,7 +52,6 @@ export interface SubmitScheduleProposalsResult {
     success: boolean
     createdCount: number
     requiresAdminApproval: boolean
-    autoDispatchedToCustomer?: boolean
     createdProposals: Array<{
         id: string
         formattedDatetime: string
@@ -57,6 +61,12 @@ export interface SubmitScheduleProposalsResult {
         calendarHoldCreated: boolean
     }>
     bufferWarnings: Array<{ slotIndex: number; warnings: SlotConflictDetail[] }>
+    /** 全コーチ募集モードでしきい値（既定3件）に達し、顧客へ即自動送信されたか */
+    autoDispatchedToCustomer?: boolean
+    /** 現在の有効候補枠数（日時・会場・性別で一意な件数） */
+    collectedSlotCount?: number
+    /** 即自動送信のしきい値件数 */
+    autoSendThreshold?: number
     error?: string
     conflictDetails?: Array<{ slotIndex: number; conflicts: SlotConflictDetail[] }>
 }
@@ -74,6 +84,8 @@ export async function submitScheduleProposalsCore(params: {
     slots: ProposalSlotSubmitInput[]
     /** コーチからお客様へ添える補足コメント（日程相談回答や時間帯アドバイス等） */
     coachComment?: string | null
+    /** コーチ性別（プロフィール未設定時の初回入力・スナップショット保存用） */
+    coachGender?: CoachGender | null
     /** 管理者代理登録時に即座に open 状態で登録するか */
     forceOpenStatus?: boolean
     skipAdminNotification?: boolean
@@ -109,7 +121,7 @@ export async function submitScheduleProposalsCore(params: {
         supabaseAdmin.from('leads').select('*').eq('id', params.leadId).maybeSingle(),
         supabaseAdmin
             .from('profiles')
-            .select('id, full_name, status')
+            .select('id, full_name, status, gender')
             .eq('id', params.coachId)
             .maybeSingle(),
         getLeadProposalAutomationSettings(supabaseAdmin),
@@ -162,6 +174,44 @@ export async function submitScheduleProposalsCore(params: {
         typeof lead.proposal_round === 'number' && lead.proposal_round >= 1
             ? lead.proposal_round
             : 1
+    const isOpenBroadcast = lead.proposal_mode === 'open_broadcast'
+    const autoSendThreshold =
+        typeof lead.proposal_auto_send_threshold === 'number' && lead.proposal_auto_send_threshold >= 1
+            ? lead.proposal_auto_send_threshold
+            : OPEN_BROADCAST_DEFAULT_THRESHOLD
+
+    // コーチの性別解決（引数 > プロフィール）。未設定で今回有効値が渡された場合はプロフィールにも保存する
+    const submittedGender = normalizeCoachGender(params.coachGender)
+    const existingProfileGender = normalizeCoachGender((coach as { gender?: string | null }).gender)
+    const resolvedCoachGender = submittedGender || existingProfileGender
+
+    if (params.proposedByRole === 'coach' && !resolvedCoachGender) {
+        return {
+            success: false,
+            createdCount: 0,
+            requiresAdminApproval: !isOpenBroadcast,
+            createdProposals: [],
+            bufferWarnings: [],
+            error: 'お客様への日程提案に性別を載せるため、性別（男性／女性）を選択してください（次回以降は自動適用されます）。',
+        }
+    }
+
+    if (!existingProfileGender && submittedGender) {
+        await supabaseAdmin
+            .from('profiles')
+            .update({ gender: submittedGender })
+            .eq('id', params.coachId)
+    }
+
+    // 全コーチ募集モード時は48時間待機中に枠が期限切れにならないよう下限期限を確保する
+    const openBroadcastMinExpiryIso =
+        isOpenBroadcast && lead.proposal_notify_after
+            ? new Date(
+                  new Date(lead.proposal_notify_after).getTime() + 48 * 60 * 60 * 1000
+              ).toISOString()
+            : isOpenBroadcast
+              ? new Date(Date.now() + OPEN_BROADCAST_DEFAULT_TTL_HOURS * 60 * 60 * 1000).toISOString()
+              : null
 
     // 2. 各枠の時刻計算・基本バリデーション・空き重複チェック
     const preparedSlots: Array<{
@@ -182,7 +232,7 @@ export async function submitScheduleProposalsCore(params: {
             return {
                 success: false,
                 createdCount: 0,
-                requiresAdminApproval: true,
+                requiresAdminApproval: !isOpenBroadcast,
                 createdProposals: [],
                 bufferWarnings: [],
                 error: `候補${i + 1}のレッスン会場を入力または選択してください。`,
@@ -191,6 +241,10 @@ export async function submitScheduleProposalsCore(params: {
 
         let times: ReturnType<typeof buildProposalSlotTimes>
         try {
+            const effectiveTtlHours = isOpenBroadcast
+                ? Math.max(settings.ttlHours, OPEN_BROADCAST_DEFAULT_TTL_HOURS)
+                : (slot.ttlHours ?? settings.ttlHours)
+
             times = buildProposalSlotTimes({
                 dateStr: slot.dateStr,
                 startHour: slot.startHour,
@@ -198,7 +252,8 @@ export async function submitScheduleProposalsCore(params: {
                 baseDurationMinutes: baseDuration,
                 hasSecondStudent,
                 splitIndividual: slot.splitIndividual !== false,
-                ttlHours: slot.ttlHours ?? settings.ttlHours,
+                ttlHours: effectiveTtlHours,
+                minExpiresAtIso: openBroadcastMinExpiryIso,
             })
         } catch (err: unknown) {
             return {
@@ -268,7 +323,7 @@ export async function submitScheduleProposalsCore(params: {
         }
     }
 
-    // 3. 安全品質ゲート判定（「日程相談中」の担当コーチ本人からの送信は即時 open にして自動送信）
+    // 3. 安全品質ゲート判定（open_broadcast は事務局承認済み、日程相談中の担当コーチ本人送信は即時 open）
     const isFemaleOrNomination = hasFemaleOrNominationRequest(lead.notes)
     const allowAutoMode =
         !params.forceOpenStatus &&
@@ -276,7 +331,9 @@ export async function submitScheduleProposalsCore(params: {
         lead.auto_proposal_enabled === true &&
         !isFemaleOrNomination
     const requiresAdminApproval =
-        params.forceOpenStatus || isAssignedConsultingCoach ? false : !allowAutoMode
+        isOpenBroadcast || params.forceOpenStatus || isAssignedConsultingCoach
+            ? false
+            : !allowAutoMode
     const initialSlotStatus = requiresAdminApproval ? 'pending_admin' : 'open'
 
     // 4. Googleカレンダー仮押さえイベントを作成してDBへ保存
@@ -300,6 +357,7 @@ export async function submitScheduleProposalsCore(params: {
             .insert({
                 lead_id: lead.id,
                 coach_id: params.coachId,
+                coach_gender: resolvedCoachGender,
                 round_no: roundNo,
                 start_time: item.times.startTimeIso,
                 end_time: item.times.endTimeIso,
@@ -368,7 +426,7 @@ export async function submitScheduleProposalsCore(params: {
         })
     }
 
-    // 5. 「日程相談中」の担当コーチからの提案は即座にお客様へディスパッチ
+    // 5. 「日程相談中」の担当コーチからの提案は即座にお客様へディスパッチ、それ以外は proposal_status を更新
     let autoDispatchedToCustomer = false
     if (isAssignedConsultingCoach && !params.forceOpenStatus && createdProposals.length > 0) {
         const dispatchRes = await dispatchProposalsToCustomerCore({
@@ -383,7 +441,6 @@ export async function submitScheduleProposalsCore(params: {
         })
         autoDispatchedToCustomer = dispatchRes.success
     } else {
-        // 通常募集モード時の leads.proposal_status 更新
         const now = new Date()
         const leadUpdates: Record<string, any> = {}
         if (requiresAdminApproval) {
@@ -391,13 +448,33 @@ export async function submitScheduleProposalsCore(params: {
                 leadUpdates.proposal_status = 'pending_admin'
             }
         } else if (!params.forceOpenStatus) {
-            // 自動集約モード：初回提案なら集約タイマー（+batchDelayMinutes分）を設定
-            if (lead.proposal_status !== 'sent_to_customer') {
-                leadUpdates.proposal_status = 'collecting'
-                if (!lead.proposal_notify_after) {
-                    leadUpdates.proposal_notify_after = new Date(
-                        now.getTime() + settings.batchDelayMinutes * 60 * 1000
-                    ).toISOString()
+            if (isOpenBroadcast) {
+                // 全コーチ一斉募集モード：既存の48時間待機タイマーは上書きせず維持
+                if (
+                    lead.proposal_status !== 'sent_to_customer' &&
+                    lead.proposal_status !== 'dispatching'
+                ) {
+                    leadUpdates.proposal_status = 'collecting'
+                    if (!lead.proposal_notify_after) {
+                        const waitHours =
+                            typeof lead.proposal_wait_hours === 'number' &&
+                            lead.proposal_wait_hours >= 1
+                                ? lead.proposal_wait_hours
+                                : 48
+                        leadUpdates.proposal_notify_after = new Date(
+                            now.getTime() + waitHours * 60 * 60 * 1000
+                        ).toISOString()
+                    }
+                }
+            } else {
+                // 通常自動集約モード：初回提案なら集約タイマー（+batchDelayMinutes分）を設定
+                if (lead.proposal_status !== 'sent_to_customer') {
+                    leadUpdates.proposal_status = 'collecting'
+                    if (!lead.proposal_notify_after) {
+                        leadUpdates.proposal_notify_after = new Date(
+                            now.getTime() + settings.batchDelayMinutes * 60 * 1000
+                        ).toISOString()
+                    }
                 }
             }
         }
@@ -407,7 +484,7 @@ export async function submitScheduleProposalsCore(params: {
         }
     }
 
-    // 6. 監査ログ記録＆管理者への品質ゲート通知
+    // 6. 監査ログ記録
     await recordLeadProposalEvent({
         supabaseAdmin,
         leadId: lead.id,
@@ -418,6 +495,8 @@ export async function submitScheduleProposalsCore(params: {
         payload: {
             coach_id: params.coachId,
             coach_name: coach.full_name,
+            coach_gender: resolvedCoachGender,
+            proposal_mode: lead.proposal_mode || 'standard',
             created_count: createdProposals.length,
             requires_admin_approval: requiresAdminApproval,
             auto_dispatched_to_customer: autoDispatchedToCustomer,
@@ -426,7 +505,134 @@ export async function submitScheduleProposalsCore(params: {
         },
     })
 
-    if (!params.skipAdminNotification && params.proposedByRole === 'coach' && !autoDispatchedToCustomer) {
+    // 7. 全コーチ募集モード：有効な選択肢（日時・会場・性別で一意）がしきい値（既定3件）に達したら即自動送信
+    const now = new Date()
+    let collectedSlotCount: number | undefined
+
+    if (
+        !autoDispatchedToCustomer &&
+        isOpenBroadcast &&
+        lead.proposal_status === 'collecting' &&
+        !lead.proposal_last_sent_at
+    ) {
+        const { data: allOpenSlots } = await supabaseAdmin
+            .from('lead_schedule_proposals')
+            .select(
+                'id, coach_id, coach_gender, start_time, end_time, duration_minutes, formatted_datetime, location, is_location_proposal, location_proposal_note, split_individual, preset_tags, expires_at'
+            )
+            .eq('lead_id', lead.id)
+            .eq('status', 'open')
+            .gt('expires_at', now.toISOString())
+
+        const openList = (allOpenSlots || []) as Array<{
+            id: string
+            coach_id: string
+            coach_gender?: string | null
+            start_time: string
+            end_time: string
+            duration_minutes: number
+            formatted_datetime: string
+            location: string
+            is_location_proposal?: boolean | null
+            location_proposal_note?: string | null
+            split_individual?: boolean | null
+            preset_tags?: string[] | null
+            expires_at: string
+        }>
+
+        const distinctCoachIds = Array.from(new Set(openList.map((s) => s.coach_id).filter(Boolean)))
+        const genderMap = new Map<string, string | null>()
+        if (distinctCoachIds.length > 0) {
+            const { data: genderRows } = await supabaseAdmin
+                .from('profiles')
+                .select('id, gender')
+                .in('id', distinctCoachIds)
+            for (const g of (genderRows || []) as Array<{ id: string; gender: string | null }>) {
+                genderMap.set(g.id, g.gender)
+            }
+        }
+
+        const grouped = groupProposalsForCustomer(
+            openList.map((s) => ({
+                ...s,
+                coach_gender: normalizeCoachGender(s.coach_gender || genderMap.get(s.coach_id)),
+            })),
+            now
+        )
+        collectedSlotCount = grouped.length
+
+        if (grouped.length >= autoSendThreshold) {
+            // 同時送信レース防止のため collecting -> dispatching へ原子的クレーム
+            const { data: claimed } = await supabaseAdmin
+                .from('leads')
+                .update({ proposal_status: 'dispatching' })
+                .eq('id', lead.id)
+                .eq('proposal_status', 'collecting')
+                .select('id')
+
+            if (claimed && claimed.length > 0) {
+                const dispatchRes = await dispatchProposalsToCustomerCore({
+                    leadId: lead.id,
+                    isReminder: false,
+                    actorType: 'system',
+                    siteUrl: params.siteUrl,
+                    supabaseAdmin,
+                })
+
+                if (dispatchRes.success) {
+                    autoDispatchedToCustomer = true
+                    const adminWebhook = await resolveAdminApprovalWebhookUrl(supabaseAdmin)
+                    if (adminWebhook) {
+                        const appUrl = resolveProposalAppUrl(params.siteUrl)
+                        const adminUrl = `${appUrl}/admin/leads?proposal_lead=${encodeURIComponent(lead.id)}`
+                        await sendGoogleChatMessage(
+                            adminWebhook,
+                            [
+                                `✅ *【日程提案を自動送信しました（${grouped.length}件到達）】*`,
+                                `・お客様：${lead.name || 'お客様'} 様`,
+                                `・予定会場：${lead.lesson_location || '設定済み'}`,
+                                `・送信経路：${dispatchRes.sentVia === 'line' ? '公式LINE' : 'メール'}`,
+                                `・内容：コーチ名は非公開とし、「男性コーチ／女性コーチ」を明記して選択可能でお送りしました。`,
+                                `▼ 状況を確認: ${adminUrl}`,
+                            ].join('\n')
+                        )
+                    }
+                } else {
+                    // 送信失敗時はcollectingへロールバック
+                    await supabaseAdmin
+                        .from('leads')
+                        .update({ proposal_status: 'collecting' })
+                        .eq('id', lead.id)
+                        .eq('proposal_status', 'dispatching')
+                }
+            }
+        } else if (!params.skipAdminNotification && params.proposedByRole === 'coach') {
+            // しきい値未満の進捗通知
+            const adminWebhook = await resolveAdminApprovalWebhookUrl(supabaseAdmin)
+            if (adminWebhook) {
+                const appUrl = resolveProposalAppUrl(params.siteUrl)
+                const adminUrl = `${appUrl}/admin/leads?proposal_lead=${encodeURIComponent(lead.id)}`
+                const slotText = createdProposals
+                    .map((p) => `${p.formattedDatetime}`)
+                    .join(' / ')
+                await sendGoogleChatMessage(
+                    adminWebhook,
+                    [
+                        `📅 *【日程提案を受付（現在 ${collectedSlotCount} / ${autoSendThreshold} 件）】*`,
+                        `・お客様：${lead.name || 'お客様'} 様（${lead.lesson_location || ''}）`,
+                        `・提案コーチ：${coach.full_name || 'コーチ'}（${resolvedCoachGender === 'female' ? '女性' : '男性'}）`,
+                        `・追加枠：${slotText}`,
+                        `あと ${Math.max(0, autoSendThreshold - collectedSlotCount)} 件集まるか、待機期限到来でお客様へ自動送信されます。`,
+                        `▼ 確認・手動即時送信: ${adminUrl}`,
+                    ].join('\n')
+                )
+            }
+        }
+    } else if (
+        !params.skipAdminNotification &&
+        params.proposedByRole === 'coach' &&
+        !autoDispatchedToCustomer
+    ) {
         await notifyAdminOfNewScheduleProposals({
             supabaseAdmin,
             lead,
@@ -447,9 +653,11 @@ export async function submitScheduleProposalsCore(params: {
         success: true,
         createdCount: createdProposals.length,
         requiresAdminApproval,
-        autoDispatchedToCustomer,
         createdProposals,
         bufferWarnings,
+        autoDispatchedToCustomer,
+        collectedSlotCount,
+        autoSendThreshold: isOpenBroadcast ? autoSendThreshold : undefined,
     }
 }
 

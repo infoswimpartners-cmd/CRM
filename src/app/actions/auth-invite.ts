@@ -3,6 +3,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
 import { sendCoachRegistrationWelcomeEmail } from '@/lib/auth/coach-welcome-email'
+import { normalizeCoachGender } from '@/lib/lead-schedule-proposal'
 
 interface VerificationResult {
     success: boolean
@@ -44,7 +45,16 @@ export async function verifyInvitationToken(token: string): Promise<Verification
     }
 }
 
-export async function completeRegistration(token: string, password: string): Promise<{ success: boolean; error?: string }> {
+export async function completeRegistration(
+    token: string,
+    password: string,
+    gender?: string | null
+): Promise<{ success: boolean; error?: string }> {
+    const resolvedGender = normalizeCoachGender(gender)
+    if (!resolvedGender) {
+        return { success: false, error: 'お客様への日程提案に載せるため、性別（男性／女性）を選択してください。' }
+    }
+
     const supabase = createAdminClient()
 
     // 1. Validate Token Again (Security)
@@ -78,6 +88,7 @@ export async function completeRegistration(token: string, password: string): Pro
         const { error: updateProfileError } = await supabase
             .from('profiles')
             .update({
+                gender: resolvedGender,
                 status: 'active',
                 invitation_token: null, // Consume token
                 must_change_password: false // They just set it

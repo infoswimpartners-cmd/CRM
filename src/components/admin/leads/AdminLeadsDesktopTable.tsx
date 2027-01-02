@@ -34,6 +34,7 @@ import {
     type LeadRegionKey,
 } from '@/lib/lead-area-grouping'
 import { isNinetyMinuteLead, type LessonDurationMinutes } from '@/lib/lead-datetime'
+import { isNoScheduleLead } from '@/lib/lead-schedule-proposal'
 import { detectFlexibleLocationLead } from '@/lib/lead-location-proposal'
 import { LEAD_CONSULTATION_STATUS } from '@/lib/lead-schedule-proposal'
 import { suggestCandidateLocations } from '@/lib/location-matcher'
@@ -70,6 +71,11 @@ export interface AdminLeadRecord {
     second_student_gender?: string | null
     second_student_birth_date?: string | null
     proposal_status?: string | null
+    proposal_mode?: string | null
+    proposal_notify_after?: string | null
+    proposal_auto_send_threshold?: number | null
+    proposal_wait_hours?: number | null
+    proposal_broadcast_started_at?: string | null
     proposal_admin_message?: string | null
     proposal_customer_replied_at?: string | null
     created_at: string
@@ -81,6 +87,7 @@ export interface AdminCoachOption {
     full_name: string | null
     full_name_kana?: string | null
     role?: string | null
+    gender?: string | null
 }
 
 /** 管理者画面で参照する施設選択肢型 */
@@ -123,6 +130,7 @@ export interface AdminLeadsDesktopTableProps {
     onOpenAssignDialog: (lead: AdminLeadRecord) => void
     onOpenProposalDialog: (lead: AdminLeadRecord) => void
     onOpenPreDispatchDialog?: (lead: AdminLeadRecord, mode?: 'dispatch' | 'save_only') => void
+    onOpenBroadcastDialog: (lead: AdminLeadRecord) => void
     onApproveAndDispatch: (leadId: string) => void
     onCompleteManually: (leadId: string) => void
     onCancelAssignment: (leadId: string) => void
@@ -161,6 +169,7 @@ export function AdminLeadsDesktopTable({
     onOpenAssignDialog,
     onOpenProposalDialog,
     onOpenPreDispatchDialog,
+    onOpenBroadcastDialog,
     onApproveAndDispatch,
     onCompleteManually,
     onCancelAssignment,
@@ -328,6 +337,22 @@ export function AdminLeadsDesktopTable({
                             )}
                             <span>{lead.status}</span>
                         </span>
+                        {lead.proposal_mode === 'open_broadcast' &&
+                            lead.proposal_status === 'collecting' &&
+                            (() => {
+                                const openCnt = allLeadProposals.filter(
+                                    (p) =>
+                                        p.lead_id === lead.id &&
+                                        p.status === 'open' &&
+                                        new Date(p.expires_at).getTime() > nowMs
+                                ).length
+                                const threshold = lead.proposal_auto_send_threshold || 3
+                                return (
+                                    <span className="mt-1 inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold bg-sky-50 text-sky-800 border border-sky-200 tabular-nums">
+                                        全コーチ募集 {openCnt}/{threshold}
+                                    </span>
+                                )
+                            })()}
                     </div>
                 </TableCell>
 
@@ -660,6 +685,26 @@ export function AdminLeadsDesktopTable({
                                     />
                                     <span>90分希望として承認</span>
                                 </label>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant={isNoScheduleLead(lead) ? 'default' : 'outline'}
+                                    className={cn(
+                                        'h-8 w-full gap-1 text-[11px] font-semibold whitespace-nowrap shadow-2xs',
+                                        isNoScheduleLead(lead)
+                                            ? 'bg-sky-700 hover:bg-sky-800 text-white'
+                                            : 'border-sky-300 text-sky-800 bg-sky-50/70 hover:bg-sky-100'
+                                    )}
+                                    onClick={() => onOpenBroadcastDialog(lead)}
+                                >
+                                    <MapPin className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                    <span>
+                                        {lead.proposal_mode === 'open_broadcast' &&
+                                        lead.proposal_status === 'collecting'
+                                            ? '会場変更・再募集'
+                                            : '場所決定・全募集'}
+                                    </span>
+                                </Button>
                                 <Button
                                     type="button"
                                     size="sm"

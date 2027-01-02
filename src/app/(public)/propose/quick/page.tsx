@@ -38,7 +38,9 @@ import {
 import {
     LEAD_CONSULTATION_STATUS,
     detectScarceScheduleLead,
+    groupProposalsForCustomer,
     isUndecidedScheduleLead,
+    normalizeCoachGender,
     requiresConsultationAdminApproval,
 } from '@/lib/lead-schedule-proposal'
 import {
@@ -204,6 +206,7 @@ export default async function CoachQuickProposePage({
         facilitiesRes,
         coachLessonsRes,
         existingProposalsRes,
+        allOpenProposalsRes,
         linkedSchedulesRes,
         notifications,
         consultationThread,
@@ -212,7 +215,7 @@ export default async function CoachQuickProposePage({
         supabaseAdmin.from('leads').select('*').eq('id', leadId).maybeSingle(),
         supabaseAdmin
             .from('profiles')
-            .select('id, full_name, google_refresh_token, line_friend_url')
+            .select('id, full_name, gender, google_refresh_token, line_friend_url')
             .eq('id', coachId)
             .maybeSingle(),
         supabaseAdmin
@@ -236,6 +239,14 @@ export default async function CoachQuickProposePage({
             .in('status', ['pending_admin', 'open'])
             .gt('expires_at', new Date().toISOString())
             .order('start_time', { ascending: true }),
+        supabaseAdmin
+            .from('lead_schedule_proposals')
+            .select(
+                'id, coach_id, coach_gender, start_time, end_time, duration_minutes, formatted_datetime, location, expires_at'
+            )
+            .eq('lead_id', leadId)
+            .eq('status', 'open')
+            .gt('expires_at', new Date().toISOString()),
         supabaseAdmin
             .from('lesson_schedules')
             .select(
@@ -405,6 +416,9 @@ export default async function CoachQuickProposePage({
     )
     const flexibleLocation = detectFlexibleLocationLead(lead)
     const scarceSchedule = detectScarceScheduleLead(lead)
+    const activeTotalProposalCount = groupProposalsForCustomer(
+        ((allOpenProposalsRes.data || []) as any[])
+    ).length
 
     // 自己担当時（日程相談中 または 体験確定）のみ生氏名等を展開
     let assignedDetail: QuickCaseAssignedDetail | null = null
@@ -525,6 +539,7 @@ export default async function CoachQuickProposePage({
                 token={activeCaseToken}
                 proposalToken={activeProposalToken}
                 coachName={coach.full_name || 'コーチ'}
+                coachGender={normalizeCoachGender((coach as { gender?: string | null }).gender)}
                 coachHasLineFriendUrl={Boolean(coach.line_friend_url)}
                 boardUrl={boardUrl}
                 initialMode={initialMode}
@@ -559,6 +574,12 @@ export default async function CoachQuickProposePage({
                     candidateLocations,
                     isFlexibleLocation: flexibleLocation.isFlexible,
                     scarceBadgeLabel: scarceSchedule.badgeLabel,
+                    proposalMode: (lead.proposal_mode === 'open_broadcast' ? 'open_broadcast' : 'standard') as
+                        | 'standard'
+                        | 'open_broadcast',
+                    proposalNotifyAfter: lead.proposal_notify_after || null,
+                    proposalAutoSendThreshold: lead.proposal_auto_send_threshold || 3,
+                    activeTotalProposalCount,
                 }}
                 assignedDetail={assignedDetail}
                 cancelSummary={cancelSummary}

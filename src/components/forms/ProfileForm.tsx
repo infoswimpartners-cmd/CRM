@@ -26,6 +26,7 @@ interface ProfileFormProps {
         full_name: string
         full_name_kana: string | null
         avatar_url: string | null
+        gender?: string | null
         role?: string
         override_coach_rank?: number | null
         line_friend_url?: string | null
@@ -50,6 +51,7 @@ export function ProfileForm({ profileId, initialData, redirectPath, title = "プ
         full_name: initialData.full_name || '',
         full_name_kana: initialData.full_name_kana || '',
         avatar_url: initialData.avatar_url || '',
+        gender: initialData.gender || 'unset',
         role: initialData.role || 'coach',
         override_coach_rank: initialData.override_coach_rank ?? 'auto', // use string 'auto' for null in select
         line_friend_url: initialData.line_friend_url || '',
@@ -162,6 +164,7 @@ export function ProfileForm({ profileId, initialData, redirectPath, title = "プ
                 full_name: formData.full_name,
                 full_name_kana: formData.full_name_kana || null,
                 avatar_url: formData.avatar_url || null,
+                gender: formData.gender === 'male' || formData.gender === 'female' ? formData.gender : null,
                 line_friend_url: formData.line_friend_url || null,
                 line_admin_invite_url: formData.line_admin_invite_url || null,
                 google_chat_email: formData.google_chat_email || null,
@@ -235,6 +238,25 @@ export function ProfileForm({ profileId, initialData, redirectPath, title = "プ
                     <div className="space-y-2">
                         <Label htmlFor="full_name_kana">フリガナ</Label>
                         <Input id="full_name_kana" value={formData.full_name_kana} onChange={handleChange} placeholder="ヤマダ タロウ" />
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="gender">性別（体験日程提案時の男女明記・選択用）</Label>
+                        <Select
+                            value={formData.gender}
+                            onValueChange={(value) => setFormData({ ...formData, gender: value })}
+                        >
+                            <SelectTrigger id="gender">
+                                <SelectValue placeholder="性別を選択" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="unset">未設定</SelectItem>
+                                <SelectItem value="male">男性</SelectItem>
+                                <SelectItem value="female">女性</SelectItem>
+                            </SelectContent>
+                        </Select>
+                        <p className="text-xs text-muted-foreground">
+                            ※体験レッスンの日程提案をお客様にお送りする際、コーチのお名前は非公開のまま、ここで選択した性別（「男性コーチ」または「女性コーチ」）がお客様への日程提案に載ります。
+                        </p>
                     </div>
                     <div className="space-y-2">
                         <Label htmlFor="line_friend_url">LINE友達追加URL（顧客向け）</Label>

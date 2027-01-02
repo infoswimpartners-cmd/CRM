@@ -53,6 +53,7 @@ export default async function CoachProfilePage() {
                     full_name: profile.full_name,
                     full_name_kana: profile.full_name_kana,
                     avatar_url: profile.avatar_url,
+                    gender: profile.gender,
                     line_friend_url: profile.line_friend_url,
                     base_area: profile.base_area
                 }}

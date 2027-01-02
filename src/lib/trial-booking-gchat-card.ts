@@ -27,6 +27,8 @@ export interface TrialBookingGChatCardParams {
     skillLevel?: string | null
     notes?: string | null
     approveUrl?: string | null
+    /** 日程未定案件用：場所を決めて全コーチへ日程提案募集を開くURL */
+    proposeBroadcastUrl?: string | null
     adjustUrl: string
     source?: string | null
     isLineLinked?: boolean
@@ -68,6 +70,7 @@ export function buildTrialBookingApprovalGChatCard(
     const skillLevel = (params.skillLevel || '').trim() || '未入力'
     const notesContent = (params.notes || '').trim() || '特になし'
     const approveUrl = (params.approveUrl || '').trim()
+    const proposeBroadcastUrl = (params.proposeBroadcastUrl || '').trim()
     const adjustUrl = (params.adjustUrl || '').trim()
     const testSpaceName = (params.testSpaceName || '').trim() || '承認通知先スペース'
 
@@ -290,6 +293,16 @@ export function buildTrialBookingApprovalGChatCard(
 
     // アクションボタンセクション
     const buttons: Record<string, any>[] = []
+    if (isDateUndecided && proposeBroadcastUrl) {
+        buttons.push({
+            text: '📍 場所を決めて全コーチ募集',
+            onClick: {
+                openLink: {
+                    url: proposeBroadcastUrl,
+                },
+            },
+        })
+    }
     if (approveUrl) {
         buttons.push({
             text: isTest ? '✅ ワンクリック承認（動作確認）' : '✅ ワンクリック承認して配信',

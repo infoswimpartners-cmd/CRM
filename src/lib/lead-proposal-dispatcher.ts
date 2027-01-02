@@ -138,6 +138,8 @@ export function evaluateLeadEscalationReason(params: {
     leadStatus: string | null | undefined
     assignedCoachId: string | null | undefined
     proposalStatus: string | null | undefined
+    proposalMode?: string | null
+    proposalNotifyAfter?: string | null
     proposalEscalatedAt: string | null | undefined
     proposalLastSentAt: string | null | undefined
     proposalCustomerRepliedAt: string | null | undefined
@@ -150,11 +152,25 @@ export function evaluateLeadEscalationReason(params: {
     if (params.assignedCoachId || params.leadStatus === '体験確定') {
         return { shouldEscalate: false, reasonCode: null, reasonLabel: null }
     }
-    if (params.proposalEscalatedAt || params.proposalStatus === 'escalated') {
+    if (
+        params.proposalEscalatedAt ||
+        params.proposalStatus === 'escalated' ||
+        params.proposalStatus === 'dispatching'
+    ) {
         return { shouldEscalate: false, reasonCode: null, reasonLabel: null }
     }
 
     const nowMs = (params.nowDate || new Date()).getTime()
+
+    // 全コーチ一斉募集の待機期限内は24時間無提案エスカレーションで誤通知しない
+    if (params.proposalMode === 'open_broadcast' && params.proposalStatus === 'collecting') {
+        if (params.proposalNotifyAfter) {
+            const notifyMs = new Date(params.proposalNotifyAfter).getTime()
+            if (!isNaN(notifyMs) && notifyMs > nowMs) {
+                return { shouldEscalate: false, reasonCode: null, reasonLabel: null }
+            }
+        }
+    }
 
     // ケースA: 募集開始から一定時間（既定24h）経過してもアサインも提案も0件
     if (
@@ -302,11 +318,12 @@ export async function runLeadProposalDispatcherBatch(options?: {
 
     // =========================================================================
     // Job 2: 自動送信モード案件の集約ディスパッチ（proposal_notify_after <= now）
+    //        全コーチ募集（2日間待機）満了時は 1件以上なら自動送信、0件なら管理者へエスカレーション
     // =========================================================================
     try {
         const { data: collectingLeads, error: colErr } = await supabaseAdmin
             .from('leads')
-            .select('id, name')
+            .select('id, name, area, lesson_location, proposal_mode, proposal_wait_hours')
             .is('assigned_coach_id', null)
             .eq('proposal_status', 'collecting')
             .eq('auto_proposal_enabled', true)
@@ -316,11 +333,90 @@ export async function runLeadProposalDispatcherBatch(options?: {
         if (colErr) {
             summary.errors.push(`Job2(autoDispatch) query error: ${colErr.message}`)
         } else if (collectingLeads && collectingLeads.length > 0) {
-            for (const lead of collectingLeads as Array<{ id: string; name: string | null }>) {
+            const adminWebhookForTimeout = await resolveAdminApprovalWebhookUrl(supabaseAdmin)
+
+            for (const lead of collectingLeads as Array<{
+                id: string
+                name: string | null
+                area: string | null
+                lesson_location: string | null
+                proposal_mode?: string | null
+                proposal_wait_hours?: number | null
+            }>) {
+                const { count: openCount } = await supabaseAdmin
+                    .from('lead_schedule_proposals')
+                    .select('id', { count: 'exact', head: true })
+                    .eq('lead_id', lead.id)
+                    .eq('status', 'open')
+                    .gt('expires_at', nowIso)
+
+                if ((openCount || 0) === 0) {
+                    if (lead.proposal_mode === 'open_broadcast') {
+                        if (dryRun) {
+                            summary.escalatedLeadsCount++
+                            continue
+                        }
+                        await supabaseAdmin
+                            .from('leads')
+                            .update({
+                                proposal_status: 'escalated',
+                                proposal_escalated_at: nowIso,
+                                proposal_notify_after: null,
+                            })
+                            .eq('id', lead.id)
+                            .eq('proposal_status', 'collecting')
+
+                        if (adminWebhookForTimeout) {
+                            const waitHours = lead.proposal_wait_hours || 48
+                            const adminUrl = `${appUrl}/admin/leads?proposal_lead=${encodeURIComponent(lead.id)}`
+                            await sendGoogleChatMessage(
+                                adminWebhookForTimeout,
+                                [
+                                    '⚠️ *【要確認：全コーチ募集の待機期限終了（提案0件）】*',
+                                    `・お客様：${lead.name || '未設定'} 様`,
+                                    `・予定会場：${lead.lesson_location || '未設定'}`,
+                                    `・状況：募集開始から${waitHours}時間待機しましたが、コーチからの日程提案が0件でした。`,
+                                    '',
+                                    `▼ 管理画面で代理提案・個別調整を行う\n${adminUrl}`,
+                                ].join('\n')
+                            )
+                        }
+
+                        await recordLeadProposalEvent({
+                            supabaseAdmin,
+                            leadId: lead.id,
+                            actorType: 'system',
+                            eventType: 'escalated',
+                            payload: {
+                                reason_code: 'open_broadcast_timeout_no_offer',
+                                wait_hours: lead.proposal_wait_hours || 48,
+                            },
+                        })
+                        summary.escalatedLeadsCount++
+                    } else {
+                        summary.skippedDetails.push(`autoDispatch lead=${lead.id}: no open proposals`)
+                    }
+                    continue
+                }
+
                 if (dryRun) {
                     summary.autoDispatchedLeadsCount++
                     continue
                 }
+
+                // 同時送信レース防止のため collecting -> dispatching へ原子的クレーム
+                const { data: claimed } = await supabaseAdmin
+                    .from('leads')
+                    .update({ proposal_status: 'dispatching' })
+                    .eq('id', lead.id)
+                    .eq('proposal_status', 'collecting')
+                    .select('id')
+
+                if (!claimed || claimed.length === 0) {
+                    summary.skippedDetails.push(`autoDispatch lead=${lead.id}: already claimed`)
+                    continue
+                }
+
                 const res = await dispatchProposalsToCustomerCore({
                     leadId: lead.id,
                     isReminder: false,
@@ -331,6 +427,12 @@ export async function runLeadProposalDispatcherBatch(options?: {
                 if (res.success) {
                     summary.autoDispatchedLeadsCount++
                 } else {
+                    // 送信失敗時はcollectingへ戻す
+                    await supabaseAdmin
+                        .from('leads')
+                        .update({ proposal_status: 'collecting' })
+                        .eq('id', lead.id)
+                        .eq('proposal_status', 'dispatching')
                     summary.skippedDetails.push(
                         `autoDispatch lead=${lead.id}: ${res.error || 'skipped'}`
                     )
@@ -414,7 +516,7 @@ export async function runLeadProposalDispatcherBatch(options?: {
         const { data: candidateLeads, error: escErr } = await supabaseAdmin
             .from('leads')
             .select(
-                'id, name, area, datetime1, status, assigned_coach_id, created_at, proposal_status, proposal_last_sent_at, proposal_escalated_at, proposal_customer_replied_at'
+                'id, name, area, datetime1, status, assigned_coach_id, created_at, proposal_mode, proposal_status, proposal_notify_after, proposal_last_sent_at, proposal_escalated_at, proposal_customer_replied_at'
             )
             .is('assigned_coach_id', null)
             .is('proposal_escalated_at', null)
@@ -444,6 +546,8 @@ export async function runLeadProposalDispatcherBatch(options?: {
                     leadStatus: lead.status,
                     assignedCoachId: lead.assigned_coach_id,
                     proposalStatus: lead.proposal_status,
+                    proposalMode: lead.proposal_mode,
+                    proposalNotifyAfter: lead.proposal_notify_after,
                     proposalEscalatedAt: lead.proposal_escalated_at,
                     proposalLastSentAt: lead.proposal_last_sent_at,
                     proposalCustomerRepliedAt: lead.proposal_customer_replied_at,

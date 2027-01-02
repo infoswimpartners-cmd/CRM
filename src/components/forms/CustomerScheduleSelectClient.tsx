@@ -39,6 +39,8 @@ export interface CustomerScheduleSelectClientProps {
     token: string
     customerDisplayName: string
     requestedArea: string | null
+    decidedLocation?: string | null
+    isOpenBroadcast?: boolean
     hasSecondStudent: boolean
     adminMessage: string | null
     slots: CustomerVisibleProposalSlotWithComment[]
@@ -50,6 +52,8 @@ export interface CustomerScheduleSelectClientProps {
     initialConsultationThread?: ConsultationMessageItem[]
     officialLineDeepLinkUrl?: string | null
 }
+
+type GenderFilter = 'all' | 'male' | 'female'
 
 interface ConfirmedResult {
     coachName: string
@@ -84,6 +88,8 @@ export function CustomerScheduleSelectClient({
     token,
     customerDisplayName,
     requestedArea,
+    decidedLocation,
+    isOpenBroadcast = false,
     hasSecondStudent,
     adminMessage,
     slots,
@@ -94,6 +100,7 @@ export function CustomerScheduleSelectClient({
     initialConsultationThread = [],
     officialLineDeepLinkUrl = null,
 }: CustomerScheduleSelectClientProps) {
+    const [genderFilter, setGenderFilter] = useState<GenderFilter>('all')
     const [selectedProposalId, setSelectedProposalId] = useState<string>(
         slots.length === 1 ? slots[0].proposalId : ''
     )
@@ -101,8 +108,30 @@ export function CustomerScheduleSelectClient({
     const [errorMsg, setErrorMsg] = useState<string | null>(null)
     const [confirmed, setConfirmed] = useState<ConfirmedResult | null>(null)
 
-    // 「どれも合わない」再調整フォーム（候補枠が既に提示されている場合用）
-    const [showDeclinePanel, setShowDeclinePanel] = useState(false)
+    // 「どれも合わない」再調整フォーム
+    const [showDeclinePanel, setShowDeclinePanel] = useState(slots.length === 0)
+    const maleCount = slots.filter((s) => s.coachGender === 'male').length
+    const femaleCount = slots.filter((s) => s.coachGender === 'female').length
+    const hasGenderInfo = maleCount > 0 || femaleCount > 0
+    const visibleSlots =
+        genderFilter === 'all'
+            ? slots
+            : slots.filter((s) => s.coachGender === genderFilter)
+
+    const handleChangeGenderFilter = (next: GenderFilter) => {
+        setGenderFilter(next)
+        if (selectedProposalId) {
+            const stillVisible =
+                next === 'all' ||
+                slots.some(
+                    (s) => s.proposalId === selectedProposalId && s.coachGender === next
+                )
+            if (!stillVisible) {
+                setSelectedProposalId('')
+            }
+        }
+        setErrorMsg(null)
+    }
     const [preferredTimeSlots, setPreferredTimeSlots] = useState<string[]>([])
     const [preferredNote, setPreferredNote] = useState('')
     const [declineSubmitted, setDeclineSubmitted] = useState(false)
@@ -522,19 +551,28 @@ export function CustomerScheduleSelectClient({
                                 </>
                             )}
                         </h1>
-                        {requestedArea && (
+                        {decidedLocation ? (
+                            <p className="text-xs text-[#0E4D64] font-medium flex items-start gap-1">
+                                <MapPin className="h-3.5 w-3.5 text-[#0E4D64] shrink-0 mt-0.5" aria-hidden="true" />
+                                <span className="break-words min-w-0 flex-1">
+                                    予定会場：{decidedLocation}
+                                </span>
+                            </p>
+                        ) : requestedArea ? (
                             <p className="text-xs text-[#64748B] flex items-center gap-1">
                                 <MapPin className="h-3.5 w-3.5 text-[#0E4D64] shrink-0" aria-hidden="true" />
                                 <span>ご希望エリア：{requestedArea}</span>
                             </p>
-                        )}
+                        ) : null}
                     </div>
 
                     <p className="text-sm text-[#475569] leading-relaxed whitespace-pre-wrap">
                         {adminMessage ||
-                            (slots.length > 0
-                                ? '担当コーチのスケジュールを確認し、ご案内可能な候補日程をご用意いたしました。ご都合のよい日時を1つお選びください。'
-                                : '現在、ご希望エリアにて担当コーチを調整中です。ご都合のつきやすい曜日・時間帯やプールのご相談があれば、下からいつでも追記いただけます（コーチへ即時共有されます）。')}
+                            (isOpenBroadcast
+                                ? '下記の日程でご案内が可能です。各候補に担当コーチの性別（男性・女性）を明記しておりますので、ご希望に合う日時を1つお選びください。'
+                                : slots.length > 0
+                                  ? 'ご案内可能な候補日程をご用意いたしました。各候補に担当コーチの性別（男性・女性）を明記しておりますので、ご都合のよい日時を1つお選びください。'
+                                  : '現在、ご希望エリアにて担当コーチを調整中です。ご都合のつきやすい曜日・時間帯やプールのご相談があれば、下からいつでも追記いただけます（コーチへ即時共有されます）。')}
                     </p>
 
                     <div className="rounded-xl bg-[#F3F9FB] border border-[#D6EAF2] p-3.5 flex items-start gap-2.5 text-xs text-[#475569] leading-relaxed">
@@ -580,17 +618,77 @@ export function CustomerScheduleSelectClient({
             {/* 候補日程リスト（提示されている場合は1タップ確定可能） */}
             {slots.length > 0 && (
                 <section className="bg-white/94 border border-[#D6EAF2] rounded-2xl p-5 sm:p-6 space-y-4">
+                    {/* 担当コーチの性別フィルター（男女の選択肢がある場合に表示） */}
+                    {hasGenderInfo && (
+                        <div className="space-y-2">
+                            <span className="text-xs font-bold text-[#475569] block">
+                                担当コーチの性別で絞り込む
+                            </span>
+                            <div
+                                role="group"
+                                aria-label="担当コーチの性別フィルター"
+                                className="flex items-center gap-2 overflow-x-auto pb-0.5"
+                            >
+                                <button
+                                    type="button"
+                                    aria-pressed={genderFilter === 'all'}
+                                    onClick={() => handleChangeGenderFilter('all')}
+                                    className={`min-h-[40px] px-3.5 py-2 rounded-full border text-xs font-bold whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+                                        genderFilter === 'all'
+                                            ? 'bg-[#0E4D64] border-[#0E4D64] text-white'
+                                            : 'bg-white border-[#CBE6F0] text-[#2D3748] hover:border-[#0E4D64]'
+                                    }`}
+                                >
+                                    すべて ({slots.length})
+                                </button>
+                                <button
+                                    type="button"
+                                    aria-pressed={genderFilter === 'male'}
+                                    disabled={maleCount === 0}
+                                    onClick={() => handleChangeGenderFilter('male')}
+                                    className={`min-h-[40px] px-3.5 py-2 rounded-full border text-xs font-bold whitespace-nowrap shrink-0 transition-colors tabular-nums disabled:opacity-45 disabled:cursor-not-allowed ${
+                                        genderFilter === 'male'
+                                            ? 'bg-[#0E4D64] border-[#0E4D64] text-white'
+                                            : 'bg-[#F3F9FB] border-[#CBE6F0] text-[#0E4D64] hover:border-[#0E4D64]'
+                                    }`}
+                                >
+                                    男性コーチ ({maleCount})
+                                </button>
+                                <button
+                                    type="button"
+                                    aria-pressed={genderFilter === 'female'}
+                                    disabled={femaleCount === 0}
+                                    onClick={() => handleChangeGenderFilter('female')}
+                                    className={`min-h-[40px] px-3.5 py-2 rounded-full border text-xs font-bold whitespace-nowrap shrink-0 transition-colors tabular-nums disabled:opacity-45 disabled:cursor-not-allowed ${
+                                        genderFilter === 'female'
+                                            ? 'bg-[#9D174D] border-[#9D174D] text-white'
+                                            : 'bg-[#FDF2F8] border-[#FBCFE8] text-[#9D174D] hover:border-[#9D174D]'
+                                    }`}
+                                >
+                                    女性コーチ ({femaleCount})
+                                </button>
+                            </div>
+                        </div>
+                    )}
+
                     <fieldset className="space-y-3">
                         <legend className="text-sm font-bold text-[#2D3748] mb-2">
                             {isConsultationMode && assignedCoach
-                                ? `${assignedCoach.name} コーチからの候補日程（${slots.length}件）`
-                                : `ご案内可能な候補日程（${slots.length}件）`}
+                                ? `${assignedCoach.name} コーチからの候補日程（${visibleSlots.length}件）`
+                                : `ご案内可能な候補日程（${visibleSlots.length}件）`}
                         </legend>
 
                         <div className="space-y-3">
-                            {slots.map((slot, index) => {
+                            {visibleSlots.map((slot, index) => {
                                 const isSelected = selectedProposalId === slot.proposalId
                                 const inputId = `proposal-slot-${slot.proposalId}`
+                                const genderBadgeClass =
+                                    slot.coachGender === 'female'
+                                        ? 'bg-[#FDF2F8] border border-[#FBCFE8] text-[#9D174D]'
+                                        : slot.coachGender === 'male'
+                                          ? 'bg-[#E6F4F9] border border-[#CBE6F0] text-[#0E4D64]'
+                                          : 'bg-slate-100 border border-slate-200 text-[#475569]'
+
                                 return (
                                     <label
                                         key={slot.proposalId}
@@ -616,10 +714,17 @@ export function CustomerScheduleSelectClient({
                                             />
                                             <div className="min-w-0 flex-1 space-y-2">
                                                 <div className="flex flex-wrap items-center justify-between gap-1.5">
-                                                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#E6F4F9] text-[#0E4D64]">
-                                                        候補 {index + 1}
-                                                    </span>
-                                                    <span className="text-[11px] text-[#64748B] tabular-nums">
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#E6F4F9] text-[#0E4D64] whitespace-nowrap">
+                                                            候補 {index + 1}
+                                                        </span>
+                                                        <span
+                                                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap ${genderBadgeClass}`}
+                                                        >
+                                                            {slot.coachGenderLabel}
+                                                        </span>
+                                                    </div>
+                                                    <span className="text-[11px] text-[#64748B] tabular-nums whitespace-nowrap">
                                                         {slot.durationMinutes === 120 && hasSecondStudent
                                                             ? '60分×2名（計120分）'
                                                             : `${slot.durationMinutes}分レッスン`}
@@ -1003,9 +1108,18 @@ export function CustomerScheduleSelectClient({
                                 </span>
                             </div>
                             <div className="border-t border-[#E2EFF4] pt-2">
-                                <span className="text-[11px] text-[#64748B] block">会場</span>
+                                <span className="text-[11px] text-[#64748B] block">予定会場</span>
                                 <span className="font-bold text-[#2D3748] break-words">
                                     {selectedSlot.location}
+                                </span>
+                            </div>
+                            <div className="border-t border-[#E2EFF4] pt-2">
+                                <span className="text-[11px] text-[#64748B] block">担当コーチ</span>
+                                <span className="font-bold text-[#2D3748]">
+                                    {selectedSlot.coachGenderLabel}
+                                </span>
+                                <span className="block text-[11px] text-[#64748B] mt-0.5">
+                                    ※担当コーチのお名前・連絡先は確定後にご案内いたします
                                 </span>
                             </div>
                         </div>

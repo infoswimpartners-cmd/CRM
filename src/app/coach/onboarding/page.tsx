@@ -78,6 +78,7 @@ export default async function CoachOnboardingPage({ searchParams }: PageProps) {
                     id: profile.id,
                     full_name: profile.full_name,
                     full_name_kana: profile.full_name_kana,
+                    gender: profile.gender,
                     email: profile.email || user.email || '',
                     phone_number: profile.phone_number,
                     address: profile.address,

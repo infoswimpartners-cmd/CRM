@@ -11,6 +11,7 @@ import {
     listConsultationThreadCore,
     listPendingConsultationClaimsCore,
     postConsultationMessageCore,
+    startOpenScheduleProposalBroadcastCore,
     type ConsultationMessageItem,
 } from '@/lib/lead-assignment-core'
 import {
@@ -18,7 +19,12 @@ import {
     withdrawScheduleProposalCore,
     type ProposalSlotSubmitInput,
 } from '@/lib/proposal-submission-core'
-import type { LeadProposalAutomationSettings } from '@/lib/lead-schedule-proposal'
+import {
+    normalizeCoachGender,
+    type CoachGender,
+    type LeadProposalAutomationSettings,
+} from '@/lib/lead-schedule-proposal'
+import type { LessonDurationMinutes } from '@/lib/lead-datetime'
 
 /**
  * 体験レッスン日程逆提案システム向け Server Actions（認証済みコーチ・管理者用）
@@ -59,6 +65,7 @@ export async function submitCoachScheduleProposalsAction(params: {
     leadId: string
     slots: ProposalSlotSubmitInput[]
     coachComment?: string | null
+    coachGender?: CoachGender | null
 }) {
     const { user, role } = await getAuthenticatedUserAndRole()
     if (!user || !['coach', 'admin', 'owner'].includes(role || '')) {
@@ -72,11 +79,43 @@ export async function submitCoachScheduleProposalsAction(params: {
         proposedByUserId: user.id,
         slots: params.slots,
         coachComment: params.coachComment ?? null,
+        coachGender: normalizeCoachGender(params.coachGender),
     })
 
     if (result.success) {
         revalidatePath('/coach/leads')
         revalidatePath('/admin/leads')
+    }
+    return result
+}
+
+/**
+ * 管理者用：希望日程がない体験申込について、会場を決定して全アクティブコーチへ日程提案募集を開始する
+ */
+export async function adminStartOpenProposalBroadcastAction(params: {
+    leadId: string
+    location: string
+    durationMinutes?: LessonDurationMinutes
+    waitHours?: number
+    threshold?: number
+}) {
+    const { user, role } = await getAuthenticatedUserAndRole()
+    if (!user || !isAdminRole(role)) {
+        return { success: false, error: '権限エラー：管理者のみ実行できます。' }
+    }
+
+    const result = await startOpenScheduleProposalBroadcastCore({
+        leadId: params.leadId,
+        location: params.location,
+        durationMinutes: params.durationMinutes,
+        waitHours: params.waitHours,
+        threshold: params.threshold,
+        actorId: user.id,
+    })
+
+    if (result.success) {
+        revalidatePath('/admin/leads')
+        revalidatePath('/coach/leads')
     }
     return result
 }
